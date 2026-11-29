@@ -45,6 +45,8 @@ md.renderer.rules.table_close = () => '</table></div>'
 // 去掉源文档自身的 h1，标题由页面头部统一渲染，避免重复
 const source = apiRaw.replace(/^#\s+API 调用说明\s*\r?\n/, '')
 
+// 同页可能同时挂两份（独立页 + 偏好设置里嵌的），id 必须带实例前缀，否则目录跳转会跳到另一份
+const uid = 'api' + Math.random().toString(36).slice(2, 8)
 const toc = []
 const tokens = md.parse(source, {})
 let seq = 0
@@ -52,7 +54,7 @@ tokens.forEach((t, i) => {
   if (t.type === 'heading_open' && /^h[23]$/.test(t.tag)) {
     const inline = tokens[i + 1]
     const text = inline ? inline.content : ''
-    const id = 'api-sec-' + (seq++)
+    const id = uid + '-sec-' + (seq++)
     t.attrSet('id', id)
     toc.push({ id, text, level: Number(t.tag.slice(1)) })
   }
@@ -69,6 +71,13 @@ function goTo(id) {
   active.value = id
 }
 
+let rafPending = 0
+/** 滚动事件 60–120Hz，直接跑会每帧多次 getBoundingClientRect；合并到下一帧 */
+function onScroll() {
+  if (rafPending) return
+  rafPending = requestAnimationFrame(() => { rafPending = 0; syncActive() })
+}
+
 function syncActive() {
   if (!toc.length) return
   let cur = toc[0].id
@@ -82,6 +91,24 @@ function syncActive() {
   active.value = cur
 }
 
+function legacyCopy(text, done) {
+  // 内网常走 http://，那里没有 navigator.clipboard，只能走 textarea + execCommand 的老办法
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.top = '-9999px'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    done(ok ? '已复制' : '复制失败')
+  } catch (e) {
+    done('复制失败')
+  }
+}
+
 function onCopy(e) {
   const btn = e.target.closest?.('.code-copy')
   if (!btn) return
@@ -90,24 +117,26 @@ function onCopy(e) {
     btn.textContent = txt
     setTimeout(() => { btn.textContent = '复制' }, 1500)
   }
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(code).then(() => done('已复制')).catch(() => done('复制失败'))
+  // 内网常走 http://，那里没有 navigator.clipboard，只能走 textarea + execCommand 的旧路子
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(code).then(() => done('已复制')).catch(() => legacyCopy(code, done))
   } else {
-    done('复制失败')
+    legacyCopy(code, done)
   }
 }
 
 onMounted(() => {
   // 页面滚轮容器是 .el-main（不是 window），两处都挂，兼容不同布局
   scrollEl = document.querySelector('.el-main') || window
-  scrollEl.addEventListener('scroll', syncActive, { passive: true })
-  window.addEventListener('scroll', syncActive, { passive: true })
+  scrollEl.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('scroll', onScroll, { passive: true })
   nextTick(syncActive)
 })
 
 onBeforeUnmount(() => {
-  if (scrollEl) scrollEl.removeEventListener('scroll', syncActive)
-  window.removeEventListener('scroll', syncActive)
+  if (scrollEl) scrollEl.removeEventListener('scroll', onScroll)
+  window.removeEventListener('scroll', onScroll)
+  if (rafPending) cancelAnimationFrame(rafPending)
 })
 
 const topLevel = computed(() => toc.filter((t) => t.level === 2).length)
@@ -130,7 +159,12 @@ const props = defineProps({ compact: { type: Boolean, default: false } })
           :key="t.id"
           class="nav-i"
           :class="['lv' + t.level, { on: active === t.id }]"
+          role="button"
+          tabindex="0"
+          :aria-current="active === t.id ? 'true' : undefined"
           @click="goTo(t.id)"
+          @keydown.enter="goTo(t.id)"
+          @keydown.space.prevent="goTo(t.id)"
         >{{ t.text }}</li>
       </ul>
     </aside>
