@@ -184,6 +184,7 @@
               <el-button v-if="!k.revoked" link type="danger" size="small" @click="doRevokeKey(k)">吊销</el-button>
             </li>
           </ul>
+          <p v-else-if="keyLoadFailed" class="key-empty">密钥列表加载失败，请稍后重试。</p>
           <p v-else-if="!keyLoading" class="key-empty">还没有密钥。需要脚本定时拉数据时再建，平时不用开。</p>
         </section>
       </el-tab-pane>
@@ -209,12 +210,12 @@
               <el-option v-for="o in scopeOptions" :key="o.code" :value="o.code" :label="o.label" />
             </el-select>
           </el-form-item>
+          <el-form-item label="来源 IP 白名单（可选，留空 = 不限）">
+            <el-input v-model="keyIps" type="textarea" :rows="2"
+                      placeholder="203.0.113.7, 10.0.0.0/8（支持 IPv4 网段，多个用逗号或空格分隔）" />
+          </el-form-item>
         </el-form>
-        <el-form-item label="来源 IP 白名单（可选，留空 = 不限）">
-          <el-input v-model="keyIps" type="textarea" :rows="2"
-                    placeholder="203.0.113.7, 10.0.0.0/8（支持 IPv4 网段，多个用逗号或空格分隔）" />
-        </el-form-item>
-        <p class="key-warn">权限只会比你的账号更小：勾了作用域后，密钥不能再做未勾选的写操作。
+        <p class="key-warn">作用域只收管理类权限码：勾了就不再继承账号的后台权限，账号本身的读写能力不受影响。
           填了 IP 白名单后，其他来源调用会直接 403。</p>
       </div>
       <div v-else>
@@ -225,7 +226,7 @@
         </div>
       </div>
       <template #footer>
-        <el-button @click="keyDialog = false">{{ newKey ? '完成' : '取消' }}</el-button>
+        <el-button :disabled="keyBusy" @click="keyDialog = false">{{ newKey ? '完成' : '取消' }}</el-button>
         <el-button v-if="!newKey" type="primary" :loading="keyBusy" @click="submitKey">创建</el-button>
       </template>
     </el-dialog>
@@ -254,9 +255,11 @@ const route = useRoute()
 const tab = ref(route.query.tab === 'api' ? 'api' : 'layout')
 const router = useRouter()
 const auth = useAuthStore()
-const hasCustomOrder = computed(() => (prefs.state.menuOrder || []).length > 0)
+const hasCustomOrder = computed(() =>
+  (prefs.state.menuOrder || []).length > 0 || Object.keys(prefs.state.subMenuOrder || {}).length > 0)
 function resetMenuOrder() {
-  prefs.set({ menuOrder: [] })
+  // 子菜单顺序也要清：只还原一级会让「恢复默认」看着没生效
+  prefs.set({ menuOrder: [], subMenuOrder: {} })
   ElMessage.success('已恢复默认菜单顺序')
 }
 
@@ -271,6 +274,8 @@ const keyIps = ref('')
 const newKey = ref('')
 const keyBusy = ref(false)
 const keyLoading = ref(false)
+// 加载失败要单独记：否则「接口挂了」会被渲染成「你还没有密钥」
+const keyLoadFailed = ref(false)
 const siteOrigin = computed(() => (typeof window === 'undefined' ? '' : window.location.origin))
 // 可授予的作用域 = 当前账号已有的权限码（不给管理员「全权限」这种一步登天的选项）
 const scopeOptions = computed(() => {
@@ -285,11 +290,13 @@ const scopeOptions = computed(() => {
 
 async function loadKeys() {
   keyLoading.value = true
+  keyLoadFailed.value = false
   try {
     const { data } = await listApiKeys()
     apiKeys.value = data || []
   } catch (e) {
     // 非关键区块：不打断偏好页，但要说一声——否则「接口挂了」会被读成「你还没有密钥」
+    keyLoadFailed.value = true
     if (!apiKeys.value.length) ElMessage.warning(errMsg(e, '密钥列表加载失败'))
   } finally { keyLoading.value = false }
 }
@@ -477,10 +484,10 @@ kbd { min-width: 26px; padding: 2px 7px; border: 1px solid var(--el-border-color
 }
 .sec-tip code { background: var(--el-fill-color-light); padding: 1px 5px; border-radius: 4px;
   font-size: 11.5px; color: var(--el-text-color-regular); word-break: break-all; }
-.key-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.key-list li { border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 10px 12px;
+ul.key-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+ul.key-list li { border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 10px 12px;
   display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
-.key-list li.dead { opacity: .55; }
+ul.key-list li.dead { opacity: .55; }
 .key-name { font-size: 13.5px; font-weight: 600; color: var(--el-text-color-primary); display: flex; gap: 6px; align-items: center; }
 .key-prefix { font-size: 12px; color: var(--el-text-color-regular); background: var(--el-fill-color-light);
   padding: 1px 6px; border-radius: 5px; justify-self: start; }
