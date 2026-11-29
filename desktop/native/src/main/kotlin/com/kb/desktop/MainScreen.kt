@@ -2659,6 +2659,20 @@ private fun DmPanel(session: Session) {
     var newQ by remember { mutableStateOf("") }
     var picks by remember { mutableStateOf<List<ApiClient.UserPick>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
+    // 滚到底的「意图」：置位后由下面独立的 effect 等列表完成布局再滚。
+    // 不能在加载协程里直接调 animateScrollToItem：那时骨架屏还在、消息列表没进组合，
+    // 滚动会一直等一次永远不会发生的布局，finally 里的 msgLoading=false 也跟着执行不到（N111）。
+    var jumpToEnd by remember { mutableStateOf(false) }
+    var msgTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(jumpToEnd) {
+        if (!jumpToEnd) return@LaunchedEffect
+        if (msgs.isNotEmpty()) {
+            androidx.compose.runtime.withFrameNanos { }   // 等一帧，保证列表已完成首帧布局
+            msgListState.animateScrollToItem(msgs.lastIndex)
+        }
+        jumpToEnd = false
+    }
 
     LaunchedEffect(newQ) {
         if (newQ.isBlank()) { picks = emptyList(); return@LaunchedEffect }
@@ -2688,24 +2702,27 @@ private fun DmPanel(session: Session) {
         }
     }
 
-    LaunchedEffect(session.server, session.token, peer) {
+    LaunchedEffect(session.server, session.token, msgTick, peer) {
         val p = peer ?: return@LaunchedEffect
         msgLoading = true
         msgs = emptyList()
         try {
             msgs = api.dmMessages(session.token, p, null, 30)
-            // N108：打开会话先定位到最新一条
-            if (msgs.isNotEmpty()) msgListState.animateScrollToItem(msgs.lastIndex)
             // 打开会话即标已读：只拉消息不标已读的话，桌面端角标与会话未读数会一直挂着（N85）
             if (msgs.any { it.fromId == p && !it.read }) {
                 runCatching { api.dmMarkRead(session.token, p) }
                 tick++      // 让左侧会话列表的未读数一起刷新
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce   // 切会话/离开页面时的正常取消，不能当成「加载失败」弹红字
         } catch (e: Exception) {
             note = e.message ?: "消息加载失败"
         } finally {
+            // 先关骨架屏再谈滚动：列表要先完成组合，滚动才有布局可等
             msgLoading = false
         }
+        // N108：打开会话定位到最新一条（ msgs 为空时列表区是空态文案，不滚）
+        jumpToEnd = true
         while (true) {
             kotlinx.coroutines.delay(30_000)
             // 一次网络抖动不该把整段会话清成「还没有消息」：拿不到就跳过这一轮，保留已显示的内容。
@@ -2724,7 +2741,7 @@ private fun DmPanel(session: Session) {
                 // N108：轮询到新消息也滚到底（仅当用户本来就在底部附近，避免打断向上翻阅）
                 val atBottom = msgListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                     ?.let { it >= msgListState.layoutInfo.totalItemsCount - 2 } ?: true
-                if (atBottom && fresh.isNotEmpty()) msgListState.animateScrollToItem(fresh.lastIndex)
+                if (atBottom && fresh.isNotEmpty()) jumpToEnd = true
                 // 轮询期间收到新消息，同样要标已读（用户正看着这个会话）
                 if (fresh.any { it.fromId == p && !it.read }) {
                     runCatching { api.dmMarkRead(session.token, p) }
@@ -2752,8 +2769,8 @@ private fun DmPanel(session: Session) {
                     draft = ""
                     note = null
                     msgs = api.dmMessages(session.token, p, null, 30)
-                    // N108：自己发完消息滚到最新一条
-                    if (msgs.isNotEmpty()) msgListState.animateScrollToItem(msgs.lastIndex)
+                    // N108：自己发完消息滚到最新一条（走意图，不在请求协程里等布局）
+                    jumpToEnd = true
                 }
                 tick++
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -2868,7 +2885,12 @@ private fun DmPanel(session: Session) {
             ) {
                 Text(name.ifBlank { "用户 $p" }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                 Spacer(Modifier.weight(1f))
-                note?.let { Text(it, fontSize = 10.5.sp, color = Color(0xFFDC2626)) }
+                note?.let {
+                    Text(it, fontSize = 10.5.sp, color = Color(0xFFDC2626), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { note = null; msgTick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text("重试", fontSize = 11.sp)
+                    }
+                }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
             // N109：读取 recallTick 使其成为重组依赖，轮询推进时 canRecall 按当前时间重算，
