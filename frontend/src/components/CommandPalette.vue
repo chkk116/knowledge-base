@@ -55,7 +55,7 @@ const PAGES = [
   { label: '回收站', path: '/recycle', kw: 'huishouzhan recycle trash' },
   { label: '搜索', path: '/search', kw: 'sousuo search' },
   { label: '个人资料', path: '/profile', kw: 'geren ziliao profile' },
-  { label: 'API 接入指南', path: '/developer', kw: 'api jiekou 接入 接口 密钥 token developer docs 开发者' },
+  { label: 'API 接入指南', path: '/preferences?tab=guide', kw: 'api jiekou 接入 接口 密钥 token developer docs 开发者' },
   { label: '偏好设置', path: '/preferences', kw: 'pianhao shezhi preferences 主题 外观' },
 
   { label: '数据看板', path: '/admin/stats', perm: 'STATS_VIEW', kw: 'shuju kanban dashboard' },
@@ -160,6 +160,8 @@ function pick(it) {
 }
 
 function onKeydown(e) {
+  // 中文输入法选词时按上下键是切候选，不是选条目
+  if (e.isComposing || e.keyCode === 229) return
   if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
     e.preventDefault()
     open.value = !open.value
@@ -174,6 +176,9 @@ function onKeydown(e) {
 }
 
 /** 光标移动时把选中行滚进可视区（长列表时键盘选择才看得见） */
+// 结果集变了光标要归零：否则高亮停在旧下标上，回车取到 undefined
+watch(query, () => { cursor.value = 0 })
+
 watch(cursor, (i) => {
   nextTick(() => {
     const el = rowEls.value[i]
@@ -222,8 +227,6 @@ watch(() => router.currentRoute.value.fullPath, () => { if (open.value) close() 
           type="text"
           placeholder="搜索页面、文档，或执行动作…"
           aria-label="命令面板搜索"
-          @keydown.down.prevent="cursor = Math.min(cursor + 1, results.length - 1)"
-          @keydown.up.prevent="cursor = Math.max(cursor - 1, 0)"
         />
         <span class="cp-esc">esc 关闭</span>
       </div>

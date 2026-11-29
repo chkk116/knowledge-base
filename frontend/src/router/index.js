@@ -45,8 +45,8 @@ const routes = [
   { path: '/my-ai-models', component: () => import('../views/MyAiModels.vue'), meta: { title: '我的 AI 模型', maintenance: 'profile' } },
   // 偏好设置：布局 / 外观 / 快捷键 / 通用（2026-10-22，存本机 localStorage）
   { path: '/preferences', component: () => import('../views/Preferences.vue'), meta: { title: '偏好设置' } },
-  // 开发者：API 接入指南（对标飞书开放平台文档：左树目录 + 右正文），内容读仓库根 API.md
-  { path: '/developer', component: () => import('../views/Developer.vue'), meta: { title: 'API 接入指南' } },
+  // 指南已并入偏好设置，旧链接（书签 / 文档里的 /developer）重定向过去，别让老地址 404
+  { path: '/developer', redirect: { path: '/preferences', query: { tab: 'guide' } } },
   // 我的文件：文件中心（与移动端 MobileFiles 共用一套接口）
   { path: '/files', component: () => import('../views/FileCenter.vue'), meta: { title: '我的文件', maintenance: 'profile' } },
   { path: '/ranking', component: () => import('../views/Ranking.vue'), meta: { title: '积分排行榜' } },
@@ -126,8 +126,6 @@ const routes = [
   { path: '/admin/download', component: () => import('../views/admin/DownloadSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '客户端下载' } },
   { path: '/admin/scenario', component: () => import('../views/admin/ScenarioSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '场景模板' } },
   { path: '/admin/banned-words', component: () => import('../views/admin/BannedWordsManage.vue'), meta: { admin: true, perm: 'BANNED_WORDS_MANAGE', title: '违禁词管理' } },
-  // AI 模型与 API Key 属敏感凭证：仅完全管理员（adminOnly），不给细粒度权限码，
-  // 与后端 AuthFilter 对 /api/admin/ai 前缀「仅 ADMIN 角色」的判定保持一致
   // AI 模型管理：细粒度权限 AI_MANAGE（可在角色管理里授予；演示号勾上后是「能看改不了」）
   { path: '/admin/ai-models', component: () => import('../views/admin/AiModelManage.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: 'AI 模型管理' } },
   { path: '/admin/integrations', component: () => import('../views/admin/Integrations.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: '集成中心' } },
@@ -159,7 +157,10 @@ function loadFeatureFlags() {
   if (!featureFlagsLoading) {
     featureFlagsLoading = featureMap()
       .then(({ data }) => { featureFlags = data || {}; return featureFlags })
-      .catch(() => { featureFlags = {}; return featureFlags })
+      .catch(() => {
+        // 失败不写缓存：写进去整场会话都不会再重试，维护模式等于失效；返回空表让本次导航照常走
+        return {}
+      })
       .finally(() => { featureFlagsLoading = null })
   }
   return featureFlagsLoading
