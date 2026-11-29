@@ -32,7 +32,7 @@ const download = useDownloadStore()
 // 界面偏好（布局 / 外观 / 密度）：本地持久化，改完即时生效（2026-10-22）
 const prefs = usePrefsStore()
 const scenario = useScenarioStore()
-// 侧栏品牌文字：站点设置可改名称 / 整体隐藏（自定义 Logo 自带文字时）
+// 侧栏品牌文字：系统设置里可改名称 / 整体隐藏（自定义 Logo 自带文字时）
 const brandName = computed(() => appearanceSiteName.value || '知识库')
 const showBrandText = computed(() => appearanceShowName.value)
 prefs.load()
@@ -363,7 +363,7 @@ onUnmounted(() => window.removeEventListener('click', onCaptureClick, true))
 
 // 菜单项：按角色个性化
 //  - 所有登录用户：写文章、我的帖子
-//  - 管理类按细粒度权限归入「用户与权限」「内容管理」「站点设置」三个二级分组（ADMIN 隐式拥有全部，可见全部分组）
+//  - 管理类按细粒度权限归入「用户与权限」「内容管理」「系统设置」三个二级分组（ADMIN 隐式拥有全部，可见全部分组）
 const menus = computed(() => {
   // 菜单标题走场景模板术语：t(key, 默认文案)，未配置场景时全部回落默认叫法
   const t = (k, d) => scenario.t(k, d)
@@ -419,7 +419,7 @@ const menus = computed(() => {
 
   // 二级分组：内容管理（帖子 / 分类标签 / 公告 / 附件 / 数据看板）
   // 原「数据中心」单独成组已并入此处，避免「仅一项」的空壳分组；内容资源 + 内容数据聚同一域
-  // 站点级配置（功能开关 / 水印 / 登录二维码 / 外观）已移至下方「站点设置」组
+  // 整站配置（功能开关 / 水印 / 登录二维码 / 外观）已移至下方「系统设置」组
   const contentMgmt = []
   if (auth.hasPerm('DOC_REVIEW')) contentMgmt.push({ index: '/admin/review', title: '文章审核', icon: 'Finished' })
   if (auth.hasPerm('POST_MANAGE')) contentMgmt.push({ index: '/admin/docs', title: '帖子管理', icon: 'Memo' })
@@ -440,19 +440,19 @@ const menus = computed(() => {
   if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) contentMgmt.push({ index: '/admin/ai-capabilities', title: 'AI 能力配置', icon: 'SetUp' })
   // AI 反馈与知识缺口：赞/踩 + 检索未命中，指导补文档（只读）
   if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) contentMgmt.push({ index: '/admin/ai-feedback', title: 'AI 反馈', icon: 'Collection' })
-  // 集成中心：TRTC Chat 离线推送等可选第三方能力，未配置时对主流程零影响
-  if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) contentMgmt.push({ index: '/admin/integrations', title: '集成中心', icon: 'Promotion' })
   if (contentMgmt.length) base.push({ index: 'g-content', title: '内容管理', icon: 'Document', children: contentMgmt })
 
-  // 二级分组：站点设置（功能开关 / 水印 / 登录页二维码 / 外观）
+  // 二级分组：系统设置（整站的开关、对接、外观与状态）
   // 站点级配置，与「内容资源」分离：调的是整站的开关与呈现，不涉及具体条目
   const siteConfig = []
-  // 站点设置细分（2026-10-28）：三项各有独立权限码，CORE_MAINTAIN 作为总码仍可全通
+  // 系统设置细分（2026-10-28）：三项各有独立权限码，CORE_MAINTAIN 作为总码仍可全通
   if (auth.hasPerm('SITE_FEATURE_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/maintain', title: '功能开关', icon: 'Setting' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/watermark', title: '水印设置', icon: 'Stamp' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/notify-webhook', title: '通知外发', icon: 'Promotion' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/mail', title: '邮件设置', icon: 'Message' })
   if (auth.hasPerm('SSO_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/sso-ldap', title: '企业登录', icon: 'Connection' })
+  // 集成中心：TRTC Chat 离线推送等可选第三方能力，和「企业登录」一样属于整站对接，未配置时对主流程零影响
+  if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) siteConfig.push({ index: '/admin/integrations', title: '集成中心', icon: 'Promotion' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/login-qr', title: '登录页二维码', icon: 'Grid' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/appearance', title: '外观设置', icon: 'Brush' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/site-footer', title: '页脚设置', icon: 'Postcard' })
@@ -462,7 +462,7 @@ const menus = computed(() => {
   // 系统状态：Redis / 第三方登录连通性 + Redis 开关
   if (auth.hasPerm('CORE_MAINTAIN')) siteConfig.push({ index: '/admin/reports', title: '举报处理', icon: 'Warning' })
   if (auth.hasPerm('SYSTEM_STATUS_VIEW|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/system', title: '系统状态', icon: 'Monitor' })
-  if (siteConfig.length) base.push({ index: 'g-site', title: '站点设置', icon: 'Tools', children: siteConfig })
+  if (siteConfig.length) base.push({ index: 'g-site', title: '系统设置', icon: 'Tools', children: siteConfig })
 
   if (auth.loggedIn) {
     // 偏好设置紧邻个人资料（2026-10-22：只放头像下拉时用户找不到，提到侧边栏一级入口）
@@ -954,7 +954,7 @@ const helpData = [
   <li><strong>Windows 桌面端</strong>：下载安装包（如 <code>kb-desktop-1.0.0.exe</code>）双击安装，装好后登录即连本站。</li>
   <li><strong>Android App</strong>：下载 APK 安装；手机扫下载页的二维码也能直接下。</li>
   <li>下载页会显示<strong>版本号、更新说明和 SHA-256 校验值</strong>，可自行核对。</li>
-  <li>管理员可在「站点设置 → 客户端下载」开关入口，或单独隐藏某个平台。</li>
+  <li>管理员可在「系统设置 → 客户端下载」开关入口，或单独隐藏某个平台。</li>
 </ul>` },
   { key: 'rule', title: '使用规范', html: `<h3>使用规范与社区公约</h3>
 <ul>
