@@ -86,7 +86,23 @@ public class ApiKeyController {
                                       @RequestBody Map<String, Object> body) {
         rejectApiKeyChannel(req);
         String name = body.get("name") instanceof String s ? s : "";
+        // 字段类型不对不能当成「没传」：没传的 expiresInDays 是永久密钥、没传的 allowedIps 是不限来源，
+        // 调用方以为限了期/锁了 IP，实际什么都没限，这类 fail-open 必须报错。
+        if (body.containsKey("expiresInDays") && body.get("expiresInDays") != null
+                && !(body.get("expiresInDays") instanceof Number)) {
+            throw bad("expiresInDays 必须是数字（天数）");
+        }
+        if (body.containsKey("allowedIps") && body.get("allowedIps") != null
+                && !(body.get("allowedIps") instanceof List<?>)) {
+            throw bad("allowedIps 必须是字符串数组");
+        }
         Integer days = body.get("expiresInDays") instanceof Number n ? n.intValue() : null;
+        // 同理：scopes 传成逗号字符串（GET 列表回显的就是 CSV）时不能被当成「没传」，
+        // 那会悄悄建出一把与账号同权的密钥。
+        if (body.containsKey("scopes") && body.get("scopes") != null
+                && !(body.get("scopes") instanceof List<?>)) {
+            throw bad("scopes 必须是权限码数组");
+        }
         List<String> scopes = new ArrayList<>();
         if (body.get("scopes") instanceof List<?> l) {
             for (Object o : l) {
@@ -102,6 +118,8 @@ public class ApiKeyController {
                 if (!c.hasPerm(code)) throw bad("作用域超出你的权限：" + code);
                 if (!scopes.contains(code)) scopes.add(code);
             }
+            // 显式传空数组是「不限作用域」（与账号同权）的合法写法；传了内容却一个都没剩下才是错。
+            if (!l.isEmpty() && scopes.isEmpty()) throw bad("作用域里没有有效的权限码");
         }
         List<String> allowedIps = new ArrayList<>();
         if (body.get("allowedIps") instanceof List<?> l) {
