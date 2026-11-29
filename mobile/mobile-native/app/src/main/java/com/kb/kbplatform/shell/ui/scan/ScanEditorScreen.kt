@@ -7,7 +7,6 @@ package com.kb.kbplatform.shell.ui.scan
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -25,7 +24,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,17 +32,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +49,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.TopBar
@@ -86,6 +81,11 @@ import java.util.Locale
 private data class ScanPage(val id: Long, val bitmap: Bitmap, val rotation: Int, val filter: Int)
 // filter: 0 原图 / 1 灰度 / 2 黑白增强
 
+/** PDF 页宽（A4 300dpi 约 2480px，这里沿用 Web 端的 1240，高度按图片比例算） */
+private const val PDF_PAGE_WIDTH = 1240
+/** 缩略图长边像素：64dp 在 3x 屏约 192px，再大只是白占内存 */
+private const val THUMB_MAX_PX = 192
+
 @Composable
 fun ScanEditorScreen(onDone: () -> Unit) {
     val ctx = LocalContext.current
@@ -97,22 +97,54 @@ fun ScanEditorScreen(onDone: () -> Unit) {
     var msg by remember { mutableStateOf("") }
     var pdfReady by remember { mutableStateOf<File?>(null) }
 
-    val cameraFile = remember { File(ctx.cacheDir, "web_capture/scan_${System.currentTimeMillis()}.jpg") }
-    val captureUri = remember {
-        FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", cameraFile)
-    }
+    // 与 CaptureScreen 同一个坑：FileProvider 只做路径映射、不会创建目录，
+    // `cacheDir/web_capture` 不存在时相机写不进去（回调收不到 RESULT_OK），
+    // 表现就是「能调起相机、拍完什么都没发生」；相册走 GetContent，所以一直正常。
+    // 顺带每次拍照都新建文件名，避免覆盖同一个文件时个别相机写失败。
+    var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var photoMsg by remember { mutableStateOf("") }
+
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            scope.launch {
-                val bmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(cameraFile.absolutePath) }
-                if (bmp != null) {
-                    pages = pages + ScanPage(System.currentTimeMillis(), bmp, 0, 0)
-                    if (current < 0) current = 0
-                }
+        val f = pendingCapture
+        if (r.resultCode != Activity.RESULT_OK || f == null) {
+            photoMsg = "没有拿到照片（相机可能没有保存），请重试"
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val bmp = withContext(Dispatchers.IO) { ImageDecode.decodeScaled(f) }
+            if (bmp == null) {
+                photoMsg = "照片读取失败（文件为空），请重试"
+            } else {
+                photoMsg = ""
+                pages = pages + ScanPage(System.currentTimeMillis(), bmp, 0, 0)
+                if (current < 0) current = 0
             }
         }
+    }
+
+    fun takePhoto() {
+        // mkdirs() 返回 false 也可能只是目录已存在，所以不看返回值，直接校验目录真的建出来了
+        val dir = runCatching { File(ctx.cacheDir, "web_capture").apply { mkdirs() } }.getOrNull()
+            ?.takeIf { it.isDirectory }
+        if (dir == null) {
+            photoMsg = "临时目录不可用，无法拍照"
+            return
+        }
+        val f = File(dir, "scan_${System.currentTimeMillis()}.jpg")
+        pendingCapture = f
+        runCatching {
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            cameraLauncher.launch(
+                Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                    // 部分厂商相机只从 ClipData 取授权（见 CaptureScreen 同处注释）
+                    clipData = android.content.ClipData.newRawUri("", uri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            )
+        }.onFailure { photoMsg = "没有可用的相机应用" }
     }
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
@@ -120,11 +152,15 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it) }
                 }
                 if (bmp != null) {
+                    photoMsg = ""
                     pages = pages + ScanPage(System.currentTimeMillis(), bmp, 0, 0)
                     if (current < 0) current = 0
+                } else {
+                    // 与拍照路径保持一致：解码失败要给提示，否则点了「相册添加」什么都不发生
+                    photoMsg = "图片读取失败（可能不是支持的图片格式），请重试"
                 }
             }
         }
@@ -153,9 +189,21 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         current = if (current >= pages.size) pages.size - 1 else current
     }
 
-    fun renderPage(p: ScanPage): Bitmap {
-        val m = android.graphics.Matrix().apply { postRotate(p.rotation.toFloat()) }
-        val rotated = Bitmap.createBitmap(p.bitmap, 0, 0, p.bitmap.width, p.bitmap.height, m, true)
+    /**
+     * 旋转 + 滤镜渲染。[maxWidth] > 0 时按比例降采样（缩略图用）：
+     * 64dp 的格子没必要拿 2600px 的位图去画，全尺寸位图在低端机上很吃内存。
+     * ⚠️ 无损变换（rotation=0 且不缩放）时 createBitmap 会直接返回源位图本身，
+     * 调用方 recycle 前必须判同一性，否则会把页面原图回收掉。
+     */
+    fun renderPage(p: ScanPage, maxWidth: Int = 0): Bitmap {
+        val src = p.bitmap
+        val scale = if (maxWidth > 0 && src.width > maxWidth) maxWidth.toFloat() / src.width else 1f
+        val m = android.graphics.Matrix().apply {
+            postRotate(p.rotation.toFloat())
+            if (scale != 1f) postScale(scale, scale)
+        }
+        // createBitmap 会按矩阵算包围盒并把内容平移回 (0,0)：旋转/降采样一步到位，不留中间位图
+        val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
         if (p.filter == 0) return rotated
         val out = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -175,6 +223,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             )
         }
         canvas.drawBitmap(rotated, 0f, 0f, paint)
+        // 像素已经画进 out（软件位图是复制不是引用），中间位图立刻回收
+        if (rotated !== src) rotated.recycle()
         return out
     }
 
@@ -185,23 +235,30 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             try {
                 val file = withContext(Dispatchers.IO) {
                     val doc = PdfDocument()
-                    pages.forEachIndexed { i, p ->
-                        val bmp = renderPage(p)
-                        val scale = 1240f / bmp.width.coerceAtLeast(1)
-                        val w = 1240.toInt()
-                        val h = (bmp.height * scale).toInt().coerceAtLeast(1)
-                        val pageInfo = PdfDocument.PageInfo.Builder(w, h, i + 1).create()
-                        val page = doc.startPage(pageInfo)
-                        page.canvas.drawBitmap(
-                            Bitmap.createScaledBitmap(bmp, w, h, true), 0f, 0f, null
-                        )
-                        doc.finishPage(page)
-                    }
+                    // 渲染/缩放出来的临时位图：PDF 在 writeTo/close 时才真正光栅化，提前 recycle 会导出空白页
+                    val temps = ArrayList<Bitmap>()
                     val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "scan").apply { mkdirs() }
                     val out = File(dir, "扫描件_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.pdf")
-                    FileOutputStream(out).use { doc.writeTo(it) }
-                    doc.close()
-                    out
+                    try {
+                        pages.forEachIndexed { i, p ->
+                            val bmp = renderPage(p)
+                            if (bmp !== p.bitmap) temps.add(bmp)
+                            val w = PDF_PAGE_WIDTH
+                            val h = (bmp.height * (PDF_PAGE_WIDTH.toFloat() / bmp.width.coerceAtLeast(1)))
+                                .toInt().coerceAtLeast(1)
+                            val pageInfo = PdfDocument.PageInfo.Builder(w, h, i + 1).create()
+                            val page = doc.startPage(pageInfo)
+                            val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
+                            if (scaled !== bmp) temps.add(scaled)
+                            page.canvas.drawBitmap(scaled, 0f, 0f, null)
+                            doc.finishPage(page)
+                        }
+                        FileOutputStream(out).use { doc.writeTo(it) }
+                        out
+                    } finally {
+                        doc.close()                          // 失败路径也要关：否则页面资源不释放、文件是空的
+                        temps.forEach { if (!it.isRecycled) it.recycle() }
+                    }
                 }
                 pdfReady = file
                 msg = ""
@@ -218,14 +275,20 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         busy = true
         scope.launch {
             try {
-                val first = renderPage(pages.first())
+                val page = pages.first()
                 val f = withContext(Dispatchers.IO) {
-                    val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
-                    val out = File(dir, "scan_${System.currentTimeMillis()}.jpg")
-                    FileOutputStream(out).use {
-                        first.compress(Bitmap.CompressFormat.JPEG, 88, it)
+                    // 渲染整页（全尺寸位图 + 一次 draw）是重活，别放在主线程上卡一下
+                    val first = renderPage(page)
+                    try {
+                        val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
+                        val out = File(dir, "scan_${System.currentTimeMillis()}.jpg")
+                        FileOutputStream(out).use {
+                            first.compress(Bitmap.CompressFormat.JPEG, 88, it)
+                        }
+                        out
+                    } finally {
+                        if (first !== page.bitmap) first.recycle()
                     }
-                    out
                 }
                 val up = KbApi.uploadFile(f, "image/jpeg")
                 val imgUrl = up.optJSONObject("data")?.optString("url") ?: up.optString("url")
@@ -266,8 +329,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 if (cur == null) {
                     Text("添加页面开始扫描", fontSize = 13.sp, color = KbBlue)
                 } else {
+                    // 组合期直接调 renderPage 的话每次重组都要重算一遍全尺寸位图（还会频繁 GC 抖动），
+                    // 只有页面/旋转/滤镜变了才重渲染
+                    val preview = remember(cur.id, cur.rotation, cur.filter) { renderPage(cur) }
                     Image(
-                        renderPage(cur).asImageBitmap(), null,
+                        preview.asImageBitmap(), null,
                         Modifier.fillMaxSize().padding(8.dp),
                         contentScale = ContentScale.Fit
                     )
@@ -289,6 +355,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(pages.size) { i ->
                         val p = pages[i]
+                        // 缩略图一样要缓存，并且按 THUMB_MAX_PX 降采样：64dp 的格子不需要 2600px 的位图
+                        val thumb = remember(p.id, p.rotation, p.filter) { renderPage(p, THUMB_MAX_PX) }
                         Box(
                             Modifier
                                 .size(64.dp)
@@ -300,7 +368,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                                 .padding(2.dp)
                         ) {
                             Image(
-                                renderPage(p).asImageBitmap(), null,
+                                thumb.asImageBitmap(), null,
                                 Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
                             )
@@ -315,7 +383,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { rotateCurrent() }, modifier = Modifier.weight(1f)) { Text("旋转", fontSize = 12.sp) }
                     OutlinedButton(onClick = { cycleFilter() }, modifier = Modifier.weight(1f)) {
-                        Text(listOf("滤镜:原图", "滤镜:灰度", "滤镜:增强")[currentPage()!!.filter], fontSize = 12.sp)
+                        Text(listOf("滤镜:原图", "滤镜:灰度", "滤镜:增强")[cur.filter], fontSize = 12.sp)
                     }
                     OutlinedButton(onClick = { deleteCurrent() }, modifier = Modifier.weight(1f)) {
                         Text("删除页", fontSize = 12.sp, color = KbRed)
@@ -327,10 +395,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     onClick = {
-                        cameraLauncher.launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                            putExtra(MediaStore.EXTRA_OUTPUT, captureUri)
-                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        })
+                        photoMsg = ""
+                        takePhoto()
                     },
                     modifier = Modifier.weight(1f)
                 ) { Text("拍照添加") }
@@ -338,6 +404,14 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                     onClick = { galleryLauncher.launch("image/*") },
                     modifier = Modifier.weight(1f)
                 ) { Text("相册添加") }
+            }
+            if (photoMsg.isNotEmpty()) {
+                Text(
+                    photoMsg,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
 
             Spacer(Modifier.height(14.dp))

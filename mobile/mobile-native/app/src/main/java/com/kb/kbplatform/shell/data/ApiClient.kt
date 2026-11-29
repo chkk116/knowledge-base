@@ -60,12 +60,12 @@ object ApiClient {
 
     /** GET JSON 数组响应 */
     fun getArray(path: String): org.json.JSONArray {
-        val resp = http.newCall(newBuilder("GET", path, null).build()).execute()
-        resp.use { r ->
+        val req = newBuilder("GET", path, null).build()
+        http.newCall(req).execute().use { r ->
             val text = r.body?.string() ?: ""
-            if (r.code == 401) onUnauthorized()
+            if (r.code == 401) onUnauthorized(tokenOf(req))
             if (!r.isSuccessful) throw ApiError(r.code, parseError(text, r.code))
-            return org.json.JSONArray(text)
+            return parseArray(text, r.code)
         }
     }
 
@@ -103,12 +103,49 @@ object ApiClient {
     private fun call(req: Request.Builder): JSONObject = call(http, req)
 
     private fun call(client: OkHttpClient, req: Request.Builder): JSONObject {
-        val resp = client.newCall(req.build()).execute()
-        resp.use { r ->
+        val request = req.build()
+        client.newCall(request).execute().use { r ->
             val text = r.body?.string() ?: ""
-            if (r.code == 401) onUnauthorized()
+            if (r.code == 401) onUnauthorized(tokenOf(request))
             if (!r.isSuccessful) throw ApiError(r.code, parseError(text, r.code))
-            return JSONObject(text)
+            // 2xx 也可能不是 JSON（网关错误页 / 204 空体）：JSONObject(text) 抛的是英文 JSONException
+            return parseObject(text, r.code)
+        }
+    }
+
+    /**
+     * GET 并把响应体**流式**写进 [file]（导出 zip 这类二进制接口）。
+     *
+     * call/getArray 都会 `body.string()` 把内容读进内存再按 JSON 解析，对 zip 是错的（还会撑爆内存）。
+     * 出错时后端返回的仍是 JSON `{error}`，照样解析成中文，否则用户只看到「请求失败(403)」。
+     * 默认用 [httpLong]：导出可能是几十 MB，15s 读超时不够。
+     *
+     * 先写 `文件名.part` 再改名：直接写目标文件时中途失败会留下一个「存在但残缺」的 zip，
+     * 而调用方只看 `file.exists()` 就会当成导出成功。
+     */
+    fun download(path: String, file: java.io.File, client: OkHttpClient = httpLong): java.io.File {
+        val req = newBuilder("GET", path, null).build()
+        client.newCall(req).execute().use { r ->
+            if (r.code == 401) onUnauthorized(tokenOf(req))
+            if (!r.isSuccessful) {
+                val text = r.body?.string() ?: ""
+                throw ApiError(r.code, parseError(text, r.code))
+            }
+            file.parentFile?.mkdirs()
+            val tmp = java.io.File(file.parentFile, file.name + ".part")
+            // 上次残留的临时文件先删：否则流写不进去或追加到半截内容后面
+            if (tmp.exists() && !tmp.delete()) throw ApiError(0, "无法清理临时文件，请检查存储空间")
+            try {
+                r.body?.byteStream()?.use { input -> tmp.outputStream().use { out -> input.copyTo(out, 1 shl 16) } }
+                    ?: throw ApiError(r.code, "服务器没有返回内容")
+                // 内容已在 tmp 里落全，此刻才动目标文件；删除失败就直接报错，别让 rename 落到旧文件上
+                if (file.exists() && !file.delete()) throw ApiError(0, "无法覆盖已存在的文件")
+                if (!tmp.renameTo(file)) throw ApiError(0, "文件保存失败")
+            } catch (e: Exception) {
+                tmp.delete()   // 失败就清掉半截临时文件，别留在目录里占空间
+                throw e
+            }
+            return file
         }
     }
 
@@ -116,11 +153,34 @@ object ApiClient {
     fun postLong(path: String, body: JSONObject): JSONObject =
         call(httpLong, newBuilder("POST", path, body))
 
-    /** 后端统一错误体 { error: "中文提示" }（GlobalExceptionHandler） */
-    private fun parseError(text: String, code: Int): String =
+    /** 后端统一错误体 { error: "中文提示" }（GlobalExceptionHandler）；KbApi 的 SSE 路径也复用 */
+    internal fun parseError(text: String, code: Int): String =
         try { JSONObject(text).optString("error", "请求失败($code)") } catch (e: Exception) { "请求失败($code)" }
 
-    private fun onUnauthorized() {
-        TokenStore.set(null)
+    /** 2xx 但响应体不是 JSON（网关 HTML 错误页 / 204 空体）：转成中文 ApiError，别把 JSONException 的英文抛到界面 */
+    private fun parseObject(text: String, code: Int): JSONObject =
+        try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            throw ApiError(code, "服务器返回的不是有效数据（HTTP $code），请稍后重试")
+        }
+
+    private fun parseArray(text: String, code: Int): org.json.JSONArray =
+        try {
+            org.json.JSONArray(text)
+        } catch (e: Exception) {
+            throw ApiError(code, "服务器返回的不是有效数据（HTTP $code），请稍后重试")
+        }
+
+    /** 发起请求时实际带上的令牌（没带就是 null），401 清令牌时拿它比对 */
+    private fun tokenOf(req: Request): String? =
+        req.header("Authorization")?.removePrefix("Bearer ")
+
+    /**
+     * 401 统一清令牌（全局退回登录页），但只清**发起这次请求时用的那个**：
+     * 旧请求迟到的 401 不能把用户刚登录拿到的新令牌清掉。
+     */
+    private fun onUnauthorized(issuedToken: String?) {
+        if (issuedToken != null && issuedToken == TokenStore.token.value) TokenStore.set(null)
     }
 }

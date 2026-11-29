@@ -7,7 +7,6 @@ package com.kb.kbplatform.shell.ui.capture
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.LocalOcr
 import com.kb.kbplatform.shell.data.objects
@@ -94,20 +94,55 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         runCatching { spaces = KbApi.myShares().objects() }
     }
 
-    val cameraFile = remember { File(ctx.cacheDir, "web_capture/cap_${System.currentTimeMillis()}.jpg") }
-    val captureUri = remember {
-        FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", cameraFile)
-    }
+    // 本次拍照要写入的文件。**每次点「拍照」都新建**并先 mkdirs：
+    // 1) FileProvider 只做路径映射，不会替调用方建目录；`cacheDir/web_capture` 不存在时，
+    //    相机往这个 content:// 写会失败、返回不到 RESULT_OK，表现就是「拍完什么都没发生」，
+    //    而「从相册选择」不经过文件写入，所以一直是正常的；
+    // 2) 复用同一个文件（remember + 固定文件名）时，个别相机在覆盖写入时也会失败。
+    var pendingCapture by remember { mutableStateOf<File?>(null) }
+    var photoError by remember { mutableStateOf("") }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            val bmp = BitmapFactory.decodeFile(cameraFile.absolutePath)
-            if (bmp != null) {
-                photo = bmp
-                stage = "preview"
-            }
+        val f = pendingCapture
+        if (r.resultCode != Activity.RESULT_OK || f == null) {
+            photoError = "没有拿到照片（相机可能没有保存），请重试"
+            return@rememberLauncherForActivityResult
+        }
+        // 按长边采样解码：拍照原图常见 12MP，全尺寸解一张就是 ~48MB（见 ImageDecode 注释）
+        val bmp = ImageDecode.decodeScaled(f)
+        if (bmp == null) {
+            // 文件在但是 0 字节 / 不是图片，同样是「拍完没反应」的常见形态，必须说出来
+            photoError = "照片读取失败（文件为空），请重试"
+        } else {
+            photoError = ""
+            photo = bmp
+            stage = "preview"
+        }
+    }
+
+    fun takePhoto() {
+        val dirOk = runCatching { File(ctx.cacheDir, "web_capture").apply { mkdirs() } }.getOrNull()
+        if (dirOk == null) {
+            photoError = "临时目录不可用，无法拍照"
+            return
+        }
+        val f = File(dirOk, "cap_${System.currentTimeMillis()}.jpg")
+        pendingCapture = f
+        runCatching {
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            cameraLauncher.launch(
+                Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                    putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                    // 部分厂商相机（MIUI/EMUI 等）只从 ClipData 里取授权，光有 EXTRA_OUTPUT + flag
+                    // 时仍会写失败；带上 ClipData 才稳（授权随 Intent 一起传播给相机进程）。
+                    clipData = android.content.ClipData.newRawUri("", uri)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            )
+        }.onFailure {
+            photoError = "没有可用的相机应用"
         }
     }
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -116,7 +151,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it) }
                 }
                 if (bmp != null) {
                     photo = bmp
@@ -207,11 +242,13 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(26.dp))
                     com.kb.kbplatform.shell.ui.common.KbButton(text = "拍 照", modifier = Modifier.fillMaxWidth(), onClick = {
-                        cameraLauncher.launch(Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                            putExtra(MediaStore.EXTRA_OUTPUT, captureUri)
-                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        })
+                        photoError = ""
+                        takePhoto()
                     })
+                    if (photoError.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(photoError, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
                     Spacer(Modifier.height(12.dp))
                     KbButton(text = "从相册选择", modifier = Modifier.fillMaxWidth(), ghost = true, onClick = {
                         galleryLauncher.launch("image/*")

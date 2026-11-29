@@ -61,7 +61,12 @@ object KbApi {
 
     private fun decodeDataPng(dataUri: String): Bitmap {
         val b64 = dataUri.substringAfter("base64,", dataUri)
-        val bytes = Base64.decode(b64, Base64.DEFAULT)
+        // Base64.decode 抛的是 IllegalArgumentException（data uri 缺失/被截断）：不接住界面会显示英文
+        val bytes = try {
+            Base64.decode(b64, Base64.DEFAULT)
+        } catch (e: IllegalArgumentException) {
+            throw ApiError(0, "验证码图片解码失败")
+        }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             ?: throw ApiError(0, "验证码图片解码失败")
     }
@@ -365,6 +370,33 @@ object KbApi {
             )
         }
 
+    /**
+     * POST /doc-shares/docs/batch-tags {docs:[{shareId,docId}], add:[], remove:[]} → {ok, skipped:[原因]}。
+     * 「全部文档」多选改标签用；每篇都要带**真实 shareId**（跨空间列表里没有虚拟 spaceId 这一说，
+     * 但 `id` 与 `shareId` 是两个字段，别拿 id 当 shareId）。无写权限/已删的逐篇跳过，不整批回滚。
+     */
+    suspend fun batchDocTags(items: List<Pair<Long, Long>>, add: List<String>, remove: List<String>): JSONObject =
+        withContext(Dispatchers.IO) {
+            val docs = org.json.JSONArray()
+            items.forEach { (sid, did) ->
+                docs.put(JSONObject().put("shareId", sid).put("docId", did))
+            }
+            val addArr = org.json.JSONArray().also { a -> add.forEach { a.put(it) } }
+            val rmArr = org.json.JSONArray().also { a -> remove.forEach { a.put(it) } }
+            ApiClient.post(
+                "/api/doc-shares/docs/batch-tags",
+                JSONObject().put("docs", docs).put("add", addArr).put("remove", rmArr)
+            )
+        }
+
+    /**
+     * GET /doc-shares/export → 把 zip 写进 [file]（需 DOC_EXPORT）。
+     * 内容形如 `空间id-空间名/文档标题.html`；无权限时抛 ApiError，message 是后端中文原话。
+     */
+    suspend fun exportShareDocs(file: java.io.File): java.io.File = withContext(Dispatchers.IO) {
+        ApiClient.download("/api/doc-shares/export", file)
+    }
+
     /** POST …/docs/{docId}/move {targetShareId} → 移动后的文档（需管理员或文档所有者，目标空间要可写） */
     suspend fun moveShareDoc(shareId: Long, docId: Long, targetShareId: Long): JSONObject =
         withContext(Dispatchers.IO) {
@@ -473,25 +505,21 @@ object KbApi {
     /** POST …/create-requests/{id}/approve → 通过（服务端自动建空间） */
     suspend fun approveSpaceCreate(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/doc-shares/create-requests/$id/approve")
-        Unit
     }
 
     /** POST …/create-requests/{id}/reject {comment} → 驳回（理由必填） */
     suspend fun rejectSpaceCreate(id: Long, comment: String): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/doc-shares/create-requests/$id/reject", JSONObject().put("comment", comment))
-        Unit
     }
 
     /** POST …/capacity-requests/{id}/approve → 通过（服务端自动调容量） */
     suspend fun approveSpaceCapacity(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/doc-shares/capacity-requests/$id/approve")
-        Unit
     }
 
     /** POST …/capacity-requests/{id}/reject {comment} */
     suspend fun rejectSpaceCapacity(id: Long, comment: String): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/doc-shares/capacity-requests/$id/reject", JSONObject().put("comment", comment))
-        Unit
     }
 
     /**
@@ -508,12 +536,11 @@ object KbApi {
     /** POST /admin/docs/{id}/block|unblock → 封禁/解封 */
     suspend fun adminSetDocBlocked(id: Long, blocked: Boolean): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/docs/$id/" + if (blocked) "block" else "unblock")
-        Unit
     }
 
     /** DELETE /admin/docs/{id} → 移入回收站（可恢复） */
     suspend fun adminDeleteDoc(id: Long): Unit =
-        withContext(Dispatchers.IO) { ApiClient.delete("/api/admin/docs/$id"); Unit }
+        withContext(Dispatchers.IO) { ApiClient.delete("/api/admin/docs/$id") }
 
     /** GET /admin/docs/recycle → 回收站文章（含已删除） */
     suspend fun adminRecycleDocs(): JSONArray = withContext(Dispatchers.IO) {
@@ -523,13 +550,11 @@ object KbApi {
     /** POST /admin/docs/{id}/restore → 从回收站恢复 */
     suspend fun adminRestoreDoc(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/docs/$id/restore")
-        Unit
     }
 
     /** DELETE /admin/docs/{id}/purge → 彻底删除（不可恢复） */
     suspend fun adminPurgeDoc(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/docs/$id/purge")
-        Unit
     }
 
     /** GET /admin/stats → 看板聚合（docTotal/userTotal/trendLabels/topDocs/topUsers/activities…） */
@@ -566,7 +591,6 @@ object KbApi {
             "/api/admin/reports/$id",
             JSONObject().put("status", status).put("note", note).put("action", action.uppercase()),
         )
-        Unit
     }
 
     /** GET /admin/banned-words/libraries → 词库列表 [{id,name,description,enabled,count}] */
@@ -580,13 +604,11 @@ object KbApi {
             "/api/admin/banned-words/libraries",
             JSONObject().put("name", name).put("description", description),
         )
-        Unit
     }
 
     /** PUT /admin/banned-words/libraries/{id} {enabled} → 启用/停用词库 */
     suspend fun setBannedLibraryEnabled(id: Long, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
         ApiClient.put("/api/admin/banned-words/libraries/$id", JSONObject().put("enabled", enabled))
-        Unit
     }
 
     /** GET /admin/banned-words?libraryId&page&size → {content:[…],total} */
@@ -609,7 +631,6 @@ object KbApi {
     /** DELETE /admin/banned-words/{id} */
     suspend fun deleteBannedWord(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/banned-words/$id")
-        Unit
     }
 
     /** GET /categories → 分类树（公开接口，节点含 children/sortOrder） */
@@ -621,13 +642,11 @@ object KbApi {
             "/api/admin/categories",
             JSONObject().put("name", name).put("parentId", parentId ?: JSONObject.NULL),
         )
-        Unit
     }
 
     /** DELETE /admin/categories/{id}（有子分类或仍被文章引用时后端拒绝） */
     suspend fun deleteCategory(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/categories/$id")
-        Unit
     }
 
     /** GET /tags → 标签（含文章计数） */
@@ -636,13 +655,11 @@ object KbApi {
     /** POST /admin/tags {name} */
     suspend fun createTag(name: String): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/tags", JSONObject().put("name", name))
-        Unit
     }
 
     /** DELETE /admin/tags/{id} */
     suspend fun deleteTag(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/tags/$id")
-        Unit
     }
 
     /**
@@ -661,19 +678,16 @@ object KbApi {
     /** POST /docs/{id}/submit → 草稿提交审核（普通用户不能自发布，统一转待审核） */
     suspend fun submitDocReview(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/docs/$id/submit")
-        Unit
     }
 
     /** POST /docs/{id}/withdraw → 撤回审核（待审核 → 草稿，审核前可拉回） */
     suspend fun withdrawDocReview(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/docs/$id/withdraw")
-        Unit
     }
 
     /** DELETE /docs/{id} → 作者删除自己的文章（与后台 admin 删除不是同一路径） */
     suspend fun deleteMyDoc(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/docs/$id")
-        Unit
     }
 
     /** GET /docs/{id} → 文章详情（帖子页） */
@@ -743,7 +757,6 @@ object KbApi {
     /** DELETE /api/comments/{id} → 删除评论（普通用户只能删自己的，管理员可删任意） */
     suspend fun deleteComment(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/comments/$id")
-        Unit
     }
 
     /**
@@ -765,7 +778,6 @@ object KbApi {
                 .put("reason", reason)
                 .put("detail", detail),
         )
-        Unit
     }
 
     /** GET /api/comments/my-likes → 我点过赞的评论 id 集合 */
@@ -824,7 +836,6 @@ object KbApi {
     /** POST /mail/messages/{id}/read?read= → 本地已读（并尽力回写 IMAP，失败不影响本地） */
     suspend fun mailMarkRead(id: Long, read: Boolean = true): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/mail/messages/$id/read?read=$read")
-        Unit
     }
 
     /** DELETE /mail/messages/{id} → 本地删除（并尽力在服务器删除） */
@@ -921,7 +932,6 @@ object KbApi {
     suspend fun deleteNotification(id: Long): Unit =
         withContext(Dispatchers.IO) {
             ApiClient.delete("/api/notifications/$id")
-            Unit
         }
 
     /** GET /notifications/unread → { count } */
@@ -964,19 +974,16 @@ object KbApi {
     /** POST /dm/conversations/{peerId}/archive {archived} → 归档/取消归档（参数名是 peerId，不是 toId） */
     suspend fun dmArchive(peerId: Long, archived: Boolean): Unit = withContext(Dispatchers.IO) {
         ApiClient.post("/api/dm/conversations/$peerId/archive", JSONObject().put("archived", archived))
-        Unit
     }
 
     /** DELETE /dm/conversations/{peerId} → 本用户视角软删会话 */
     suspend fun dmDeleteConv(peerId: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/dm/conversations/$peerId")
-        Unit
     }
 
     /** DELETE /dm/messages/{id} → 撤回自己 2 分钟内的消息 */
     suspend fun dmRecall(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/dm/messages/$id")
-        Unit
     }
 
     /** GET /dm/quota?peerId= → {mutual,replied,sent,remaining,limited,peerAllowDm} */
@@ -1025,7 +1032,11 @@ object KbApi {
         try {
             call.execute().use { r ->
                 if (r.code == 401) { TokenStore.set(null); throw ApiError(401, "登录已过期，请重新登录") }
-                if (!r.isSuccessful) throw ApiError(r.code, "请求失败(${r.code})")
+                if (!r.isSuccessful) {
+                    // 非 2xx 也要把响应体读出来解析 {error}：否则用户只能看到「请求失败(500)」这种无信息量的提示
+                    val text = r.body?.string() ?: ""
+                    throw ApiError(r.code, ApiClient.parseError(text, r.code))
+                }
                 // 逐行阻塞读：事件到达即回调，不等整个响应结束（否则流式=伪流式，整段回答还要驻留内存）
                 val source = r.body?.source() ?: throw ApiError(0, "空响应")
 
@@ -1279,7 +1290,6 @@ object KbApi {
     /** DELETE /admin/ai/models/{id} */
     suspend fun adminDeleteAiModel(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/ai/models/$id")
-        Unit
     }
 
     /** GET /admin/docs/pending → 待审文章列表 */
@@ -1294,7 +1304,6 @@ object KbApi {
         ApiClient.post("/api/admin/docs/$id/reject", JSONObject().put("reason", reason))
     }
 
-    /** GET /admin/announcements → Spring Page {content:[…]} */
     // ---------- 站点设置（通用键值，CORE_MAINTAIN 权限） ----------
     //
     // 后端 `/api/admin/settings/{key}` 返回 { value: "<json 字符串>", key }，
@@ -1306,12 +1315,15 @@ object KbApi {
 
     suspend fun adminPutSetting(key: String, json: String): Unit = withContext(Dispatchers.IO) {
         ApiClient.put("/api/admin/settings/$key", JSONObject().put("value", json))
-        Unit
     }
 
+    /**
+     * GET /admin/announcements?page&size → Spring Page {content:[…]}（键名是 content，不是数组）。
+     * 必须显式带分页：不带 page/size 时后端走默认 15 条，超过 15 条的旧公告在后台永远看不到。
+     * ⚠️ 一次最多 100 条，超出部分仍要靠翻页（当前后台页一次展示够用）。
+     */
     suspend fun adminAnnouncements(): JSONArray = withContext(Dispatchers.IO) {
-        val page = ApiClient.get("/api/admin/announcements")
-        page.optJSONArray("content") ?: JSONArray()
+        ApiClient.get("/api/admin/announcements?page=0&size=100").optJSONArray("content") ?: JSONArray()
     }
 
     /** POST /admin/announcements {title, content} */
@@ -1322,7 +1334,6 @@ object KbApi {
     /** DELETE /admin/announcements/{id} */
     suspend fun adminDeleteAnnouncement(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/announcements/$id")
-        Unit
     }
 
     /** PUT /admin/announcements/{id} {title, content} → 编辑公告 */

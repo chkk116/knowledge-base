@@ -5,7 +5,10 @@
 package com.kb.kbplatform.shell.ui.misc
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -47,6 +51,7 @@ import com.kb.kbplatform.shell.data.LocalOcr
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbCard
+import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
 import com.kb.kbplatform.shell.ui.common.KbLoading
 import com.kb.kbplatform.shell.ui.common.TopBar
@@ -663,6 +668,40 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     var state by remember { mutableStateOf(Load.Loading) }
     var err by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
+    // 批量改标签：这里是移动端唯一需要它的列表（空间内单篇已有「整理」对话框）
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBatch by remember { mutableStateOf(false) }
+    var batchNote by remember { mutableStateOf("") }
+    // 标签筛选（对齐 Web AllDocs 的 tagFilter 与桌面端）：单选、大小写不敏感。
+    // 批量打过标签之后要能一键筛出来，否则在长列表里找不到刚改的那几篇。
+    var tag by remember { mutableStateOf<String?>(null) }
+    // 导出全部（zip）：写应用私有目录再走 FileProvider，任何 Android 版本都不需要存储权限
+    var exporting by remember { mutableStateOf(false) }
+    var exportFile by remember { mutableStateOf<java.io.File?>(null) }
+    var exportErr by remember { mutableStateOf<String?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun exportAll() {
+        if (exporting) return
+        exporting = true
+        exportErr = null
+        exportFile = null
+        scope.launch {
+            try {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                val dir = java.io.File(ctx.filesDir, "exports").also { it.mkdirs() }
+                // 每次导出都重新生成整包，旧文件没有价值；不清会在私有目录里越攒越多
+                dir.listFiles()?.forEach { old -> runCatching { old.delete() } }
+                exportFile = KbApi.exportShareDocs(java.io.File(dir, "kb-export-$stamp.zip"))
+            } catch (e: Exception) {
+                exportErr = e.message ?: "导出失败"
+            } finally {
+                exporting = false
+            }
+        }
+    }
 
     LaunchedEffect(tick) {
         state = Load.Loading
@@ -675,49 +714,341 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
         }
     }
 
-    val filtered = if (keyword.isBlank()) items
-    else items.filter { it.optString("title").contains(keyword, ignoreCase = true) }
+    // 筛选一变可见集合就变，旧勾选留着会批量到当前看不见的文档
+    LaunchedEffect(keyword) {
+        picked = emptySet()
+        selecting = false
+    }
+
+    fun docIdOf(d: JSONObject) = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
+
+    // 标签清单：与 Web allTags 同口径（小写去重、保留原始大小写、按名称排序）
+    val allTags = remember(items) {
+        items.flatMap { d ->
+            d.optString("tags").split(Regex("[,，、;；\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }
+        }.groupBy { it.lowercase() }.values.map { it.first() }.sorted()
+    }
+
+    val pickedTag = tag
+    val filtered = items.filter { d ->
+        val tags = d.optString("tags")
+        val kwOk = keyword.isBlank() || d.optString("title").contains(keyword, ignoreCase = true) ||
+            tags.contains(keyword, ignoreCase = true)
+        val tagOk = pickedTag == null || tags.split(Regex("[,，、;；\\s]+"))
+            .any { it.trim().equals(pickedTag, ignoreCase = true) }
+        kwOk && tagOk
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "全部文档", onBack = onBack)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (selecting) {
+                Text("已选 ${picked.size} 篇", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.weight(1f))
+                KbChip(
+                    "批量标签",
+                    selected = picked.isNotEmpty(),
+                    onClick = { if (picked.isNotEmpty()) showBatch = true }
+                )
+                Spacer(Modifier.width(6.dp))
+                KbChip("取消", gray = true, onClick = { selecting = false; picked = emptySet() })
+            } else {
+                Text("${filtered.size} 篇", fontSize = 12.sp, color = KbTextDim)
+                Spacer(Modifier.weight(1f))
+                KbChip(if (exporting) "导出中…" else "导出", gray = true, onClick = { exportAll() })
+                Spacer(Modifier.width(6.dp))
+                KbChip("多选", gray = true, onClick = { selecting = true; batchNote = "" })
+            }
+        }
+        if (batchNote.isNotEmpty()) {
+            Text(
+                batchNote,
+                fontSize = 11.5.sp,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
+            )
+        }
         androidx.compose.material3.OutlinedTextField(
             value = keyword,
             onValueChange = { keyword = it },
-            placeholder = { Text("按标题筛选") },
+            placeholder = { Text("按标题或标签筛选") },
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         )
+        if (allTags.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                KbChip("全部标签", selected = pickedTag == null, onClick = { tag = null })
+                allTags.forEach { t ->
+                    val active = pickedTag?.equals(t, ignoreCase = true) ?: false
+                    Spacer(Modifier.width(6.dp))
+                    KbChip(t, selected = active, onClick = { tag = if (active) null else t })
+                }
+            }
+        }
         when (state) {
             Load.Loading -> KbLoading()
             Load.Empty -> KbEmpty("📄", "还没有文档")
             Load.Error -> com.kb.kbplatform.shell.ui.common.KbError("全部文档加载失败：$err", onRetry = { tick++ })
-            Load.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Load.Ok -> if (filtered.isEmpty()) {
+                KbEmpty("🔍", if (pickedTag != null) "没有带标签「$pickedTag」的文档" else "没有匹配的文档")
+            } else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { it.optLong("id", it.hashCode().toLong()) }) { d ->
-                    val docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
+                    val docId = docIdOf(d)
+                    val checked = docId in picked
                     KbCard(
                         Modifier
                             .fillMaxWidth()
                             .clickable {
-                                openRoute("reader/${d.optLong("shareId", 0)}/$docId?title=" + android.net.Uri.encode(d.optString("title")))
+                                if (selecting) {
+                                    picked = if (checked) picked - docId else picked + docId
+                                } else {
+                                    openRoute("reader/${d.optLong("shareId", 0)}/$docId?title=" + android.net.Uri.encode(d.optString("title")))
+                                }
                             }
                     ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(d.optString("title").ifBlank { "未命名文档" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                listOf(
-                                    d.optString("spaceName").ifBlank { "空间" },
-                                    formatDateTime(d.optString("updatedAt"))
-                                ).joinToString(" · "),
-                                fontSize = 11.sp, color = KbTextDim
-                            )
+                        Row(
+                            Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (selecting) {
+                                Box(
+                                    Modifier
+                                        .size(18.dp)
+                                        .background(if (checked) KbBlue else Color.Transparent, CircleShape)
+                                        .border(
+                                            1.dp,
+                                            if (checked) KbBlue else MaterialTheme.colorScheme.outlineVariant,
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (checked) Text("✓", fontSize = 11.sp, color = Color.White)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(d.optString("title").ifBlank { "未命名文档" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    listOf(
+                                        d.optString("spaceName").ifBlank { "空间" },
+                                        formatDateTime(d.optString("updatedAt")),
+                                        d.optString("tags")
+                                    ).filter { it.isNotBlank() }.joinToString(" · "),
+                                    fontSize = 11.sp, color = KbTextDim
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    if (showBatch) {
+        val chosen = filtered
+            .filter { docIdOf(it) in picked }
+            .map { it.optLong("shareId", 0) to docIdOf(it) }
+            .filter { it.first > 0 && it.second > 0 }
+        AllDocsBatchTagsDialog(
+            docs = chosen,
+            onClose = { showBatch = false },
+            onDone = { msg ->
+                batchNote = msg
+                selecting = false
+                picked = emptySet()
+                tick++
+            },
+        )
+    }
+
+    // 导出结果：Android 没有「打开所在文件夹」，改为把文件交给系统分享面板（含「保存到文件」）
+    val expFile = exportFile
+    val expErr = exportErr
+    if (expFile != null || expErr != null) {
+        AlertDialog(
+            onDismissRequest = { exportFile = null; exportErr = null },
+            title = { Text(if (expFile != null) "导出完成" else "导出失败", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(
+                        expFile?.name ?: (expErr ?: ""),
+                        fontSize = 12.sp,
+                        color = if (expFile != null) MaterialTheme.colorScheme.onSurface else KbRed
+                    )
+                    if (expFile != null) {
+                        Text(
+                            "大小 ${(expFile.length() + 1023) / 1024} KB · 点「保存 / 分享」存到文件管理器、网盘或发给自己",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (expFile != null) {
+                    TextButton(onClick = { shareExportedZip(ctx, expFile) }) { Text("保存 / 分享") }
+                } else {
+                    TextButton(onClick = { exportFile = null; exportErr = null }) { Text("关闭") }
+                }
+            },
+            dismissButton = if (expFile != null) {
+                { TextButton(onClick = { exportFile = null; exportErr = null }) { Text("关闭") } }
+            } else null,
+        )
+    }
+}
+
+/**
+ * 把导出的 zip 交给系统分享面板。
+ *
+ * 为什么必须走 [androidx.core.content.FileProvider]：应用私有目录里的文件对外只有 `file://` 路径，
+ * 直接塞进 `EXTRA_STREAM` 会让接收方在打开时抛 `SecurityException`（Android 7+ 禁止跨应用共享 file URI）。
+ * 用 content:// + `FLAG_GRANT_READ_URI_PERMISSION` 才有读权限，且不需要任何存储权限。
+ */
+private fun shareExportedZip(context: android.content.Context, file: java.io.File) {
+    runCatching {
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context, context.packageName + ".fileprovider", file
+        )
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = android.content.Intent.createChooser(send, "导出文档库").apply {
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            // 只有非 Activity 的 Context 才需要 NEW_TASK，否则会让分享面板另起一个任务
+            if (context !is android.app.Activity) addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+}
+
+/**
+ * 批量改标签（对齐 Web 端「全部文档」页）：一次请求提交全部勾选篇目。
+ * 后端逐条处理并返回 {ok, skipped}，跳过是无写权限 / 文档已删的正常结果，
+ * 必须如实展示（只说「成功」会让用户以为全改完了）。
+ */
+@Composable
+private fun AllDocsBatchTagsDialog(
+    docs: List<Pair<Long, Long>>,
+    onClose: () -> Unit,
+    onDone: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var add by remember { mutableStateOf("") }
+    var remove by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var done by remember { mutableStateOf("") }
+
+    fun split(raw: String) =
+        raw.split(Regex("[,，、;；\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    fun submit() {
+        val addList = split(add)
+        val rmList = split(remove)
+        if (docs.isEmpty()) { note = "请先勾选文档"; return }
+        if (addList.isEmpty() && rmList.isEmpty()) { note = "请至少填一个要添加或移除的标签"; return }
+        busy = true
+        note = ""
+        scope.launch {
+            try {
+                val r = KbApi.batchDocTags(docs, addList, rmList)
+                val okCnt = r.optInt("ok", 0)
+                val skipped = r.optJSONArray("skipped")
+                val first = skipped?.optString(0, "") ?: ""
+                done = if (skipped == null || skipped.length() == 0) {
+                    "已更新 $okCnt 篇文档的标签"
+                } else {
+                    "成功 $okCnt 篇，跳过 ${skipped.length()} 篇" + (if (first.isNotBlank()) "（$first）" else "")
+                }
+                note = done
+            } catch (e: Exception) {
+                note = e.message ?: "批量更新失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text("批量标签 · ${docs.size} 篇", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    "勾选的文档统一追加 / 移除标签；无写权限或已被删除的会逐篇跳过，不影响其他篇",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "添加标签（逗号分隔）",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = add,
+                    onValueChange = { add = it },
+                    singleLine = true,
+                    enabled = !busy && done.isEmpty(),
+                    placeholder = { Text("例如：产品，需求", fontSize = 11.5.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "移除标签（逗号分隔，忽略大小写）",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = remove,
+                    onValueChange = { remove = it },
+                    singleLine = true,
+                    enabled = !busy && done.isEmpty(),
+                    placeholder = { Text("例如：废弃，草稿", fontSize = 11.5.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (note.isNotEmpty()) {
+                    Text(
+                        note,
+                        fontSize = 11.5.sp,
+                        color = if (done.isNotEmpty()) MaterialTheme.colorScheme.primary else KbRed,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (done.isNotEmpty()) {
+                TextButton(onClick = { onDone(done) }) { Text("完成") }
+            } else {
+                TextButton(enabled = !busy, onClick = { submit() }) {
+                    Text(if (busy) "提交中…" else "提交")
+                }
+            }
+        },
+        dismissButton = {
+            if (done.isEmpty()) {
+                TextButton(enabled = !busy, onClick = onClose) { Text("取消") }
+            }
+        },
+    )
 }
 
 // ============ 浏览历史（对标 MobileHistory：本地记录）============
