@@ -202,7 +202,7 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     List<String> findAllTagsRaw();
 
     /** 浏览量原子自增（UPDATE ... SET views = views + 1），避免并发 read-modify-write 丢更新 */
-    @Modifying
+    @Modifying(clearAutomatically = true)
     @Query("UPDATE Document d SET d.views = d.views + 1 WHERE d.id = :id")
     void incrementViews(@Param("id") Long id);
 
@@ -232,7 +232,8 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
 
     /** 指定父节点下已发布文档的最大 sortOrder（外部审查 2026-10-11：
      *  原 nextSortOrder 全表加载后内存过滤取 max，量大时是性能瓶颈） */
-    @Query("SELECT COALESCE(MAX(d.sortOrder), 0) FROM Document d WHERE d.status = 'PUBLISHED' AND d.parentId = :parentId")
+    @Query("SELECT COALESCE(MAX(d.sortOrder), 0) FROM Document d WHERE d.status = 'PUBLISHED' "
+         + "AND ((:parentId IS NULL AND d.parentId IS NULL) OR d.parentId = :parentId)")
     int maxSortOrderByParent(@Param("parentId") Long parentId);
 
     // ---------- 回收站（native 查询，绕过 @SQLRestriction 的 deleted=false 过滤） ----------

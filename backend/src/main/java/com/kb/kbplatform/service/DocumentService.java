@@ -330,13 +330,22 @@ public class DocumentService {
         return d;
     }
 
+    /** 更新路径的标题收敛：空白标题会把列表与通知撑成一行空白，与 create 的校验保持一致 */
+    private void setTitleChecked(Document d, String raw) {
+        String t = raw == null ? "" : raw.trim();
+        if (t.isEmpty()) {
+            throw new ResponseStatusException(BAD_REQUEST, "标题不能为空");
+        }
+        d.setTitle(t);
+    }
+
     /** 管理员用：不校验归属，直接改 */
     @Transactional(rollbackFor = Exception.class)
     public Document update(Long id, Document patch, Long editorId) {
         Document d = get(id);
         String previousStatus = d.getStatus();
         snapshot(d, editorId);   // 改前先存一版快照
-        if (patch.getTitle() != null) d.setTitle(patch.getTitle());
+        if (patch.getTitle() != null) setTitleChecked(d, patch.getTitle());
         if (patch.getContent() != null) d.setContent(patch.getContent());
         if (patch.getCategory() != null) d.setCategory(patch.getCategory());
         if (patch.getTags() != null) d.setTags(patch.getTags());
@@ -365,9 +374,14 @@ public class DocumentService {
             throw new ResponseStatusException(FORBIDDEN, "只能修改自己发布的帖子");
         }
         String previousStatus = d.getStatus();
+        // 被封禁的文档只有管理员能解封：作者把 status 改成 DRAFT 就能绕开封禁，
+        // 再走「提交审核 → 通过」还能再拿一次发布积分。
+        if ("BLOCKED".equals(previousStatus)) {
+            throw new ResponseStatusException(FORBIDDEN, "文档已被封禁，请联系管理员处理");
+        }
         boolean wasPublished = "PUBLISHED".equals(previousStatus);
         snapshot(d, ownerId);   // 改前先存一版快照
-        if (patch.getTitle() != null) d.setTitle(patch.getTitle());
+        if (patch.getTitle() != null) setTitleChecked(d, patch.getTitle());
         if (patch.getContent() != null) d.setContent(patch.getContent());
         if (patch.getCategory() != null) d.setCategory(patch.getCategory());
         if (patch.getTags() != null) d.setTags(patch.getTags());
@@ -534,7 +548,7 @@ public class DocumentService {
         String previousStatus = d.getStatus();
         boolean wasPublished = "PUBLISHED".equals(previousStatus);
         snapshot(d, editorId);   // 回滚前保存当前状态
-        if (v.getTitle() != null) d.setTitle(v.getTitle());
+        if (v.getTitle() != null) setTitleChecked(d, v.getTitle());
         if (v.getContent() != null) d.setContent(v.getContent());
         if (v.getCategory() != null) d.setCategory(v.getCategory());
         if (v.getTags() != null) d.setTags(v.getTags());
@@ -620,6 +634,10 @@ public class DocumentService {
     @Transactional(rollbackFor = Exception.class)
     public void unblock(Long id) {
         Document d = get(id);
+        // 陈旧页面点「解封」时，文档可能早已不是封禁态：直接置 PUBLISHED 会把草稿/待审文档放出去
+        if (!"BLOCKED".equals(d.getStatus())) {
+            throw new ResponseStatusException(CONFLICT, "该文档当前不是封禁状态，请刷新后重试");
+        }
         d.setStatus("PUBLISHED");
         Document saved = repo.save(d);
         meili.sync(saved);
@@ -805,10 +823,6 @@ public class DocumentService {
     }
 
     /** 取含软删除的文档（回收站相关操作使用，普通 get 会被 @SQLRestriction 过滤） */
-    public Document getIncludeDeleted(Long id) {
-        return repo.findIncludingDeletedById(id).orElse(null);
-    }
-
     /** 导出为 Word：HTML 封装的 .doc（Word/WPS 均可打开，中文无乱码） */
     public String exportWord(Long id, Long actorId) {
         Document d = get(id);
