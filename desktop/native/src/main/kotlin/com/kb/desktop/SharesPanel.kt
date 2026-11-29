@@ -3,6 +3,8 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,6 +109,16 @@ fun SharesPanel(session: Session) {
     var showDocPerm by remember { mutableStateOf(false) }
     // 文档整理：改标签 / 移动到其他空间
     var showOrganize by remember { mutableStateOf(false) }
+    // 「全部文档」跨空间视图的批量改标签（Web 端 AllDocs 页的对应能力）。
+    // 提交要给每篇真实 shareId，空间内那栏的 spaceId 是哨兵 -1，所以只在跨空间视图开放；
+    // 空间内单篇改标签走「整理」对话框。
+    var picked by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var showBatchTags by remember { mutableStateOf(false) }
+    // 「导出全部」（GET /api/doc-shares/export，zip）：与 Web「全部文档」页的「导出全部」对应。
+    // 只在这个跨空间视图出现——后端导出的本就是「我有权限的全部共享文档」，不分空间。
+    var exporting by remember { mutableStateOf(false) }
+    var exportPath by remember { mutableStateOf<java.nio.file.Path?>(null) }
+    var exportErr by remember { mutableStateOf<String?>(null) }
 
     var spacesLoading by remember { mutableStateOf(true) }
     var docsLoading by remember { mutableStateOf(false) }
@@ -120,6 +132,9 @@ fun SharesPanel(session: Session) {
     // 空间内检索与排序（纯本地：标题/标签关键字 + 更新时间/标题）
     var q by remember { mutableStateOf("") }
     var order by remember { mutableStateOf("time") }
+    // 标签筛选（与 Web AllDocs 的 tagFilter 同口径：单选、大小写不敏感）。
+    // 批量打标签之后要能一键筛出来，否则改完标签在长列表里找不到。
+    var tag by remember { mutableStateOf<String?>(null) }
 
     // 切换服务器/账号：空间、文档、选中项与已打开的弹窗都属于上一个会话，先清掉再拉，
     // 避免旧 docId/docShareId 配新 token 继续编辑、回滚版本或改权限
@@ -144,6 +159,40 @@ fun SharesPanel(session: Session) {
         showDocPerm = false
         showOrganize = false
         showVersions = false
+        picked = emptySet()
+        showBatchTags = false
+    }
+
+    // 搜索词一变可见集合就变了，旧勾选留着会批量到当前看不见的文档
+    LaunchedEffect(q) { picked = emptySet() }
+
+    /**
+     * 导出全部共享文档（zip）到系统「下载」目录。
+     * 没有文件选择器：桌面端全量导出是「一键得到一份备份」，弹选择框反而多一步；
+     * 完成后把绝对路径摆出来并给「打开所在文件夹」，需要另存为的人自己拖走。
+     */
+    fun exportAll() {
+        if (exporting) return
+        exporting = true
+        exportPath = null
+        exportErr = null
+        scope.launch {
+            try {
+                val home = java.nio.file.Paths.get(System.getProperty("user.home"))
+                val downloads = home.resolve("Downloads")
+                    .takeIf { java.nio.file.Files.isDirectory(it) } ?: home
+                // 带时间戳：一小时内连导两次不会互相覆盖
+                val stamp = java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                exportPath = api.exportShareDocs(session.token, downloads.resolve("kb-export-$stamp.zip"))
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                exportErr = e.message ?: "导出失败"
+            } finally {
+                exporting = false
+            }
+        }
     }
 
     LaunchedEffect(session.server, session.token, spacesTick) {
@@ -184,6 +233,9 @@ fun SharesPanel(session: Session) {
         docId = null
         docShareId = null
         detail = null
+        // 换空间/刷新后旧勾选与旧标签筛选都已不在列表里：留着会「筛出空列表」，用户以为文档没了
+        picked = emptySet()
+        tag = null
         try {
             docs = if (sid == ALL_SPACES) api.allShareDocs(session.token)
             else api.shareDocs(session.token, sid)
@@ -291,10 +343,22 @@ fun SharesPanel(session: Session) {
 
     val space = spaces.firstOrNull { it.id == (docShareId ?: spaceId) }
 
-    val shownDocs = remember(docs, q, order) {
+    // 跨空间视图的标签清单：从当前列表聚合（小写去重、保留原始大小写、按名称排序，与 Web allTags 同口径）
+    val allTags = remember(docs) {
+        docs.flatMap { d ->
+            (d.tags ?: "").split(SHARED_TAG_SEP).map { it.trim() }.filter { it.isNotEmpty() }
+        }.groupBy { it.lowercase() }.values.map { it.first() }.sorted()
+    }
+
+    val shownDocs = remember(docs, q, order, tag) {
         val kw = q.trim()
-        val filtered = if (kw.isEmpty()) docs else docs.filter {
-            it.title.contains(kw, ignoreCase = true) || (it.tags?.contains(kw, ignoreCase = true) == true)
+        val pickedTag = tag
+        val filtered = docs.filter { d ->
+            val kwOk = kw.isEmpty() || d.title.contains(kw, ignoreCase = true) ||
+                (d.tags?.contains(kw, ignoreCase = true) == true)
+            val tagOk = pickedTag == null || (d.tags ?: "").split(SHARED_TAG_SEP)
+                .any { it.trim().equals(pickedTag, ignoreCase = true) }
+            kwOk && tagOk
         }
         if (order == "title") filtered.sortedBy { it.title.lowercase() }
         else filtered.sortedByDescending { it.updatedAt }
@@ -365,6 +429,9 @@ fun SharesPanel(session: Session) {
                     KbMiniIconButton("◎", "成员") { showMembers = true }
                     KbMiniIconButton("⚙", "空间设置") { showSpaceSettings = true }
                 }
+                if (spaceId == ALL_SPACES) {
+                    KbMiniIconButton(if (exporting) "…" else "⤓", "导出全部（zip）") { exportAll() }
+                }
                 if (spaceId != null) {
                     KbMiniIconButton("↻", "刷新文档") { docsTick++ }
                 }
@@ -405,6 +472,50 @@ fun SharesPanel(session: Session) {
                 Spacer(Modifier.width(6.dp))
                 SortChip("标题", order == "title") { order = "title" }
             }
+            // 标签筛选：横向滚动一行（标签个数不定，中栏只有 204dp，换行会吃掉列表高度）
+            if (spaceId == ALL_SPACES && allTags.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SortChip("全部标签", tag == null) { tag = null }
+                    allTags.forEach { t ->
+                        val active = tag?.equals(t, ignoreCase = true) ?: false
+                        Spacer(Modifier.width(4.dp))
+                        SortChip(t, active) { tag = if (active) null else t }
+                    }
+                }
+            }
+            // 批量改标签只在「全部文档」出现：空间内单篇改标签已有「整理」对话框，
+            // 而且那栏的 spaceId 是哨兵 -1，拿去提交会 404
+            if (spaceId == ALL_SPACES) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (picked.isEmpty()) "勾选文档可批量改标签" else "已选 ${picked.size} 篇",
+                        fontSize = 10.5.sp,
+                        color = if (picked.isEmpty()) KbTextSub else KbTextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (picked.isNotEmpty()) {
+                        TextButton(onClick = { picked = emptySet() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("清空", fontSize = 10.5.sp)
+                        }
+                    }
+                    TextButton(
+                        enabled = picked.isNotEmpty(),
+                        onClick = { showBatchTags = true },
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                    ) { Text("批量标签", fontSize = 10.5.sp) }
+                }
+            }
             Spacer(Modifier.height(4.dp))
             HorizontalDivider(color = KbBorder)
             Box(Modifier.weight(1f)) {
@@ -416,7 +527,9 @@ fun SharesPanel(session: Session) {
                         if (spaceId == ALL_SPACES) "所有空间里都还没有文档\n可在 Web 端新建或导入"
                         else "这个空间还没有文档\n可在 Web 端新建或导入"
                     )
-                    shownDocs.isEmpty() -> ShareHint("没有匹配的文档")
+                    shownDocs.isEmpty() -> ShareHint(
+                        if (tag != null) "没有带标签「$tag」的文档" else "没有匹配的文档"
+                    )
                     else -> LazyColumn(
                         Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
@@ -425,13 +538,33 @@ fun SharesPanel(session: Session) {
                         items(shownDocs, key = { it.id }) { d ->
                             // 跨空间视图里空间名要从文档自带的 shareId 反查，点选时同步真实 shareId
                             val spaceLabel = spaces.firstOrNull { it.id == d.shareId }?.name
-                            ShareDocRow(
-                                d,
-                                sel = d.id == docId,
-                                spaceLabel = spaceLabel,
-                            ) {
-                                docId = d.id
-                                docShareId = d.shareId.takeIf { it > 0 }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                if (spaceId == ALL_SPACES) {
+                                    // 自绘小方块：Material Checkbox 的 48dp 触摸区会把 204dp 宽的列表行撑高
+                                    val checked = d.id in picked
+                                    Box(
+                                        Modifier
+                                            .padding(start = 4.dp)
+                                            .size(16.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (checked) KbAccent else Color.Transparent)
+                                            .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
+                                            .clickable { picked = if (checked) picked - d.id else picked + d.id },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                }
+                                ShareDocRow(
+                                    d,
+                                    sel = d.id == docId,
+                                    spaceLabel = spaceLabel,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    docId = d.id
+                                    docShareId = d.shareId.takeIf { it > 0 }
+                                }
                             }
                         }
                     }
@@ -696,6 +829,72 @@ fun SharesPanel(session: Session) {
             },
         )
     }
+
+    // 批量改标签（跨空间视图）：把当前所有空间文档列表里被勾选的篇目一次性提交
+    if (showBatchTags) {
+        val chosen = docs.filter { it.id in picked && it.shareId > 0 }
+        BatchTagsDialog(
+            session = session,
+            api = api,
+            docs = chosen,
+            onClose = { showBatchTags = false },
+            onDone = {
+                picked = emptySet()
+                docsTick++
+            },
+        )
+    }
+
+    // 导出结果：成功给绝对路径 + 「打开所在文件夹」；失败原样显示后端 error（多为缺 DOC_EXPORT 权限）
+    val expPath = exportPath
+    val expErr = exportErr
+    if (expPath != null || expErr != null) {
+        KbDialog(
+            onDismissRequest = { exportPath = null; exportErr = null },
+            title = {
+                Text(
+                    if (expPath != null) "导出完成" else "导出失败",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Column(Modifier.width(470.dp)) {
+                    Text(
+                        expPath?.toAbsolutePath()?.toString() ?: (expErr ?: ""),
+                        fontSize = 12.sp,
+                        color = if (expPath != null) KbTextMain else ShareErrRed,
+                    )
+                    if (expPath != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "内容：你有权限的全部共享文档（zip，含正文快照）。同名文件不会覆盖——文件名带时间戳。",
+                            fontSize = 11.sp,
+                            color = KbTextSub,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { exportPath = null; exportErr = null },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text("关闭", fontSize = 12.sp) }
+            },
+            dismissButton = if (expPath != null) {
+                {
+                    TextButton(
+                        onClick = {
+                            runCatching {
+                                java.awt.Desktop.getDesktop().browse(expPath.toAbsolutePath().parent.toUri())
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("打开所在文件夹", fontSize = 12.sp) }
+                }
+            } else null,
+        )
+    }
 }
 
 @Composable
@@ -736,10 +935,12 @@ private fun ShareDocRow(
     d: SharedDocItem,
     sel: Boolean,
     spaceLabel: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     KbSelectCard(
         selected = sel,
+        modifier = modifier,
         onClick = onClick,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
     ) {
@@ -753,6 +954,17 @@ private fun ShareDocRow(
                 lineHeight = 17.sp,
                 overflow = TextOverflow.Ellipsis,
             )
+            // 标签：批量改标签后列表里要看得见结果，否则用户会以为没生效（Web 列表同样显示标签）
+            val tagList = splitSharedTags(d.tags).take(2)
+            if (tagList.isNotEmpty()) {
+                Spacer(Modifier.height(3.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    tagList.forEach { t ->
+                        KbTag(t, KbTone.Neutral, maxWidth = 74)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!spaceLabel.isNullOrBlank()) {
@@ -1938,6 +2150,127 @@ private fun DocOrganizeDialog(
             },
         )
     }
+}
+
+/**
+ * 批量改标签（对齐 Web 端「全部文档」页的批量操作）：一次请求提交全部勾选篇目，
+ * 后端逐条处理并返回 {ok, skipped}。skipped 是正常结果（无写权限 / 文档已删），
+ * 必须如实展示——只说「成功」会让用户以为全部改完，实际可能一半被跳过。
+ * 桌面端没有 Web 的悬浮提示，所以成功后先留着窗口让用户读结果，点「完成」再刷新。
+ */
+@Composable
+private fun BatchTagsDialog(
+    session: Session,
+    api: ApiClient,
+    docs: List<SharedDocItem>,
+    onClose: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var add by remember { mutableStateOf("") }
+    var remove by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var done by remember { mutableStateOf(false) }
+
+    fun finish() {
+        if (done) onDone()
+        onClose()
+    }
+
+    fun submit() {
+        val addList = add.split(SHARED_TAG_SEP).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val rmList = remove.split(SHARED_TAG_SEP).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (docs.isEmpty()) { note = "请先勾选文档"; return }
+        if (addList.isEmpty() && rmList.isEmpty()) { note = "请至少填一个要添加或移除的标签"; return }
+        busy = true
+        note = ""
+        scope.launch {
+            try {
+                val r = api.batchShareDocTags(session.token, docs.map { it.shareId to it.id }, addList, rmList)
+                done = true
+                note = if (r.skipped.isEmpty()) {
+                    "已更新 " + r.ok + " 篇文档的标签"
+                } else {
+                    "成功 " + r.ok + " 篇，跳过 " + r.skipped.size + " 篇（" +
+                        r.skipped.take(2).joinToString("；") + "）"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                note = e.message ?: "批量更新失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    KbDialog(
+        onDismissRequest = { if (!busy) finish() },
+        title = { Text("批量标签 · ${docs.size} 篇", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.width(470.dp)) {
+                Text(
+                    "勾选的文档统一追加 / 移除标签；没有写权限或已被删除的会逐篇跳过，不影响其他篇",
+                    fontSize = 11.sp,
+                    color = KbTextSub,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("添加标签（逗号分隔）", fontSize = 11.sp, color = KbTextSub)
+                OutlinedTextField(
+                    value = add,
+                    onValueChange = { add = it },
+                    singleLine = true,
+                    enabled = !busy && !done,
+                    placeholder = { Text("例如：产品，需求", fontSize = 11.5.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("移除标签（逗号分隔，忽略大小写）", fontSize = 11.sp, color = KbTextSub)
+                OutlinedTextField(
+                    value = remove,
+                    onValueChange = { remove = it },
+                    singleLine = true,
+                    enabled = !busy && !done,
+                    placeholder = { Text("例如：废弃，草稿", fontSize = 11.5.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (note.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(note, fontSize = 11.5.sp, color = if (done) KbTextMain else ShareErrRed)
+                }
+                if (!done) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "当前勾选：" + docs.take(6).joinToString("、") { it.title.ifBlank { "#" + it.id } } +
+                            if (docs.size > 6) " 等 " + docs.size + " 篇" else "",
+                        fontSize = 10.5.sp,
+                        color = KbTextSub,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (done) {
+                TextButton(onClick = { finish() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("完成", fontSize = 12.sp)
+                }
+            } else {
+                TextButton(enabled = !busy, onClick = { submit() }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(if (busy) "提交中…" else "提交", fontSize = 12.sp)
+                }
+            }
+        },
+        dismissButton = {
+            if (!done) {
+                TextButton(enabled = !busy, onClick = onClose, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("取消", fontSize = 12.sp)
+                }
+            }
+        },
+    )
 }
 
 /**

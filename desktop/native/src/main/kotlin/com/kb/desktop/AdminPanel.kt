@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.sp
 
 // 管理模块（2026-11-16）：看板 / 审核 / 用户 / 部门 / 公告 / 审计 / 登录日志
 //   权限全部由后端判定（ADMIN 或细粒度码），403 文案原样透出；
-//   只做日常运维能闭环的轻操作，重配置（外观/水印/SSO/AI 模型…）仍回 Web 端。
+//   日常运维的轻操作都在这里。站点级重配置里「站点信息 / 水印 / 外观 / 登录二维码 / AI 费用守护」
+//   已用动态表单原生化（AdminSettingsPanel.kt，与网页端后台读写同一份 KV），
+//   SSO / 邮件 / 页脚 items 这类嵌套或敏感配置仍回 Web 端。
 //   列表均取第一页 50 条（不做翻页），避免客户端变成半个后台。
 
 internal val AdminRailBg = Color(0xFFFAFBFC)
@@ -70,6 +72,7 @@ private val ADMIN_TABS = listOf(
     "audit" to "操作审计",
     "logins" to "登录日志",
     "files" to "孤儿附件",
+    "settings" to "站点设置",
 )
 
 @Composable
@@ -133,6 +136,7 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     "stats" -> StatsTab(session, onOpenDoc)
                     "audit" -> AuditTab(session)
                     "logins" -> LoginLogsTab(session)
+                    "settings" -> SiteSettingsTab(session)
                     else -> AdminHint("未知的管理面板：$t")
                 }
             }
@@ -232,6 +236,10 @@ internal fun AdminToast(text: String?) {
         ) { Text(text, fontSize = 12.sp, color = Color.White, maxLines = 2) }
     }
 }
+
+/** 逐行渲染时每行都会调用，正则必须只编译一次 */
+private val ADMIN_TIME_RE =
+    Regex("^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2})(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2})?$")
 
 internal fun fmtAdminTime(raw: String?): String {
     if (raw.isNullOrBlank()) return ""
