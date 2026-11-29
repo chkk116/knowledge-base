@@ -94,7 +94,8 @@ curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 }
 ```
 
-`scopes` 只能是调用者自己已有的管理权限码（如 `STATS_VIEW`、`DOC_REVIEW`，完整清单见权限码白名单），填了就只保留这些权限；留空表示与账号权限相同。
+`scopes` 只能是调用者自己已有的管理权限码（如 `STATS_VIEW`、`DOC_REVIEW`，完整清单见权限码白名单），填了就只保留这些权限；不传或传空数组表示与账号权限相同。
+字段类型写错不会被当成「没传」：`scopes` 不是数组、`expiresInDays` 不是数字、`allowedIps` 不是数组，一律 400——否则调用方以为限了期或锁了 IP，实际什么都没限。
 `allowedIps` 留空表示不限制来源。
 
 ### 文档
