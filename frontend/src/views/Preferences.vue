@@ -196,7 +196,9 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="keyDialog" title="新建 API 密钥" width="520px" @closed="newKey = ''">
+    <el-dialog v-model="keyDialog" title="新建 API 密钥" width="520px"
+      :close-on-click-modal="!keyBusy" :close-on-press-escape="!keyBusy" :show-close="!keyBusy"
+      @closed="newKey = ''">
       <div v-if="!newKey">
         <el-form label-position="top">
           <el-form-item label="名称（用于区分用途，例如「每日数据同步」）">
@@ -245,8 +247,8 @@
  * 外观 / 布局 / 快捷键 / 通用 / 开放接口五个分页；界面偏好写 store/prefs.js，watch 里即时 apply 到 DOM。
  * 「开放接口」（2026-11-28）：API 密钥管理，从个人资料页迁入——账号级开发配置不和个人成就混在一起。
  */
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePrefsStore, ACCENTS, DEFAULTS } from '../store/prefs'
 import { useAuthStore, permLabel } from '../store/auth'
@@ -261,6 +263,11 @@ const route = useRoute()
 // 支持 /preferences?tab=api 直达「开放接口」（个人资料页的「去管理」链接用）
 // tab 支持 ?tab=api / ?tab=guide 直达（密钥与指南是开发相关的两个入口，常被外部链接引用）
 const tab = ref(['api', 'guide'].includes(String(route.query.tab)) ? String(route.query.tab) : 'layout')
+// 同一路由下只改 query 时组件会被复用，不监听的话 /preferences?tab=guide 这类跳转不会切过去
+watch(() => route.query.tab, (v) => {
+  const t = String(v || '')
+  if (['api', 'guide'].includes(t)) tab.value = t
+})
 const router = useRouter()
 const auth = useAuthStore()
 const hasCustomOrder = computed(() =>
