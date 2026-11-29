@@ -42,6 +42,12 @@ async function reloadAll() {
 
 /** 总开关拨动即保存，失败回滚 */
 async function onToggleEnabled(v) {
+  // 配置没拉回来就保存，会把标题/描述/平台开关整份写成默认值
+  if (!dl.loaded) {
+    dl.enabled = !v
+    ElMessage.warning('配置还在加载，请稍后再切换')
+    return
+  }
   toggling.value = true
   try {
     await dl.save()
@@ -55,6 +61,10 @@ async function onToggleEnabled(v) {
 }
 
 async function save() {
+  if (!dl.loaded) {
+    ElMessage.warning('配置还在加载，请稍后再保存')
+    return
+  }
   saving.value = true
   try {
     await dl.save()
@@ -98,7 +108,8 @@ onMounted(() => {
       <template #header><span class="card-title">总开关</span></template>
       <el-form label-width="120px" label-position="left">
         <el-form-item label="启用下载中心">
-          <el-switch v-model="dl.enabled" :loading="toggling" @change="onToggleEnabled" />
+          <el-switch v-model="dl.enabled" :loading="toggling" :disabled="!dl.loaded || saving"
+                     @change="onToggleEnabled" />
           <span class="hint">关闭后页脚不再显示「客户端下载」，直接访问 /download 也会提示未开放。开关拨动即保存</span>
         </el-form-item>
       </el-form>
@@ -122,7 +133,7 @@ onMounted(() => {
           <el-input v-model="dl.desc" type="textarea" :rows="2" maxlength="120" show-word-limit placeholder="下载知识库客户端，随时随地使用" />
         </el-form-item>
         <div class="actions">
-          <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
+          <el-button type="primary" :loading="saving" :disabled="!dl.loaded || toggling" @click="save">保存配置</el-button>
           <el-button text @click="reloadAll">重新读取</el-button>
         </div>
       </el-form>

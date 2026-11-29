@@ -56,6 +56,8 @@ onMounted(async () => {
 })
 
 function choose(key) {
+  // 再点一次当前选中的卡片不该把已经微调过的术语/推荐问题重置成预置
+  if (key === draftKey.value) return
   draftKey.value = key
   const builtin = SCENARIOS.find((s) => s.key === key)
   // 切模板时带出该模板的预置术语与推荐问题（用户可再微调）

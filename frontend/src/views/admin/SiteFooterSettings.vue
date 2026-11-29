@@ -30,6 +30,18 @@ const toggling = ref(false)
  * 结果刷新后页脚还在（2026-10-21 反馈）。这里直接落库，失败则回滚开关。
  */
 async function onToggleFooter(v) {
+  // 还没拉到线上配置就落库，会把备案号与自定义项覆盖成默认空值（开关保存的是整份配置）
+  if (!siteInfo.loaded) {
+    siteInfo.enabled = !v
+    ElMessage.warning('配置还在加载，请稍后再切换')
+    return
+  }
+  const bad = validate()
+  if (bad) {
+    siteInfo.enabled = !v
+    ElMessage.warning(bad)
+    return
+  }
   toggling.value = true
   try {
     await siteInfo.save()
@@ -47,21 +59,32 @@ onMounted(() => { if (!siteInfo.loaded) siteInfo.load() })
 /** 预览用的版本号（与构建期注入的一致） */
 const versionPreview = APP_VERSION
 
-async function save() {
+/** 落库前的校验：开关与「保存」都走同一份，避免开关路径绕过 url 检查 */
+function validate() {
   // 备案号形如「京ICP备00000000号-1」，只做轻校验，避免挡住正常值
   if (siteInfo.icpNo && !/ICP备|ICP证|备案/.test(siteInfo.icpNo)) {
-    ElMessage.warning('ICP 备案号格式看起来不对，请核对后再保存')
-    return
+    return 'ICP 备案号格式看起来不对，请核对后再保存'
   }
   // 自定义项：文字必填，链接要么留空要么是 http(s) 开头
   const bad = siteInfo.items.find((it) => !it.name || !it.name.trim())
   if (bad) {
-    ElMessage.warning('有自定义内容没填展示文字，请补全或删除该行')
-    return
+    return '有自定义内容没填展示文字，请补全或删除该行'
   }
   const badUrl = siteInfo.items.find((it) => it.url && !/^https?:\/\//i.test(it.url.trim()))
   if (badUrl) {
-    ElMessage.warning('链接需以 http:// 或 https:// 开头，或留空只显示文字')
+    return '链接需以 http:// 或 https:// 开头，或留空只显示文字'
+  }
+  return ''
+}
+
+async function save() {
+  const bad = validate()
+  if (bad) {
+    ElMessage.warning(bad)
+    return
+  }
+  if (!siteInfo.loaded) {
+    ElMessage.warning('配置还在加载，请稍后再保存')
     return
   }
   saving.value = true
@@ -99,7 +122,8 @@ async function clearAll() {
 
       <el-form label-width="110px" label-position="left">
         <el-form-item label="显示页脚">
-          <el-switch v-model="siteInfo.enabled" :loading="toggling" @change="onToggleFooter" />
+          <el-switch v-model="siteInfo.enabled" :loading="toggling" :disabled="!siteInfo.loaded || saving"
+                @change="onToggleFooter" />
           <span class="hint">关闭后全站不再显示页脚（含已填写的内容）。开关拨动即保存，无需再点下方按钮</span>
         </el-form-item>
 
@@ -159,7 +183,7 @@ async function clearAll() {
     <el-card class="cfg" shadow="never">
       <template #header><span class="card-title">保存</span></template>
       <div class="actions">
-        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!siteInfo.loaded || toggling" @click="save">保存</el-button>
         <el-button @click="clearAll">清空</el-button>
         <el-button text @click="siteInfo.load()">重新读取</el-button>
       </div>
