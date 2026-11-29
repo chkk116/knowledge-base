@@ -149,6 +149,21 @@
 
       <!-- ============ 开放接口 ============ -->
       <el-tab-pane label="开放接口" name="api">
+        <!-- 接入指南单独一行入口：原来只藏在下面那句提示里，用户找不到 -->
+        <div class="guide-entry">
+          <span class="ge-ico">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5V6a2 2 0 0 1 2-2h9l5 5v10.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19.5z" />
+              <path d="M8 12h6M8 15.5h4" />
+            </svg>
+          </span>
+          <div class="ge-txt">
+            <b>API 接入指南</b>
+            <span>认证方式、接口清单、curl / Python / Node 示例与错误码</span>
+          </div>
+          <el-button size="small" type="primary" plain @click="router.push('/developer')">查看指南</el-button>
+        </div>
+
         <section class="pf-sec">
           <div class="sec-title-row">
             <div class="sec-title">API 密钥</div>
@@ -160,9 +175,7 @@
           </p>
           <pre class="key-example">curl -H "X-API-Key: kb_xxx" {{ siteOrigin }}/api/docs/1</pre>
           <p class="sec-tip">
-            密钥只显示一次，丢了只能重建；不要写进 URL。
-            完整接口说明见
-            <el-button link type="primary" size="small" @click="router.push('/developer')">API 接入指南 →</el-button>
+            密钥只显示一次，丢了只能重建；不要写进 URL。完整接口说明见上方「API 接入指南」。
           </p>
 
           <ul v-if="apiKeys.length" class="key-list">
@@ -406,6 +419,15 @@ void DEFAULTS
 .pf-hd h1 { margin: 0; font-size: 20px; color: var(--el-text-color-primary); }
 .pf-sub { margin: 6px 0 0; font-size: 12.5px; color: var(--el-text-color-secondary); }
 .pf-tabs { margin-top: 8px; }
+/* 接入指南入口：一条浅色卡片，跟下面的密钥管理区分开 */
+.guide-entry { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 6px 0 4px;
+  border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.ge-ico { flex: none; width: 30px; height: 30px; border-radius: 8px; display: inline-flex;
+  align-items: center; justify-content: center; color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9); }
+.ge-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ge-txt b { font-size: 13px; font-weight: 600; color: var(--el-text-color-primary); }
+.ge-txt span { font-size: 11.5px; color: var(--el-text-color-secondary); }
 .pf-sec { padding: 14px 0 18px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .pf-sec:last-child { border-bottom: none; }
 .sec-title { font-size: 14px; font-weight: 600; color: var(--el-text-color-primary); margin-bottom: 12px; }
