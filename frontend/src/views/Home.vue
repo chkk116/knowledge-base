@@ -30,7 +30,16 @@ const mode = ref('list')     // 'list' = 全部帖子（服务端分页） | 'se
 const currentPage = ref(1)
 const pageSize = ref(16)
 const total = ref(0)
-const sort = ref('latest')       // 'latest' 最新 | 'hot' 最热（浏览量）
+/** 修改时间比发布时间晚一天以上才算「更新过」：同一天的排版修正不值得单独提一句 */
+function editedAfter(d) {
+  if (!d.updatedAt || !d.createdAt) return false
+  const u = new Date(String(d.updatedAt).slice(0, 19))
+  const c = new Date(String(d.createdAt).slice(0, 19))
+  if (Number.isNaN(u.getTime()) || Number.isNaN(c.getTime())) return false
+  return u.getTime() - c.getTime() > 24 * 3600 * 1000
+}
+
+const sort = ref('latest')       // 'latest' 最新发布 | 'updated' 最近更新 | 'hot' 最热（浏览量）
 const favIds = ref(new Set())    // 我已收藏的文档 id 集合（用于卡片星标填充态）
 const likeIds = ref(new Set())   // 我点过赞的文档 id 集合（用于卡片 👍 填充态）
 
@@ -274,7 +283,8 @@ onMounted(async () => {
       </div>
       <div class="filters">
         <el-select v-model="sort" size="default" style="width: 160px" @change="onSortChange">
-          <el-option label="最新" value="latest" />
+          <el-option label="最新发布" value="latest" />
+          <el-option label="最近更新" value="updated" />
           <el-option label="最热（浏览量）" value="hot" />
           <el-option label="最多评论" value="comments" />
           <el-option label="最多收藏" value="favorites" />
@@ -342,6 +352,8 @@ onMounted(async () => {
               <svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>{{ d.ownerName }}
             </span>
             <span class="time" v-if="d.createdAt || d.updatedAt">发布于 {{ fromNow(d.createdAt || d.updatedAt) }}（{{ fmtDateTime(d.createdAt || d.updatedAt) }}）</span>
+            <!-- 更新时间只在「确实改过」时出现：发布当天的小改动天天冒一句「更新于」，反而更吵 -->
+            <span class="time upd" v-if="editedAfter(d)" :title="'最后修改：' + fmtDateTime(d.updatedAt)">· 更新于 {{ fromNow(d.updatedAt) }}</span>
             <span class="tag" v-if="d.category">{{ d.category }}</span>
             <span class="tag grey" v-for="t in splitTags(d.tags)" :key="t" @click.stop="onTagClick(t)">{{ t }}</span>
             <span class="stat"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>{{ d.views || 0 }}</span>
@@ -473,6 +485,7 @@ html.dark .b-def { background: rgb(100 116 139 / .2); color: #94a3b8; }
 .author { display: inline-flex; align-items: center; gap: 4px; color: #475569; font-size: 12px; font-weight: 600; }
 .author::after { content: '·'; margin-left: 2px; color: #cbd5e1; font-weight: 400; }
 .time { color: #94a3b8; font-size: 12px; }
+.time.upd { color: #b7c2d0; }   /* 更新时间比发布时间更淡，只作补充信息 */
 .tag { background: #eef2ff; color: #4f46e5; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
 .tag.grey { background: #f1f5f9; color: #64748b; }
 .stat { color: #94a3b8; font-size: 12px; align-self: center; }

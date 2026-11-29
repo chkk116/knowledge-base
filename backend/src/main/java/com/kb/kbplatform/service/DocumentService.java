@@ -108,8 +108,9 @@ public class DocumentService {
         } else if ("favorites".equals(sort)) {
             page = repo.findPublicFilteredByFavorites("PUBLISHED", cat, ownerId, tg, pg);
         } else {
-            Sort s = Sort.by(Sort.Direction.DESC, "pinned")
-                    .and(Sort.by(Sort.Direction.DESC, "hot".equals(sort) ? "views" : "createdAt"));
+            // 三个时间维度分开：最新=发布时间，updated=最后修改时间（改过的老文章也能浮上来），hot=浏览量
+            String sortField = "hot".equals(sort) ? "views" : ("updated".equals(sort) ? "updatedAt" : "createdAt");
+            Sort s = Sort.by(Sort.Direction.DESC, "pinned").and(Sort.by(Sort.Direction.DESC, sortField));
             page = repo.findPublicFiltered("PUBLISHED", cat, ownerId, tg, PageRequest.of(pg.getPageNumber(), pg.getPageSize(), s));
         }
         fillOwners(page.getContent());
