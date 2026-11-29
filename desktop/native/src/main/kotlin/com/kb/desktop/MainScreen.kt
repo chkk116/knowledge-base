@@ -2653,6 +2653,7 @@ private fun DmPanel(session: Session) {
     var recallTick by remember { mutableStateOf(0) }
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    var recalling by remember { mutableStateOf(false) }   // 撤回请求在途，防连点发出两次
     var note by remember { mutableStateOf<String?>(null) }
     // 发起新会话（N86）：搜索本站用户，选中后直接切到那个会话
     var newDlg by remember { mutableStateOf(false) }
@@ -2678,9 +2679,14 @@ private fun DmPanel(session: Session) {
         if (newQ.isBlank()) { picks = emptyList(); return@LaunchedEffect }
         delay(200)
         picking = true
-        try { picks = api.searchUsers(session.token, newQ.trim()) }
-        catch (e: Exception) { picks = emptyList() }
-        finally { picking = false }
+        try {
+            picks = api.searchUsers(session.token, newQ.trim())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            picks = emptyList()
+            note = e.message ?: "搜索用户失败"
+        } finally { picking = false }
     }
 
     // 切账号/服务器后清掉上一个会话的收件人与草稿，避免旧对话配新 token 继续发送/撤回
@@ -2688,6 +2694,7 @@ private fun DmPanel(session: Session) {
         peer = null
         msgs = emptyList()
         draft = ""
+        note = null     // 上一个账号的报错不能留在新账号的标题栏
     }
 
     LaunchedEffect(session.server, session.token, tick) {
@@ -2695,6 +2702,8 @@ private fun DmPanel(session: Session) {
         convErr = null
         try {
             convs = api.dmConversations(session.token)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce   // tick 递增（发送/标已读/刷新）会取消在途请求，这不是加载失败
         } catch (e: Exception) {
             convErr = e.message ?: "会话加载失败"
         } finally {
@@ -2704,6 +2713,8 @@ private fun DmPanel(session: Session) {
 
     LaunchedEffect(session.server, session.token, msgTick, peer) {
         val p = peer ?: return@LaunchedEffect
+        // 草稿跟着会话走：切人不清的话，上一段话会发给新选中的收件人
+        draft = ""
         msgLoading = true
         msgs = emptyList()
         try {
@@ -2938,10 +2949,21 @@ private fun DmPanel(session: Session) {
                                                 fontSize = 9.5.sp,
                                                 color = KbPrimary,
                                                 modifier = Modifier.clickable {
+                                                    if (recalling) return@clickable
+                                                    recalling = true
                                                     scope.launch {
-                                                        runCatching { api.dmRecall(session.token, m.id) }
-                                                        runCatching { msgs = api.dmMessages(session.token, p, null, 30) }
-                                                        tick++
+                                                        try {
+                                                            api.dmRecall(session.token, m.id)
+                                                            note = null
+                                                            msgs = api.dmMessages(session.token, p, null, 30)
+                                                            tick++
+                                                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                                                            throw ce
+                                                        } catch (e: Exception) {
+                                                            note = e.message ?: "撤回失败"
+                                                        } finally {
+                                                            recalling = false
+                                                        }
                                                     }
                                                 },
                                             )
