@@ -276,7 +276,7 @@ const siteOrigin = computed(() => (typeof window === 'undefined' ? '' : window.l
 const scopeOptions = computed(() => {
   const raw = auth.user?.permissions || ''
   // 管理员账号的 permissions 列被清空（权限靠角色隐式获得），这里给全量清单，
-  // 否则管理员永远勾不出作用域——而「给管理员发一把只读密钥」正是这个功能的典型用法
+  // 否则管理员永远勾不出作用域——而「给管理员发一把不带管理权限的密钥」正是这个功能的典型用法
   if (auth.isAdmin || raw === '*') {
     return PERM_OPTIONS.map((o) => ({ code: o.value, label: o.label }))
   }

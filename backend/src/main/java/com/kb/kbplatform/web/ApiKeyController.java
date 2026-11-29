@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 个人 API 密钥（对标 GitHub 的 Personal Access Token）。
+ * 个人 API 密钥：给脚本或外部系统调用接口用，按绑定账号的权限执行，可用作用域与 IP 白名单收紧。
  *
  * <pre>
  * GET    /api/me/api-keys        列表（只回显前缀，不含明文）
@@ -25,8 +25,9 @@ import java.util.Map;
  * DELETE /api/me/api-keys/{id}   吊销
  * </pre>
  *
- * 这些接口不在公开放行清单里，AuthFilter 强制登录；密钥本身也要能查/吊销自己名下的，
- * 所以改的是「当前登录用户」，与密钥鉴权（X-API-Key）是两条独立通道。
+ * 三个接口都拒绝用密钥调用（只能用登录令牌）：密钥不能读、签发或吊销密钥。
+ * 创建时作用域必须是调用者自己持有的权限码，未知或越权一律 400，不做静默丢弃——
+ * 丢掉之后作用域为空，而「空」的意思是「与账号同权」。
  */
 @RestController
 @RequestMapping("/api/me/api-keys")
@@ -51,8 +52,17 @@ public class ApiKeyController {
         }
     }
 
+    /** 作用域不合法一律 400：调用方必须知道自己建的是受限密钥，而不是一把「什么都没限制」的 */
+    private static org.springframework.web.server.ResponseStatusException bad(String msg) {
+        return new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.BAD_REQUEST, msg);
+    }
+
     @GetMapping
-    public List<Map<String, Object>> list(@RequestAttribute("kbUser") TokenClaims c) {
+    public List<Map<String, Object>> list(@RequestAttribute("kbUser") TokenClaims c, HttpServletRequest req) {
+        // 读也要拦：列表带每把密钥的名称、前缀、作用域、白名单与到期时间，
+        // 一把受限密钥能把自己的「兄弟」摸个遍，等于绕过作用域做了侦察。
+        rejectApiKeyChannel(req);
         List<Map<String, Object>> out = new ArrayList<>();
         for (ApiKey k : svc.list(c.userId())) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -80,10 +90,17 @@ public class ApiKeyController {
         List<String> scopes = new ArrayList<>();
         if (body.get("scopes") instanceof List<?> l) {
             for (Object o : l) {
-                if (o instanceof String s && !s.isBlank()) {
-                    // 只能授予自己已有的权限码，防止越权创建（服务层还会再取一次交集）
-                    if (c.hasPerm(s)) scopes.add(s);
+                String s = o instanceof String str ? str.trim() : "";
+                if (s.isEmpty()) continue;
+                String code = s.toUpperCase();
+                // 非法作用域必须直接拒绝，不能悄悄丢掉：丢掉之后列表为空，
+                // 而「空」在语义上是「与账号同权」——想建一把受限密钥，结果拿到一把全权的。
+                if (!com.kb.kbplatform.security.Perm.valid(code)
+                        || com.kb.kbplatform.security.Perm.DEMO_MODE.equals(code)) {
+                    throw bad("未知的作用域：" + s);
                 }
+                if (!c.hasPerm(code)) throw bad("作用域超出你的权限：" + code);
+                if (!scopes.contains(code)) scopes.add(code);
             }
         }
         List<String> allowedIps = new ArrayList<>();
