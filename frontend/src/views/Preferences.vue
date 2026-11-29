@@ -401,7 +401,7 @@ void DEFAULTS
 </script>
 
 <style scoped>
-.pref-page { max-width: 900px; }
+.pref-page { max-width: 1180px; margin: 0 auto; }   /* 原来 900 且不居中，宽屏右侧空一大块 */
 .pf-hd { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
 .pf-hd h1 { margin: 0; font-size: 20px; color: var(--el-text-color-primary); }
 .pf-sub { margin: 6px 0 0; font-size: 12.5px; color: var(--el-text-color-secondary); }
@@ -412,8 +412,8 @@ void DEFAULTS
 .sec-tip { margin: 10px 0 0; font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.6; }
 
 /* 布局示意图 */
-.layout-row { display: flex; gap: 12px; flex-wrap: wrap; }
-.layout-card { width: 132px; padding: 8px 8px 6px; border: 1px solid var(--el-border-color); border-radius: 10px;
+.layout-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.layout-card { padding: 8px 8px 6px; border: 1px solid var(--el-border-color); border-radius: 10px;
   background: var(--el-bg-color); cursor: pointer; font-family: inherit; transition: border-color .15s, box-shadow .15s; }
 .layout-card:hover { border-color: var(--el-color-primary-light-5); }
 .layout-card.on { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px var(--el-color-primary-light-8); }
@@ -436,8 +436,8 @@ void DEFAULTS
 .layout-card.on .layout-name { color: var(--el-color-primary); }
 
 /* 主题卡 */
-.theme-row { display: flex; gap: 12px; flex-wrap: wrap; }
-.theme-card { width: 132px; padding: 8px 8px 6px; border: 1px solid var(--el-border-color); border-radius: 10px;
+.theme-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.theme-card { padding: 8px 8px 6px; border: 1px solid var(--el-border-color); border-radius: 10px;
   background: var(--el-bg-color); cursor: pointer; font-family: inherit; }
 .theme-card.on { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px var(--el-color-primary-light-8); }
 .theme-preview { display: block; height: 52px; border-radius: 6px; border: 1px solid var(--el-border-color-lighter); }
