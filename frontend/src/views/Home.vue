@@ -31,11 +31,21 @@ const currentPage = ref(1)
 const pageSize = ref(16)
 const total = ref(0)
 /** 修改时间比发布时间晚一天以上才算「更新过」：同一天的排版修正不值得单独提一句 */
+// 与 utils/time 的 fromNow 同口径：取 yyyy-MM-ddTHH:mm:ss 前 19 位按本地时间解析，
+// 后端 LocalDateTime 的 6 位小数秒和可能的 Z 后缀都不会影响判断
+function parseLocal(iso) {
+  const s = String(iso)
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(s)
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
+  const d = new Date(s)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
 function editedAfter(d) {
   if (!d.updatedAt || !d.createdAt) return false
-  const u = new Date(String(d.updatedAt).slice(0, 19))
-  const c = new Date(String(d.createdAt).slice(0, 19))
-  if (Number.isNaN(u.getTime()) || Number.isNaN(c.getTime())) return false
+  const u = parseLocal(d.updatedAt)
+  const c = parseLocal(d.createdAt)
+  if (!u || !c) return false
   return u.getTime() - c.getTime() > 24 * 3600 * 1000
 }
 
@@ -139,16 +149,23 @@ const clearAuthor = () => {
 }
 
 // 服务端分页：只拉当前页，不拉全量（最省资源）
+// 请求序号：快速切标签/翻页时，慢的旧请求回来不能覆盖新结果，也不能替新请求关掉 loading
+let loadSeq = 0
 const loadPosts = async () => {
+  const seq = ++loadSeq
   loading.value = true
   error.value = ''
   try {
     const res = await listDocs(currentPage.value - 1, pageSize.value, sort.value, tag.value, category.value, authorId.value || undefined)
+    if (seq !== loadSeq) return   // 已有更新的请求发出，这次结果作废
     posts.value = res.data.content || []
     total.value = res.data.totalElements || 0
   } catch (e) {
+    if (seq !== loadSeq) return
     error.value = '帖子加载失败，请稍后重试'
-  } finally { loading.value = false }
+  } finally {
+    if (seq === loadSeq) loading.value = false
+  }
 }
 
 // 切换分类：进入列表模式，清除关键词与标签，按分类重新加载（解决之前纯分类筛选无效的问题）
@@ -216,6 +233,10 @@ const loadMyMarks = async () => {
   try { likeIds.value = new Set((await myLikeIds()).data || []) } catch (e) {}
 }
 
+// 同一篇的收藏/点赞请求在途时忽略再次点击：服务端会翻转两次（净无变化），
+// 但两个响应先后不定，本地集合与计数就可能和真实状态对不上
+const favBusy = new Set()
+const likeBusy = new Set()
 // 收藏 / 取消收藏（卡片上，@click.stop 不触发打开详情）
 const onToggleFav = async (d) => {
   if (!auth.loggedIn) {
@@ -223,6 +244,8 @@ const onToggleFav = async (d) => {
     router.push('/login')
     return
   }
+  if (favBusy.has(d.id)) return
+  favBusy.add(d.id)
   try {
     const { data } = await toggleFavorite(d.id)
     const next = new Set(favIds.value)
@@ -231,6 +254,8 @@ const onToggleFav = async (d) => {
     ElMessage.success(data.favorited ? '已收藏' : '已取消收藏')
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
+  } finally {
+    favBusy.delete(d.id)
   }
 }
 
@@ -241,6 +266,8 @@ const onToggleLike = async (d) => {
     router.push('/login')
     return
   }
+  if (likeBusy.has(d.id)) return
+  likeBusy.add(d.id)
   try {
     const { data } = await toggleLike(d.id)
     const next = new Set(likeIds.value)
@@ -249,6 +276,8 @@ const onToggleLike = async (d) => {
     d.likes = data.likes
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
+  } finally {
+    likeBusy.delete(d.id)
   }
 }
 
@@ -265,9 +294,13 @@ onMounted(async () => {
   loadCategories(); loadTags(); loadAnnouncements(); loadOverview()
   if (route.query.tag) tag.value = String(route.query.tag)
   if (route.query.author) {
-    authorId.value = Number(route.query.author)
-    try { const c = (await getUserCard(authorId.value)).data; authorName.value = c.displayName || c.username } catch (e) {}
-    mode.value = 'list'
+    // 非法值不能直接塞进请求：Number('abc') 是 NaN，会打一个必然失败的 /users/NaN
+    const raw = Number(route.query.author)
+    if (Number.isInteger(raw) && raw > 0) {
+      authorId.value = raw
+      try { const c = (await getUserCard(raw)).data; authorName.value = c.displayName || c.username } catch (e) {}
+      mode.value = 'list'
+    }
   }
   loadPosts(); loadMyMarks()
 })
@@ -291,7 +324,7 @@ onMounted(async () => {
         </el-select>
         <el-tree-select v-model="category" :data="categoryTree" node-key="name"
           :props="{ label: 'name', children: 'children' }"
-          placeholder="全部分类" clearable @change="onCategoryChange" @clear="onCategoryChange"
+          placeholder="全部分类" clearable @change="onCategoryChange"
           style="width: 200px" />
         <span class="hint">{{ totalText }}</span>
       </div>
