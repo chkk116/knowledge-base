@@ -726,7 +726,9 @@ class ApiClient(private val base: String) {
             '\n' -> append("\\n")
             '\r' -> append("\\r")
             '\t' -> append("\\t")
-            else -> append(ch)
+            // 其余 <0x20 的控制字符（\b、\f、0x1A…）也必须转义：PDF/OCR 粘过来的文本里很常见，
+            // 直接塞进字符串会生成非法 JSON，服务端 Jackson 回 400。
+            else -> if (ch < ' ') append("\\u%04x".format(ch.code)) else append(ch)
         }
         append('"')
     }
@@ -1499,7 +1501,7 @@ class ApiClient(private val base: String) {
 
     /** GET /api/admin/files/orphans?page&size → {content:[{url,size}], total, imageCount, audioCount} */
     suspend fun orphanFiles(token: String): List<OrphanFileItem> = withContext(Dispatchers.IO) {
-        val arr = pageArray(runCatching { getAuth("/api/admin/files/orphans?page=1&size=100", token) }.getOrNull())
+        val arr = pageArray(runCatching { getAuth("/api/admin/files/orphans?page=0&size=100", token) }.getOrNull())
         arr.mapNotNull { item ->
             val j = item as? JsonObject ?: return@mapNotNull null
             val url = j.str("url")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -2052,8 +2054,11 @@ class ApiClient(private val base: String) {
 
     /** GET /api/mail/messages/{id} → 列表字段 + textBody/htmlBody/toAddrs */
     suspend fun mailDetail(token: String, id: Long): MailDetail? = withContext(Dispatchers.IO) {
-        val j = runCatching { Json.parseToJsonElement(getAuth("/api/mail/messages/$id", token)) }.getOrNull()
-            as? JsonObject ?: return@withContext null
+        // 只对「解析不出来」兜底：getAuth 的 401/网络错误必须上抛，
+        // 否则登录过期会被显示成「邮件内容为空」，与同文件其它邮件接口的口径也不一致。
+        val body = getAuth("/api/mail/messages/$id", token)
+        val j = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+            ?: return@withContext null
         MailDetail(
             id = id,
             subject = j.str("subject").orEmpty(),
@@ -3113,6 +3118,74 @@ class ApiClient(private val base: String) {
             val o = parse(authReq("PUT", "/api/doc-shares/$shareId/docs/$docId/tags", token, """{"tags":$arr}"""))
                 ?: throw ApiError("更新标签响应异常")
             parseSharedDoc(o) ?: throw ApiError("更新标签响应异常（缺少 id）")
+        }
+
+    /**
+     * 批量改标签之结果：成功篇数 + 逐条跳过原因（无写权限 / 文档已删）。后端不整批回滚。
+     */
+    data class BatchTagsResult(val ok: Int, val skipped: List<String>)
+
+    /**
+     * POST /doc-shares/docs/batch-tags {docs:[{shareId,docId}], add:[], remove:[]}。
+     * 「全部文档」跨空间视图多选后用；每篇都要带**真实 shareId**（跨空间视图里那栏的 spaceId 是哨兵 -1）。
+     */
+    suspend fun batchShareDocTags(
+        token: String,
+        docs: List<Pair<Long, Long>>,   // shareId to docId
+        add: List<String>,
+        remove: List<String>,
+    ): BatchTagsResult = withContext(Dispatchers.IO) {
+        fun arr(list: List<String>) = list.map { it.trim() }.filter { it.isNotEmpty() }
+            .joinToString(",", prefix = "[", postfix = "]") { jsonStr(it) }
+        val items = docs.joinToString(",", prefix = "[", postfix = "]") { (sid, did) ->
+            "{\"shareId\":$sid,\"docId\":$did}"
+        }
+        val payload = "{\"docs\":$items,\"add\":${arr(add)},\"remove\":${arr(remove)}}"
+        val o = parse(authReq("POST", "/api/doc-shares/docs/batch-tags", token, payload))
+            ?: throw ApiError("批量更新标签响应异常")
+        BatchTagsResult(
+            ok = o.int("ok") ?: 0,
+            skipped = (o["skipped"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList(),
+        )
+    }
+
+    /**
+     * GET /api/admin/settings/{key} → `{value:"<json>"}`。注意 **value 本身是一个 JSON 字符串**，
+     * 后端把 kub 里的扁平配置整体塞进 value；这里把内层字符串原样返回，由界面按字段类型渲染。
+     * 权限：SITE_SETTINGS_MANAGE 或 CORE_MAINTAIN。
+     */
+    suspend fun adminSettingRaw(token: String, key: String): String = withContext(Dispatchers.IO) {
+        parse(getAuth("/api/admin/settings/$key", token))?.str("value").orEmpty()
+    }
+
+    /** PUT /api/admin/settings/{key} `{value:"<json>"}` —— 与网页端后台写同一份数据 */
+    suspend fun adminSaveSetting(token: String, key: String, json: String): Unit = withContext(Dispatchers.IO) {
+        authReq("PUT", "/api/admin/settings/$key", token, "{\"value\":${JsonPrimitive(json)}}")
+        Unit
+    }
+
+    /**
+     * GET /api/doc-shares/export → zip 字节流，直接写进 [dest]（需 DOC_EXPORT 权限）。
+     *
+     * 走 [sendAuth] 而不是自建 HttpClient：导出也可能被网关重定向，同源要保留 token、跨源要剥离。
+     * 出错时后端返回的是 JSON `{error}`，即便这里是二进制处理器也要把 body 读出来解析，
+     * 否则用户只能看到「服务器返回 403」，不知道是缺权限。
+     */
+    suspend fun exportShareDocs(token: String, dest: java.nio.file.Path): java.nio.file.Path =
+        withContext(Dispatchers.IO) {
+            val resp = sendAuth(
+                "GET", uri("/api/doc-shares/export"), token, null, null, 120,
+                HttpResponse.BodyHandlers.ofInputStream(),
+            )
+            if (resp.statusCode() >= 400) {
+                val text = runCatching { resp.body().use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+                val msg = parse(text)?.str("error")
+                throw ApiError(msg ?: "导出失败（HTTP ${resp.statusCode()}）")
+            }
+            resp.body().use { input ->
+                java.nio.file.Files.newOutputStream(dest).use { out -> input.copyTo(out, 1 shl 16) }
+            }
+            dest
         }
 
     /**
