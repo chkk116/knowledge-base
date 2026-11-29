@@ -20,7 +20,7 @@ curl -H "X-API-Key: kb_9f3a2c7d5e1b…" https://your-host.example/api/docs/163
 
 | 项 | 说明 |
 |---|---|
-| 权限 | 等于创建者的账号权限；勾了**作用域**则取交集，且不再继承管理员身份 |
+| 权限 | 等于创建者的账号权限；填了**作用域**则只保留其中的管理权限码，并降为普通角色（不继承管理员身份）。普通账号自带的读写能力不受作用域限制，目前没有「只读」作用域 |
 | IP 白名单 | 填了就只允许这些来源（支持 `203.0.113.7`、`10.0.0.0/8`），其他来源直接 403 |
 | 有效期 | 7 / 30 / 90 / 365 天，过期自动失效 |
 | 吊销 | 列表里点「吊销」，下一个请求立即 401 |
@@ -31,7 +31,8 @@ curl -H "X-API-Key: kb_9f3a2c7d5e1b…" https://your-host.example/api/docs/163
 
 注意两点边界：
 
-- **密钥不能管理密钥**：带 `X-API-Key` 调用 `POST/DELETE /api/me/api-keys` 会 403（否则一把受限密钥可以再签发一把全权密钥，作用域形同虚设）。管理密钥请用登录令牌或网页端。
+- **密钥不能管理密钥**：带 `X-API-Key` 调用 `GET/POST/DELETE /api/me/api-keys` 都是 403——既不能再签发一把全权密钥，也不能把名下密钥的名称、前缀、作用域、白名单读出来。管理密钥请用登录令牌或网页端。
+- **作用域必须合法**：每个作用域都得是调用者自己持有的权限码，未知或超出自身权限的，整个请求 400（`未知的作用域：…` / `作用域超出你的权限：…`），不会静默忽略——忽略后作用域为空，而空的意思是「与账号同权」。
 - **IP 白名单只认受信代理覆写的 `X-Real-IP`**，不回退 `X-Forwarded-For`（后者首段可被客户端伪造）。自建反代请确保 `proxy_set_header X-Real-IP $remote_addr;`。
 
 ### 方式 B：登录令牌
@@ -87,13 +88,13 @@ curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 ```json
 {
   "name": "每日数据同步",
-  "scopes": ["DOC_VIEW"],
+  "scopes": ["STATS_VIEW"],
   "allowedIps": ["203.0.113.7", "10.0.0.0/8"],
   "expiresInDays": 30
 }
 ```
 
-`scopes` 只能是调用者自己已有的权限码；留空表示与账号权限相同。
+`scopes` 只能是调用者自己已有的管理权限码（如 `STATS_VIEW`、`DOC_REVIEW`，完整清单见权限码白名单），填了就只保留这些权限；留空表示与账号权限相同。
 `allowedIps` 留空表示不限制来源。
 
 ### 文档
@@ -101,7 +102,7 @@ curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/docs` | 列表，参数 `page` `size` `sort` `tag` `category` `ownerId` |
-| GET | `/api/docs/{id}` | 详情（已发布内容免登录可读） |
+| GET | `/api/docs/{id}` | 详情（需登录；草稿仅作者与管理权限可见） |
 | GET | `/api/docs/mine` | 我的文档（含草稿） |
 | POST | `/api/docs` | 新建；普通用户默认进 `PENDING_REVIEW`，管理员为空时置 `PUBLISHED` |
 | PUT | `/api/docs/{id}` | 修改（自己的文档；管理员可改任意） |
@@ -130,7 +131,7 @@ curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 |---|---|---|
 | GET | `/api/docs/{id}/comments` | 某篇文档的评论 |
 | POST | `/api/docs/{id}/comments` | 发表，体 `{ "content": "…", "parentId": null }`，限 10 条/分钟 |
-| GET | `/api/comments` | 跨对象通用列表（公开） |
+| GET | `/api/comments` | 跨对象通用列表（需登录） |
 
 只有 `PUBLISHED` 状态的内容可以评论。
 
@@ -168,11 +169,11 @@ curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 ### curl
 
 ```bash
-# 1. 建一把只读密钥（用登录令牌或已存在的密钥调用）
+# 1. 新建一把密钥（只能用登录令牌，不能用密钥调密钥）
 curl -X POST https://your-host.example/api/me/api-keys \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"name":"爬取脚本","scopes":["DOC_VIEW"],"expiresInDays":30}'
+  -d '{"name":"爬取脚本","allowedIps":["203.0.113.7"],"expiresInDays":30}'
 # → {"ok":true,"key":"kb_9f3a…"}
 
 # 2. 用它读文档
@@ -236,7 +237,7 @@ console.log(list.map((x) => x.title))
 
 ## 六、注意事项
 
-- **只读公开面**：`/api/docs/{id}`、`/api/search`、`/api/comments` 对已发布内容免登录可读，草稿返回 404。
+- **除公开分享外都要登录**：`/api/docs`、`/api/search`、`/api/comments` 等内容接口未登录一律 401（已发布内容也不例外）；免登录可读的只有 `/api/public/**`、登录注册相关接口、`/uploads` 与 `/api/thumb`。
 - **不要在 URL 里放凭据**，包括 `?key=` `?token=`。
 - 脚本请用「个人密钥 + `X-API-Key`」，不要复用登录令牌：令牌会随改密失效，且没有作用域与 IP 限制。
 - 生产环境 `ddl-auto=validate`，升级版本时新增的表/字段需要先手工执行 SQL（见 `db/` 目录）。
