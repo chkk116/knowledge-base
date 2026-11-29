@@ -440,6 +440,8 @@ const menus = computed(() => {
   if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) contentMgmt.push({ index: '/admin/ai-capabilities', title: 'AI 能力配置', icon: 'SetUp' })
   // AI 反馈与知识缺口：赞/踩 + 检索未命中，指导补文档（只读）
   if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) contentMgmt.push({ index: '/admin/ai-feedback', title: 'AI 反馈', icon: 'Collection' })
+  // 集成中心：TRTC Chat 离线推送等可选第三方能力，未配置时对主流程零影响
+  if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) contentMgmt.push({ index: '/admin/integrations', title: '集成中心', icon: 'Promotion' })
   if (contentMgmt.length) base.push({ index: 'g-content', title: '内容管理', icon: 'Document', children: contentMgmt })
 
   // 二级分组：站点设置（功能开关 / 水印 / 登录页二维码 / 外观）
