@@ -69,7 +69,7 @@ public class AuthController {
         if (!rateLimit.allow("qr:ticket:" + ip, 20, 60_000L)) {
             throw new BizException("请求过于频繁，请稍后再试");
         }
-        return qrLoginService.create();
+        return qrLoginService.create(ip);
     }
 
     /**
@@ -86,6 +86,20 @@ public class AuthController {
             throw new BizException("请求过于频繁，请稍后再试");
         }
         return qrLoginService.status(ticket, secret);
+    }
+
+    /**
+     * 桌面端让浏览器加载二维码时用：同一出口 IP 才允许取，避免把票据做成链接发给别人钓鱼。
+     * 只回展示用的内容，不下发 token。
+     */
+    @GetMapping("/qr/show")
+    public Map<String, Object> qrShow(@RequestParam(required = false) String ticket,
+                                      jakarta.servlet.http.HttpServletRequest request) {
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        if (!rateLimit.allow("qr:show:" + ip, 60, 60_000L)) {
+            throw new BizException("请求过于频繁，请稍后再试");
+        }
+        return qrLoginService.show(ticket, ip);
     }
 
     /** App 已登录后确认：把当前账号绑定到这张票据（需登录；ticket 或 8 位短码都可） */

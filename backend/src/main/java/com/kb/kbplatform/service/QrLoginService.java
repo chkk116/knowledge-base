@@ -68,26 +68,29 @@ public class QrLoginService {
         final long expireAt;
         /** 只回给申请票据的那个客户端：光知道 ticket 不足以换取会话，截图/拍照都换不到 token */
         final String secret;
+        /** 申请票据的出口 IP：桌面端把二维码交给浏览器渲染时，用它确认「同一个网络里的人」 */
+        final String ip;
         volatile Long userId;
         /** 一次性消费：并发轮询只有 CAS 成功的那一个能签发会话 */
         final java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean(false);
 
-        Ticket(String ticket, String code, long expireAt, String secret) {
+        Ticket(String ticket, String code, long expireAt, String secret, String ip) {
             this.ticket = ticket;
             this.code = code;
             this.expireAt = expireAt;
             this.secret = secret;
+            this.ip = ip;
         }
     }
 
     /** 申请一张票据：返回 ticket（二维码用）、code（手输用）、expireAt（毫秒时间戳） */
-    public Map<String, Object> create() {
+    public Map<String, Object> create(String creatorIp) {
         purgeExpired();
         String ticket = randomToken();
         String code = randomCode();
         long expireAt = System.currentTimeMillis() + TTL_MS;
         String secret = randomToken();
-        byTicket.put(ticket, new Ticket(ticket, code, expireAt, secret));
+        byTicket.put(ticket, new Ticket(ticket, code, expireAt, secret, creatorIp == null ? "" : creatorIp));
         codeToTicket.put(code, ticket);
         purgeOverflow();
 
@@ -142,6 +145,26 @@ public class QrLoginService {
         Map<String, Object> session = authService.issueSession(uid);
         m.put("status", "CONFIRMED");
         m.putAll(session);
+        return m;
+    }
+
+    /**
+     * 桌面端让浏览器渲染二维码时用：只回二维码内容与登录码，**不含 secret、不换 token**。
+     * 只有票据创建端的同一出口 IP 才能取 —— 否则任何人都能把「自己的票据」做成链接发给别人，
+     * 诱导对方扫码后由自己收走会话（扫码钓鱼）。
+     */
+    public Map<String, Object> show(String ticket, String requesterIp) {
+        Ticket t = ticket == null ? null : byTicket.get(ticket);
+        if (t == null || t.consumed.get() || t.expireAt < System.currentTimeMillis()) {
+            throw new BizException("这张登录码已过期，请在电脑上点「重新获取」");
+        }
+        if (!t.ip.isEmpty() && requesterIp != null && !t.ip.equals(requesterIp)) {
+            throw new BizException("这张登录码不是在本机发起的，为安全起见已拒绝展示；请回到发起登录的电脑上打开");
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("scanContent", "KBQR:" + t.ticket);
+        m.put("code", t.code);
+        m.put("expireAt", t.expireAt);
         return m;
     }
 

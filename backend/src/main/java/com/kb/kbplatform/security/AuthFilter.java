@@ -209,6 +209,8 @@ public class AuthFilter implements Filter {
     // App 扫一扫登录：申请票据与轮询状态必须免登录（用户此刻还没登录）；确认接口要登录，故意不放行
         if ("/api/auth/qr/ticket".equals(path) && "POST".equals(method)) return true;
         if ("/api/auth/qr/status".equals(path) && "GET".equals(method)) return true;
+        // 桌面端让浏览器渲染二维码：只回展示内容，同一 IP 才可取（见 QrLoginService.show）
+        if ("/api/auth/qr/show".equals(path) && "GET".equals(method)) return true;
         // 企业身份源（LDAP/AD）登录：控制器内按账号限流
         if (path.startsWith("/api/auth/sso/") && "POST".equals(method)) return true;
         // OIDC 授权跳转与回调（GET）必须免登录

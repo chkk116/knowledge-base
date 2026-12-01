@@ -121,10 +121,19 @@ async function renderQrShowMode() {
   const tk = String(route.query.qrshow || '')
   if (!tk) return
   qrMode.value = true
-  qrCode.value = String(route.query.code || '')
-  qrHint.value = '二维码由桌面端生成：用 App「扫一扫登录网页」扫码，或把登录码输进 App；桌面端登录后本页可关闭'
+  // 不再直接拿 URL 里的 ticket 画图：票据可以被人做成链接发出去钓鱼，
+  // 必须回服务端确认「这张票是在发起登录的那台机器上打开的」才给展示。
+  qrHint.value = '正在向发起登录的电脑确认…'
   try {
-    qrImage.value = await QRCode.toDataURL('KBQR:' + tk, {
+    const r = await fetch(resolveUrl('/api/auth/qr/show?ticket=' + encodeURIComponent(tk)))
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok || d.error || !d.scanContent) {
+      qrHint.value = d.error || '这张登录码无法在当前设备展示，请回到发起登录的电脑上点「重新获取」'
+      return
+    }
+    qrCode.value = d.code || String(route.query.code || '')
+    qrHint.value = '这是你在电脑上发起的登录：用 App「扫一扫」扫码，或把登录码输进 App；登录后本页可关闭'
+    qrImage.value = await QRCode.toDataURL(d.scanContent, {
       width: 220, margin: 1, errorCorrectionLevel: 'M',
       color: { dark: '#1e2a3f', light: '#ffffff' }
     })
