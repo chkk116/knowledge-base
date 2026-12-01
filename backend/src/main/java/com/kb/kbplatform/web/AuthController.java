@@ -37,13 +37,15 @@ public class AuthController {
     private final NotificationService notificationService;
     private final com.kb.kbplatform.service.AccountDeletionService deletionService;
     private final com.kb.kbplatform.service.PasswordResetService passwordResetService;
+    private final com.kb.kbplatform.service.QrLoginService qrLoginService;
 
     public AuthController(AuthService authService, UserRepository userRepo,
                           CaptchaService captchaService, RateLimitService rateLimit,
                           com.kb.kbplatform.service.LoginLogService loginLogService,
                           NotificationService notificationService,
                           com.kb.kbplatform.service.AccountDeletionService deletionService,
-                          com.kb.kbplatform.service.PasswordResetService passwordResetService) {
+                          com.kb.kbplatform.service.PasswordResetService passwordResetService,
+                          com.kb.kbplatform.service.QrLoginService qrLoginService) {
         this.authService = authService;
         this.userRepo = userRepo;
         this.captchaService = captchaService;
@@ -52,6 +54,55 @@ public class AuthController {
         this.notificationService = notificationService;
         this.deletionService = deletionService;
         this.passwordResetService = passwordResetService;
+        this.qrLoginService = qrLoginService;
+    }
+
+    // ---------- App 扫一扫登录 Web / 桌面（2026-11-29） ----------
+
+    /**
+     * 申请一张登录票据：Web / 桌面未登录时用它渲染二维码与短码。
+     * 免登录（AuthFilter.isPublic 已放行），所以这里必须自己限流。
+     */
+    @PostMapping("/qr/ticket")
+    public Map<String, Object> qrTicket(jakarta.servlet.http.HttpServletRequest request) {
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        if (!rateLimit.allow("qr:ticket:" + ip, 20, 60_000L)) {
+            throw new BizException("请求过于频繁，请稍后再试");
+        }
+        return qrLoginService.create();
+    }
+
+    /**
+     * 轮询票据状态：PENDING / CONFIRMED（同时一次性下发会话）/ EXPIRED / UNKNOWN。
+     * 免登录；返回结构与 `/api/auth/login` 一致，前端可直接复用 applySession。
+     */
+    @GetMapping("/qr/status")
+    public Map<String, Object> qrStatus(@RequestParam(required = false) String ticket,
+                                        @RequestParam(required = false) String secret,
+                                        jakarta.servlet.http.HttpServletRequest request) {
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        // 前端约 1.5s 一次；2 分钟内约 80 次，留足余量给多标签页
+        if (!rateLimit.allow("qr:status:" + ip, 240, 60_000L)) {
+            throw new BizException("请求过于频繁，请稍后再试");
+        }
+        return qrLoginService.status(ticket, secret);
+    }
+
+    /** App 已登录后确认：把当前账号绑定到这张票据（需登录；ticket 或 8 位短码都可） */
+    @PostMapping("/qr/confirm")
+    public Map<String, Object> qrConfirm(@RequestAttribute("kbUser") TokenClaims c,
+                                         @RequestBody(required = false) Map<String, String> body,
+                                         jakarta.servlet.http.HttpServletRequest request) {
+        if (c == null) throw new BizException("请先登录 App 再扫码确认");
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        if (!rateLimit.allow("qr:confirm:" + ip, 20, 60_000L)) {
+            throw new BizException("操作过于频繁，请稍后再试");
+        }
+        String raw = body == null ? null : (body.get("ticket") != null ? body.get("ticket") : body.get("code"));
+        Map<String, Object> r = qrLoginService.confirm(raw, c.userId());
+        // 确认动作也进登录日志：扫码登录原来在审计里完全看不到，和第三方扫码登录同一个口径
+        loginLogService.record(c.userId(), c.username(), true, "扫码登录确认", request);
+        return r;
     }
 
     // ---------- 密码重置链接（公开，无需登录） ----------

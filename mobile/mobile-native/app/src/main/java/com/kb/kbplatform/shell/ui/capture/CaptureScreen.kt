@@ -177,6 +177,41 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         }
     }
 
+    /**
+     * 在线识别：把照片压成 JPEG 传给服务端 OCR（vision 模型链），只识别不落库（persist=false）。
+     * 中文与复杂排版比本地 Tesseract 准；需要登录且有网络，失败时仍可回退到离线识别。
+     */
+    fun startOnlineOcr() {
+        val bmp = photo ?: return
+        ocrLoading = true
+        ocrError = ""
+        scope.launch {
+            try {
+                val f = withContext(Dispatchers.IO) {
+                    val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
+                    val out = File(dir, "ocr_${System.currentTimeMillis()}.jpg")
+                    out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                    out
+                }
+                val sid: Long = if (chosen >= 0) {
+                    spaces.getOrNull(chosen)?.optLong("id", 0) ?: 0L
+                } else {
+                    KbApi.personalShare().optLong("id", 0)
+                }
+                if (sid <= 0L) throw IllegalStateException("还没有可用的空间，请先离线识别或在网页端建一个空间")
+                val res = KbApi.ocrShareDoc(sid, f, "image/jpeg", persist = false)
+                val text = htmlToPlainText(res.optString("content"))
+                if (text.isBlank()) throw IllegalStateException("没有识别出文字，换张更清晰的图试试")
+                ocrText = text
+                stage = "review"
+            } catch (e: Exception) {
+                ocrError = (e.message ?: "在线识别失败") + "（可改用离线识别）"
+            } finally {
+                ocrLoading = false
+            }
+        }
+    }
+
     fun save() {
         if (saving) return
         val sid = if (chosen >= 0) spaces.getOrNull(chosen)?.optLong("id", 0) else -1L
@@ -238,7 +273,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 ) {
                     Text("📷", fontSize = 46.sp)
                     Spacer(Modifier.height(10.dp))
-                    Text("把纸质资料拍下来，离线识别成文档", fontSize = 13.sp,
+                    Text("把纸质资料拍下来，识别成文档（离线/在线都行）", fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(26.dp))
                     com.kb.kbplatform.shell.ui.common.KbButton(text = "拍 照", modifier = Modifier.fillMaxWidth(), onClick = {
@@ -281,8 +316,16 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                     }
                     Spacer(Modifier.height(12.dp))
                     KbButton(
-                        text = if (ocrLoading) "识别中…" else "开始识别（离线）",
+                        text = if (ocrLoading) "识别中…" else "在线识别（更准，需联网）",
                         modifier = Modifier.fillMaxWidth(),
+                        enabled = !ocrLoading,
+                        onClick = { startOnlineOcr() }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    KbButton(
+                        text = if (ocrLoading) "识别中…" else "离线识别（不传图，离线可用）",
+                        modifier = Modifier.fillMaxWidth(),
+                        ghost = true,
                         enabled = !ocrLoading,
                         onClick = { startOcr() }
                     )
@@ -351,4 +394,21 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
             confirmButton = { TextButton(onClick = { showPicker = false }) { Text("取消") } }
         )
     }
+}
+
+/** 服务端 OCR 返回的是 `<p>…</p><br>` 形式的 HTML，这里转回纯文本给可编辑框用。 */
+private fun htmlToPlainText(html: String): String {
+    if (html.isBlank()) return ""
+    return html
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</p\\s*>"), "\n\n")
+        .replace(Regex("<[^>]+>"), "")
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
 }

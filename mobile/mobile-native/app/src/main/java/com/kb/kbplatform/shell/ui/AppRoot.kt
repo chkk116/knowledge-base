@@ -196,13 +196,42 @@ fun AppRoot() {
             composable("asset-scan") {
                 com.kb.kbplatform.shell.ui.asset.AssetScanScreen(
                     onBack = { nav.popBackStack() },
-                    onCode = { code ->
-                        val p = "/m/asset#code=" + Uri.encode(code)
-                        safeNav("web?path=${Uri.encode(p)}&title=${Uri.encode("资产详情")}")
+                    onCode = { raw ->
+                        // 扫到的可能是登录码，不是资产标签：
+                        //  - KBQR:<ticket> —— 网页/桌面登录页的二维码内容
+                        //  - 8 位短码 —— 同上，字符集去掉了 0/O/1/I（资产码形如 AS000001，含 0/1，不会误判）
+                        // 这两种必须走「扫码登录确认」，否则会被当成资产编号去查、最后停在查不到的页面。
+                        val code = raw.trim()
+                        val loginCode = when {
+                            code.startsWith("KBQR:", ignoreCase = true) -> code.substring(5).trim()
+                            Regex("^[A-HJ-NP-Z2-9]{8}$").matches(code.uppercase()) -> code.uppercase()
+                            else -> null
+                        }
+                        if (!loginCode.isNullOrBlank()) {
+                            safeNav("qr-login?code=${Uri.encode(loginCode)}")
+                        } else {
+                            val p = "/m/asset#code=" + Uri.encode(code)
+                            safeNav("web?path=${Uri.encode(p)}&title=${Uri.encode("资产详情")}")
+                        }
                     },
                     onOpenWeb = {
                         safeNav("web?path=${Uri.encode("/m/asset")}&title=${Uri.encode("扫一扫")}")
                     }
+                )
+            }
+            // 扫一扫登录网页 / 桌面：App 已登录时扫对方登录页的一次性二维码（或输入 8 位登录码），
+            // 对方轮询到确认后自动登录。与「资产扫码」是两回事，别共用入口文案。
+            // code 参数：首页「扫一扫」扫到 KBQR: 前缀或 8 位登录码时带过来，进页面即自动确认。
+            composable(
+                "qr-login?code={code}",
+                arguments = listOf(
+                    navArgument("code") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { entry ->
+                val c = entry.arguments?.getString("code").orEmpty()
+                com.kb.kbplatform.shell.ui.login.QrLoginScanScreen(
+                    onBack = { nav.popBackStack() },
+                    initialCode = c.ifBlank { null }
                 )
             }
             composable("admin") {

@@ -3149,6 +3149,24 @@ class ApiClient(private val base: String) {
         )
     }
 
+    /** App 扫一扫登录：一次性票据（`POST /api/auth/qr/ticket`，免登录） */
+    data class QrTicket(val ticket: String, val code: String, val expireAt: Long, val secret: String)
+
+    /** 轮询结果：PENDING / CONFIRMED / EXPIRED / UNKNOWN；CONFIRMED 时带一次性 token */
+    data class QrStatus(val status: String, val token: String?, val username: String?)
+
+    suspend fun qrTicket(): QrTicket = withContext(Dispatchers.IO) {
+        val o = parse(post("/api/auth/qr/ticket", "{}")) ?: throw ApiError("获取登录码响应异常")
+        QrTicket(o.str("ticket").orEmpty(), o.str("code").orEmpty(), o.long("expireAt") ?: 0L, o.str("secret").orEmpty())
+    }
+
+    /** secret 只有申请票据的进程知道（不在二维码里）：光有 ticket 换不到会话 */
+    suspend fun qrStatus(ticket: String, secret: String): QrStatus = withContext(Dispatchers.IO) {
+        // ticket / secret 都是 base64url（只有 A-Za-z0-9-_），不需要再编码
+        val o = parse(get("/api/auth/qr/status?ticket=$ticket&secret=$secret")) ?: throw ApiError("查询登录状态失败")
+        QrStatus(o.str("status").orEmpty(), o.str("token"), o.str("username"))
+    }
+
     /**
      * GET /api/admin/settings/{key} → `{value:"<json>"}`。注意 **value 本身是一个 JSON 字符串**，
      * 后端把 kub 里的扁平配置整体塞进 value；这里把内层字符串原样返回，由界面按字段类型渲染。

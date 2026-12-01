@@ -248,7 +248,7 @@
  * 「开放接口」（2026-11-28）：API 密钥管理，从个人资料页迁入——账号级开发配置不和个人成就混在一起。
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePrefsStore, ACCENTS, DEFAULTS } from '../store/prefs'
 import { useAuthStore, permLabel } from '../store/auth'

@@ -398,36 +398,56 @@ fun HomeScreen(
                         SectionTitle("我的空间")
                         Spacer(Modifier.height(8.dp))
                         KbCard(modifier = Modifier.kbItemEnter(7)) {
-                            spaces.take(5).forEach { s ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clickable { switchTab(1) }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        Modifier
-                                            .size(34.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                                CircleShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            s.optString("name").ifBlank { "空" }.take(1),
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold, fontSize = 14.sp
+                            // ⚠️ KbCard 的内容槽是 Box（不是 Column），多个子项直接放进去会全部叠在
+                            // 同一个原点 —— 表现就是「我的空间」里几条名字和成员数糊成一团。
+                            Column {
+                                spaces.take(5).forEachIndexed { idx, s ->
+                                    if (idx > 0) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 60.dp)
+                                                .height(0.6.dp)
+                                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                                         )
                                     }
-                                    Spacer(Modifier.size(12.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(s.optString("name").ifBlank { "未命名空间" }, fontSize = 14.sp)
-                                        Text(
-                                            s.optString("type") + " · " + s.optLong("memberCount", 0) + " 名成员",
-                                            fontSize = 11.sp, color = KbTextDim
-                                        )
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable { switchTab(1) }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(34.dp)
+                                                .background(
+                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                    CircleShape
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                s.optString("name").ifBlank { "空" }.take(1),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold, fontSize = 14.sp
+                                            )
+                                        }
+                                        Spacer(Modifier.size(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                s.optString("name").ifBlank { "未命名空间" },
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                s.optString("type") + " · " + s.optLong("memberCount", 0) + " 名成员",
+                                                fontSize = 11.sp, color = KbTextDim,
+                                                maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                 }
                             }

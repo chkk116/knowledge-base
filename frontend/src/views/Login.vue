@@ -31,6 +31,101 @@ function showForgot() {
 const captchaOpen = ref(false)
 const captchaNonce = ref(0)
 
+// ---------- App 扫一扫登录（2026-11-29） ----------
+// 页面生成一张一次性票据 → 显示成二维码 / 8 位登录码 → App（已登录）扫码后调 confirm 绑定 →
+// 这里轮询拿到 token 完成登录。二维码里只有随机票据，不含任何令牌，被拍照也无法登录。
+const qrMode = ref(false)
+const qrImage = ref('')
+const qrCode = ref('')
+const qrHint = ref('')
+let qrTicket = ''
+// 票据密钥：只在本页内存里，不进二维码；没有它别人拿到 ticket 也换不到会话
+let qrSecret = ''
+let qrTimer = 0
+
+function stopQrPolling() {
+  if (qrTimer) {
+    clearInterval(qrTimer)
+    qrTimer = 0
+  }
+}
+onUnmounted(stopQrPolling)
+
+async function startQrLogin() {
+  stopQrPolling()
+  qrTicket = ''
+  qrImage.value = ''
+  qrCode.value = ''
+  qrHint.value = '正在生成登录码…'
+  try {
+    const r = await fetch(resolveUrl('/api/auth/qr/ticket'), { method: 'POST' })
+    const d = await r.json().catch(() => ({}))
+    // 限流等业务失败也是 HTTP 200 + {error}（后端 BizException 走全局处理），所以还要看有没有 ticket
+    if (!r.ok || !d.ticket) throw new Error(d?.error || '获取登录码失败')
+    qrTicket = d.ticket
+    qrCode.value = d.code || ''
+    qrImage.value = await QRCode.toDataURL(d.scanContent || ('KBQR:' + d.ticket), {
+      width: 220, margin: 1, errorCorrectionLevel: 'M',
+      color: { dark: '#1e2a3f', light: '#ffffff' }
+    })
+    qrHint.value = '用 App 的「扫一扫」扫码，或在 App 里输入下方登录码'
+    qrTimer = setInterval(pollQr, 1500)
+  } catch (e) {
+    qrHint.value = e.message || '获取登录码失败，请重试'
+  }
+}
+
+async function pollQr() {
+  if (!qrTicket) return
+  try {
+    const r = await fetch(resolveUrl('/api/auth/qr/status?ticket=' + encodeURIComponent(qrTicket)
+      + '&secret=' + encodeURIComponent(qrSecret)))
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok) return   // 限流或网络抖动：下一轮再试，不打断用户
+    if (d.status === 'CONFIRMED') {
+      stopQrPolling()
+      qrTicket = ''
+      auth.applySession(d)
+      ElMessage.success('扫码登录成功')
+      afterLogin()
+    } else if (d.status === 'EXPIRED' || d.status === 'UNKNOWN') {
+      stopQrPolling()
+      qrTicket = ''
+      qrHint.value = '二维码已过期，点「刷新二维码」重新获取'
+    } else {
+      // 「等待 App 确认」容易被理解成「已经扫过了在等确认」，实际是「还没扫，等你扫」。
+      // 这里把动作写清楚：不是状态播报，是给用户下一步该做什么。
+      qrHint.value = '用 App「扫一扫」扫上面的二维码（或输入登录码），扫完本页会自动登录'
+    }
+  } catch (e) { /* 网络抖动忽略，下一轮重试 */ }
+}
+
+function toggleQr() {
+  qrMode.value = true
+  if (!qrTicket) startQrLogin()
+}
+
+/**
+ * 桌面端「用 App 扫一扫登录」会打开本页并带 `?qrshow=<ticket>&code=<code>`：
+ * 本页只负责把二维码画出来（桌面端没有二维码库），**不轮询、不在这里登录**，
+ * 会话由桌面进程用同一张票据自己换走。这样 token 不会经过浏览器。
+ */
+async function renderQrShowMode() {
+  const tk = String(route.query.qrshow || '')
+  if (!tk) return
+  qrMode.value = true
+  qrCode.value = String(route.query.code || '')
+  qrHint.value = '二维码由桌面端生成：用 App「扫一扫登录网页」扫码，或把登录码输进 App；桌面端登录后本页可关闭'
+  try {
+    qrImage.value = await QRCode.toDataURL('KBQR:' + tk, {
+      width: 220, margin: 1, errorCorrectionLevel: 'M',
+      color: { dark: '#1e2a3f', light: '#ffffff' }
+    })
+  } catch (e) {
+    qrHint.value = '二维码生成失败，请回到桌面端点「重新获取」'
+  }
+}
+
 function onSlideSuccess(tk) {
   captchaToken.value = tk
   slidePassed.value = true
@@ -44,20 +139,25 @@ function onCaptchaClose() {
   captchaOpen.value = false
 }
 
+/** 登录成功后的统一跳转（密码 / 域账号 / 扫码三条路径共用，避免三份跳转逻辑漂移） */
+function afterLogin() {
+  let redirect = route.query.redirect || (auth.isAdmin ? '/admin/docs' : '/')
+  // App 内（main-mobile.js 会设 window.__KB_MOBILE__）：桌面路由不存在，一律回移动端首页；
+  // 仅放行 /m 前缀（外层如需带回某移动端页时会带全路径）
+  if (window.__KB_MOBILE__) {
+    const r = String(redirect)
+    redirect = r.startsWith('/m') ? r : '/home'
+  }
+  router.push(redirect)
+}
+
 async function doLogin() {
   loading.value = true
   try {
     await auth.login(username.value.trim(), password.value, captchaToken.value, '')
     captchaOpen.value = false
     ElMessage.success('登录成功')
-    let redirect = route.query.redirect || (auth.isAdmin ? '/admin/docs' : '/')
-    // App 内（main-mobile.js 会设 window.__KB_MOBILE__）：桌面路由不存在，一律回移动端首页；
-    // 仅放行 /m 前缀（外层如需带回某移动端页时会带全路径）
-    if (window.__KB_MOBILE__) {
-      const r = String(redirect)
-      redirect = r.startsWith('/m') ? r : '/home'
-    }
-    router.push(redirect)
+    afterLogin()
   } catch (e) {
     const msg = e.response?.data?.error || e.response?.data?.message || (e.biz && e.message) || '登录失败'
     slidePassed.value = false
@@ -174,6 +274,8 @@ const supportImage = ref('')
 // 每项 {label 下方文字, content 扫码内容(链接/任意文本), image 可选现成图片}
 const qrItems = ref([])
 onMounted(loadSsoOptions)
+// 桌面端会带 ?qrshow=<ticket> 打开本页：只渲染二维码，不在这里登录
+onMounted(renderQrShowMode)
 onMounted(async () => {
   startParticles()
   let wxUrl = ''   // 未配置时不展示假二维码（原来是 example.com，扫码跳到无关站点）
@@ -486,10 +588,22 @@ function startParticles() {
         <h1 class="welcome-title">欢迎登录</h1>
 
         <div class="tabs">
-          <span class="tab active">密码登录</span>
+          <span class="tab clickable" :class="{ active: !qrMode }" @click="qrMode = false">密码登录</span>
+          <span class="tab clickable" :class="{ active: qrMode }" @click="toggleQr">扫码登录</span>
         </div>
 
-        <el-form @submit.prevent="submit" class="login-form">
+        <!-- 扫码登录：App 已登录时扫一扫即可登录网页；也可把 8 位登录码输进 App -->
+        <div v-if="qrMode" class="qr-login">
+          <div class="qr-login-box">
+            <img v-if="qrImage" :src="qrImage" alt="扫码登录二维码" />
+            <div v-else class="qr-login-empty">生成中…</div>
+          </div>
+          <div v-if="qrCode" class="qr-login-code">登录码 {{ qrCode }}</div>
+          <div class="qr-login-hint">{{ qrHint }}</div>
+          <el-button text size="small" @click="startQrLogin">刷新二维码</el-button>
+        </div>
+
+        <el-form v-else @submit.prevent="submit" class="login-form">
           <el-input v-model="username" placeholder="请输入账号" :prefix-icon="User" size="large" class="login-input" />
           <el-input v-model="password" type="password" show-password placeholder="请输入密码"
                     :prefix-icon="Lock" size="large" class="login-input" @keyup.enter="submit" />
@@ -678,6 +792,21 @@ function startParticles() {
 
 /* ---- 表单 ---- */
 .login-form { display: flex; flex-direction: column; gap: 14px; }
+
+/* ---- 扫码登录（App 扫一扫）---- */
+.tab.clickable { cursor: pointer; }
+.qr-login { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 4px 0 6px; }
+.qr-login-box {
+  width: 220px; height: 220px; border-radius: 12px; background: #fff;
+  box-shadow: 0 0 0 1px #eef1f6 inset;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.qr-login-box img { width: 100%; height: 100%; display: block; }
+.qr-login-empty { font-size: 12px; color: #8b95ac; }
+.qr-login-code { font-size: 13px; letter-spacing: 2px; font-weight: 600; color: #1e2a3f; }
+.qr-login-hint { font-size: 12px; color: #8b95ac; text-align: center; line-height: 1.6; min-height: 38px; }
+html.dark .qr-login-box { background: #fff; box-shadow: 0 0 0 1px #25344f inset; }
+html.dark .qr-login-code { color: #dce6f7; }
 .login-input :deep(.el-input__wrapper) {
   border-radius: 6px !important; background: #f5f7fb !important;
   box-shadow: 0 0 0 1px #e1e6f0 inset !important;

@@ -273,7 +273,21 @@ public class AuthService {
         return sessionMap(u, u.getPoints());
     }
 
-    /** 签发令牌并组装前端需要的用户信息（登录 / 外部身份源共用，避免两套返回结构漂移） */
+    /**
+     * 已确认身份后签发本站会话（App 扫一扫登录换取 token 用）。
+     *
+     * 与密码登录共用 `sessionMap`：token 里同样带 permissions 快照与 tokenVersion，
+     * 所以改密/禁用后旧扫码 token 也会立即失效，不需要另立一套口径。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> issueSession(long userId) {
+        User u = userRepo.findById(userId)
+                .orElseThrow(() -> new BizException("账号不存在或已被删除"));
+        if (!u.isEnabled()) throw new BizException("账号已被禁用，请联系管理员");
+        return sessionMap(u, u.getPoints());
+    }
+
+    /** 签发令牌并组装前端需要的用户信息（登录 / 外部身份源 / 扫码登录共用，避免两套返回结构漂移） */
     private Map<String, Object> sessionMap(User u, int pointsNow) {
         // 最终有效权限 = 直接权限 ∪ 所有角色权限；ADMIN 角色在 TokenClaims 中隐式全权，无需展开。
         // 展开进 token 的 permissions 快照，使 AuthFilter 无需回查数据库即可按角色鉴权。

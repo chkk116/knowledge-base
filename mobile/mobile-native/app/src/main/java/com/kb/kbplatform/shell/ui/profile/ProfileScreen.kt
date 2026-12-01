@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Palette
@@ -263,6 +264,8 @@ fun ProfileScreen(
             // 资产扫码：不做权限门。首页「扫一扫」本来就对所有登录用户开放，后端也只按权限
             // 决定是否返回扩展字段，个别入口单独设闸只会让同一功能在两个地方行为不一致。
             MenuItem(Icons.Filled.Search, "资产扫码", "扫标签二维码查资产") { openRoute("asset-scan") },
+            // 扫一扫登录网页 / 桌面：App 已登录，扫网页上的一次性码即完成那边登录（不是第三方 OAuth）
+            MenuItem(Icons.Filled.QrCode2, "扫一扫登录网页", "扫网页 / 桌面登录页上的二维码") { openRoute("qr-login") },
             // 邮箱：绑定授权码后收件箱原生可读（后端 /api/mail/*）
             MenuItem(Icons.Filled.Email, "邮箱", "收件箱 / 阅读 / 授权码绑定") { openRoute("mail") }
         )

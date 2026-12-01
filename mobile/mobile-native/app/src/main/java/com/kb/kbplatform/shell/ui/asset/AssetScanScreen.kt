@@ -253,7 +253,7 @@ fun AssetScanScreen(
 
 /** 取景框：四周压暗 + 白色圆角边框，Pure Compose 绘制，不占用额外 View */
 @Composable
-private fun ScanFrameOverlay() {
+internal fun ScanFrameOverlay() {
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
@@ -278,7 +278,7 @@ private fun ScanFrameOverlay() {
 }
 
 /** 把 CameraX 的预览 + 分析绑定到 Activity 生命周期 */
-private fun bindCamera(
+internal fun bindCamera(
     context: Context,
     previewView: PreviewView,
     holder: ScanCameraHolder,
@@ -364,7 +364,7 @@ private fun Context.findLifecycleOwner(): LifecycleOwner? {
 }
 
 /** 把相机资源集中持有，页面退出时一次性解绑 / 关闭，避免重复绑定和帧回调泄漏 */
-private class ScanCameraHolder {
+internal class ScanCameraHolder {
     val executor: ExecutorService = Executors.newSingleThreadExecutor()
     val scanner: BarcodeScanner = BarcodeScanning.getClient(
         BarcodeScannerOptions.Builder()

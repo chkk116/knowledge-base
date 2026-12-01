@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Icon
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -49,6 +50,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,9 +61,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.kb.kbplatform.shell.data.SseClient
 import com.kb.kbplatform.shell.ui.capture.CaptureScreen
 import com.kb.kbplatform.shell.ui.common.kbPress
@@ -86,6 +93,28 @@ fun MainScaffold(
     openRoute: (String) -> Unit
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    // 返回键：非首页 Tab 先回首页；已在首页则「再按一次退出」，避免误触直接杀掉 App。
+    // 之前全工程没有任何 BackHandler，系统默认行为是 finish()，滑一次就退出。
+    val ctx = LocalContext.current
+    val exitScope = rememberCoroutineScope()
+    var exitArmed by remember { mutableStateOf(false) }
+    BackHandler(enabled = true) {
+        if (tab != 0) {
+            tab = 0
+            exitArmed = false
+            return@BackHandler
+        }
+        if (exitArmed) {
+            (ctx as? android.app.Activity)?.finish()
+        } else {
+            exitArmed = true
+            android.widget.Toast.makeText(ctx, "再按一次退出", android.widget.Toast.LENGTH_SHORT).show()
+            exitScope.launch {
+                delay(2000)
+                exitArmed = false
+            }
+        }
+    }
     val unread by SseClient.unread.collectAsState()
     // Tab 切换的横向位移（16dp），必须先按屏幕密度换算成像素
     val shiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }

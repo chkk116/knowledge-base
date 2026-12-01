@@ -90,7 +90,9 @@ private val ENTRIES = listOf(
     SettingEntry("site_info", "站点信息", "备案号 / 页脚 / 自定义链接", Icons.Filled.Web, KbToneKind.Blue),
     SettingEntry("watermark", "屏幕水印", "全局水印文字（内部资料提示）", Icons.Filled.BrandingWatermark, KbToneKind.Purple),
     SettingEntry("appearance", "站点外观", "主色 / 主题等站点级外观", Icons.Filled.Palette, KbToneKind.Orange),
-    SettingEntry("login_qr", "登录页二维码", "登录页展示的二维码与说明", Icons.Filled.QrCode2, KbToneKind.Green),
+    // 注意 key 是 login_qrcodes（网页端 /admin/login-qr 与后端 PublicConfigController 都用它）；
+    // 原来写成 login_qr，读到永远是空串、保存也写到一个网页端不读的键 → 改了不生效
+    SettingEntry("login_qrcodes", "登录页二维码", "登录页左下角二维码区（items 列表在网页端编辑）", Icons.Filled.QrCode2, KbToneKind.Green),
     SettingEntry("ai_cost_guard", "AI 费用守护", "图片 / 文本阈值，超限走本地", Icons.Filled.Savings, KbToneKind.Cyan)
 )
 

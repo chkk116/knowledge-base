@@ -106,6 +106,16 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     val scope = rememberCoroutineScope()
     val userFocus = remember { FocusRequester() }
 
+    // App 扫一扫登录（2026-11-29）：桌面申请一次性票据 → App 扫码/输码确认 → 这里轮询换 token。
+    // 桌面端不引入二维码库：二维码交给系统浏览器里的登录页渲染（浏览器只当"显示器"，不做登录），
+    // 票据与 token 都只在桌面进程里流转。
+    var qrTicket by remember { mutableStateOf<String?>(null) }
+    // 票据密钥：只在桌面进程里流转，不进二维码，别人拿到 ticket 也换不到会话
+    var qrSecret by remember { mutableStateOf("") }
+    var qrCode by remember { mutableStateOf("") }
+    var qrHint by remember { mutableStateOf("") }
+    var qrBusy by remember { mutableStateOf(false) }
+
     fun closeCaptcha() {
         captcha = null
         trace.clear()
@@ -167,6 +177,57 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             pendingP = password
             busy = false
             loadCaptcha()
+        }
+    }
+
+    /** 申请票据并把二维码开在浏览器里；桌面自己轮询（浏览器页面只显示，不参与登录） */
+    fun startQr() {
+        if (qrBusy) return
+        qrBusy = true
+        qrHint = "正在准备登录码…"
+        scope.launch {
+            try {
+                val t = ApiClient(server).qrTicket()
+                qrTicket = t.ticket
+                qrSecret = t.secret
+                qrCode = t.code
+                qrHint = "用 App「我的 → 扫一扫登录网页」扫码；也可以把下面这串登录码输进 App"
+                // 浏览器只负责把二维码画出来（桌面端没有二维码库），会话仍然只落在桌面进程
+                openWeb(server, "/login?qrshow=${t.ticket}&code=${t.code}")
+            } catch (e: Exception) {
+                qrHint = e.message ?: "获取登录码失败，请稍后重试"
+                qrTicket = null
+            } finally {
+                qrBusy = false
+            }
+        }
+    }
+
+    // 轮询票据：CONFIRMED 时服务端一次性下发 token，直接进主界面；过期就提示重新获取
+    LaunchedEffect(qrTicket) {
+        val t = qrTicket ?: return@LaunchedEffect
+        val api = ApiClient(server)
+        while (true) {
+            kotlinx.coroutines.delay(1500)
+            val st = try { api.qrStatus(t, qrSecret) } catch (e: Exception) { continue }
+            when (st.status) {
+                "CONFIRMED" -> {
+                    val tk = st.token
+                    if (!tk.isNullOrBlank()) {
+                        val name = st.username?.takeIf { it.isNotBlank() } ?: username.ifBlank { "用户" }
+                        ConfigStore.write(server, name)
+                        qrTicket = null
+                        onLogin(Session(server, tk, name))
+                    }
+                    return@LaunchedEffect
+                }
+                "EXPIRED", "UNKNOWN" -> {
+                    qrTicket = null
+                    qrCode = ""
+                    qrHint = "登录码已过期，请点「重新获取」"
+                    return@LaunchedEffect
+                }
+            }
         }
     }
 
@@ -253,6 +314,46 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                         if (busy) "连接中…" else "登 录",
                         color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     )
+                }
+
+                // ---- App 扫一扫登录（App 已登录时扫一扫即可完成桌面登录）----
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(1.dp).background(FieldBorder))
+                    Text("或", fontSize = 11.5.sp, color = Placeholder, modifier = Modifier.padding(horizontal = 10.dp))
+                    Box(Modifier.weight(1f).height(1.dp).background(FieldBorder))
+                }
+                Spacer(Modifier.height(12.dp))
+                if (qrTicket == null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Accent.copy(alpha = 0.08f))
+                            .alpha(if (qrBusy) 0.55f else 1f)
+                            .kbClickable(enabled = !qrBusy) { startQr() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (qrBusy) "准备中…" else "用 App 扫一扫登录",
+                            fontSize = 13.5.sp, color = Accent,
+                        )
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("登录码", fontSize = 11.5.sp, color = Placeholder)
+                        Text(
+                            qrCode, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = KbTextMain,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                        Text(qrHint, fontSize = 11.5.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "重新获取", fontSize = 12.sp, color = LinkColor,
+                            modifier = Modifier.kbClickable { startQr() },
+                        )
+                    }
                 }
 
                 if (error.isNotEmpty()) {

@@ -1158,6 +1158,31 @@ object KbApi {
         ApiClient.postBody("/api/files/mine", body)
     }
 
+    /**
+     * POST /api/auth/qr/confirm {ticket} → {ok, username}。
+     * 网页 / 桌面端展示的一次性登录票据（`KBQR:<ticket>` 或 8 位短码），
+     * App 已登录后把当前账号绑定上去，另一端轮询到 CONFIRMED 即自动登录。
+     */
+    suspend fun qrConfirm(ticketOrCode: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/auth/qr/confirm", JSONObject().put("ticket", ticketOrCode))
+    }
+
+    /** POST /doc-shares/{id}/docs/ocr?persist=false (multipart) → 服务端在线 OCR，只识别不落库。
+     *  后端走 vision 模型链（见 OcrService.visionConfig），比本地 Tesseract 认中文/排版更准；
+     *  persist=false 时只回一篇预览实体，正文在 content 里，不会在空间里留下孤儿文档。 */
+    suspend fun ocrShareDoc(
+        shareId: Long,
+        file: java.io.File,
+        mime: String,
+        persist: Boolean = false
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mime.toMediaType()))
+            .build()
+        ApiClient.postBody("/api/doc-shares/$shareId/docs/ocr?persist=$persist", body)
+    }
+
     /** POST /doc-shares/{id}/docs[?inbox=true] { title, content } */
     suspend fun createShareDoc(
         shareId: Long,

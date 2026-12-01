@@ -206,6 +206,9 @@ public class AuthFilter implements Filter {
         // 登录页靠它决定显示哪些企业登录入口（必须在未登录时就能读）
         if ("/api/auth/sso/options".equals(path) && "GET".equals(method)) return true;
         if ("/api/auth/captcha/slide".equals(path) && "POST".equals(method)) return true;  // 滑动成功回执，免登录
+    // App 扫一扫登录：申请票据与轮询状态必须免登录（用户此刻还没登录）；确认接口要登录，故意不放行
+        if ("/api/auth/qr/ticket".equals(path) && "POST".equals(method)) return true;
+        if ("/api/auth/qr/status".equals(path) && "GET".equals(method)) return true;
         // 企业身份源（LDAP/AD）登录：控制器内按账号限流
         if (path.startsWith("/api/auth/sso/") && "POST".equals(method)) return true;
         // OIDC 授权跳转与回调（GET）必须免登录

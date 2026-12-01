@@ -61,7 +61,7 @@ private val SETTING_ENTRIES = listOf(
     SettingEntry("site_info", "站点信息", "备案号 / 页脚 / 自定义链接"),
     SettingEntry("watermark", "屏幕水印", "全局水印文字（内部资料提示）"),
     SettingEntry("appearance", "站点外观", "主色 / 主题等站点级外观"),
-    SettingEntry("login_qr", "登录二维码", "登录页展示的二维码与说明"),
+    SettingEntry("login_qrcodes", "登录页二维码", "登录页左下角二维码区（items 列表在网页端编辑）"),
     SettingEntry("ai_cost_guard", "AI 费用守护", "图片 / 文本阈值，超限走本地"),
 )
 
