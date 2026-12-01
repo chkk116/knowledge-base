@@ -76,7 +76,15 @@ public class ExamService {
     /** 公开：已发布试卷列表（含题量） */
     public List<ExamPaper> listPapers() {
         List<ExamPaper> list = paperRepo.findAllByStatusOrderByCreatedAtDesc("PUBLISHED");
-        for (ExamPaper p : list) p.setQuestionCount(pqRepo.findByPaperIdOrderBySortOrderAscIdAsc(p.getId()).size());
+        for (ExamPaper p : list) {
+            List<ExamPaperQuestion> links = pqRepo.findByPaperIdOrderBySortOrderAscIdAsc(p.getId());
+            p.setQuestionCount(links.size());
+            // 满分是建卷时手填的字段，老试卷常常留着 0，前端就成了「满分 0 · 及格 60」。
+            // 没填就按题目分值合计兜底，别把一个能考的卷子显示成 0 分。
+            if (p.getTotalScore() <= 0) {
+                p.setTotalScore(links.stream().mapToInt(ExamPaperQuestion::getScore).sum());
+            }
+        }
         return list;
     }
 

@@ -41,7 +41,10 @@
     <div class="exam-card" v-if="loggedIn && course.examPaperId">
       <div class="exam-hd">
         <span class="exam-title">🎓 结业考试</span>
-        <span class="exam-sub" v-if="examPaper">{{ examPaper.title }}（满分 {{ examPaper.totalScore }} · 及格 {{ examPaper.passScore }}）</span>
+        <!-- 满分为 0 时（老试卷没填分值）只显示卷名，别把「满分 0 · 及格 60」摆出来 -->
+        <span class="exam-sub" v-if="examPaper">
+          {{ examPaper.title }}<template v-if="examPaper.totalScore > 0">（满分 {{ examPaper.totalScore }} · 及格 {{ examPaper.passScore }}）</template>
+        </span>
       </div>
       <div class="exam-body">
         <template v-if="myExamRecord">
