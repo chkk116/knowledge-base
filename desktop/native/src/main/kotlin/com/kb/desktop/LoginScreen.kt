@@ -532,6 +532,8 @@ private fun CaptchaStage(
     onRelease: () -> Unit,
 ) {
     val bgBmp = remember(captcha) { runCatching { captcha.bg.decodeToImageBitmap() }.getOrNull() }
+    // 拖拽拿到的是像素增量，舞台尺寸与拼块坐标都是 dp：必须用密度折算，否则 125%/150% 缩放下位移比不是 1:1
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val pieceBmp = remember(captcha) { runCatching { captcha.piece.decodeToImageBitmap() }.getOrNull() }
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -550,7 +552,7 @@ private fun CaptchaStage(
                     pieceBmp,
                     null,
                     Modifier
-                        .offset { IntOffset(pieceLeft.toInt(), captcha.pieceY) }
+                        .offset(x = pieceLeft.dp, y = captcha.pieceY.dp)   // pieceY 也是 320×160 基准坐标，按 dp 用
                         .size(CAP_PIECE.dp, CAP_PIECE.dp),
                     contentScale = ContentScale.FillBounds,
                 )
@@ -577,7 +579,7 @@ private fun CaptchaStage(
             )
             Box(
                 Modifier
-                    .offset { IntOffset((pieceLeft / CAP_PIECE_MAX * (CAP_BASE_W - CAP_HANDLE)).toInt(), 0) }
+                    .offset(x = (pieceLeft / CAP_PIECE_MAX * (CAP_BASE_W - CAP_HANDLE)).dp)
                     .size(CAP_HANDLE.dp, 26.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (pieceLeft >= CAP_PIECE_MAX) Accent else InkBtn)
@@ -587,7 +589,8 @@ private fun CaptchaStage(
                             onDragCancel = { onRelease() },
                         ) { change, dragAmount ->
                             change.consume()
-                            onDrag(dragAmount.x)
+                            // dragAmount 是像素，pieceLeft 按 dp 记（基准 320×160），不折算会让拼块走不到指定位置
+                            onDrag(dragAmount.x / density.density)
                         }
                     },
                 contentAlignment = Alignment.Center,
