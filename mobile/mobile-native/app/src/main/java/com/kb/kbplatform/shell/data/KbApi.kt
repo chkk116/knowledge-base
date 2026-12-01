@@ -1021,7 +1021,9 @@ object KbApi {
             .header("User-Agent", ApiClient.USER_AGENT)
             .header("Accept", "text/event-stream")
             .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-        TokenStore.token.value?.let { builder.header("Authorization", "Bearer $it") }
+        // 记下发请求时用的令牌：这条流可能挂几分钟，期间的 401 不能去清新登录拿到的令牌
+        val issuedToken = TokenStore.token.value
+        issuedToken?.let { builder.header("Authorization", "Bearer $it") }
 
         val call = ApiClient.httpLong.newCall(builder.build())
         // 页面离开/取消协程时，读循环可能正阻塞在 readUtf8Line 上（ensureActive 插不进去），
@@ -1031,7 +1033,10 @@ object KbApi {
         }
         try {
             call.execute().use { r ->
-                if (r.code == 401) { TokenStore.set(null); throw ApiError(401, "登录已过期，请重新登录") }
+                if (r.code == 401) {
+                    if (TokenStore.token.value == issuedToken) TokenStore.set(null)
+                    throw ApiError(401, "登录已过期，请重新登录")
+                }
                 if (!r.isSuccessful) {
                     // 非 2xx 也要把响应体读出来解析 {error}：否则用户只能看到「请求失败(500)」这种无信息量的提示
                     val text = r.body?.string() ?: ""
