@@ -42,8 +42,10 @@ let qrTicket = ''
 // 票据密钥：只在本页内存里，不进二维码；没有它别人拿到 ticket 也换不到会话
 let qrSecret = ''
 let qrTimer = 0
+let qrGen = 0   // 请求代号：连点刷新时只让最后一次请求落地
 
 function stopQrPolling() {
+  qrGen++   // 让还在飞的请求作废，避免卸载/刷新后又被挂上定时器
   if (qrTimer) {
     clearInterval(qrTimer)
     qrTimer = 0
@@ -53,6 +55,7 @@ onUnmounted(stopQrPolling)
 
 async function startQrLogin() {
   stopQrPolling()
+  const gen = ++qrGen   // 连点「刷新」时只让最后一次请求落地
   qrTicket = ''
   qrImage.value = ''
   qrCode.value = ''
@@ -61,13 +64,17 @@ async function startQrLogin() {
     const r = await fetch(resolveUrl('/api/auth/qr/ticket'), { method: 'POST' })
     const d = await r.json().catch(() => ({}))
     // 限流等业务失败也是 HTTP 200 + {error}（后端 BizException 走全局处理），所以还要看有没有 ticket
+    if (gen !== qrGen) return   // 已被更新的请求取代
     if (!r.ok || !d.ticket) throw new Error(d?.error || '获取登录码失败')
     qrTicket = d.ticket
+    qrSecret = d.secret || ''
     qrCode.value = d.code || ''
-    qrImage.value = await QRCode.toDataURL(d.scanContent || ('KBQR:' + d.ticket), {
+    const img = await QRCode.toDataURL(d.scanContent || ('KBQR:' + d.ticket), {
       width: 220, margin: 1, errorCorrectionLevel: 'M',
       color: { dark: '#1e2a3f', light: '#ffffff' }
     })
+    if (gen !== qrGen) return   // 生成图片期间又点了刷新：这张丢掉，别再起定时器
+    qrImage.value = img
     qrHint.value = '用 App 的「扫一扫」扫码，或在 App 里输入下方登录码'
     qrTimer = setInterval(pollQr, 1500)
   } catch (e) {
@@ -141,7 +148,13 @@ function onCaptchaClose() {
 
 /** 登录成功后的统一跳转（密码 / 域账号 / 扫码三条路径共用，避免三份跳转逻辑漂移） */
 function afterLogin() {
-  let redirect = route.query.redirect || (auth.isAdmin ? '/admin/docs' : '/')
+  // 只认站内相对路径：//evil.com、/\evil.com、http://… 一律回默认页，
+  // 否则登录成功后会把人送到外站（pushState 对跨源 URL 还会直接抛错卡在登录页）
+  const fallback = auth.isAdmin ? '/admin/docs' : '/'
+  const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
+  let redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/\\'))
+    ? rawRedirect
+    : fallback
   // App 内（main-mobile.js 会设 window.__KB_MOBILE__）：桌面路由不存在，一律回移动端首页；
   // 仅放行 /m 前缀（外层如需带回某移动端页时会带全路径）
   if (window.__KB_MOBILE__) {
@@ -186,12 +199,12 @@ const oidcLabel = ref('企业单点登录')
 
 function startOidc() {
   // origin 由后端带进回调地址，登录完成后 302 回本站 /sso?token=…
-  window.location.href = '/api/auth/sso/oidc/start?origin=' + encodeURIComponent(window.location.origin)
+  window.location.href = resolveUrl('/api/auth/sso/oidc/start?origin=' + encodeURIComponent(window.location.origin))
 }
 
 // 第三方扫码登录：直接整页跳到后端的 start（后端会 302 到对方的授权页）
 function startSocial(provider) {
-  window.location.href = `/api/auth/sso/${provider}/start?origin=` + encodeURIComponent(window.location.origin)
+  window.location.href = resolveUrl(`/api/auth/sso/${provider}/start?origin=` + encodeURIComponent(window.location.origin))
 }
 const ldapMode = ref(false)
 
