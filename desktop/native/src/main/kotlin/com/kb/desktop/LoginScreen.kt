@@ -583,10 +583,11 @@ private fun CaptchaStage(
                     .size(CAP_HANDLE.dp, 26.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (pieceLeft >= CAP_PIECE_MAX) Accent else InkBtn)
-                    .pointerInput(captcha) {
+                    .pointerInput(captcha, density) {
                         detectDragGestures(
                             onDragEnd = { onRelease() },
-                            onDragCancel = { onRelease() },
+                            // 取消（窗口失焦、手势被抢占）不代表用户滑完了：提交只会换一张新票据并报错
+                            onDragCancel = { },
                         ) { change, dragAmount ->
                             change.consume()
                             // dragAmount 是像素，pieceLeft 按 dp 记（基准 320×160），不折算会让拼块走不到指定位置
