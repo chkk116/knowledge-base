@@ -134,9 +134,12 @@ public class AdminUserController {
         requirePerm(c, "USER_MANAGE");
         // 防提权（审查 r21 critical）：非 ADMIN 不得修改 ADMIN 账号的任何信息
         // （与 delete/toggle/reset-password 同口径，否则可改 ADMIN 的昵称/邮箱等字段）
-        if (!"ADMIN".equals(c.role()) && "ADMIN".equals(svc.requireUser(id).getRole())) {
+        User target = svc.requireUser(id);
+        if (!"ADMIN".equals(c.role()) && "ADMIN".equals(target.getRole())) {
             throw new ResponseStatusException(FORBIDDEN, "无权限修改管理员账号");
         }
+        // 改密等于接管账号：与 reset-password / reset-link 同口径，不能让子管理员改掉权限更高的账号
+        if (r.password != null) guardTargetNotHigher(c, target);
         // 防提权（2026-10-13 审查 C3）：非 ADMIN 操作者给他人分配的细粒度权限 / 角色，必须是自身权限的子集。
         // 否则持 USER_MANAGE 者可把全权限角色分配给任意普通账号（或新建账号）间接提权。
         if (!"ADMIN".equals(c.role())) {
@@ -158,8 +161,8 @@ public class AdminUserController {
         // 否则持有 USER_MANAGE 的子管理员可直接给自己写满权限码（含 CORE_MAINTAIN、DOC_REVIEW）完成越权升级。
         if (id.equals(c.userId()) && !"ADMIN".equals(c.role())) {
             if (r.role != null || r.permissions != null || r.enabled != null
-                    || r.roleIds != null || r.departmentId != null) {
-                throw new ResponseStatusException(FORBIDDEN, "不能修改自身的角色、权限、部门或启用状态");
+                    || r.roleIds != null || r.departmentId != null || r.storageQuota != null) {
+                throw new ResponseStatusException(FORBIDDEN, "不能修改自身的角色、权限、部门、配额或启用状态");
             }
         }
         User before = svc.requireUser(id);
@@ -205,7 +208,10 @@ public class AdminUserController {
         if (!"ADMIN".equals(c.role()) && "ADMIN".equals(target.getRole())) {
             throw new ResponseStatusException(FORBIDDEN, "无权限操作管理员账号");
         }
-        User u = svc.toggleUser(id, r.enabled != null && r.enabled);
+        if (r.enabled == null) {
+            throw new ResponseStatusException(BAD_REQUEST, "enabled 不能为空");
+        }
+        User u = svc.toggleUser(id, r.enabled);
         audit.log(c.userId(), c.username(), "TOGGLE_USER", "USER", id, u.getUsername(),
                 (r.enabled != null && r.enabled ? "启用" : "禁用") + "用户 " + u.getUsername());
         return u;
@@ -234,7 +240,12 @@ public class AdminUserController {
                               @PathVariable Long id,
                               @RequestBody PointsReq r) {
         requirePerm(c, "USER_MANAGE");
-        if (r.delta == null) throw new ResponseStatusException(FORBIDDEN, "delta 不能为空");
+        if (r.delta == null) throw new ResponseStatusException(BAD_REQUEST, "delta 不能为空");
+        // 积分影响排行榜与徽章：既不能自己给自己刷，也不能动权限更高的账号
+        if (id.equals(c.userId())) {
+            throw new ResponseStatusException(FORBIDDEN, "不能调整自己的积分");
+        }
+        guardTargetNotHigher(c, svc.requireUser(id));
         authService.adjustPoints(id, r.delta, r.reason == null ? "管理员调整" : r.reason);
         User u = svc.getUser(id);   // 旧实现：listUsers() 全表加载后 stream 过滤取一条
         audit.log(c.userId(), c.username(), "ADJUST_POINTS", "USER", id, u.getUsername(),
@@ -253,7 +264,8 @@ public class AdminUserController {
         if ("ADMIN".equals(target.getRole())) {
             throw new ResponseStatusException(FORBIDDEN, "无权限操作管理员账号");
         }
-        List<String> tCodes = permCodes(target.getPermissions());
+        // 权限可能来自角色（kb_role）：只比 permissions 列会让「靠角色拿高权限」的账号不受保护
+        List<String> tCodes = permCodes(orgService.effectivePermissionsString(target));
         if (!tCodes.isEmpty() && !c.hasAllPerms(tCodes)) {
             throw new ResponseStatusException(FORBIDDEN, "无权限操作权限更高的账号");
         }

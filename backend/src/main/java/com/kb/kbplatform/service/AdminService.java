@@ -120,6 +120,11 @@ public class AdminService {
             u.setEmail(mail);
         }
         u.setEnabled(r.enabled == null || r.enabled);
+        // 创建时管理员就能分配配额，之前只在 updateUser 里处理，建号时填的配额被静默丢掉
+        if (r.storageQuota != null) {
+            if (r.storageQuota < 0) throw new IllegalArgumentException("存储配额不能为负数");
+            u.setStorageQuota(r.storageQuota == 0L ? null : r.storageQuota);
+        }
         User saved = userRepo.save(u);
         // 新用户尚未登录、无旧 token；分配角色/部门不触发 tokenVersion 自增
         if (r.roleIds != null) orgService.setUserRoles(saved.getId(), r.roleIds);
@@ -193,7 +198,9 @@ public class AdminService {
             if (oldEnabled != u.isEnabled()) identityChanged = true;
         }
         if (r.storageQuota != null) {
-            u.setStorageQuota(r.storageQuota == 0L ? null : r.storageQuota);  // 0 表示恢复系统默认 5GB
+            // 负数会让账号永久超出配额、上传全失败且看不出原因；0 表示恢复系统默认 5GB
+            if (r.storageQuota < 0) throw new IllegalArgumentException("存储配额不能为负数");
+            u.setStorageQuota(r.storageQuota == 0L ? null : r.storageQuota);
         }
         // 部门 / 角色变更同样影响有效权限，需令旧 token 失效
         if (r.departmentId != null) {
