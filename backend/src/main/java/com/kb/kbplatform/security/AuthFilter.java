@@ -29,15 +29,13 @@ import java.io.IOException;
 public class AuthFilter implements Filter {
 
     private final String secret;
-    private final long ttlMillis;
     private final UserRepository userRepo;
     private final ApiKeyService apiKeyService;
     private final com.kb.kbplatform.service.OrgService orgService;
 
-    public AuthFilter(String secret, long ttlMillis, UserRepository userRepo, ApiKeyService apiKeyService,
+    public AuthFilter(String secret, UserRepository userRepo, ApiKeyService apiKeyService,
                       com.kb.kbplatform.service.OrgService orgService) {
         this.secret = secret;
-        this.ttlMillis = ttlMillis;
         this.userRepo = userRepo;
         this.apiKeyService = apiKeyService;
         this.orgService = orgService;
@@ -168,7 +166,8 @@ public class AuthFilter implements Filter {
         // 演示账号禁止「批量取数」：导出类与检索测试都是 GET，上面的写方法拦截覆盖不到。
         // 公开的演示凭据 + 导出接口 = 任何访客都能把数据拉走（2026-10-06 外部安全审查）。
         if (!publicRequest && claims != null && claims.isDemo() && isDemoBulkReadBlocked(path)) {
-            send403(res);
+            // 与上面的演示号写拦截同口径：要带 demo:true，前端才能显示「演示账号不支持」而不是「没权限」
+            sendDemo403(res);
             return;
         }
         if (claims != null) req.setAttribute("kbUser", claims);   // 供控制器读取当前用户
@@ -214,13 +213,14 @@ public class AuthFilter implements Filter {
         // 企业身份源（LDAP/AD）登录：控制器内按账号限流
         if (path.startsWith("/api/auth/sso/") && "POST".equals(method)) return true;
         // OIDC 授权跳转与回调（GET）必须免登录
-        if (path.startsWith("/api/auth/sso/oidc/")) return true;
+        if (path.startsWith("/api/auth/sso/oidc/") && "GET".equals(method)) return true;
         // 第三方扫码登录的 start / callback 必须免登录（用户此刻还没登录）
-        if (path.startsWith("/api/auth/sso/wechat/")) return true;
-        if (path.startsWith("/api/auth/sso/qq/")) return true;
-        if (path.startsWith("/api/auth/sso/github/")) return true;
-        if (path.startsWith("/api/auth/sso/gitee/")) return true;
-        if (path.startsWith("/api/auth/sso/wps/")) return true;
+        // 同上：只放行 GET，将来在这些前缀下加写接口不会被意外公开
+        if (path.startsWith("/api/auth/sso/wechat/") && "GET".equals(method)) return true;
+        if (path.startsWith("/api/auth/sso/qq/") && "GET".equals(method)) return true;
+        if (path.startsWith("/api/auth/sso/github/") && "GET".equals(method)) return true;
+        if (path.startsWith("/api/auth/sso/gitee/") && "GET".equals(method)) return true;
+        if (path.startsWith("/api/auth/sso/wps/") && "GET".equals(method)) return true;
         // 邮箱 OAuth 回调：浏览器整页跳回，不带 Authorization，靠 state（10 分钟一次性）认用户
         if ("/api/mail/oauth/callback".equals(path) && "GET".equals(method)) return true;
         // N104 私有系统口径（2026-11-28 用户拍板）：站内内容一律需登录。
