@@ -76,7 +76,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getCourse, courseProgress, finishChapter, resetChapter, listPapers, myExams, courseCertificate } from '../api/training'
+import { getCourse, courseProgress, finishChapter, resetChapter, myExams, courseCertificate, getPaper } from '../api/training'
 import { useAuthStore } from '../store/auth'
 import CertDialog from '../components/CertDialog.vue'
 import { errMsg } from '../utils/errMsg'
@@ -101,15 +101,17 @@ const examPaper = ref(null)
 const myExamRecord = ref(null)
 const loadExam = () => {
   const pid = course.value?.examPaperId
-  if (!pid) { examPaper.value = null; myExamRecord.value = null; return }
-  listPapers().then(r => {
-    const list = r.data || r || []
-    examPaper.value = list.find(p => p.id === pid) || null
+  if (!pid) { examPaper.value = null; myExamRecord.value = null; return Promise.resolve() }
+  // 只取这一张卷：原来拉全部试卷再 find，卷子多了白等
+  const paperJob = getPaper(pid).then(r => {
+    examPaper.value = r.data || r || null
   }).catch(() => { examPaper.value = null })
-  myExams().then(r => {
-    const list = r.data || r || []
-    myExamRecord.value = list.find(x => x.paperId === pid) || null
+  // 允许多次重考：按 id 取最近一次，别让学生一直看到第一次的「未通过」
+  const recordJob = myExams().then(r => {
+    const list = (r.data || r || []).filter(x => x.paperId === pid)
+    myExamRecord.value = list.length ? list.reduce((a, b) => ((b.id || 0) > (a.id || 0) ? b : a)) : null
   }).catch(() => { myExamRecord.value = null })
+  return Promise.allSettled([paperJob, recordJob])
 }
 const goExam = () => {
   if (!course.value?.examPaperId) return
@@ -127,16 +129,19 @@ const loadCert = () => {
 }
 
 const load = () => {
-  getCourse(route.params.id).then(r => {
+  // 返回 Promise：重学后要等进度/章节真的刷新完再提示成功，否则可能显示旧状态
+  const jobs = []
+  jobs.push(getCourse(route.params.id).then(r => {
     const d = r.data || r
     course.value = d.course
     chapters.value = d.chapters || []
-    if (loggedIn.value) loadExam()
-  }).catch(() => {})
+    if (loggedIn.value) jobs.push(loadExam())
+  }).catch(() => {}))
   if (loggedIn.value) {
-    courseProgress(route.params.id).then(r => { progress.value = (r.data || r) || [] }).catch(() => {})
-    loadCert()
+    jobs.push(courseProgress(route.params.id).then(r => { progress.value = (r.data || r) || [] }).catch(() => {}))
+    jobs.push(loadCert())
   }
+  return Promise.allSettled(jobs)
 }
 const finish = (ch) => {
   finishChapter(route.params.id, ch.id).then(() => {
