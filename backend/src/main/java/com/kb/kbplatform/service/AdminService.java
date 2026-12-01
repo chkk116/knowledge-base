@@ -72,6 +72,11 @@ public class AdminService {
      *  role 为空表示不按角色过滤；enabled 为 null 表示不按启用态过滤（false=仅禁用）。
      *  其余/缺省按注册时间倒序。 */
     public Page<User> searchUsers(String keyword, String role, Boolean enabled, String sort, int page, int size) {
+        return searchUsers(keyword, role, enabled, sort, page, size, false);
+    }
+
+    /** includeDeleted=true 时才把自助注销（用户名改成 deleted_ 前缀的软删除账号）列出来 */
+    public Page<User> searchUsers(String keyword, String role, Boolean enabled, String sort, int page, int size, boolean includeDeleted) {
         Sort s;
         if ("points".equals(sort)) {
             s = Sort.by(Sort.Direction.DESC, "points");
@@ -82,9 +87,10 @@ public class AdminService {
         }
         if (size <= 0 || size > 100) size = 15;
         if (page < 0) page = 0;
-        return userRepo.search(keyword == null ? "" : keyword.trim(),
+        String kw = keyword == null ? "" : keyword.trim();
+        return userRepo.search(kw,
                 role == null || role.isBlank() ? null : role.trim().toUpperCase(),
-                enabled, PageRequest.of(page, size, s));
+                enabled, !includeDeleted, PageRequest.of(page, size, s));
     }
 
     @Transactional(rollbackFor = Exception.class)

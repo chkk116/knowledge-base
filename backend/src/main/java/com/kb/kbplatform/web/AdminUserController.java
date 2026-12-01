@@ -79,9 +79,11 @@ public class AdminUserController {
                            @RequestParam(required = false) Boolean enabled,
                            @RequestParam(required = false, defaultValue = "newest") String sort,
                            @RequestParam(required = false, defaultValue = "0") int page,
-                           @RequestParam(required = false, defaultValue = "15") int size) {
+                           @RequestParam(required = false, defaultValue = "15") int size,
+                           // 自助注销的账号默认不混进列表（否则默认排序首屏全是它们），要看就 includeDeleted=true
+                           @RequestParam(required = false, defaultValue = "false") boolean includeDeleted) {
         requirePerm(c, "USER_MANAGE");
-        return svc.searchUsers(keyword, role, enabled, sort, page, size);
+        return svc.searchUsers(keyword, role, enabled, sort, page, size, includeDeleted);
     }
 
     /** 用户详情（安全视图，不含密码），含已分配角色 id 列表，供编辑表单预填 */
