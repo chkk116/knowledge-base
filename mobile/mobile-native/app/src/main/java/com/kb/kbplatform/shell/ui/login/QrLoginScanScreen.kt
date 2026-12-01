@@ -110,9 +110,17 @@ fun QrLoginScanScreen(onBack: () -> Unit, initialCode: String? = null) {
     fun confirm(raw: String) {
         val text = raw.trim()
         if (text.isEmpty() || busy) return
-        // 扫码内容必须是本站票据；手动输入的 8 位短码也走同一个接口（后端两种都认）
-        if (!text.startsWith("KBQR:") && text.length < 6) {
-            err = "这不是本站的登录二维码"
+        // 两个来源分开校验：扫到的一定得是本站二维码（KBQR: 前缀），
+        // 手动的按短码长度判断——否则随手扫个别家二维码也会当成「本站票据」弹确认框。
+        val isQr = text.startsWith("KBQR:")
+        if (isQr) {
+            if (text.length <= "KBQR:".length) {
+                err = "这不是本站的登录二维码"
+                handled.set(false)
+                return
+            }
+        } else if (text.length < 6) {
+            err = "登录码格式不对，请核对后重新输入"
             handled.set(false)
             return
         }
@@ -137,6 +145,8 @@ fun QrLoginScanScreen(onBack: () -> Unit, initialCode: String? = null) {
                 val name = r.optString("username").ifBlank { "当前账号" }
                 doneMsg = "已确认登录：$name\n网页 / 桌面端会自动登录，可以关闭本页了"
                 pendingCode = null
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce   // 用户退出页面导致的取消不是「确认失败」
             } catch (e: Exception) {
                 err = e.message ?: "确认失败，请重试"
                 pendingCode = null
@@ -153,7 +163,11 @@ fun QrLoginScanScreen(onBack: () -> Unit, initialCode: String? = null) {
     // 仍然要用户点「确认登录」，不自动下发 token。
     LaunchedEffect(initialCode) {
         val t = initialCode?.trim().orEmpty()
-        if (t.isNotEmpty() && doneMsg.isEmpty() && pendingCode == null) pendingCode = t
+        if (t.isNotEmpty() && doneMsg.isEmpty() && pendingCode == null) {
+            // 占住扫码锁：否则相机在弹窗期间扫到另一张码会把内容换掉
+            handled.set(true)
+            pendingCode = t
+        }
     }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -250,7 +264,12 @@ fun QrLoginScanScreen(onBack: () -> Unit, initialCode: String? = null) {
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(enabled = !busy, onClick = { manualOpen = true }) { Text("输入登录码") }
+                TextButton(enabled = !busy, onClick = {
+                    // 弹窗期间别让相机继续识别，否则扫到一张会顶掉用户正在输的码
+                    handled.set(true)
+                    err = ""
+                    manualOpen = true
+                }) { Text("输入登录码") }
             }
         }
     }
@@ -309,7 +328,7 @@ fun QrLoginScanScreen(onBack: () -> Unit, initialCode: String? = null) {
 
     if (manualOpen) {
         AlertDialog(
-            onDismissRequest = { manualOpen = false },
+            onDismissRequest = { manualOpen = false; handled.set(false) },
             title = { Text("输入登录码") },
             text = {
                 Column {
@@ -341,7 +360,7 @@ fun QrLoginScanScreen(onBack: () -> Unit, initialCode: String? = null) {
                 ) { Text("确认登录") }
             },
             dismissButton = {
-                TextButton(onClick = { manualOpen = false }) { Text("取消") }
+                TextButton(onClick = { manualOpen = false; handled.set(false) }) { Text("取消") }
             }
         )
     }
