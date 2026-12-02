@@ -28,8 +28,9 @@ data class Session(val server: String, val token: String, val username: String)
 /** 滑块验证码素材（bg/piece 是 PNG 字节）。 */
 data class CaptchaImg(val token: String, val pieceY: Int, val bg: ByteArray, val piece: ByteArray)
 
-/** API 异常：message 直接展示给用户。 */
-class ApiError(message: String) : Exception(message)
+/** API 异常：message 直接展示给用户；code 是服务端给出的机器可读原因（可能为空），
+ *  供调用方按类型分支，不必去匹配中文文案。 */
+class ApiError(message: String, val code: String? = null) : Exception(message)
 
 /** 文章列表项（GET /api/docs 列表字段）。 */
 data class DocSummary(
@@ -773,7 +774,7 @@ class ApiClient(private val base: String) {
         val o = parse(post("/api/auth/login", """{"username":${jsonStr(username)},"password":${jsonStr(password)},"captchaToken":${jsonStr(captchaToken)}}"""))
             ?: throw ApiError("登录响应异常")
         o.str("token")?.takeIf { it.isNotBlank() }
-            ?: throw ApiError(o.str("error") ?: "登录失败，请检查账号或密码")
+            ?: throw ApiError(o.str("error") ?: "登录失败，请检查账号或密码", o.str("code"))
     }
 
     /** GET /api/docs?page&size&sort → Spring Page {content[], totalElements} */
@@ -1350,6 +1351,275 @@ class ApiClient(private val base: String) {
     /** DELETE /api/admin/docs/{id}/purge → 彻底删除（不可恢复，仅回收站里用） */
     suspend fun purgeDoc(token: String, id: Long) {
         withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/docs/$id/purge", token) }
+    }
+
+    /** 黑名单（被封锁文档）分页：GET /api/admin/docs/blocked?page=&size=（Spring Page） */
+    suspend fun adminBlockedDocsPage(token: String, page: Int = 0, size: Int = 15): PageBox<DocSummary> =
+        withContext(Dispatchers.IO) {
+            val (arr, total) = pageParts(getAuth("/api/admin/docs/blocked?page=$page&size=$size", token))
+            val items = arr.mapNotNull { item ->
+                val j = item as? JsonObject ?: return@mapNotNull null
+                val id = j.long("id") ?: return@mapNotNull null
+                DocSummary(
+                    id = id,
+                    title = j.str("title").orEmpty(),
+                    ownerName = j.str("ownerName").orEmpty(),
+                    updatedAt = j.str("updatedAt").orEmpty(),
+                    views = j.int("views") ?: 0,
+                    category = j.str("category"),
+                    snippet = j.str("snippet"),
+                )
+            }
+            PageBox(items, total, page, size)
+        }
+
+    // ---------- 角色管理（GET/POST/PUT/DELETE /api/admin/roles） ----------
+
+    data class RoleItem(
+        val id: Long,
+        val name: String,
+        val code: String,
+        val description: String,
+        val permissions: String,
+        val builtin: Boolean,
+        val sortOrder: Int,
+    )
+
+    suspend fun adminRoles(token: String): List<RoleItem> = withContext(Dispatchers.IO) {
+        pageArray(getAuth("/api/admin/roles", token)).mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            RoleItem(
+                id = id,
+                name = j.str("name").orEmpty(),
+                code = j.str("code").orEmpty(),
+                description = j.str("description").orEmpty(),
+                permissions = j.str("permissions").orEmpty(),
+                builtin = j.bool("builtin") ?: false,
+                sortOrder = j.int("sortOrder") ?: 0,
+            )
+        }
+    }
+
+    private fun roleBody(name: String, code: String, description: String, permissions: List<String>, sortOrder: Int): String =
+        "{\"name\":${JsonPrimitive(name)},\"code\":${JsonPrimitive(code)},\"description\":${JsonPrimitive(description)}," +
+            "\"permissions\":${JsonPrimitive(permissions.joinToString(","))},\"sortOrder\":$sortOrder}"
+
+    suspend fun createRole(token: String, name: String, code: String, description: String, permissions: List<String>, sortOrder: Int) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/roles", token, roleBody(name, code, description, permissions, sortOrder))
+        }
+    }
+
+    suspend fun updateRole(token: String, id: Long, name: String, code: String, description: String, permissions: List<String>, sortOrder: Int) {
+        withContext(Dispatchers.IO) {
+            authReq("PUT", "/api/admin/roles/$id", token, roleBody(name, code, description, permissions, sortOrder))
+        }
+    }
+
+    suspend fun deleteRole(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/roles/$id", token) }
+    }
+
+    // ---------- 批量导入用户（POST /api/admin/users/import） ----------
+    // 注意：后端**不接收文件**，只接收前端解析好的行数组（项目不想引 Excel 依赖）。
+    // dryRun=true 只校验不落库；逐行返回 created / skipped / failed + 原因。
+
+    data class ImportRow(
+        val username: String,
+        val displayName: String = "",
+        val email: String = "",
+        val password: String = "",
+        val role: String = "",
+        val department: String = "",
+    )
+
+    data class ImportLineResult(val line: Int, val username: String, val status: String, val message: String)
+
+    data class ImportSummary(
+        val total: Int,
+        val created: Int,
+        val skipped: Int,
+        val failed: Int,
+        val results: List<ImportLineResult>,
+    )
+
+    suspend fun importUsers(
+        token: String,
+        rows: List<ImportRow>,
+        defaultPassword: String,
+        dryRun: Boolean,
+    ): ImportSummary = withContext(Dispatchers.IO) {
+        val arr = rows.joinToString(",", "[", "]") { r ->
+            "{\"username\":${JsonPrimitive(r.username)},\"displayName\":${JsonPrimitive(r.displayName)}," +
+                "\"email\":${JsonPrimitive(r.email)},\"password\":${JsonPrimitive(r.password)}," +
+                "\"role\":${JsonPrimitive(r.role)},\"department\":${JsonPrimitive(r.department)}}"
+        }
+        val body = "{\"rows\":$arr,\"defaultPassword\":${JsonPrimitive(defaultPassword)},\"dryRun\":$dryRun}"
+        val o = parse(authReq("POST", "/api/admin/users/import", token, body))
+            ?: throw ApiError("导入响应异常")
+        val results = (o["results"] as? JsonArray).orEmpty()
+            .mapNotNull { it as? JsonObject }
+            .map { j ->
+                ImportLineResult(
+                    line = j.int("line") ?: 0,
+                    username = j.str("username").orEmpty(),
+                    status = j.str("status").orEmpty(),
+                    message = j.str("message").orEmpty(),
+                )
+            }
+        ImportSummary(
+            total = o.int("total") ?: rows.size,
+            created = o.int("created") ?: 0,
+            skipped = o.int("skipped") ?: 0,
+            failed = o.int("failed") ?: 0,
+            results = results,
+        )
+    }
+
+    /** DELETE /api/admin/users/{id}（用于清理等场景；批量导入页不直接调） */
+    suspend fun adminDeleteUser(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/users/$id", token) }
+    }
+
+    // ---------- 系统状态（GET /api/admin/system/redis + toggle） ----------
+
+    data class RedisStatus(
+        val enabled: Boolean,
+        val backend: String,
+        val connected: Boolean,
+        val message: String,
+        val version: String,
+        val mode: String,
+        val uptimeDays: String,
+        val usedMemory: String,
+        val peakMemory: String,
+        val maxMemory: String,
+        val dbSize: Long?,
+        val keys: Map<String, Long>,
+        val keysNote: String,
+        val error: String,
+    )
+
+    suspend fun adminRedisStatus(token: String): RedisStatus = withContext(Dispatchers.IO) {
+        val o = parse(authReq("GET", "/api/admin/system/redis", token)) ?: throw ApiError("系统状态响应异常")
+        val keys = HashMap<String, Long>()
+        (o["keys"] as? JsonObject)?.forEach { (k, v) -> (v as? JsonPrimitive)?.longOrNull?.let { keys[k] = it } }
+        RedisStatus(
+            enabled = o.bool("enabled") ?: false,
+            backend = o.str("backend").orEmpty(),
+            connected = o.bool("connected") ?: false,
+            message = o.str("message").orEmpty(),
+            version = o.str("version").orEmpty(),
+            mode = o.str("mode").orEmpty(),
+            uptimeDays = o.str("uptimeDays").orEmpty(),
+            usedMemory = o.str("usedMemory").orEmpty(),
+            peakMemory = o.str("peakMemory").orEmpty(),
+            maxMemory = o.str("maxMemory").orEmpty(),
+            dbSize = o.long("dbSize"),
+            keys = keys,
+            keysNote = o.str("keysNote").orEmpty(),
+            error = o.str("error").orEmpty(),
+        )
+    }
+
+    /** 热切换 Redis 开关（不重启）；关掉后限流/登录 state/练习会话退化为内存 */
+    suspend fun adminToggleRedis(token: String, enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/system/redis/toggle", token, "{\"enabled\":$enabled}")
+        }
+    }
+
+    // ---------- 通知外发（GET/PUT /api/admin/notify/webhook + test） ----------
+
+    data class WebhookConfig(
+        val enabled: Boolean,
+        val type: String,
+        val urlMasked: String,
+        val hasUrl: Boolean,
+        val hasSecret: Boolean,
+    )
+
+    suspend fun adminWebhookConfig(token: String): WebhookConfig = withContext(Dispatchers.IO) {
+        val o = parse(authReq("GET", "/api/admin/notify/webhook", token)) ?: throw ApiError("通知配置响应异常")
+        WebhookConfig(
+            enabled = o.bool("enabled") ?: false,
+            type = o.str("type").orEmpty().ifBlank { "wecom" },
+            urlMasked = o.str("urlMasked").orEmpty(),
+            hasUrl = o.bool("hasUrl") ?: false,
+            hasSecret = o.bool("hasSecret") ?: false,
+        )
+    }
+
+    /** url / secret 传空串 = 不改原值（后端约定） */
+    suspend fun adminSaveWebhook(token: String, enabled: Boolean, type: String, url: String, secret: String) {
+        withContext(Dispatchers.IO) {
+            val body = "{\"enabled\":$enabled,\"type\":${JsonPrimitive(type)},\"url\":${JsonPrimitive(url)},\"secret\":${JsonPrimitive(secret)}}"
+            authReq("PUT", "/api/admin/notify/webhook", token, body)
+        }
+    }
+
+    data class WebhookTestResult(val ok: Boolean, val message: String)
+
+    suspend fun adminTestWebhook(token: String): WebhookTestResult = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/admin/notify/webhook/test", token, "{}"))
+            ?: throw ApiError("测试响应异常")
+        WebhookTestResult(o.bool("ok") ?: false, o.str("message").orEmpty())
+    }
+
+    // ---------- 功能开关（GET /api/admin/features + PUT /{key}） ----------
+
+    data class FeatureFlagItem(
+        val featureKey: String,
+        val label: String,
+        val description: String,
+        val groupKey: String,
+        val enabled: Boolean,
+        val closeMode: String,
+        val maintenanceMsg: String,
+        val expectedRestoreAt: String,
+        val adminPage: String,
+    )
+
+    suspend fun adminFeatures(token: String): List<FeatureFlagItem> = withContext(Dispatchers.IO) {
+        pageArray(authReq("GET", "/api/admin/features", token)).mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val key = j.str("featureKey") ?: return@mapNotNull null
+            FeatureFlagItem(
+                featureKey = key,
+                label = j.str("label").orEmpty(),
+                description = j.str("description").orEmpty(),
+                groupKey = j.str("groupKey").orEmpty().ifBlank { "core" },
+                enabled = j.bool("enabled") ?: true,
+                closeMode = j.str("closeMode").orEmpty().ifBlank { "HIDDEN" },
+                maintenanceMsg = j.str("maintenanceMsg").orEmpty(),
+                expectedRestoreAt = j.str("expectedRestoreAt").orEmpty(),
+                adminPage = j.str("adminPage").orEmpty(),
+            )
+        }
+    }
+
+    /**
+     * 更新单个功能的维护状态。`expectedRestoreAt` 传空字符串时发 `null`——
+     * 后端是 `LocalDateTime`，空串会解析失败。
+     */
+    suspend fun adminUpdateFeature(
+        token: String,
+        featureKey: String,
+        enabled: Boolean,
+        closeMode: String,
+        maintenanceMsg: String,
+        expectedRestoreAt: String,
+        adminPage: String,
+    ) {
+        withContext(Dispatchers.IO) {
+            val restore = if (expectedRestoreAt.isBlank()) "null" else JsonPrimitive(expectedRestoreAt.trim())
+            val body = "{\"enabled\":$enabled,\"closeMode\":${JsonPrimitive(closeMode)}," +
+                "\"maintenanceMsg\":${JsonPrimitive(maintenanceMsg)}," +
+                "\"expectedRestoreAt\":$restore," +
+                "\"adminPage\":${JsonPrimitive(adminPage)}}"
+            authReq("PUT", "/api/admin/features/$featureKey", token, body)
+        }
     }
 
     /** PUT /api/admin/categories/{id} → 调整同级顺序 / 换父级（只传需改的字段） */
@@ -2539,6 +2809,22 @@ class ApiClient(private val base: String) {
         }
     }
 
+    /** 场景模板「新人默认空间」用：只取 ACTIVE 的团队空间（个人空间 type=null 不加成员）。 */
+    data class TeamSpaceOption(val id: Long, val name: String)
+
+    suspend fun adminTeamSpaces(token: String): List<TeamSpaceOption> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(authReq("GET", "/api/doc-shares/my", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            if (o.str("type") != "TEAM") return@mapNotNull null
+            if (o.str("status").orEmpty().ifBlank { "ACTIVE" } != "ACTIVE") return@mapNotNull null
+            val id = o.long("id") ?: return@mapNotNull null
+            TeamSpaceOption(id, o.str("name").orEmpty())
+        }
+    }
+
     /** GET /api/doc-shares/{sid}/docs → 空间文档列表（无正文，只有标题/标签/权限/占用字节） */
     suspend fun shareDocs(token: String, shareId: Long): List<SharedDocItem> = withContext(Dispatchers.IO) {
         val e = runCatching {
@@ -3149,6 +3435,25 @@ class ApiClient(private val base: String) {
         )
     }
 
+    /**
+     * GET /api/auth/sso/options（免登录）→ `{ldap,oidc,wechat,qq,github,gitee,wps,...}`。
+     * 只取布尔项；`oidcLabel` 这类字符串项不在这里用（桌面端 OIDC 走浏览器，见 LoginScreen 注释）。
+     */
+    suspend fun ssoOptions(): Map<String, Boolean> = withContext(Dispatchers.IO) {
+        val o = parse(get("/api/auth/sso/options")) ?: return@withContext emptyMap()
+        o.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.booleanOrNull?.let { k to it } }.toMap()
+    }
+
+    /**
+     * 域账号（AD/LDAP）登录 → 与本地登录同一套会话结构，返回 token。
+     * 这条路**不需要浏览器/滑块**：桌面端可以直接做输入框。
+     */
+    suspend fun ldapLogin(username: String, password: String): String = withContext(Dispatchers.IO) {
+        val body = "{\"username\":${JsonPrimitive(username)},\"password\":${JsonPrimitive(password)}}"
+        val o = parse(post("/api/auth/sso/ldap/login", body)) ?: throw ApiError("域账号登录响应异常")
+        o.str("token") ?: throw ApiError("域账号登录响应缺少 token")
+    }
+
     /** App 扫一扫登录：一次性票据（`POST /api/auth/qr/ticket`，免登录） */
     data class QrTicket(val ticket: String, val code: String, val expireAt: Long, val secret: String)
 
@@ -3180,6 +3485,215 @@ class ApiClient(private val base: String) {
     suspend fun adminSaveSetting(token: String, key: String, json: String): Unit = withContext(Dispatchers.IO) {
         authReq("PUT", "/api/admin/settings/$key", token, "{\"value\":${JsonPrimitive(json)}}")
         Unit
+    }
+
+    // ---------- 集成中心 · TRTC Chat 离线推送（仅 ADMIN） ----------
+
+    /** GET /api/admin/integrations/trtc-chat；secretKey 是脱敏回显（`****尾4位`），无配置时无该字段。 */
+    data class TrtcConfig(
+        val enabled: Boolean,
+        val sdkAppId: String,
+        val secretKey: String,
+        val adminId: String,
+        val configured: Boolean,
+    )
+
+    suspend fun adminTrtcConfig(token: String): TrtcConfig = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/integrations/trtc-chat", token)) ?: throw ApiError("集成配置响应异常")
+        TrtcConfig(
+            enabled = o.bool("enabled") ?: false,
+            sdkAppId = o.str("sdkAppId").orEmpty(),
+            secretKey = o.str("secretKey").orEmpty(),
+            adminId = o.str("adminId").orEmpty().ifBlank { "administrator" },
+            configured = o.bool("configured") ?: false,
+        )
+    }
+
+    /** PUT /api/admin/integrations/trtc-chat。secretKey 传空串 = 保留原值（后端 merge）。 */
+    suspend fun adminSaveTrtc(token: String, enabled: Boolean, sdkAppId: String, secretKey: String, adminId: String) {
+        withContext(Dispatchers.IO) {
+            val body = "{\"enabled\":$enabled,\"sdkAppId\":${JsonPrimitive(sdkAppId)}," +
+                "\"secretKey\":${JsonPrimitive(secretKey)},\"adminId\":${JsonPrimitive(adminId)}}"
+            authReq("PUT", "/api/admin/integrations/trtc-chat", token, body)
+        }
+    }
+
+    /** POST /api/admin/integrations/trtc-chat/test → 给当前管理员的 TRTC 账号发一条测试消息，返回 trtcUserId。 */
+    suspend fun adminTestTrtc(token: String): String = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/admin/integrations/trtc-chat/test", token, "{}"))
+            ?: throw ApiError("测试响应异常")
+        o.str("trtcUserId").orEmpty()
+    }
+
+    // ---------- 客户端下载中心（GET /api/public/download-config 免登录 + PUT settings/download_center） ----------
+
+    /** 下载中心配置；未配置时后端默认「全开启 + 默认文案」。 */
+    data class DownloadCenterConfig(
+        val enabled: Boolean,
+        val app: Boolean,
+        val desktop: Boolean,
+        val title: String,
+        val desc: String,
+    )
+
+    suspend fun downloadCenterConfig(): DownloadCenterConfig = withContext(Dispatchers.IO) {
+        val o = parse(get("/api/public/download-config")) ?: throw ApiError("下载配置响应异常")
+        DownloadCenterConfig(
+            enabled = o.bool("enabled") ?: true,
+            app = o.bool("app") ?: true,
+            desktop = o.bool("desktop") ?: true,
+            title = o.str("title").orEmpty().ifBlank { "客户端下载" },
+            desc = o.str("desc").orEmpty().ifBlank { "下载知识库客户端，随时随地使用" },
+        )
+    }
+
+    /** PUT /api/admin/settings/download_center `{value:"<json>"}`，需 SITE_SETTINGS_MANAGE / CORE_MAINTAIN。 */
+    suspend fun adminSaveDownloadCenter(token: String, cfg: DownloadCenterConfig) {
+        withContext(Dispatchers.IO) {
+            val payload = "{\"enabled\":${cfg.enabled},\"app\":${cfg.app},\"desktop\":${cfg.desktop}," +
+                "\"title\":${JsonPrimitive(cfg.title)},\"desc\":${JsonPrimitive(cfg.desc)}}"
+            adminSaveSetting(token, "download_center", payload)
+        }
+    }
+
+    // 版本信息复用已有的顶层 `AppVersionInfo` + `appVersion(channel)`（GET /api/public/app-version?channel=…）
+
+    // ---------- 邮件设置（/api/admin/mail/*，权限 SITE_SETTINGS_MANAGE | CORE_MAINTAIN） ----------
+
+    data class MailConfig(
+        val enabled: Boolean,
+        val host: String,
+        val port: Int,
+        val encryption: String,
+        val username: String,
+        val fromName: String,
+        val fromAddress: String,
+        val passwordSet: Boolean,
+        val configured: Boolean,
+    )
+
+    suspend fun adminMailConfig(token: String): MailConfig = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/mail/config", token)) ?: throw ApiError("邮件配置响应异常")
+        MailConfig(
+            enabled = o.bool("enabled") ?: false,
+            host = o.str("host").orEmpty(),
+            port = (o.long("port") ?: 465L).toInt(),
+            encryption = o.str("encryption").orEmpty().ifBlank { "SSL" },
+            username = o.str("username").orEmpty(),
+            fromName = o.str("fromName").orEmpty(),
+            fromAddress = o.str("fromAddress").orEmpty(),
+            passwordSet = o.bool("passwordSet") ?: false,
+            configured = o.bool("configured") ?: false,
+        )
+    }
+
+    /** password 传空串 = 保留原密码。 */
+    suspend fun adminSaveMailConfig(
+        token: String, enabled: Boolean, host: String, port: Int, encryption: String,
+        username: String, password: String, fromName: String, fromAddress: String,
+    ) {
+        withContext(Dispatchers.IO) {
+            val body = "{\"enabled\":$enabled,\"host\":${JsonPrimitive(host)},\"port\":$port," +
+                "\"encryption\":${JsonPrimitive(encryption)},\"username\":${JsonPrimitive(username)}," +
+                "\"password\":${JsonPrimitive(password)},\"fromName\":${JsonPrimitive(fromName)}," +
+                "\"fromAddress\":${JsonPrimitive(fromAddress)}}"
+            authReq("PUT", "/api/admin/mail/config", token, body)
+        }
+    }
+
+    suspend fun adminTestMail(token: String, to: String) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/mail/test", token, "{\"to\":${JsonPrimitive(to)}}")
+        }
+    }
+
+    suspend fun adminSendMail(token: String, to: String, subject: String, body: String) {
+        withContext(Dispatchers.IO) {
+            authReq(
+                "POST", "/api/admin/mail/send", token,
+                "{\"to\":${JsonPrimitive(to)},\"subject\":${JsonPrimitive(subject)},\"body\":${JsonPrimitive(body)}}",
+            )
+        }
+    }
+
+    data class MailTemplate(val subject: String, val body: String)
+
+    data class MailTemplates(
+        val templates: Map<String, MailTemplate>,
+        val defaults: Map<String, MailTemplate>,
+        val vars: Map<String, String>,
+    )
+
+    private fun parseTplMap(o: JsonObject?): Map<String, MailTemplate> {
+        if (o == null) return emptyMap()
+        val out = LinkedHashMap<String, MailTemplate>()
+        for ((k, v) in o) {
+            val t = v as? JsonObject ?: continue
+            out[k] = MailTemplate(t.str("subject").orEmpty(), t.str("body").orEmpty())
+        }
+        return out
+    }
+
+    suspend fun adminMailTemplates(token: String): MailTemplates = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/mail/templates", token)) ?: throw ApiError("邮件模板响应异常")
+        val vars = LinkedHashMap<String, String>()
+        (o["vars"] as? JsonObject)?.forEach { (k, v) -> vars[k] = (v as? JsonPrimitive)?.content.orEmpty() }
+        MailTemplates(
+            templates = parseTplMap(o["templates"] as? JsonObject),
+            defaults = parseTplMap(o["defaults"] as? JsonObject),
+            vars = vars,
+        )
+    }
+
+    /** 只提交 reset/verify/notify 三项（未提供的后端会保留原值）。 */
+    suspend fun adminSaveMailTemplates(token: String, tpls: Map<String, MailTemplate>) {
+        withContext(Dispatchers.IO) {
+            fun one(t: MailTemplate?): String = if (t == null) "null"
+            else "{\"subject\":${JsonPrimitive(t.subject)},\"body\":${JsonPrimitive(t.body)}}"
+            val body = "{\"reset\":${one(tpls["reset"])},\"verify\":${one(tpls["verify"])}," +
+                "\"notify\":${one(tpls["notify"])}}"
+            authReq("PUT", "/api/admin/mail/templates", token, body)
+        }
+    }
+
+    data class ResetMailResult(
+        val emailed: Boolean,
+        val sendError: String?,
+        val email: String,
+        val link: String,
+        val expiresAt: String,
+    )
+
+    suspend fun adminResetMail(token: String, account: String): ResetMailResult = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/admin/mail/reset-mail", token, "{\"account\":${JsonPrimitive(account)}}"))
+            ?: throw ApiError("重置邮件响应异常")
+        ResetMailResult(
+            emailed = o.bool("emailed") ?: false,
+            sendError = o.str("sendError"),
+            email = o.str("email").orEmpty(),
+            link = o.str("link").orEmpty(),
+            expiresAt = o.str("expiresAt").orEmpty(),
+        )
+    }
+
+    // ---------- 企业登录 SSO（/api/admin/sso/*，权限 SSO_MANAGE | ADMIN） ----------
+
+    /** 各 provider 的配置（脱敏：密码字段只回 hasXxx 标记）。provider ∈ ldap/oidc/wps/wechat/qq/gitee/github。 */
+    suspend fun adminSsoGet(token: String, provider: String): JsonObject = withContext(Dispatchers.IO) {
+        parse(getAuth("/api/admin/sso/$provider", token)) ?: throw ApiError("SSO 配置响应异常")
+    }
+
+    /** 保存并返回新的脱敏配置。secret 字段传空串或 null = 保留原值。 */
+    suspend fun adminSsoSave(token: String, provider: String, body: String): JsonObject = withContext(Dispatchers.IO) {
+        parse(authReq("PUT", "/api/admin/sso/$provider", token, body)) ?: throw ApiError("保存响应异常")
+    }
+
+    data class SsoTestResult(val ok: Boolean, val message: String)
+
+    /** LDAP 测试连接：用服务账号试 bind 一次。 */
+    suspend fun adminSsoLdapTest(token: String): SsoTestResult = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/admin/sso/ldap/test", token, "{}"))
+        SsoTestResult(o?.bool("ok") ?: false, o?.str("message").orEmpty())
     }
 
     /**

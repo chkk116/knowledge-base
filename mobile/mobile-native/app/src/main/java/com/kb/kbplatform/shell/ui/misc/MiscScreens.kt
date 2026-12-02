@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -197,22 +198,35 @@ fun FavoritesScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openR
     var bookmarks by remember { mutableStateOf(Bookmarks.list(ctx)) }
     var articles by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var refresh by remember { mutableStateOf(0) }
+    // 收藏多了很难找：按标题过滤（两区共用同一个关键词）
+    var kw by remember { mutableStateOf("") }
     LaunchedEffect(refresh) {
         bookmarks = Bookmarks.list(ctx)
         articles = runCatching { KbApi.myFavoriteDocs().objects() }.getOrDefault(emptyList())
     }
+    val shownArticles = if (kw.isBlank()) articles else articles.filter { it.optString("title").contains(kw, true) }
+    val shownBookmarks = if (kw.isBlank()) bookmarks else bookmarks.filter { it.title.contains(kw, true) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "我的收藏", onBack = onBack)
+        OutlinedTextField(
+            value = kw,
+            onValueChange = { kw = it },
+            placeholder = { Text("按标题筛选", fontSize = 13.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        )
         if (bookmarks.isEmpty() && articles.isEmpty()) {
             KbEmpty("⭐", "还没有收藏\n在文章页点 ☆ 收藏，或在文档阅读页点 ☆")
+        } else if (shownArticles.isEmpty() && shownBookmarks.isEmpty()) {
+            KbEmpty("🔍", "没有匹配的收藏")
         } else {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (articles.isNotEmpty()) {
+                if (shownArticles.isNotEmpty()) {
                     item {
                         Text("文章收藏（云端 · 多端同步）", fontSize = 12.sp, color = KbTextDim)
                     }
-                    itemsIndexed(articles, key = { i, it -> "doc:" + it.optLong("id", -1L) + ":" + i }) { i, d ->
+                    itemsIndexed(shownArticles, key = { i, it -> "doc:" + it.optLong("id", -1L) + ":" + i }) { i, d ->
                         val title = d.optString("title").ifBlank { "未命名" }
                         KbCard(Modifier.fillMaxWidth().clickable {
                             openRoute("post/${d.optLong("id", 0)}?title=" + android.net.Uri.encode(title))
@@ -236,11 +250,11 @@ fun FavoritesScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openR
                         }
                     }
                 }
-                if (bookmarks.isNotEmpty()) {
+                if (shownBookmarks.isNotEmpty()) {
                     item {
                         Text("文档书签（本机）", fontSize = 12.sp, color = KbTextDim)
                     }
-                    items(bookmarks, key = { "bm:${it.shareId}:${it.docId}" }) { b ->
+                    items(shownBookmarks, key = { "bm:${it.shareId}:${it.docId}" }) { b ->
                         KbCard(Modifier.fillMaxWidth().clickable {
                             openRoute("reader/${b.shareId}/${b.docId}?title=" + android.net.Uri.encode(b.title))
                         }) {
@@ -538,6 +552,8 @@ fun RecycleScreen(onBack: () -> Unit) {
     var purgeTarget by remember { mutableStateOf<JSONObject?>(null) }
     var msg by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
+    // 回收站条目多时按标题过滤（删除后想恢复某篇，靠翻列表很难找）
+    var kw by remember { mutableStateOf("") }
 
     fun load() {
         state = Load.Loading
@@ -552,16 +568,26 @@ fun RecycleScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { load() }
+    val shown = if (kw.isBlank()) items else items.filter { it.optString("title").contains(kw, true) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "回收站", onBack = onBack)
+        OutlinedTextField(
+            value = kw,
+            onValueChange = { kw = it },
+            placeholder = { Text("按标题筛选", fontSize = 13.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        )
         if (msg.isNotEmpty()) Text(msg, fontSize = 12.sp, color = KbGreen, modifier = Modifier.padding(horizontal = 16.dp))
         when (state) {
             Load.Loading -> KbLoading()
             Load.Empty -> KbEmpty("🗑️", "回收站是空的")
             Load.Error -> com.kb.kbplatform.shell.ui.common.KbError("回收站加载失败：$err", onRetry = { load() })
-            Load.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(items, key = { it.optLong("id", 0) }) { d ->
+            Load.Ok -> if (shown.isEmpty()) {
+                KbEmpty("🔍", if (kw.isBlank()) "回收站是空的" else "没有匹配的回收站文档")
+            } else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(shown, key = { it.optLong("id", 0) }) { d ->
                     val id = d.optLong("id", 0)
                     KbCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
@@ -676,6 +702,11 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     // 标签筛选（对齐 Web AllDocs 的 tagFilter 与桌面端）：单选、大小写不敏感。
     // 批量打过标签之后要能一键筛出来，否则在长列表里找不到刚改的那几篇。
     var tag by remember { mutableStateOf<String?>(null) }
+    // 类型 / 时间筛选（对齐 Web 的 typeFilter / timeFilter）。移动端不常驻两排 chips，
+    // 收进一个筛选弹窗，工具条只显示一个「筛选」入口与当前条件摘要。
+    var typeFilter by remember { mutableStateOf<String?>(null) }
+    var daysFilter by remember { mutableStateOf<Int?>(null) }
+    var showFilter by remember { mutableStateOf(false) }
     // 导出全部（zip）：写应用私有目录再走 FileProvider，任何 Android 版本都不需要存储权限
     var exporting by remember { mutableStateOf(false) }
     var exportFile by remember { mutableStateOf<java.io.File?>(null) }
@@ -730,13 +761,18 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     }
 
     val pickedTag = tag
+    val pickedType = typeFilter
+    val since = daysFilter?.let { System.currentTimeMillis() - it.toLong() * 86_400_000L }
     val filtered = items.filter { d ->
         val tags = d.optString("tags")
         val kwOk = keyword.isBlank() || d.optString("title").contains(keyword, ignoreCase = true) ||
             tags.contains(keyword, ignoreCase = true)
         val tagOk = pickedTag == null || tags.split(Regex("[,，、;；\\s]+"))
             .any { it.trim().equals(pickedTag, ignoreCase = true) }
-        kwOk && tagOk
+        val typeOk = pickedType == null || d.optString("contentType").equals(pickedType, ignoreCase = true)
+        // 时间解析失败按「不满足」处理：不让陈旧文档混进「近 7 天」
+        val timeOk = since == null || (docMillis(d.optString("updatedAt")) ?: 0L) >= since
+        kwOk && tagOk && typeOk && timeOk
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -760,6 +796,12 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
             } else {
                 Text("${filtered.size} 篇", fontSize = 12.sp, color = KbTextDim)
                 Spacer(Modifier.weight(1f))
+                KbChip(
+                    if (typeFilter != null || daysFilter != null) "筛选✓" else "筛选",
+                    gray = typeFilter == null && daysFilter == null,
+                    onClick = { showFilter = true }
+                )
+                Spacer(Modifier.width(6.dp))
                 KbChip(if (exporting) "导出中…" else "导出", gray = true, onClick = { exportAll() })
                 Spacer(Modifier.width(6.dp))
                 KbChip("多选", gray = true, onClick = { selecting = true; batchNote = "" })
@@ -803,7 +845,11 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
             Load.Empty -> KbEmpty("📄", "还没有文档")
             Load.Error -> com.kb.kbplatform.shell.ui.common.KbError("全部文档加载失败：$err", onRetry = { tick++ })
             Load.Ok -> if (filtered.isEmpty()) {
-                KbEmpty("🔍", if (pickedTag != null) "没有带标签「$pickedTag」的文档" else "没有匹配的文档")
+                KbEmpty(
+                    "🔍",
+                    if (pickedTag != null || pickedType != null || daysFilter != null) "没有符合筛选条件的文档"
+                    else "没有匹配的文档"
+                )
             } else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { it.optLong("id", it.hashCode().toLong()) }) { d ->
                     val docId = docIdOf(d)
@@ -874,6 +920,19 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
         )
     }
 
+    if (showFilter) {
+        AllDocsFilterDialog(
+            type = typeFilter,
+            days = daysFilter,
+            onClose = { showFilter = false },
+            onApply = { t, dd ->
+                typeFilter = t
+                daysFilter = dd
+                showFilter = false
+            },
+        )
+    }
+
     // 导出结果：Android 没有「打开所在文件夹」，改为把文件交给系统分享面板（含「保存到文件」）
     val expFile = exportFile
     val expErr = exportErr
@@ -936,6 +995,83 @@ private fun shareExportedZip(context: android.content.Context, file: java.io.Fil
         }
         context.startActivity(chooser)
     }
+}
+
+/**
+ * updatedAt 是 ISO local（`2026-11-29T10:00:00`，可能带毫秒）。
+ * minSdk 24 且未开 desugaring，不能用 java.time，只能用 SimpleDateFormat。
+ */
+private fun docMillis(raw: String): Long? = runCatching {
+    java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+        .parse(raw.trim().replace(' ', 'T').take(19))?.time
+}.getOrNull()
+
+/** 类型 / 时间筛选（对齐 Web「全部文档」的 typeFilter / timeFilter） */
+@Composable
+private fun AllDocsFilterDialog(
+    type: String?,
+    days: Int?,
+    onClose: () -> Unit,
+    onApply: (String?, Int?) -> Unit,
+) {
+    var pickedType by remember { mutableStateOf(type) }
+    var pickedDays by remember { mutableStateOf(days) }
+    val types: List<Pair<String?, String>> = listOf(
+        null to "全部", "TEXT" to "文字", "IMAGE" to "图片",
+        "VIDEO" to "视频", "AUDIO" to "音频", "FILE" to "附件",
+    )
+    val times: List<Pair<Int?, String>> = listOf(
+        null to "全部", 7 to "近 7 天", 30 to "近 30 天", 90 to "近 90 天",
+    )
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("筛选文档", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                Text("类型", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    types.forEach { (v, label) ->
+                        KbChip(label, selected = pickedType == v, onClick = { pickedType = v })
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("更新时间", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    times.forEach { (v, label) ->
+                        KbChip(label, selected = pickedDays == v, onClick = { pickedDays = v })
+                        Spacer(Modifier.width(6.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(pickedType, pickedDays) }) { Text("应用") }
+        },
+        dismissButton = {
+            Row {
+                if (pickedType != null || pickedDays != null) {
+                    TextButton(onClick = { pickedType = null; pickedDays = null; onApply(null, null) }) {
+                        Text("清除")
+                    }
+                }
+                TextButton(onClick = onClose) { Text("取消") }
+            }
+        },
+    )
 }
 
 /**

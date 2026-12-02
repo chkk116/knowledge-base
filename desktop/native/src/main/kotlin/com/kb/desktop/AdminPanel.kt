@@ -61,9 +61,20 @@ private val ADMIN_TABS = listOf(
     "grading" to "阅卷",
     "reports" to "举报",
     "users" to "用户",
+    "roles" to "角色管理",
+    "user-import" to "批量导入",
+    "system" to "系统状态",
+    "notify" to "通知外发",
+    "features" to "功能开关",
+    "scene" to "场景模板",
+    "integration" to "集成中心",
+    "download" to "客户端下载",
+    "mail" to "邮件设置",
+    "sso" to "企业登录",
     "depts" to "部门",
     "announce" to "公告",
     "banned" to "违禁词",
+    "blacklist" to "黑名单",
     "taxonomy" to "分类标签",
     "docs" to "帖子",
     "spaces" to "空间申请",
@@ -125,9 +136,20 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     "grading" -> GradingTab(session)
                     "reports" -> ReportsTab(session)
                     "users" -> UsersTab(session)
+                    "roles" -> RolesTab(session)
+                    "user-import" -> UserImportTab(session)
+                    "system" -> SystemStatusTab(session)
+                    "notify" -> NotifyWebhookTab(session)
+                    "features" -> FeaturesTab(session)
+                    "scene" -> ScenePackTab(session)
+                    "integration" -> IntegrationTab(session)
+                    "download" -> DownloadTab(session)
+                    "mail" -> MailTab(session)
+                    "sso" -> SsoTab(session)
                     "depts" -> DepartmentsTab(session)
                     "announce" -> AnnouncementsTab(session)
                     "banned" -> BannedWordsTab(session)
+                    "blacklist" -> BlacklistTab(session)
                     "taxonomy" -> TaxonomyTab(session)
                     "docs" -> DocManageTab(session)
                     "spaces" -> SpacesTab(session)

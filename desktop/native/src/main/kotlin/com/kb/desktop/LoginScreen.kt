@@ -53,7 +53,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.awt.Desktop
 import java.net.URI
 
@@ -69,8 +71,10 @@ private fun qrPng(text: String, size: Int = 480): ByteArray? = runCatching {
     )
     val m = com.google.zxing.qrcode.QRCodeWriter()
         .encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints)
-    val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
-    for (x in 0 until size) for (y in 0 until size) {
+    // 按矩阵实际尺寸画，再整体放大到 size：QRCodeWriter 在 size 小于模块数时会返回更大的矩阵，
+    // 直接按 size 循环会把右侧/底部模块裁掉，生成的码扫不出来
+    val img = java.awt.image.BufferedImage(m.width, m.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    for (x in 0 until m.width) for (y in 0 until m.height) {
         img.setRGB(x, y, if (m[x, y]) 0x1E2A3F else 0xFFFFFF)
     }
     java.io.ByteArrayOutputStream().use { baos ->
@@ -85,6 +89,9 @@ private const val CAP_BASE_H = 160
 private const val CAP_PIECE = 45
 private const val CAP_HANDLE = 40
 private val CAP_PIECE_MAX = (CAP_BASE_W - CAP_PIECE).toFloat()
+
+/** 用户名里要当场挡掉的字符：路径分隔符 + 服务端 UsernamePolicy 拒掉的竖线 */
+private val USERNAME_BLOCKED = Regex("[\\\\/|]")
 
 // 登录页配色（对齐飞书/钉钉桌面端：品牌渐变 + 白底表单）
 // 黛青 + 月白 + 一点金：书院气，避开「AI 紫」
@@ -140,6 +147,17 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     var qrHint by remember { mutableStateOf("") }
     var qrBusy by remember { mutableStateOf(false) }
 
+    // 域账号（AD/LDAP）快捷登录：与 Web 登录页同一个入口。接口 POST /api/auth/sso/ldap/login
+    // 直接返回会话，不需要浏览器、也不弹滑块（域控自己会锁号，后端再做 IP/账号限流）。
+    var ldapEnabled by remember { mutableStateOf(false) }
+    var ldapMode by remember { mutableStateOf(false) }
+
+    LaunchedEffect(server) {
+        if (server.isNotBlank()) {
+            runCatching { ApiClient(server).ssoOptions() }.onSuccess { ldapEnabled = it["ldap"] == true }
+        }
+    }
+
     fun closeCaptcha() {
         captcha = null
         trace.clear()
@@ -188,9 +206,24 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
         }
         error = ""
         busy = true
+        // 域账号登录：走 LDAP 接口，不做本地滑块（失败原因直接透出）
+        if (ldapMode) {
+            scope.launch {
+                try {
+                    val token = ApiClient(server).ldapLogin(u, password)
+                    ConfigStore.write(server, u)
+                    onLogin(Session(server, token, u))
+                } catch (e: Exception) {
+                    error = e.message ?: "域账号登录失败"
+                } finally {
+                    busy = false
+                }
+            }
+            return
+        }
         scope.launch {
-            try {
-                // 先校验 server 字符串合法（URI 异常即提示）
+            // 服务器地址只校验一次，顺手把 client 留到后面复用（构造时会因 URI 非法抛异常）
+            val api = try {
                 ApiClient(server)
             } catch (e: Exception) {
                 error = "服务器地址无效"
@@ -202,13 +235,14 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             // 默认直接账密登录：服务端只在同 IP / 同账号近期失败过时才要求滑块，
             // 正常用户不必每登录一次都拖一遍拼图（失败会提示需要验证，再弹滑块）。
             try {
-                val api = ApiClient(server)
                 val token = api.login(u, password, "")
                 ConfigStore.write(server, u)
                 onLogin(Session(server, token, u))
             } catch (e: Exception) {
                 val msg = e.message ?: "登录失败"
-                if (msg.contains("滑动验证")) {
+                // 优先认服务端错误码，文案匹配只作兜底：改一次提示语就弹不出滑块太脆
+                val needCaptcha = (e as? ApiError)?.code == "CAPTCHA_REQUIRED" || msg.contains("滑动验证")
+                if (needCaptcha) {
                     loadCaptcha()
                 } else {
                     error = msg
@@ -233,7 +267,12 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 qrCode = t.code
                 qrHint = "用 App「我的 → 扫一扫登录网页」扫码；也可以把下面这串登录码输进 App"
                 // 浏览器只负责把二维码画出来（桌面端没有二维码库），会话仍然只落在桌面进程
-                qrImage = runCatching { qrPng("KBQR:${t.ticket}")?.decodeToImageBitmap() }.getOrNull()
+                // 480×480 的像素循环 + PNG 编码有几十毫秒，放到 IO 线程，别卡住登录页
+                val img = withContext(Dispatchers.IO) {
+                    runCatching { qrPng("KBQR:${t.ticket}")?.decodeToImageBitmap() }.getOrNull()
+                }
+                qrImage = img
+                if (img == null) qrHint = "二维码生成失败，请把下面的登录码输进 App"
             } catch (e: Exception) {
                 qrHint = e.message ?: "获取登录码失败，请稍后重试"
                 qrTicket = null
@@ -310,8 +349,10 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 LoginField(
                     value = username,
                     onChange = { raw ->
-                        // 粘贴或误输入带进来的路径类字符直接挡掉，别让登录框被污染（N118）
-                        username = raw.replace(Regex("[\\/:*?\"<>|]"), "").take(64)
+                        // 粘贴或误输入带进来的路径类字符直接挡掉，别让登录框被污染（N118）。
+                        // 只挡路径分隔符和服务端也拒的竖线：`* ? " < > :` 后端允许，
+                        // 拦掉会让这类合法账号在桌面端根本敲不进去
+                        username = raw.replace(USERNAME_BLOCKED, "").take(64)
                         error = ""
                     },
                     hint = "请输入用户名",
@@ -334,6 +375,18 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     },
                 )
 
+                if (ldapEnabled) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (ldapMode) "← 返回普通登录" else "使用域账号（AD/LDAP）登录",
+                        fontSize = 12.sp, color = LinkColor,
+                        modifier = Modifier.kbClickable { ldapMode = !ldapMode; error = "" },
+                    )
+                    if (ldapMode) {
+                        Text("密码由域控校验，本站不保存", fontSize = 11.sp, color = Placeholder)
+                    }
+                }
+
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     Text(
@@ -355,7 +408,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (busy) "连接中…" else "登 录",
+                        if (busy) "连接中…" else if (ldapMode) "域账号登录" else "登 录",
                         color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     )
                 }

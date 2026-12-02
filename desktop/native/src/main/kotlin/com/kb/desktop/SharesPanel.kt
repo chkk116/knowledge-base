@@ -135,6 +135,11 @@ fun SharesPanel(session: Session) {
     // 标签筛选（与 Web AllDocs 的 tagFilter 同口径：单选、大小写不敏感）。
     // 批量打标签之后要能一键筛出来，否则改完标签在长列表里找不到。
     var tag by remember { mutableStateOf<String?>(null) }
+    // 类型 / 时间筛选（对齐 Web 的 typeFilter / timeFilter）：中栏只有 204dp，两组 chips 常驻会吃掉列表高度，
+    // 所以收进一个「筛选」对话框里，只在标题行显示当前是否在筛。
+    var typeFilter by remember { mutableStateOf<String?>(null) }
+    var daysFilter by remember { mutableStateOf<Int?>(null) }
+    var showFilter by remember { mutableStateOf(false) }
 
     // 切换服务器/账号：空间、文档、选中项与已打开的弹窗都属于上一个会话，先清掉再拉，
     // 避免旧 docId/docShareId 配新 token 继续编辑、回滚版本或改权限
@@ -233,9 +238,11 @@ fun SharesPanel(session: Session) {
         docId = null
         docShareId = null
         detail = null
-        // 换空间/刷新后旧勾选与旧标签筛选都已不在列表里：留着会「筛出空列表」，用户以为文档没了
+        // 换空间/刷新后旧勾选与旧筛选都已不在列表里：留着会「筛出空列表」，用户以为文档没了
         picked = emptySet()
         tag = null
+        typeFilter = null
+        daysFilter = null
         try {
             docs = if (sid == ALL_SPACES) api.allShareDocs(session.token)
             else api.shareDocs(session.token, sid)
@@ -350,15 +357,20 @@ fun SharesPanel(session: Session) {
         }.groupBy { it.lowercase() }.values.map { it.first() }.sorted()
     }
 
-    val shownDocs = remember(docs, q, order, tag) {
+    val shownDocs = remember(docs, q, order, tag, typeFilter, daysFilter) {
         val kw = q.trim()
         val pickedTag = tag
+        val pickedType = typeFilter
+        val since = daysFilter?.let { System.currentTimeMillis() - it.toLong() * 86_400_000L }
         val filtered = docs.filter { d ->
             val kwOk = kw.isEmpty() || d.title.contains(kw, ignoreCase = true) ||
                 (d.tags?.contains(kw, ignoreCase = true) == true)
             val tagOk = pickedTag == null || (d.tags ?: "").split(SHARED_TAG_SEP)
                 .any { it.trim().equals(pickedTag, ignoreCase = true) }
-            kwOk && tagOk
+            val typeOk = pickedType == null || d.contentType.equals(pickedType, ignoreCase = true)
+            // 时间取不到（空 / 格式异常）时按「不满足」处理：宁可少显示，也不要让陈旧文档混进「近 7 天」
+            val timeOk = since == null || (sharedDocMillis(d.updatedAt) ?: 0L) >= since
+            kwOk && tagOk && typeOk && timeOk
         }
         if (order == "title") filtered.sortedBy { it.title.lowercase() }
         else filtered.sortedByDescending { it.updatedAt }
@@ -430,6 +442,8 @@ fun SharesPanel(session: Session) {
                     KbMiniIconButton("⚙", "空间设置") { showSpaceSettings = true }
                 }
                 if (spaceId == ALL_SPACES) {
+                    val filtering = typeFilter != null || daysFilter != null
+                    KbMiniIconButton(if (filtering) "≡✓" else "≡", if (filtering) "筛选（已启用）" else "筛选") { showFilter = true }
                     KbMiniIconButton(if (exporting) "…" else "⤓", "导出全部（zip）") { exportAll() }
                 }
                 if (spaceId != null) {
@@ -528,7 +542,9 @@ fun SharesPanel(session: Session) {
                         else "这个空间还没有文档\n可在 Web 端新建或导入"
                     )
                     shownDocs.isEmpty() -> ShareHint(
-                        if (tag != null) "没有带标签「$tag」的文档" else "没有匹配的文档"
+                        if (tag != null) "没有带标签「$tag」的文档"
+                        else if (typeFilter != null || daysFilter != null) "没有符合筛选条件的文档"
+                        else "没有匹配的文档"
                     )
                     else -> LazyColumn(
                         Modifier.fillMaxSize(),
@@ -826,6 +842,20 @@ fun SharesPanel(session: Session) {
                 showOrganize = false
                 detailTick++
                 docsTick++
+            },
+        )
+    }
+
+    // 类型 / 时间筛选（对齐 Web 的 typeFilter / timeFilter）
+    if (showFilter) {
+        FilterDialog(
+            type = typeFilter,
+            days = daysFilter,
+            onClose = { showFilter = false },
+            onApply = { t, d ->
+                typeFilter = t
+                daysFilter = d
+                showFilter = false
             },
         )
     }
@@ -1364,6 +1394,15 @@ private fun fmtShareSize(bytes: Long): String = when {
 private fun fmtSharedTime(raw: String?): String {
     if (raw.isNullOrBlank()) return "—"
     return raw.replace('T', ' ').take(16)
+}
+
+/** 后端 updatedAt 是 ISO local（`2026-11-29T10:00:00`，可能带毫秒）；取到秒解析，失败返回 null */
+private fun sharedDocMillis(raw: String?): Long? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching {
+        java.time.LocalDateTime.parse(raw.trim().take(19).replace(' ', 'T'))
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }.getOrNull()
 }
 
 private fun openShareInBrowser(server: String, path: String) {
@@ -2150,6 +2189,83 @@ private fun DocOrganizeDialog(
             },
         )
     }
+}
+
+/**
+ * 类型 / 时间筛选（对齐 Web「全部文档」的 typeFilter / timeFilter）。
+ * 取值与 Web 一致：类型 TEXT/IMAGE/VIDEO/AUDIO/FILE，时间 7/30/90 天。
+ */
+@Composable
+private fun FilterDialog(
+    type: String?,
+    days: Int?,
+    onClose: () -> Unit,
+    onApply: (String?, Int?) -> Unit,
+) {
+    var pickedType by remember { mutableStateOf(type) }
+    var pickedDays by remember { mutableStateOf(days) }
+    val types: List<Pair<String?, String>> = listOf(
+        null to "全部", "TEXT" to "文字", "IMAGE" to "图片",
+        "VIDEO" to "视频", "AUDIO" to "音频", "FILE" to "附件",
+    )
+    val times: List<Pair<Int?, String>> = listOf(
+        null to "全部", 7 to "近 7 天", 30 to "近 30 天", 90 to "近 90 天",
+    )
+
+    KbDialog(
+        onDismissRequest = onClose,
+        title = { Text("筛选文档", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.width(430.dp)) {
+                Text("类型", fontSize = 11.sp, color = KbTextSub)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    types.forEach { (v, label) ->
+                        SortChip(label, pickedType == v) { pickedType = v }
+                        Spacer(Modifier.width(4.dp))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("更新时间", fontSize = 11.sp, color = KbTextSub)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    times.forEach { (v, label) ->
+                        SortChip(label, pickedDays == v) { pickedDays = v }
+                        Spacer(Modifier.width(4.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "筛选只作用在当前加载的列表上（与 Web 一致，不做服务端重查）。",
+                    fontSize = 10.5.sp, color = KbTextSub,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onApply(pickedType, pickedDays) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("应用", fontSize = 12.sp)
+            }
+        },
+        dismissButton = {
+            Row {
+                if (pickedType != null || pickedDays != null) {
+                    TextButton(
+                        onClick = { pickedType = null; pickedDays = null; onApply(null, null) },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("清除", fontSize = 12.sp) }
+                }
+                TextButton(onClick = onClose, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("取消", fontSize = 12.sp)
+                }
+            }
+        },
+    )
 }
 
 /**

@@ -1,0 +1,701 @@
+package com.kb.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+/**
+ * 用户与权限组的两个原生页签（2026-12-02）：
+ *  - 角色管理：GET/POST/PUT/DELETE /api/admin/roles（需 USER_MANAGE，后端还会校验「只能授予自己拥有的权限」）
+ *  - 黑名单：GET /api/admin/docs/blocked（Spring Page）+ POST /api/admin/docs/{id}/unblock
+ *
+ * 为什么原来没有：桌面管理台定位「日常运维轻操作」，这类页面一直留 Web。用户明确要求对齐后补上。
+ */
+
+/** 权限码清单：与 `frontend/src/utils/permCodes.js` 和 `backend Perm.WHITELIST` 三方同步 */
+private val PERM_GROUPS: List<Pair<String, List<Pair<String, String>>>> = listOf(
+    "内容与审核" to listOf(
+        "DOC_REVIEW" to "文章审核",
+        "POST_MANAGE" to "帖子管理",
+        "TAXONOMY_MANAGE" to "分类标签管理",
+        "BANNED_WORDS_MANAGE" to "违禁词管理",
+        "AVATAR_REVIEW" to "头像审核",
+    ),
+    "共享文档" to listOf(
+        "SHARE_CREATE" to "创建团队空间",
+        "SHARE_VIEW" to "共享空间（查看）",
+        "SHARE_DELETE" to "共享空间（删除）",
+        "SHARE_CAPACITY" to "共享空间（容量分配）",
+    ),
+    "培训与考核" to listOf(
+        "COURSE_MANAGE" to "培训管理",
+        "EXAM_MANAGE" to "考试管理",
+    ),
+    "站点设置" to listOf(
+        "SITE_FEATURE_MANAGE" to "功能开关",
+        "SITE_SETTINGS_MANAGE" to "站点配置（水印/外观/页脚/登录二维码/通知外发/客户端下载）",
+        "SSO_MANAGE" to "企业登录（LDAP/OIDC/微信等）",
+        "SYSTEM_STATUS_VIEW" to "系统状态",
+    ),
+    "系统与运营" to listOf(
+        "USER_MANAGE" to "用户管理",
+        "STATS_VIEW" to "数据看板",
+        "ANNOUNCEMENT_MANAGE" to "公告管理",
+        "DOC_EXPORT" to "文档导出",
+        "ASSET_MANAGE" to "资产管理",
+        "BLACKLIST_MANAGE" to "黑名单管理",
+        "CORE_MAINTAIN" to "站点设置（全部）",
+        "AI_MANAGE" to "AI 模型管理",
+        "AUDIT_VIEW" to "操作审计",
+        "LOGIN_LOG_VIEW" to "登录日志",
+    ),
+    "演示与约束" to listOf(
+        "ADMIN_VIEW" to "后台只读浏览",
+        "DEMO_MODE" to "演示权限（只读，禁止改动数据）",
+    ),
+)
+
+@Composable
+internal fun RolesTab(session: Session) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+
+    var roles by remember { mutableStateOf<List<ApiClient.RoleItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    var selectedId by remember { mutableStateOf<Long?>(null) }
+    var creating by remember { mutableStateOf(false) }
+
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var desc by remember { mutableStateOf("") }
+    var order by remember { mutableStateOf("0") }
+    var perms by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+
+    LaunchedEffect(session.server, session.token, tick) {
+        loading = true
+        err = null
+        try {
+            roles = api.adminRoles(session.token)
+            if (selectedId != null && roles.none { it.id == selectedId }) selectedId = null
+            if (selectedId == null && !creating) selectedId = roles.firstOrNull()?.id
+        } catch (e: Exception) {
+            err = e.message ?: "加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    val selected = roles.firstOrNull { it.id == selectedId }
+
+    // 选中角色变化时回填表单（新建模式不回填，否则一点就丢输入）
+    LaunchedEffect(selectedId, creating) {
+        if (creating) return@LaunchedEffect
+        val r = selected ?: return@LaunchedEffect
+        name = r.name
+        code = r.code
+        desc = r.description
+        order = r.sortOrder.toString()
+        perms = r.permissions.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        note = ""
+    }
+
+    fun startCreate() {
+        creating = true
+        selectedId = null
+        name = ""
+        code = ""
+        desc = ""
+        order = "0"
+        perms = emptySet()
+        note = ""
+    }
+
+    fun save() {
+        if (busy) return
+        if (name.isBlank() || code.isBlank()) {
+            note = "名称和编码不能为空"
+            return
+        }
+        busy = true
+        note = ""
+        scope.launch {
+            try {
+                val orderVal = order.trim().toIntOrNull() ?: 0
+                if (creating) {
+                    api.createRole(session.token, name.trim(), code.trim(), desc.trim(), perms.toList(), orderVal)
+                    note = "已创建"
+                } else {
+                    val id = selectedId ?: return@launch
+                    api.updateRole(session.token, id, name.trim(), code.trim(), desc.trim(), perms.toList(), orderVal)
+                    note = "已保存"
+                }
+                creating = false
+                tick++
+            } catch (e: Exception) {
+                note = e.message ?: "保存失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun remove() {
+        val r = selected ?: return
+        if (r.builtin) {
+            note = "内置角色不能删除"
+            return
+        }
+        busy = true
+        note = ""
+        scope.launch {
+            try {
+                api.deleteRole(session.token, r.id)
+                note = "已删除"
+                selectedId = null
+                tick++
+            } catch (e: Exception) {
+                note = e.message ?: "删除失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Row(Modifier.fillMaxSize()) {
+        Column(Modifier.width(190.dp).fillMaxHeight().background(AdminRailBg)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("角色", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { startCreate() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("新建", fontSize = 11.sp)
+                }
+            }
+            HorizontalDivider(color = KbBorder)
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList(rows = 5)
+                    err != null -> AdminError(err ?: "", { tick++ })
+                    roles.isEmpty() -> AdminHint("还没有角色")
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(roles, key = { it.id }) { r ->
+                            val sel = r.id == selectedId
+                            KbSelectCard(
+                                selected = sel,
+                                onClick = { selectedId = r.id; creating = false },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            r.name.ifBlank { r.code },
+                                            fontSize = 12.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (sel) KbAccent else KbTextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (r.builtin) KbTag("内置", KbTone.Neutral)
+                                    }
+                                    Text(r.code, fontSize = 9.5.sp, color = KbTextSub, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            AdminHeader(
+                if (creating) "新建角色" else (selected?.name ?: "角色管理"),
+                if (creating) "保存后立即生效" else "权限只能授予自己拥有的（后端二次校验）",
+                onRefresh = { tick++ },
+            )
+            if (!creating && selected == null && !loading) {
+                AdminHint("左侧选择角色，或点「新建」创建自定义角色")
+                return@Column
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("名称", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        label = { Text("编码（唯一，如 CONTENT_AUDITOR）", fontSize = 11.sp) },
+                        singleLine = true,
+                        enabled = !(selected?.builtin == true),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = order,
+                        onValueChange = { order = it.filter { c -> c.isDigit() || c == '-' } },
+                        label = { Text("排序", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.width(80.dp),
+                    )
+                }
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it },
+                    label = { Text("描述", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("权限", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    Spacer(Modifier.width(8.dp))
+                    Text("已选 ${perms.size} 项", fontSize = 10.5.sp, color = KbTextSub)
+                }
+                Text(
+                    "「完全管理员」不需要勾权限（ADMIN 角色隐式全权）；CORE_MAINTAIN 已含站点设置三项。",
+                    fontSize = 10.sp,
+                    color = KbTextSub,
+                )
+                Spacer(Modifier.height(6.dp))
+                PERM_GROUPS.forEach { (groupTitle, items) ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(groupTitle, fontSize = 10.5.sp, color = KbAccent, fontWeight = FontWeight.Medium)
+                    items.forEach { (permCode, label) ->
+                        val checked = permCode in perms
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable {
+                                    perms = if (checked) perms - permCode else perms + permCode
+                                }
+                                .padding(vertical = 4.dp, horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier
+                                    .widthIn(min = 16.dp)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (checked) KbAccent else Color.Transparent)
+                                    .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, fontSize = 12.sp, color = KbTextMain)
+                            Spacer(Modifier.width(6.dp))
+                            Text(permCode, fontSize = 9.5.sp, color = KbTextSub)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                if (note.isNotEmpty()) {
+                    Text(
+                        note,
+                        fontSize = 11.5.sp,
+                        color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    KbPrimaryAction(if (busy) "保存中…" else (if (creating) "创建" else "保存"), enabled = !busy) { save() }
+                    if (!creating && selected != null) {
+                        Spacer(Modifier.width(8.dp))
+                        KbGhostAction("删除角色", enabled = !busy && !selected.builtin) { remove() }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BlacklistTab(session: Session) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+
+    var rows by remember { mutableStateOf<List<DocSummary>>(emptyList()) }
+    var total by remember { mutableStateOf(0L) }
+    var page by remember { mutableStateOf(0) }
+    val size = 15
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    var busyId by remember { mutableStateOf<Long?>(null) }
+    var note by remember { mutableStateOf("") }
+
+    LaunchedEffect(session.server, session.token, page, tick) {
+        loading = true
+        err = null
+        try {
+            val box = api.adminBlockedDocsPage(session.token, page, size)
+            rows = box.items
+            total = box.total
+        } catch (e: Exception) {
+            err = e.message ?: "加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    fun unblock(id: Long) {
+        if (busyId != null) return
+        busyId = id
+        note = ""
+        scope.launch {
+            try {
+                api.setDocBlocked(session.token, id, false)
+                note = "已解封"
+                // 末页最后一条解封后会停在空页，回退一页再拉
+                if (rows.size == 1 && page > 0) page-- else tick++
+            } catch (e: Exception) {
+                note = e.message ?: "解封失败"
+            } finally {
+                busyId = null
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        AdminHeader("黑名单", "被管理员封禁的帖子，可在此解封", onRefresh = { tick++ })
+        if (note.isNotEmpty()) {
+            Text(
+                note,
+                fontSize = 11.5.sp,
+                color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            )
+        }
+        KbTableHead(listOf("标题" to 3f, "分类" to 1.2f, "更新时间" to 1.3f, "操作" to 1f))
+        Box(Modifier.weight(1f)) {
+            when {
+                loading -> KbSkeletonList(rows = 8)
+                err != null -> AdminError(err ?: "", { tick++ })
+                rows.isEmpty() -> AdminHint("黑名单是空的")
+                else -> LazyColumn(Modifier.fillMaxSize()) {
+                    items(rows, key = { it.id }) { d ->
+                        KbTableRow {
+                            Text(
+                                d.title.ifBlank { "（无标题）" },
+                                modifier = Modifier.weight(3f),
+                                fontSize = 13.sp,
+                                color = KbTextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            // 该接口不 join 作者（ownerName 为 null），Web 表格也是用「分类」这一列
+                            Text(
+                                d.category?.takeIf { it.isNotBlank() } ?: "—",
+                                modifier = Modifier.weight(1.2f),
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                                maxLines = 1,
+                            )
+                            Text(
+                                d.updatedAt.replace('T', ' ').take(16).ifBlank { "—" },
+                                modifier = Modifier.weight(1.3f),
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                                maxLines = 1,
+                            )
+                            Row(Modifier.weight(1f)) {
+                                AdminButton("解封", enabled = busyId != d.id) { unblock(d.id) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        KbPager(total = total, page = page, size = size, onPage = { page = it })
+    }
+}
+// ================= 批量导入用户 =================
+
+private fun normHeader(k: String) = k.trim().lowercase().replace(Regex("\\s+"), "")
+
+private fun pickCell(map: Map<String, String>, keys: List<String>): String {
+    for (k in keys) {
+        val v = map[normHeader(k)]
+        if (!v.isNullOrBlank()) return v.trim()
+    }
+    return ""
+}
+
+/** 极简 CSV 解析：支持双引号包裹、"" 转义、CRLF；返回非空行 */
+private fun parseCsv(text: String): List<List<String>> {
+    val rows = ArrayList<List<String>>()
+    var row = ArrayList<String>()
+    val cur = StringBuilder()
+    var inQuotes = false
+    val s = text.removePrefix("\uFEFF")
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        when {
+            inQuotes -> if (c == '"') {
+                if (i + 1 < s.length && s[i + 1] == '"') { cur.append('"'); i++ } else inQuotes = false
+            } else cur.append(c)
+            c == '"' -> inQuotes = true
+            c == ',' -> { row.add(cur.toString()); cur.clear() }
+            c == '\r' -> {}
+            c == '\n' -> { row.add(cur.toString()); cur.clear(); rows.add(row); row = ArrayList() }
+            else -> cur.append(c)
+        }
+        i++
+    }
+    if (cur.isNotEmpty() || row.isNotEmpty()) { row.add(cur.toString()); rows.add(row) }
+    return rows.filter { r -> r.any { it.isNotBlank() } }
+}
+
+private fun csvToImportRows(text: String): List<ApiClient.ImportRow> {
+    val table = parseCsv(text)
+    if (table.size < 2) return emptyList()
+    val header = table.first().map { normHeader(it) }
+    val out = ArrayList<ApiClient.ImportRow>()
+    for (r in table.drop(1)) {
+        val map = HashMap<String, String>()
+        header.forEachIndexed { idx, h -> map[h] = r.getOrElse(idx) { "" } }
+        val username = pickCell(map, listOf("用户名", "账号", "username", "user", "登录名"))
+        if (username.isBlank()) continue
+        out.add(
+            ApiClient.ImportRow(
+                username = username,
+                displayName = pickCell(map, listOf("姓名", "昵称", "displayName", "name", "真实姓名")),
+                email = pickCell(map, listOf("邮箱", "email", "mail", "电子邮件")),
+                password = pickCell(map, listOf("密码", "password", "pwd", "初始密码")),
+                role = pickCell(map, listOf("角色", "role")),
+                department = pickCell(map, listOf("部门", "所属部门", "部门名称", "部门编码", "department", "dept")),
+            )
+        )
+    }
+    return out
+}
+
+private fun importStatusText(s: String): String = when (s) {
+    "created" -> "已创建"
+    "ok" -> "校验通过"
+    "skipped" -> "已跳过"
+    "failed" -> "失败"
+    else -> s
+}
+
+@Composable
+internal fun UserImportTab(session: Session) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf<List<ApiClient.ImportRow>>(emptyList()) }
+    var fileName by remember { mutableStateOf("") }
+    var defaultPwd by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf("") }
+    var summary by remember { mutableStateOf<ApiClient.ImportSummary?>(null) }
+
+    fun chooseAndParse() {
+        err = ""
+        // AWT 原生文件对话框：模态、无第三方依赖；Compose Desktop 主线程即 EDT
+        val dlg = java.awt.FileDialog(null as java.awt.Frame?, "选择用户 CSV", java.awt.FileDialog.LOAD)
+        dlg.setFilenameFilter { _, name -> name.lowercase().endsWith(".csv") }
+        dlg.isVisible = true
+        val name = dlg.file ?: return
+        val file = java.io.File(dlg.directory, name)
+        try {
+            val parsed = csvToImportRows(file.readText(Charsets.UTF_8))
+            if (parsed.isEmpty()) {
+                rows = emptyList()
+                err = "没有解析到有效行（至少要有「用户名」列，且文件是 UTF-8 CSV）"
+            } else {
+                rows = parsed
+                fileName = name
+                summary = null
+                note = "已解析 ${parsed.size} 行"
+            }
+        } catch (e: Exception) {
+            err = "读取文件失败：" + (e.message ?: "未知错误")
+        }
+    }
+
+    fun downloadTemplate() {
+        val csv = "\uFEFF用户名,姓名,邮箱,密码,角色,部门\nzhangsan,张三,zhangsan@example.com,Init@123456,USER,\n"
+        try {
+            val home = java.nio.file.Paths.get(System.getProperty("user.home"))
+            val dir = home.resolve("Downloads").takeIf { java.nio.file.Files.isDirectory(it) } ?: home
+            val f = dir.resolve("用户导入模板.csv")
+            f.toFile().writeText(csv, Charsets.UTF_8)
+            note = "模板已保存：$f"
+        } catch (e: Exception) {
+            err = "保存模板失败：" + (e.message ?: "未知错误")
+        }
+    }
+
+    fun run(dryRun: Boolean) {
+        if (busy) return
+        if (rows.isEmpty()) { err = "请先选择 CSV 文件"; return }
+        busy = true
+        err = ""
+        note = ""
+        scope.launch {
+            try {
+                val s = api.importUsers(session.token, rows, defaultPwd.trim(), dryRun)
+                summary = s
+                note = if (dryRun) "校验完成：可创建 ${s.created}，跳过 ${s.skipped}，失败 ${s.failed}"
+                else "导入完成：成功 ${s.created}，跳过 ${s.skipped}，失败 ${s.failed}"
+                if (!dryRun && s.created > 0) { rows = emptyList(); fileName = "" }
+            } catch (e: Exception) {
+                err = e.message ?: "导入失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        AdminHeader("批量导入用户", "CSV（UTF-8）在前端解析后提交；可先校验再导入", onRefresh = {})
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AdminButton("选择 CSV 文件") { chooseAndParse() }
+                Spacer(Modifier.width(8.dp))
+                AdminButton("下载模板") { downloadTemplate() }
+                Spacer(Modifier.width(12.dp))
+                Text(if (fileName.isBlank()) "未选择文件" else fileName, fontSize = 11.5.sp, color = KbTextSub)
+                if (rows.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    Text("共 ${rows.size} 行", fontSize = 11.5.sp, color = KbPrimary)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = defaultPwd,
+                onValueChange = { defaultPwd = it },
+                label = { Text("默认密码（CSV 里没填密码的行用它）", fontSize = 11.sp) },
+                singleLine = true,
+                modifier = Modifier.width(380.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "列名兼容：用户名/账号、姓名/昵称、邮箱、密码、角色（USER/ADMIN）、部门（编码或名称）。单次最多 1000 行。",
+                fontSize = 10.5.sp, color = KbTextSub,
+            )
+            if (rows.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "预览（前 ${minOf(rows.size, 20)} 行）",
+                    fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain,
+                )
+                Spacer(Modifier.height(4.dp))
+                Column(
+                    Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(8.dp))
+                        .background(AdminRailBg).padding(6.dp),
+                ) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(rows.take(20)) { r ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(r.username, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(120.dp), maxLines = 1)
+                                Text(r.displayName.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(90.dp), maxLines = 1)
+                                Text(r.role.ifBlank { "USER" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(70.dp))
+                                Text(r.department.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (err.isNotEmpty()) Text(err, fontSize = 11.5.sp, color = AdminErrRed)
+            if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary)
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                KbGhostAction(if (busy) "处理中…" else "先校验（不落库）", enabled = !busy && rows.isNotEmpty()) { run(true) }
+                Spacer(Modifier.width(8.dp))
+                KbPrimaryAction(if (busy) "导入中…" else "开始导入", enabled = !busy && rows.isNotEmpty()) { run(false) }
+            }
+            val s = summary
+            if (s != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "结果：共 ${s.total} 行 · 成功 ${s.created} · 跳过 ${s.skipped} · 失败 ${s.failed}",
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain,
+                )
+                Spacer(Modifier.height(4.dp))
+                Column(
+                    Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(8.dp))
+                        .background(AdminRailBg).padding(6.dp),
+                ) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        val issues = s.results.filter { it.status == "failed" || it.status == "skipped" }
+                        if (issues.isEmpty()) {
+                            item { Text("全部成功，没有需要处理的行。", fontSize = 11.sp, color = KbTextSub) }
+                        } else {
+                            items(issues) { r ->
+                                Text(
+                                    "第 ${r.line} 行 · ${r.username} · ${importStatusText(r.status)}" +
+                                        if (r.message.isNotBlank()) "：" + r.message else "",
+                                    fontSize = 11.sp,
+                                    color = if (r.status == "failed") AdminErrRed else KbTextSub,
+                                    modifier = Modifier.padding(vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}

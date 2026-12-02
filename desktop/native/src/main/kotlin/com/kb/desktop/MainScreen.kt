@@ -2244,6 +2244,12 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var busyId by remember { mutableStateOf<Long?>(null) }
+    // 收藏多了很难找：按标题过滤（与 App「我的收藏」一致）
+    var q by remember { mutableStateOf("") }
+    val shown = remember(rows, q) {
+        val kw = q.trim()
+        if (kw.isEmpty()) rows else rows.filter { it.title.contains(kw, ignoreCase = true) }
+    }
 
     LaunchedEffect(session.server, session.token, tick) {
         loading = true
@@ -2264,8 +2270,10 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         ) {
             Text("收藏", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
             Spacer(Modifier.width(8.dp))
-            Text("共 ${rows.size} 篇", fontSize = 11.5.sp, color = KbTextSub)
+            Text("共 ${shown.size} 篇", fontSize = 11.5.sp, color = KbTextSub)
             Spacer(Modifier.weight(1f))
+            SearchBox(q, { q = it }, Modifier.width(220.dp))
+            Spacer(Modifier.width(8.dp))
             TextButton(onClick = { tick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text("刷新", fontSize = 12.sp)
             }
@@ -2280,8 +2288,13 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     title = "还没有收藏",
                     desc = "在文章页点「收藏」后会出现在这里",
                 )
+                shown.isEmpty() -> KbEmptyState(
+                    glyph = "\u2315",
+                    title = "没有匹配的收藏",
+                    desc = "换个关键词试试",
+                )
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.id }) { d ->
+                    items(shown, key = { it.id }) { d ->
                         KbTableRow {
                             Text(
                                 d.title.ifBlank { "（无标题）" },

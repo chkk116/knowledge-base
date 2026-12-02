@@ -29,24 +29,31 @@ object ConfigStore {
 
     fun read(): Map<String, String> = try {
         val m = json.decodeFromString<Map<String, String>>(Files.readString(file))
-        // 落盘的用户名也过一遍净化：被污染的值不能一直回填到登录框
-        m + ("username" to sanitizeUsername(m["username"]))
+        // 落盘的用户名也过一遍净化：被污染的值不能一直回填到登录框。
+        // 净化后为空就把这个 key 摘掉，别给调用方塞一个看不出差别的空串
+        if (!m.containsKey("username")) m else {
+            val clean = sanitizeUsername(m["username"])
+            if (clean.isEmpty()) m - "username" else m + ("username" to clean)
+        }
     } catch (e: Exception) {
         emptyMap()
     }
 
+    /** 盘符前缀（`C:\…` / `D:/…`），用于识别被拖进输入框的文件路径 */
+    private val DRIVE_PREFIX = Regex("^[A-Za-z]:.*")
+
     /**
      * 用户名净化（N118）：登录框曾被文件选择器键入的路径污染，还写进了本地配置，
-     * 下次进登录页照样带出来。这里拒绝「像路径」的值：反斜杠、盘符、图片扩展名、超长、控制字符、竖线。
-     * 规则与后端 UsernamePolicy 对齐（空白/超长/竖线/控制字符）。
+     * 下次进登录页照样带出来。这里拒绝「像路径」的值：反斜杠、正斜杠、盘符前缀，
+     * 外加与后端 UsernamePolicy 一致的长度/竖线/控制字符限制。
+     * 其余字符（如 `* ? " < >`）后端是允许的，这里不能拦，否则该账号在桌面端根本敲不进去。
      */
     fun sanitizeUsername(raw: String?): String {
         val t = (raw ?: "").trim()
         if (t.isEmpty() || t.length > 64) return ""
         if (t.contains('|') || t.any { it.isISOControl() }) return ""
         if (t.contains('\\') || t.contains('/')) return ""
-        if (t.matches(Regex("^[A-Za-z]:.*"))) return ""
-        if (t.matches(Regex("(?i).*\\.(png|jpe?g|gif|webp|bmp)"))) return ""
+        if (DRIVE_PREFIX.matches(t)) return ""
         return t
     }
 

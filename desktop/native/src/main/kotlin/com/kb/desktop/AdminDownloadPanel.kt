@@ -1,0 +1,261 @@
+package com.kb.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+/**
+ * 客户端下载中心（系统设置 → 客户端下载，2026-12-02）。
+ *
+ * 控制网站页脚「客户端下载」入口与 `/download` 下载页：
+ *   - 总开关 enabled：关掉后页脚入口与下载页一起隐藏；
+ *   - 分平台 app / desktop：单独隐藏 Android / Windows 卡片；
+ *   - title / desc：下载页顶部文案。
+ * 读：`GET /api/public/download-config`（免登录，未配置默认全开启）；写：`PUT /api/admin/settings/download_center`。
+ *
+ * **版本信息不在这里填**：由各版本通道 `app_version_desktop` / `app_version_native` 决定，
+ * 本页只读展示（`GET /api/public/app-version?channel=desktop|native`）。安装包由发版流程上传到服务器，
+ * 后台无上传接口（与 Web 后台一致）。
+ */
+@Composable
+internal fun DownloadTab(session: Session) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var enabled by remember { mutableStateOf(true) }
+    var showApp by remember { mutableStateOf(true) }
+    var showDesktop by remember { mutableStateOf(true) }
+    var title by remember { mutableStateOf("客户端下载") }
+    var desc by remember { mutableStateOf("下载知识库客户端，随时随地使用") }
+    var desktopVer by remember { mutableStateOf<AppVersionInfo?>(null) }
+    var androidVer by remember { mutableStateOf<AppVersionInfo?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var toggling by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(session.server, session.token, reload) {
+        loading = true
+        err = null
+        try {
+            val c = api.downloadCenterConfig()
+            enabled = c.enabled; showApp = c.app; showDesktop = c.desktop
+            title = c.title; desc = c.desc; loaded = true
+            desktopVer = runCatching { api.appVersion("desktop") }.getOrNull()
+            androidVer = runCatching { api.appVersion("native") }.getOrNull()
+        } catch (e: Exception) {
+            err = e.message ?: "加载下载配置失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    fun snapshot() = ApiClient.DownloadCenterConfig(enabled, showApp, showDesktop, title.trim(), desc.trim())
+
+    fun saveAll() {
+        if (!loaded) { note = "配置还在加载，请稍后再保存"; return }
+        if (saving || toggling) return
+        saving = true
+        note = ""
+        scope.launch {
+            try {
+                api.adminSaveDownloadCenter(session.token, snapshot())
+                note = "已保存，全站生效"
+                reload++
+            } catch (e: Exception) {
+                note = "保存失败：" + (e.message ?: "请检查网络")
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    fun toggleEnabled(v: Boolean) {
+        enabled = v
+        if (!loaded) {
+            enabled = !v
+            note = "配置还在加载，请稍后再切换"
+            return
+        }
+        if (saving || toggling) { enabled = !v; return }
+        toggling = true
+        note = ""
+        scope.launch {
+            try {
+                api.adminSaveDownloadCenter(session.token, snapshot())
+                note = if (v) "已开启下载中心，全站生效" else "已关闭下载中心，页脚入口与下载页已隐藏"
+                reload++
+            } catch (e: Exception) {
+                enabled = !v
+                note = "保存失败：" + (e.message ?: "请检查网络")
+            } finally {
+                toggling = false
+            }
+        }
+    }
+
+    fun openDownloadPage() {
+        val url = session.server.trimEnd('/') + "/download"
+        val ok = runCatching {
+            java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+            true
+        }.getOrDefault(false)
+        note = if (ok) "已在浏览器打开 $url" else "无法自动打开浏览器，请手动访问 $url"
+    }
+
+    fun verText(v: AppVersionInfo?): String {
+        if (v == null || v.versionCode == 0) return "未发布"
+        val base = "v${v.versionName}（Build ${v.versionCode}）"
+        return if (v.url.isBlank()) "$base · 无安装包地址" else base
+    }
+
+    val cardShape = RoundedCornerShape(12.dp)
+
+    Column(Modifier.fillMaxSize()) {
+        AdminHeader("客户端下载", "控制页脚入口与 /download 下载页；版本与安装包由各版本通道决定，本页只读展示", onRefresh = { reload++ })
+        if (note.isNotEmpty()) {
+            Text(
+                note, fontSize = 11.5.sp,
+                color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            )
+        }
+        when {
+            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            err != null -> AdminError(err ?: "", { reload++ })
+            else -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 总开关
+                DlCard("总开关", cardShape) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("启用下载中心", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                        Switch(checked = enabled, enabled = loaded && !saving && !toggling, onCheckedChange = { toggleEnabled(it) })
+                        Spacer(Modifier.width(10.dp))
+                        Text("关闭后页脚不再显示「客户端下载」，直接访问 /download 会提示未开放。开关拨动即保存", fontSize = 10.5.sp, color = KbTextSub)
+                    }
+                }
+
+                // 展示平台与文案
+                DlCard("展示平台与文案", cardShape) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Android App", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                        Switch(checked = showApp, onCheckedChange = { showApp = it })
+                        Spacer(Modifier.width(10.dp))
+                        Text("关闭后下载页不显示 Android 卡片（不影响已安装用户）", fontSize = 10.5.sp, color = KbTextSub)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Windows 桌面端", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                        Switch(checked = showDesktop, onCheckedChange = { showDesktop = it })
+                        Spacer(Modifier.width(10.dp))
+                        Text("关闭后下载页不显示桌面端卡片", fontSize = 10.5.sp, color = KbTextSub)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("下载页标题", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                        OutlinedTextField(
+                            value = title,
+                            onValueChange = { if (it.length <= 30) title = it },
+                            singleLine = true,
+                            supportingText = { Text("${title.length}/30", fontSize = 10.sp) },
+                            modifier = Modifier.width(360.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.Top) {
+                        Text("下载页说明", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp).padding(top = 14.dp))
+                        OutlinedTextField(
+                            value = desc,
+                            onValueChange = { if (it.length <= 120) desc = it },
+                            minLines = 2,
+                            supportingText = { Text("${desc.length}/120", fontSize = 10.sp) },
+                            modifier = Modifier.width(360.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AdminButton(if (saving) "保存中…" else "保存配置", enabled = !saving && !toggling) { saveAll() }
+                        TextButton(onClick = { reload++ }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                            Text("重新读取", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                // 当前版本（只读）
+                DlCard("当前版本（只读）", cardShape) {
+                    VersionRow("Windows 桌面端", verText(desktopVer), desktopVer?.url?.isNotBlank() == true)
+                    HorizontalDivider(color = KbBorder, modifier = Modifier.padding(vertical = 6.dp))
+                    VersionRow("Android App", verText(androidVer), androidVer?.url?.isNotBlank() == true)
+                    Spacer(Modifier.height(8.dp))
+                    Text("发新版请在对应版本通道（app_version_desktop / app_version_native）更新 versionCode / url / checksum，本页刷新即可看到。", fontSize = 10.5.sp, color = KbTextSub)
+                }
+
+                // 预览
+                DlCard("预览", cardShape) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AdminButton("打开下载页（浏览器）", enabled = true) { openDownloadPage() }
+                        Text(session.server.trimEnd('/') + "/download", fontSize = 11.sp, color = KbTextSub)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DlCard(title: String, shape: androidx.compose.ui.graphics.Shape, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(16.dp),
+    ) {
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+@Composable
+private fun VersionRow(label: String, value: String, hasUrl: Boolean) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.width(110.dp))
+        Text(value, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (hasUrl) KbTextMain else KbTextSub)
+    }
+}

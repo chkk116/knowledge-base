@@ -155,6 +155,9 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     // 面板销毁（切菜单/退出登录）时断开还在生成的连接，避免后台空转
     DisposableEffect(Unit) { onDispose { streamHandle.value?.abort() } }
 
+    // 附件提示只在当前这次选择里有效：切到别的模式后红字还挂着会让人以为又出错了
+    LaunchedEffect(mode) { attachError = null }
+
     val reloadConvs: () -> Unit = {
         scope.launch {
             convLoading = true
@@ -613,7 +616,12 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                     " ✕",
                                     fontSize = 10.sp,
                                     color = KbTextSub,
-                                    modifier = Modifier.clickable { atts = atts.filterNot { it == a } },
+                                    modifier = Modifier.clickable {
+                                        val rest = atts.filterNot { it == a }
+                                        atts = rest
+                                        // 附件清空了，上一次的提示（如「已忽略 N 个」）也就没意义了
+                                        if (rest.isEmpty()) attachError = null
+                                    },
                                 )
                             }
                         }
