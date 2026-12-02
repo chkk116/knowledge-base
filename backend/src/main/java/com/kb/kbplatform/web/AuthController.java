@@ -172,6 +172,7 @@ public class AuthController {
     private static final long RISK_WINDOW_MS = 10L * 60 * 1000;
     private final java.util.Map<String, java.util.ArrayDeque<Long>> loginFails =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile long lastFailsSweep = System.currentTimeMillis();
 
     private void noteLoginFail(String ip, String uname) {
         noteFail("ip:" + ip);
@@ -185,11 +186,39 @@ public class AuthController {
             q.addLast(now);
             while (!q.isEmpty() && now - q.peekFirst() > RISK_WINDOW_MS) q.pollFirst();
         }
+        sweepFailsIfDue();
+    }
+
+    /** 清理无人认领的失败记录：只有 clearFails（登录成功）会删 key，失败后再也不来的
+     *  key（尤其是伪造用户名刷出来的 "u:xxx"）否则会常驻整个进程生命周期 = 无界内存增长。
+     *  一分钟最多扫一次，代价可忽略。 */
+    private void sweepFailsIfDue() {
+        long now = System.currentTimeMillis();
+        if (now - lastFailsSweep < 60_000L) return;
+        lastFailsSweep = now;
+        loginFails.entrySet().removeIf(e -> {
+            java.util.ArrayDeque<Long> q = e.getValue();
+            synchronized (q) {
+                Long newest = q.peekLast();
+                return newest != null && now - newest > RISK_WINDOW_MS;
+            }
+        });
     }
 
     private void clearFails(String ip, String uname) {
-        loginFails.remove("ip:" + ip);
-        if (!uname.isEmpty()) loginFails.remove("u:" + uname);
+        // 不能直接 remove key：并发 noteFail 可能已经通过 computeIfAbsent 拿到同一个 deque，
+        // key 被删后它往这个孤儿 deque 里写，失败就被吞掉了。清空内容、保留 deque 对象本身。
+        clearFailsOf("ip:" + ip);
+        if (!uname.isEmpty()) clearFailsOf("u:" + uname);
+    }
+
+    private void clearFailsOf(String key) {
+        loginFails.computeIfPresent(key, (k, q) -> {
+            synchronized (q) {
+                q.clear();
+            }
+            return q;
+        });
     }
 
     /** 同 IP 10 分钟内失败 ≥3 次、或同账号 ≥2 次，就要求先过滑块 */
@@ -224,7 +253,7 @@ public class AuthController {
         boolean nativeApp = userAgent != null && userAgent.contains("KbNativeShell");
         // 浏览器 / 桌面按风险触发：平时账密直接登录，同 IP 或同账号近期有失败才要滑块。
         if (!nativeApp && !captchaService.consume(r.captchaToken) && captchaRequired(ip, uname)) {
-            throw new BizException("请先完成滑动验证或刷新后重试");
+            throw new BizException("请先完成滑动验证或刷新后重试", "CAPTCHA_REQUIRED");
         }
         if (!rateLimit.allow("login:ip:" + ip, 10, 10L * 60 * 1000)) {
             throw new BizException("登录尝试过于频繁，请 10 分钟后再试");
@@ -431,7 +460,7 @@ public class AuthController {
         // 与登录同口径：必须消费一张已完成的滑动验证码票据。
         // 原先只靠 IP 限流，脚本换个出口就能批量建号（外部测试已实测）。
         if (!captchaService.consume(r.captchaToken)) {
-            throw new BizException("请先完成滑动验证或刷新后重试");
+            throw new BizException("请先完成滑动验证或刷新后重试", "CAPTCHA_REQUIRED");
         }
         authService.register(r.username, r.password, r.role, r.displayName);
         return Map.of("ok", true);

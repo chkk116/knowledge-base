@@ -48,6 +48,8 @@ public class GlobalExceptionHandler {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("ok", false);
         body.put("error", e.getMessage() == null ? "操作失败" : e.getMessage());
+        // 带错误码的业务失败额外回一个稳定标识，客户端按 code 分支而不是匹配文案
+        if (e.getCode() != null) body.put("code", e.getCode());
         return ResponseEntity.ok(body);
     }
 

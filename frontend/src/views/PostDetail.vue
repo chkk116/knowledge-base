@@ -495,6 +495,7 @@ const onToggleLike = async () => {
     router.push('/login')
     return
   }
+  likeBusy = true
   try {
     const { data } = await toggleLike(currentDocId())
     liked.value = data.liked

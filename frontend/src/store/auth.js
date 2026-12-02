@@ -148,6 +148,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (data && data.ok === false) {
       const err = new Error(data.error || '登录失败')
       err.biz = true
+      // 服务端可能带机器可读错误码（如 CAPTCHA_REQUIRED）：调用方按码分支，别匹配文案
+      if (data.code) err.code = data.code
       throw err
     }
     applyToken(data.token)

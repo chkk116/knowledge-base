@@ -46,7 +46,9 @@ curl -X POST https://your-host.example/api/auth/login \
 curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 ```
 
-令牌默认 24 小时有效，改密 / 重置密码 / 注销会立即作废。登录需要滑动验证码（`GET /api/auth/captcha` 取图、`POST /api/auth/captcha/slide` 提交轨迹换票据），脚本化登录比较麻烦，**所以脚本请用方式 A**。
+令牌默认 24 小时有效，改密 / 重置密码 / 注销会立即作废。登录验证码按风险触发：平时账号密码直接登录，同 IP 10 分钟内失败 3 次或同账号失败 2 次才要求先过滑块（`GET /api/auth/captcha` 取图、`POST /api/auth/captcha/slide` 提交轨迹换票据），脚本化登录比较麻烦，**所以脚本请用方式 A**。
+
+需要先过滑块时接口仍返回 HTTP 200，业务体是 `{"ok":false,"code":"CAPTCHA_REQUIRED","error":"请先完成滑动验证或刷新后重试"}`——请按 `code` 分支，不要匹配中文文案。其余业务失败（密码错、限流等）同形状，只是不带 `code`。
 
 ---
 

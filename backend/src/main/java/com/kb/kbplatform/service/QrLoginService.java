@@ -225,6 +225,15 @@ public class QrLoginService {
                 throw new BizException("这张登录码已被其他账号使用，请刷新后重试");
             }
         }
+        // 上面的过期检查和这次 CAS 之间票据可能刚好到期（或被 purgeExpired / purgeOverflow 摘掉）：
+        // 那样发起端轮询只会拿到 EXPIRED 永远换不到令牌，App 却已经提示"确认成功"。
+        // 复查一次有效期，过期就撤回刚写进去的绑定并明确报错，别让用户对着两条矛盾的状态等。
+        if (t.expireAt < System.currentTimeMillis()) {
+            t.userId.compareAndSet(userId, null);
+            byTicket.remove(ticket, t);
+            codeToTicket.remove(t.code);
+            throw new BizException("登录码已过期，请在网页 / 桌面端刷新后重试");
+        }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ok", true);
         m.put("username", u.getUsername());

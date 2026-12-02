@@ -14,7 +14,20 @@ package com.kb.kbplatform.service;
  */
 public class BizException extends RuntimeException {
 
+    /** 可选的机器可读错误码：给需要按类型分支的客户端用（例如"要滑块验证"），
+     *  免得客户端去匹配中文文案。为 null 时只返回 error 文案。 */
+    private final String code;
+
     public BizException(String message) {
+        this(message, null);
+    }
+
+    public BizException(String message, String code) {
         super(message);
+        this.code = code;
+    }
+
+    public String getCode() {
+        return code;
     }
 }

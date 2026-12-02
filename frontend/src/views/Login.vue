@@ -181,15 +181,20 @@ async function doLogin() {
     ElMessage.success('登录成功')
     afterLogin()
   } catch (e) {
-    const msg = e.response?.data?.error || e.response?.data?.message || (e.biz && e.message) || '登录失败'
+    const data = e.response?.data || {}
+    const msg = data.error || data.message || (e.biz && e.message) || '登录失败'
+    const code = data.code || e.code || ''
     slidePassed.value = false
     const isCredential = msg.includes('用户名或密码') || msg.includes('密码错误') || msg.includes('禁用')
-    if (isCredential) {
-      captchaOpen.value = false
-      ElMessage.error(msg)
-    } else {
+    // 服务端给了错误码就按码判断；没有码的旧版本才退回文案启发式。
+    // 限流提示不该弹滑块——滑块救不了「10 分钟后再试」，只会让人白拖一次
+    const needCaptcha = code ? code === 'CAPTCHA_REQUIRED' : (!isCredential && !msg.includes('频繁'))
+    if (needCaptcha) {
       captchaNonce.value++
       captchaOpen.value = true
+      ElMessage.error(msg)
+    } else {
+      captchaOpen.value = false
       ElMessage.error(msg)
     }
   } finally {

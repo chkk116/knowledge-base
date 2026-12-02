@@ -213,6 +213,9 @@ public class AuthFilter implements Filter {
         // 企业身份源（LDAP/AD）登录：控制器内按账号限流。
         // 只放行这一个确定的 POST：整段 /api/auth/sso/ 前缀放行会让将来新增的写接口默认公开
         if ("/api/auth/sso/ldap/login".equals(path) && "POST".equals(method)) return true;
+        // SSO 回调换令牌：此刻用户还没登录（票据本身就是登录凭证），不放行则所有第三方登录都会卡在 401。
+        // 同样精确匹配；票据一次性、30 秒过期，controller 里 getAndDelete 保证并发只发一份 token
+        if ("/api/auth/sso/ticket/exchange".equals(path) && "POST".equals(method)) return true;
         // OIDC 授权跳转与回调（GET）必须免登录
         if (path.startsWith("/api/auth/sso/oidc/") && "GET".equals(method)) return true;
         // 第三方扫码登录的 start / callback 必须免登录（用户此刻还没登录）
