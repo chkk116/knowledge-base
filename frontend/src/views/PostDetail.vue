@@ -467,22 +467,29 @@ const load = async () => {
   }
 }
 
+let favBusy = false
 const onToggleFav = async () => {
+  if (favBusy) return   // 在途时忽略重复点击，否则服务端来回翻转、提示连弹
   if (!auth.loggedIn) {
     ElMessage.warning('请先登录')
     router.push('/login')
     return
   }
+  favBusy = true
   try {
     const { data } = await toggleFavorite(currentDocId())
     favorited.value = data.favorited
     ElMessage.success(data.favorited ? '已收藏' : '已取消收藏')
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
+  } finally {
+    favBusy = false
   }
 }
 
+let likeBusy = false
 const onToggleLike = async () => {
+  if (likeBusy) return
   if (!auth.loggedIn) {
     ElMessage.warning('请先登录')
     router.push('/login')
@@ -494,6 +501,8 @@ const onToggleLike = async () => {
     if (doc.value) doc.value.likes = data.likes
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
+  } finally {
+    likeBusy = false
   }
 }
 
