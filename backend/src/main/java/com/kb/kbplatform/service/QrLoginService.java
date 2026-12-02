@@ -70,7 +70,8 @@ public class QrLoginService {
         final String secret;
         /** 申请票据的出口 IP：桌面端把二维码交给浏览器渲染时，用它确认「同一个网络里的人」 */
         final String ip;
-        volatile Long userId;
+        /** 绑定的账号：并发确认时只有 CAS 成功的那一个生效，避免两个 App 同时确认后"后写覆盖" */
+        final java.util.concurrent.atomic.AtomicReference<Long> userId = new java.util.concurrent.atomic.AtomicReference<>();
         /** 一次性消费：并发轮询只有 CAS 成功的那一个能签发会话 */
         final java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean(false);
 
@@ -127,7 +128,7 @@ public class QrLoginService {
             m.put("status", "EXPIRED");
             return m;
         }
-        Long uid = t.userId;
+        Long uid = t.userId.get();
         if (uid == null) {
             m.put("status", "PENDING");
             m.put("code", t.code);
@@ -177,7 +178,7 @@ public class QrLoginService {
         if (creatorIp == null || requesterIp == null) return false;
         if (creatorIp.equals(requesterIp)) return true;
         // 只对 IP 字面量做归一化，避免 getByName 去解析域名
-        if (!creatorIp.matches("[0-9a-fA-F:.]+") || !requesterIp.matches("[0-9a-fA-F:.]+")) return false;
+        if (!isIpLiteral(creatorIp) || !isIpLiteral(requesterIp)) return false;
         try {
             byte[] a = java.net.InetAddress.getByName(creatorIp).getAddress();
             byte[] b = java.net.InetAddress.getByName(requesterIp).getAddress();
@@ -188,6 +189,14 @@ public class QrLoginService {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /** 只接受 IP 字面量：点分四段的 IPv4，或带冒号的 IPv6。否则交给 getByName 会走 DNS 解析 */
+    private static boolean isIpLiteral(String ip) {
+        if (ip == null || ip.isEmpty()) return false;
+        boolean v4 = ip.matches("\\d{1,3}(\\.\\d{1,3}){3}");
+        boolean v6 = ip.contains(":") && ip.matches("[0-9a-fA-F:.%]+");
+        return v4 || v6;
     }
 
     /** App 确认：把当前登录用户绑定到票据（ticket 或短码都可） */
@@ -205,17 +214,20 @@ public class QrLoginService {
             if (t != null) codeToTicket.remove(t.code);
             throw new BizException("登录码已过期，请在网页 / 桌面端刷新后重试");
         }
-        Long bound = t.userId;
-        if (bound != null && !bound.equals(userId)) {
-            throw new BizException("这张登录码已被其他账号使用，请刷新后重试");
-        }
-        if (!userRepo.findById(userId).map(User::isEnabled).orElse(false)) {
+        User u = userRepo.findById(userId).orElse(null);
+        if (u == null || !u.isEnabled()) {
             throw new BizException("账号已被禁用，请联系管理员");
         }
-        t.userId = userId;
+        // 绑定是"先到先得"：CAS 抢不到时，只有本来就是同一个账号才算幂等成功
+        if (!t.userId.compareAndSet(null, userId)) {
+            Long bound = t.userId.get();
+            if (bound == null || !bound.equals(userId)) {
+                throw new BizException("这张登录码已被其他账号使用，请刷新后重试");
+            }
+        }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ok", true);
-        m.put("username", userRepo.findById(userId).map(User::getUsername).orElse(""));
+        m.put("username", u.getUsername());
         return m;
     }
 

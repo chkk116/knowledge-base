@@ -111,7 +111,9 @@ const visibleTags = computed(() => {
   }
   return top
 })
-const hiddenTagCount = computed(() => Math.max(0, tagOptions.value.length - 10))
+// 折起时实际显示的条数以 visibleTags 为准：选中的标签在长尾时会被补进来，
+// 用 length-10 会把「更多 N」多算一个
+const hiddenTagCount = computed(() => Math.max(0, sortedTags.value.length - visibleTags.value.length))
 // 展开后也只放进固定高度滚动区，几百上千个标签都不会把整页撑爆
 const displayTags = computed(() => showAllTags.value ? sortedTags.value : visibleTags.value)
 
