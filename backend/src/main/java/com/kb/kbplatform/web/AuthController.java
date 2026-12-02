@@ -217,10 +217,13 @@ public class AuthController {
         String uname = r.username == null ? "" : r.username.trim().toLowerCase();
         // IP 维度限流放到验证码之后：否则任何人裸刷 10 次就能烧掉同一出口 IP 下所有用户的登录额度
         // （共享出口 / NAT 环境下一个脚本就能把整栋楼锁在门外）。
-        // 验证码按风险触发：平时原生端（App / 桌面）直接账密登录，省掉每次拖拼图；
-        // 同 IP 或同账号近期已有失败，才要求先过滑块。真正的抗爆破闸门是下面的双维限流，
-        // 滑块本身是前端判定、脚本能绕过，所以"平时少要一张"不降低实质防护。
-        if (!captchaService.consume(r.captchaToken) && captchaRequired(ip, uname)) {
+        // 原生 App 一律不出滑块：手机端拖拼图体验差、误判率高（Robo 类自动化也过不去），
+        // 大厂 App 的做法同样是不用滑块——靠设备侧长期会话 + 服务端风控限流。
+        // 这里的 UA 可伪造，但它只决定"要不要多要一张验证码"，真正的闸门是下面的双维限流。
+        String userAgent = request.getHeader("User-Agent");
+        boolean nativeApp = userAgent != null && userAgent.contains("KbNativeShell");
+        // 浏览器 / 桌面按风险触发：平时账密直接登录，同 IP 或同账号近期有失败才要滑块。
+        if (!nativeApp && !captchaService.consume(r.captchaToken) && captchaRequired(ip, uname)) {
             throw new BizException("请先完成滑动验证或刷新后重试");
         }
         if (!rateLimit.allow("login:ip:" + ip, 10, 10L * 60 * 1000)) {
