@@ -28,15 +28,32 @@ object ConfigStore {
     }
 
     fun read(): Map<String, String> = try {
-        json.decodeFromString<Map<String, String>>(Files.readString(file))
+        val m = json.decodeFromString<Map<String, String>>(Files.readString(file))
+        // 落盘的用户名也过一遍净化：被污染的值不能一直回填到登录框
+        m + ("username" to sanitizeUsername(m["username"]))
     } catch (e: Exception) {
         emptyMap()
+    }
+
+    /**
+     * 用户名净化（N118）：登录框曾被文件选择器键入的路径污染，还写进了本地配置，
+     * 下次进登录页照样带出来。这里拒绝「像路径」的值：反斜杠、盘符、图片扩展名、超长、控制字符、竖线。
+     * 规则与后端 UsernamePolicy 对齐（空白/超长/竖线/控制字符）。
+     */
+    fun sanitizeUsername(raw: String?): String {
+        val t = (raw ?: "").trim()
+        if (t.isEmpty() || t.length > 64) return ""
+        if (t.contains('|') || t.any { it.isISOControl() }) return ""
+        if (t.contains('\\') || t.contains('/')) return ""
+        if (t.matches(Regex("^[A-Za-z]:.*"))) return ""
+        if (t.matches(Regex("(?i).*\\.(png|jpe?g|gif|webp|bmp)"))) return ""
+        return t
     }
 
     fun write(server: String, username: String) {
         try {
             Files.createDirectories(file.parent)
-            Files.writeString(file, json.encodeToString(mapOf("server" to server, "username" to username)))
+            Files.writeString(file, json.encodeToString(mapOf("server" to server, "username" to sanitizeUsername(username))))
         } catch (e: Exception) {
             // 配置写失败不阻塞使用
         }

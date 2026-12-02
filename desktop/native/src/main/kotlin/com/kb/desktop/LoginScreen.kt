@@ -269,7 +269,11 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
 
                 LoginField(
                     value = username,
-                    onChange = { username = it; error = "" },
+                    onChange = { raw ->
+                        // 粘贴或误输入带进来的路径类字符直接挡掉，别让登录框被污染（N118）
+                        username = raw.replace(Regex("[\\/:*?\"<>|]"), "").take(64)
+                        error = ""
+                    },
                     hint = "请输入用户名",
                     focusRequester = userFocus,
                     leading = { FieldGlyph(FieldIconKind.USER, Placeholder, Modifier.size(17.dp)) },

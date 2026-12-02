@@ -364,9 +364,15 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         }
     }
 
-    val send: () -> Unit = {
+    val send: () -> Unit = send@ {
         val q = input.trim()
         // 纯图无文字时按 Web 端口径自动补提问语
+        // Agent 模式是纯文本 ReAct 循环（后端 /ai/agent/step 只收 question），图片无处可去。
+        // 之前在这里静默丢弃，用户以为发出去了；现在直接拦住并保留附件。
+        if (mode == "agent" && atts.isNotEmpty()) {
+            attachError = "Agent 模式暂不支持图片，切到「问答」再发（图片会保留）"
+            return@send
+        }
         val qText = q.ifBlank { if (atts.isNotEmpty()) "请识别并说明这些图片的内容" else "" }
         if (!streaming && qText.isNotEmpty()) {
             val images = atts.map { it.dataUrl }
