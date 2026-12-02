@@ -51,6 +51,8 @@ internal fun IntegrationTab(session: Session) {
     var err by remember { mutableStateOf<String?>(null) }
     var configured by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(false) }
+    /** 服务端当前保存的启停状态：用来区分「已启用」和「改了还没保存」 */
+    var lastSavedEnabled by remember { mutableStateOf(false) }
     var sdkAppId by remember { mutableStateOf("") }
     var secretKey by remember { mutableStateOf("") }
     var adminId by remember { mutableStateOf("administrator") }
@@ -67,6 +69,7 @@ internal fun IntegrationTab(session: Session) {
             val c = api.adminTrtcConfig(session.token)
             configured = c.configured
             enabled = c.enabled
+            lastSavedEnabled = c.enabled
             sdkAppId = c.sdkAppId
             adminId = c.adminId.ifBlank { "administrator" }
             maskedKey = c.secretKey
@@ -119,8 +122,16 @@ internal fun IntegrationTab(session: Session) {
     }
 
     val shape = RoundedCornerShape(12.dp)
-    val statusText = if (enabled) "已启用" else if (configured) "未启用" else "未配置"
-    val statusTone = if (enabled) KbTone.Success else KbTone.Neutral
+    // 标签说的是「服务端现在是什么状态」：开关只是本地未保存的值，没保存就不该显示绿字。
+    // configured 为假时即使开关拨到开也不能算启用（没有 SecretKey 根本发不出去）
+    val savedEnabled = if (configured) lastSavedEnabled else false
+    val statusText = when {
+        !configured -> "未配置"
+        enabled != lastSavedEnabled -> if (savedEnabled) "已启用 · 有改动未保存" else "未启用 · 有改动未保存"
+        savedEnabled -> "已启用"
+        else -> "未启用"
+    }
+    val statusTone = if (savedEnabled) KbTone.Success else KbTone.Neutral
 
     Column(Modifier.fillMaxSize()) {
         AdminHeader("集成中心", "可选第三方能力；未配置或私有部署不启用时对主流程零影响", onRefresh = { reload++ })

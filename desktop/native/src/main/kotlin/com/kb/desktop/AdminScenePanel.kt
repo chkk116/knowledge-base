@@ -160,6 +160,12 @@ internal fun ScenePackTab(session: Session) {
                 selKey = "general"; termsText = "{}"; promptsText = ""; spaceId = null
             } else {
                 val obj = runCatching { Json.parseToJsonElement(raw) as? JsonObject }.getOrNull()
+                if (obj == null) {
+                    // 原文解析不出来就别拿默认值顶上：管理员随手一保存，坏掉但有内容的配置就被
+                    // 「general + {}」覆盖了。明确报错，让他先去修原文
+                    err = "场景包配置不是合法 JSON，本次未加载（保存会覆盖原文，请先修正）"
+                    return
+                }
                 selKey = sceneDefOf(obj?.get("key")?.let { (it as? JsonPrimitive)?.content }).key
                 termsText = scenePrettyJson.encodeToString(
                     JsonElement.serializer(),

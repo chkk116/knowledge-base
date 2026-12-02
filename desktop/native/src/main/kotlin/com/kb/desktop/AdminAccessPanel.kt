@@ -466,7 +466,9 @@ internal fun BlacklistTab(session: Session) {
 }
 // ================= 批量导入用户 =================
 
-private fun normHeader(k: String) = k.trim().lowercase().replace(Regex("\\s+"), "")
+private val HEADER_WS = Regex("\\s+")
+
+private fun normHeader(k: String) = k.trim().lowercase().replace(HEADER_WS, "")
 
 private fun pickCell(map: Map<String, String>, keys: List<String>): String {
     for (k in keys) {
@@ -554,19 +556,26 @@ internal fun UserImportTab(session: Session) {
         dlg.isVisible = true
         val name = dlg.file ?: return
         val file = java.io.File(dlg.directory, name)
-        try {
-            val parsed = csvToImportRows(file.readText(Charsets.UTF_8))
-            if (parsed.isEmpty()) {
-                rows = emptyList()
-                err = "没有解析到有效行（至少要有「用户名」列，且文件是 UTF-8 CSV）"
-            } else {
-                rows = parsed
-                fileName = name
-                summary = null
-                note = "已解析 ${parsed.size} 行"
+        // 读整份 CSV（网络盘/几千行）可能几百毫秒到几秒，放 IO 线程，别冻住界面
+        busy = true
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val result = runCatching { csvToImportRows(file.readText(Charsets.UTF_8)) }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                busy = false
+                result.onSuccess { parsed ->
+                    if (parsed.isEmpty()) {
+                        rows = emptyList()
+                        err = "没有解析到有效行（至少要有「用户名」列，且文件是 UTF-8 CSV）"
+                    } else {
+                        rows = parsed
+                        fileName = name
+                        summary = null
+                        note = "已解析 ${parsed.size} 行"
+                    }
+                }.onFailure { e ->
+                    err = "读取文件失败：" + (e.message ?: "未知错误")
+                }
             }
-        } catch (e: Exception) {
-            err = "读取文件失败：" + (e.message ?: "未知错误")
         }
     }
 

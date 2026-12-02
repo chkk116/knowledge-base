@@ -95,6 +95,8 @@ internal fun MailTab(session: Session) {
     var savingTpl by remember { mutableStateOf(false) }
     var tplNote by remember { mutableStateOf("") }
     var tplNoteOk by remember { mutableStateOf(false) }
+    /** 模板是否真的从服务端取到过：没取到就不许保存，否则会把空模板写回覆盖原内容 */
+    var tplReady by remember { mutableStateOf(false) }
 
     // ---- 重置 ----
     var resetAccount by remember { mutableStateOf("") }
@@ -111,11 +113,19 @@ internal fun MailTab(session: Session) {
             enabled = c.enabled; host = c.host; port = c.port.toString(); encryption = c.encryption
             username = c.username; fromName = c.fromName; fromAddress = c.fromAddress
             passwordSet = c.passwordSet; password = ""
-            runCatching { api.adminMailTemplates(session.token) }.getOrNull()?.let { t ->
+            val t = runCatching { api.adminMailTemplates(session.token) }.getOrNull()
+            if (t != null) {
                 tpls = t.templates; defaults = t.defaults; tplVars = t.vars
-            }
-            if (tpls.isEmpty()) {
-                tpls = MAIL_TPL_META.associate { it.first to ApiClient.MailTemplate("", "") }
+                tplReady = true
+                if (tpls.isEmpty()) {
+                    // 服务端没有自定义模板时用默认模板当草稿，别拿空串顶上
+                    tpls = MAIL_TPL_META.associate { it.first to (defaults[it.first] ?: ApiClient.MailTemplate("", "")) }
+                }
+            } else {
+                // 模板没取到就不能用空模板兜底：保存会把空内容整份 PUT 回服务端，覆盖掉真实模板
+                tplReady = false
+                tplNote = "模板未加载，暂时不能保存，请稍后刷新重试"
+                tplNoteOk = false
             }
         } catch (e: Exception) {
             err = e.message ?: "加载邮件配置失败"
@@ -179,6 +189,11 @@ internal fun MailTab(session: Session) {
 
     fun saveTpls() {
         if (savingTpl) return
+        if (!tplReady) {
+            tplNote = "模板未加载，请先刷新再保存（避免用空模板覆盖原内容）"
+            tplNoteOk = false
+            return
+        }
         savingTpl = true; tplNote = ""
         scope.launch {
             try {
@@ -356,7 +371,11 @@ internal fun MailTab(session: Session) {
                         Text("给用户发送密码重置邮件：链接 30 分钟内有效、仅可使用一次。用户点开链接自己设置新密码，管理员不接触新密码。", fontSize = 11.sp, color = KbTextSub)
                         Spacer(Modifier.height(10.dp))
                         FieldRow("用户名/邮箱") {
-                            OutlinedTextField(value = resetAccount, onValueChange = { resetAccount = it }, singleLine = true,
+                            OutlinedTextField(value = resetAccount, onValueChange = {
+                                resetAccount = it
+                                // 换了账号，上一条重置链接属于别人；留在页面上容易被复制给错误的人
+                                if (resetLink.isNotEmpty()) { resetLink = ""; resetNote = "" }
+                            }, singleLine = true,
                                 placeholder = { Text("输入用户名或邮箱", fontSize = 11.sp) }, modifier = Modifier.width(320.dp))
                         }
                         Spacer(Modifier.height(10.dp))

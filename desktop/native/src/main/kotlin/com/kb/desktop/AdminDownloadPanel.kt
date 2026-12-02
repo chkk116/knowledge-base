@@ -147,6 +147,9 @@ internal fun DownloadTab(session: Session) {
     val cardShape = RoundedCornerShape(12.dp)
 
     Column(Modifier.fillMaxSize()) {
+        // 滚动位置必须挂在这里，不能放进 else 分支：每次保存/刷新都会 loading=true 让内容离开组合，
+        // 状态一销毁，数据回来就跳回页面顶部
+        val scroll = rememberScrollState()
         AdminHeader("客户端下载", "控制页脚入口与 /download 下载页；版本与安装包由各版本通道决定，本页只读展示", onRefresh = { reload++ })
         if (note.isNotEmpty()) {
             Text(
@@ -159,7 +162,7 @@ internal fun DownloadTab(session: Session) {
             loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
             err != null -> AdminError(err ?: "", { reload++ })
             else -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                Modifier.fillMaxSize().verticalScroll(scroll)
                     .padding(horizontal = 18.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -213,7 +216,12 @@ internal fun DownloadTab(session: Session) {
                     Spacer(Modifier.height(12.dp))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AdminButton(if (saving) "保存中…" else "保存配置", enabled = !saving && !toggling) { saveAll() }
-                        TextButton(onClick = { reload++ }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                        TextButton(
+                            onClick = { reload++ },
+                            // 保存/拨开关进行中不能重读：会和请求交错，回来的是改之前的状态
+                            enabled = !saving && !toggling,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                        ) {
                             Text("重新读取", fontSize = 12.sp)
                         }
                     }
