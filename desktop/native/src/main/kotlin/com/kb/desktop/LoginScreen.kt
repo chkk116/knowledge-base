@@ -175,8 +175,23 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             }
             pendingU = u
             pendingP = password
-            busy = false
-            loadCaptcha()
+            // 默认直接账密登录：服务端只在同 IP / 同账号近期失败过时才要求滑块，
+            // 正常用户不必每登录一次都拖一遍拼图（失败会提示需要验证，再弹滑块）。
+            try {
+                val api = ApiClient(server)
+                val token = api.login(u, password, "")
+                ConfigStore.write(server, u)
+                onLogin(Session(server, token, u))
+            } catch (e: Exception) {
+                val msg = e.message ?: "登录失败"
+                if (msg.contains("滑动验证")) {
+                    loadCaptcha()
+                } else {
+                    error = msg
+                }
+            } finally {
+                busy = false
+            }
         }
     }
 

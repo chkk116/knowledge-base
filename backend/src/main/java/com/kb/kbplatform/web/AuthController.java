@@ -165,15 +165,62 @@ public class AuthController {
         public String displayName;
     }
 
+    /**
+     * 登录风险判定用的失败计数。进程内即可：重启清零最坏就是"第一次可能少要一张验证码"，
+     * 真正的闸门仍是 IP / 用户名双维限流。
+     */
+    private static final long RISK_WINDOW_MS = 10L * 60 * 1000;
+    private final java.util.Map<String, java.util.ArrayDeque<Long>> loginFails =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void noteLoginFail(String ip, String uname) {
+        noteFail("ip:" + ip);
+        if (!uname.isEmpty()) noteFail("u:" + uname);
+    }
+
+    private void noteFail(String key) {
+        java.util.ArrayDeque<Long> q = loginFails.computeIfAbsent(key, k -> new java.util.ArrayDeque<>());
+        synchronized (q) {
+            long now = System.currentTimeMillis();
+            q.addLast(now);
+            while (!q.isEmpty() && now - q.peekFirst() > RISK_WINDOW_MS) q.pollFirst();
+        }
+    }
+
+    private void clearFails(String ip, String uname) {
+        loginFails.remove("ip:" + ip);
+        if (!uname.isEmpty()) loginFails.remove("u:" + uname);
+    }
+
+    /** 同 IP 10 分钟内失败 ≥3 次、或同账号 ≥2 次，就要求先过滑块 */
+    private boolean captchaRequired(String ip, String uname) {
+        if (countFails("ip:" + ip) >= 3) return true;
+        return !uname.isEmpty() && countFails("u:" + uname) >= 2;
+    }
+
+    private int countFails(String key) {
+        java.util.ArrayDeque<Long> q = loginFails.get(key);
+        if (q == null) return 0;
+        synchronized (q) {
+            long now = System.currentTimeMillis();
+            while (!q.isEmpty() && now - q.peekFirst() > RISK_WINDOW_MS) q.pollFirst();
+            return q.size();
+        }
+    }
+
     @PostMapping("/login")
     public Map<String, Object> login(@RequestBody LoginRequest r,
                                      jakarta.servlet.http.HttpServletRequest request) {
         // 抗爆破第一道：IP + 用户名双维滑动窗口限流（滑动验证码为前端判定，脚本可绕过，
         // 服务端限流才是真闸门）。IP 10 次/10 分钟；单用户名 5 次/10 分钟。
         String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        String uname = r.username == null ? "" : r.username.trim().toLowerCase();
         // IP 维度限流放到验证码之后：否则任何人裸刷 10 次就能烧掉同一出口 IP 下所有用户的登录额度
         // （共享出口 / NAT 环境下一个脚本就能把整栋楼锁在门外）。
-        if (!captchaService.consume(r.captchaToken)) {
+        // 验证码按风险触发：平时原生端（App / 桌面）直接账密登录，省掉每次拖拼图；
+        // 同 IP 或同账号近期已有失败，才要求先过滑块。真正的抗爆破闸门是下面的双维限流，
+        // 滑块本身是前端判定、脚本能绕过，所以"平时少要一张"不降低实质防护。
+        if (!captchaService.consume(r.captchaToken) && captchaRequired(ip, uname)) {
             throw new BizException("请先完成滑动验证或刷新后重试");
         }
         if (!rateLimit.allow("login:ip:" + ip, 10, 10L * 60 * 1000)) {
@@ -181,7 +228,6 @@ public class AuthController {
         }
         // 用户名维度限流：放在验证码通过之后（外部审查 2026-10-11：原先在验证码前计数，
         // 攻击者刷验证码失败就能烧掉目标账号的登录窗口 = 变相远程锁号）。IP 维度仍在最前。
-        String uname = r.username == null ? "" : r.username.trim().toLowerCase();
         if (!uname.isEmpty() && !rateLimit.allow("login:user:" + uname, 5, 10L * 60 * 1000)) {
             throw new BizException("该账号登录尝试过于频繁，请 10 分钟后再试");
         }
@@ -191,6 +237,7 @@ public class AuthController {
             Map<String, Object> result = authService.login(r.username, r.password);
             // 登录成功就释放用户名维度的失败额度：否则正常换设备、反复重登会被自己锁住（实测第 6 次被拒）
             if (!uname.isEmpty()) rateLimit.reset("login:user:" + uname);
+            clearFails(ip, uname);   // 登录成功就清掉风险计数，正常用户不会一直背着失败记录
             Object uid = result.get("id");
             loginLogService.record(uid instanceof Number ? ((Number) uid).longValue() : null,
                     logName, true, null, request);
@@ -228,6 +275,7 @@ public class AuthController {
             // 找得到账号则带上 userId；用户名不存在则记 null
             Long uid = userRepo.findByUsername(logName.toLowerCase()).map(User::getId).orElse(null);
             loginLogService.record(uid, logName, false, e.getMessage(), request);
+            noteLoginFail(ip, uname);   // 累计失败，下一次登录就要滑块
             throw e;
         }
     }
