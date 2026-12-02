@@ -57,6 +57,28 @@ import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
 
+/**
+ * 把文本编码成二维码 PNG（zxing，纯 Java 无原生依赖）。
+ * 桌面端不引入二维码控件，直接把矩阵画成图片交给 Compose 显示。
+ */
+private fun qrPng(text: String, size: Int = 480): ByteArray? = runCatching {
+    val hints = mapOf(
+        com.google.zxing.EncodeHintType.MARGIN to 1,
+        com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8",
+        com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M,
+    )
+    val m = com.google.zxing.qrcode.QRCodeWriter()
+        .encode(text, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints)
+    val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB)
+    for (x in 0 until size) for (y in 0 until size) {
+        img.setRGB(x, y, if (m[x, y]) 0x1E2A3F else 0xFFFFFF)
+    }
+    java.io.ByteArrayOutputStream().use { baos ->
+        javax.imageio.ImageIO.write(img, "png", baos)
+        baos.toByteArray()
+    }
+}.getOrNull()
+
 // 滑块验证码几何（与后端/登录页一致）：基准图 320×160，拼块 45×45
 private const val CAP_BASE_W = 320
 private const val CAP_BASE_H = 160
@@ -112,6 +134,8 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     var qrTicket by remember { mutableStateOf<String?>(null) }
     // 票据密钥：只在桌面进程里流转，不进二维码，别人拿到 ticket 也换不到会话
     var qrSecret by remember { mutableStateOf("") }
+    // 桌面端自己画二维码：不依赖系统浏览器（Wine / 无浏览器环境里浏览器可能压根打不开）
+    var qrImage by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     var qrCode by remember { mutableStateOf("") }
     var qrHint by remember { mutableStateOf("") }
     var qrBusy by remember { mutableStateOf(false) }
@@ -203,12 +227,13 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
         scope.launch {
             try {
                 val t = ApiClient(server).qrTicket()
+                qrImage = null
                 qrTicket = t.ticket
                 qrSecret = t.secret
                 qrCode = t.code
                 qrHint = "用 App「我的 → 扫一扫登录网页」扫码；也可以把下面这串登录码输进 App"
                 // 浏览器只负责把二维码画出来（桌面端没有二维码库），会话仍然只落在桌面进程
-                openWeb(server, "/login?qrshow=${t.ticket}&code=${t.code}")
+                qrImage = runCatching { qrPng("KBQR:${t.ticket}")?.decodeToImageBitmap() }.getOrNull()
             } catch (e: Exception) {
                 qrHint = e.message ?: "获取登录码失败，请稍后重试"
                 qrTicket = null
@@ -361,9 +386,15 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     }
                 } else {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("登录码", fontSize = 11.5.sp, color = Placeholder)
+                        qrImage?.let { img ->
+                            androidx.compose.foundation.Image(
+                                img, "扫码登录二维码",
+                                Modifier.size(148.dp).padding(bottom = 8.dp),
+                            )
+                        }
+                        Text("或在 App 里输入登录码", fontSize = 11.5.sp, color = Placeholder)
                         Text(
-                            qrCode, fontSize = 27.sp, fontWeight = FontWeight.Bold, color = KbTextMain,
+                            qrCode, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = KbTextMain,
                             modifier = Modifier.padding(vertical = 2.dp),
                         )
                         Text(qrHint, fontSize = 11.5.sp, color = KbTextSub, textAlign = TextAlign.Center)

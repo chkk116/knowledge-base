@@ -36,6 +36,9 @@ dependencies {
     // Apache-2.0。用于把 kb_shared_document.yjs_state 还原成 HTML（桌面端只读，不做编辑）。
     implementation("net.carcdr:ycrdt-core:0.3.0")
     implementation("net.carcdr:ycrdt-jni:0.3.0")
+    // 二维码编码：登录页「用 App 扫一扫登录」要在桌面窗口里直接画出二维码，
+    // 不再依赖系统浏览器（无浏览器 / Wine 环境下浏览器打不开就没有图）。纯 Java，无原生依赖。
+    implementation("com.google.zxing:core:3.5.3")
 }
 
 kotlin {
