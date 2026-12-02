@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -66,6 +65,10 @@ enum class MenuKind(val label: String) {
 /** 侧栏收成图标栏的宽度阈值（低于它窗口放不下完整侧栏+内容） */
 private val RAIL_BREAK = 880.dp
 private val KbRailBg = Color(0xFFFAFBFC)   // 侧栏浅底（与 ChatPanel 会话侧栏同色）
+
+/** 公告摘要取纯文本用：公告卡每次重组都会走一遍，正则不能写在组合里 */
+private val HTML_TAG = Regex("<[^>]+>")
+private val WHITESPACE_RUN = Regex("\\s+")
 
 @Composable
 fun MainScreen(session: Session, onLogout: () -> Unit) {
@@ -612,7 +615,7 @@ private fun AnnouncementCard(a: AnnouncementItem) {
                 }
                 Text(a.title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            val body = a.content.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim()
+            val body = a.content.replace(HTML_TAG, " ").replace(WHITESPACE_RUN, " ").trim()
             if (body.isNotEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 Text(body, fontSize = 11.5.sp, color = bodyColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -1342,11 +1345,12 @@ private fun DocsPanel(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 切档时清掉搜索词：「我的」档没有搜索框，留着「全部」的关键词会把我的帖子静默过滤掉
                 ModeChip("全部", mode == "all") { mode = "all" }
                 Spacer(Modifier.width(6.dp))
-                ModeChip("订阅", mode == "sub") { mode = "sub" }
+                ModeChip("订阅", mode == "sub") { mode = "sub"; q = "" }
                 Spacer(Modifier.width(6.dp))
-                ModeChip("我的", mode == "mine") { mode = "mine" }
+                ModeChip("我的", mode == "mine") { mode = "mine"; q = "" }
                 Spacer(Modifier.weight(1f))
                 if (mode == "all" && searching) Text("搜索中…", fontSize = 10.sp, color = KbTextSub)
             }
@@ -1516,7 +1520,7 @@ private fun DocsPanel(
                 val s = selected
                 val d = detail
                 when {
-                    !editing && s == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    !editing && s == null && detailError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 Modifier
@@ -1529,6 +1533,8 @@ private fun DocsPanel(
                             Text("在左侧选择文章查看", fontSize = 13.sp, color = KbTextSub)
                         }
                     }
+                    // 未选中文章也要能显示「提交/撤回/删除失败」：这些操作在左侧列表点位触发，
+                    // 右侧通常正是空态，原来被上面的空态分支抢先匹配掉了
                     editing -> when {
                         wv2Ok == false -> PanelHint("缺少 WebView2 运行时：请安装微软 Edge WebView2 Evergreen Runtime 后重试")
                         else -> WebView(webState, Modifier.fillMaxSize())
@@ -2244,6 +2250,9 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     var err by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var busyId by remember { mutableStateOf<Long?>(null) }
+    // 单条操作（取消收藏）失败只提示这一行，不能写进 err——err 一非空整个列表就被「加载失败」替掉，
+    // 网络抖一下收藏全看不见了，还得手动刷新
+    var actErr by remember { mutableStateOf<String?>(null) }
     // 收藏多了很难找：按标题过滤（与 App「我的收藏」一致）
     var q by remember { mutableStateOf("") }
     val shown = remember(rows, q) {
@@ -2254,6 +2263,7 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     LaunchedEffect(session.server, session.token, tick) {
         loading = true
         err = null
+        actErr = null
         try {
             rows = api.favoriteDocs(session.token)
         } catch (e: Exception) {
@@ -2277,6 +2287,14 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             TextButton(onClick = { tick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text("刷新", fontSize = 12.sp)
             }
+        }
+        if (actErr != null) {
+            Text(
+                actErr.orEmpty(),
+                fontSize = 11.5.sp,
+                color = AdminErrRed,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            )
         }
         KbTableHead(listOf("标题" to 3f, "分类" to 1f, "作者" to 1f, "更新时间" to 1.3f, "操作" to 1.3f))
         Box(Modifier.weight(1f)) {
@@ -2334,8 +2352,9 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                         try {
                                             api.unfavoriteDoc(session.token, d.id)
                                             rows = rows.filterNot { it.id == d.id }
+                                            actErr = null
                                         } catch (e: Exception) {
-                                            err = e.message ?: "取消收藏失败"
+                                            actErr = e.message ?: "取消收藏失败"
                                         } finally {
                                             busyId = null
                                         }
