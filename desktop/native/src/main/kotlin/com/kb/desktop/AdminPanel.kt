@@ -84,6 +84,10 @@ private val ADMIN_TABS = listOf(
     "logins" to "登录日志",
     "files" to "孤儿附件",
     "settings" to "站点设置",
+    "search-test" to "检索测试",
+    "doc-share-manage" to "共享文档管理",
+    "exam-manage" to "题库试卷",
+    "course-manage" to "培训管理",
 )
 
 @Composable
@@ -159,6 +163,10 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     "audit" -> AuditTab(session)
                     "logins" -> LoginLogsTab(session)
                     "settings" -> SiteSettingsTab(session)
+                    "search-test" -> SearchTestTab(session, onOpenDoc)
+                    "doc-share-manage" -> DocShareTab(session)
+                    "exam-manage" -> ExamManageTab(session)
+                    "course-manage" -> CourseTab(session)
                     else -> AdminHint("未知的管理面板：$t")
                 }
             }

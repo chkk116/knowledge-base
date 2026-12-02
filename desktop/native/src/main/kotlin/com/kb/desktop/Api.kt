@@ -2969,6 +2969,51 @@ class ApiClient(private val base: String) {
         )
     }
 
+    /** 管理端空间列表项（GET /api/admin/doc-shares?type=TEAM|PERSONAL|空）。capacity=0 表示不限。 */
+    data class AdminShareItem(
+        val id: Long,
+        val name: String,
+        val description: String,
+        val ownerName: String,
+        val status: String,
+        val type: String,
+        val capacity: Long,
+        val color: String,
+        val createdAt: String,
+    )
+
+    suspend fun adminListShares(token: String, type: String): List<AdminShareItem> = withContext(Dispatchers.IO) {
+        val q = if (type.isBlank()) "" else "?type=" + java.net.URLEncoder.encode(type, "UTF-8")
+        val e = Json.parseToJsonElement(authReq("GET", "/api/admin/doc-shares$q", token))
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            val id = o.long("id") ?: return@mapNotNull null
+            AdminShareItem(
+                id = id,
+                name = o.str("name").orEmpty(),
+                description = o.str("description").orEmpty(),
+                ownerName = o.str("ownerName").orEmpty(),
+                status = o.str("status").orEmpty(),
+                type = o.str("type").orEmpty(),
+                capacity = o.long("capacity") ?: 0L,
+                color = o.str("color").orEmpty(),
+                createdAt = o.str("createdAt").orEmpty(),
+            )
+        }
+    }
+
+    suspend fun adminDeleteShare(token: String, shareId: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/doc-shares/$shareId", token) }
+    }
+
+    /** capacity=0 → 取消上限。 */
+    suspend fun adminSetShareCapacity(token: String, shareId: Long, capacity: Long) {
+        withContext(Dispatchers.IO) {
+            authReq("PUT", "/api/admin/doc-shares/$shareId/capacity", token, "{\"capacity\":$capacity}")
+        }
+    }
+
     /**
      * 新建团队空间：`POST /api/doc-shares {name, description, type, members, memberPermission}`。
      * 需 `SHARE_CREATE` 权限；非系统管理员且团队空间已达上限（2 个）时后端 403（此时引导用户提创建申请）。
@@ -3694,6 +3739,312 @@ class ApiClient(private val base: String) {
     suspend fun adminSsoLdapTest(token: String): SsoTestResult = withContext(Dispatchers.IO) {
         val o = parse(authReq("POST", "/api/admin/sso/ldap/test", token, "{}"))
         SsoTestResult(o?.bool("ok") ?: false, o?.str("message").orEmpty())
+    }
+
+    // ---------- 检索测试（GET /api/admin/search/test，ADMIN 或 ADMIN_VIEW；纯只读） ----------
+
+    data class SearchHit(
+        val id: Long,
+        val score: Double?,
+        val title: String,
+        val category: String,
+        val snippet: String,
+        val ownerName: String,
+        val updatedAt: String,
+    )
+
+    data class SearchProbe(
+        val engine: String,
+        val meiliEnabled: Boolean,
+        val tookMs: Long,
+        val total: Long,
+        val hits: List<SearchHit>,
+    )
+
+    suspend fun adminSearchTest(token: String, q: String, category: String): SearchProbe = withContext(Dispatchers.IO) {
+        val qq = java.net.URLEncoder.encode(q, "UTF-8")
+        val cc = if (category.isBlank()) "" else "&category=" + java.net.URLEncoder.encode(category, "UTF-8")
+        val o = parse(getAuth("/api/admin/search/test?q=$qq$cc", token)) ?: throw ApiError("检索测试响应异常")
+        val hits = (o["hits"] as? JsonArray)?.mapNotNull { item ->
+            val h = item as? JsonObject ?: return@mapNotNull null
+            SearchHit(
+                id = h.long("id") ?: 0L,
+                score = (h["score"] as? JsonPrimitive)?.content?.toDoubleOrNull(),
+                title = h.str("title").orEmpty(),
+                category = h.str("category").orEmpty(),
+                snippet = h.str("snippet").orEmpty(),
+                ownerName = h.str("ownerName").orEmpty(),
+                updatedAt = h.str("updatedAt").orEmpty(),
+            )
+        }.orEmpty()
+        SearchProbe(
+            engine = o.str("engine").orEmpty(),
+            meiliEnabled = o.bool("meiliEnabled") ?: false,
+            tookMs = o.long("tookMs") ?: 0L,
+            total = o.long("total") ?: 0L,
+            hits = hits,
+        )
+    }
+
+    /** POST /api/admin/search/reindex（仅 ADMIN；Meilisearch 未启用 → 400）。 */
+    suspend fun adminSearchReindex(token: String) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/search/reindex", token, "{}")
+        }
+    }
+
+    // ---------- 题库 / 试卷（/api/admin/exams/*） ----------
+
+    data class ExamOption(val label: String, val content: String, val isCorrect: Boolean)
+
+    data class ExamQuestion(
+        val id: Long,
+        val type: String,
+        val content: String,
+        val analysis: String,
+        val difficulty: Int,
+        val category: String,
+        val createdAt: String,
+        val options: List<ExamOption>,
+    )
+
+    private fun examQuestionFrom(o: JsonObject): ExamQuestion {
+        val opts = (o["options"] as? JsonArray)?.mapNotNull { it2 ->
+            val e = it2 as? JsonObject ?: return@mapNotNull null
+            ExamOption(e.str("label").orEmpty(), e.str("content").orEmpty(), e.bool("isCorrect") ?: false)
+        }.orEmpty()
+        return ExamQuestion(
+            id = o.long("id") ?: 0L,
+            type = o.str("type").orEmpty().ifBlank { "SINGLE" },
+            content = o.str("content").orEmpty(),
+            analysis = o.str("analysis").orEmpty(),
+            difficulty = (o.long("difficulty") ?: 1L).toInt(),
+            category = o.str("category").orEmpty(),
+            createdAt = o.str("createdAt").orEmpty(),
+            options = opts,
+        )
+    }
+
+    suspend fun adminQuestions(token: String, category: String): List<ExamQuestion> = withContext(Dispatchers.IO) {
+        val q = if (category.isBlank()) "" else "?category=" + java.net.URLEncoder.encode(category, "UTF-8")
+        val e = Json.parseToJsonElement(authReq("GET", "/api/admin/exams/questions$q", token))
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { (it as? JsonObject)?.let(::examQuestionFrom) }
+    }
+
+    suspend fun adminQuestionDetail(token: String, id: Long): ExamQuestion = withContext(Dispatchers.IO) {
+        val o = parse(authReq("GET", "/api/admin/exams/questions/$id", token)) ?: throw ApiError("题目详情响应异常")
+        examQuestionFrom(o)
+    }
+
+    /** id=null 新建，否则更新。options 仅客观题（单选/多选/判断）需要。 */
+    suspend fun adminSaveQuestion(
+        token: String, id: Long?, type: String, content: String, analysis: String,
+        difficulty: Int, category: String, options: List<ExamOption>,
+    ): ExamQuestion = withContext(Dispatchers.IO) {
+        val q = "{\"type\":${JsonPrimitive(type)},\"content\":${JsonPrimitive(content)}," +
+            "\"analysis\":${JsonPrimitive(analysis)},\"difficulty\":$difficulty,\"category\":${JsonPrimitive(category)}}"
+        val opts = options.joinToString(",", "[", "]") {
+            "{\"label\":${JsonPrimitive(it.label)},\"content\":${JsonPrimitive(it.content)},\"isCorrect\":${it.isCorrect}}"
+        }
+        val body = "{\"question\":$q,\"options\":$opts}"
+        val res = if (id == null) authReq("POST", "/api/admin/exams/questions", token, body)
+        else authReq("PUT", "/api/admin/exams/questions/$id", token, body)
+        examQuestionFrom(parse(res) ?: throw ApiError("保存题目响应异常"))
+    }
+
+    suspend fun adminDeleteQuestion(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/exams/questions/$id", token) }
+    }
+
+    suspend fun adminBatchDeleteQuestions(token: String, ids: List<Long>) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/exams/questions/batch-delete", token, "{\"ids\":${ids.joinToString(",", "[", "]")}}")
+        }
+    }
+
+    data class AdminPaperItem(
+        val id: Long,
+        val title: String,
+        val description: String,
+        val totalScore: Int,
+        val passScore: Int,
+        val practiceEnabled: Boolean,
+        val mockEnabled: Boolean,
+        val durationMin: Int,
+        val status: String,
+        val questionCount: Int,
+        val createdAt: String,
+    )
+
+    private fun examPaperFrom(o: JsonObject) = AdminPaperItem(
+        id = o.long("id") ?: 0L,
+        title = o.str("title").orEmpty(),
+        description = o.str("description").orEmpty(),
+        totalScore = (o.long("totalScore") ?: 0L).toInt(),
+        passScore = (o.long("passScore") ?: 60L).toInt(),
+        practiceEnabled = o.bool("practiceEnabled") ?: true,
+        mockEnabled = o.bool("mockEnabled") ?: false,
+        durationMin = (o.long("durationMin") ?: 0L).toInt(),
+        status = o.str("status").orEmpty().ifBlank { "PUBLISHED" },
+        questionCount = (o.long("questionCount") ?: 0L).toInt(),
+        createdAt = o.str("createdAt").orEmpty(),
+    )
+
+    suspend fun adminPapers(token: String): List<AdminPaperItem> = withContext(Dispatchers.IO) {
+        val e = Json.parseToJsonElement(authReq("GET", "/api/admin/exams/papers", token))
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { (it as? JsonObject)?.let(::examPaperFrom) }
+    }
+
+    /** id=null 新建。totalScore 一般由组卷决定，传 null 时不发该字段。 */
+    suspend fun adminSavePaper(
+        token: String, id: Long?, title: String, description: String, passScore: Int,
+        durationMin: Int, status: String, practiceEnabled: Boolean, mockEnabled: Boolean, totalScore: Int?,
+    ): AdminPaperItem = withContext(Dispatchers.IO) {
+        val extra = if (totalScore != null) ",\"totalScore\":$totalScore" else ""
+        val body = "{\"title\":${JsonPrimitive(title)},\"description\":${JsonPrimitive(description)}," +
+            "\"passScore\":$passScore,\"durationMin\":$durationMin,\"status\":${JsonPrimitive(status)}," +
+            "\"practiceEnabled\":$practiceEnabled,\"mockEnabled\":$mockEnabled$extra}"
+        val res = if (id == null) authReq("POST", "/api/admin/exams/papers", token, body)
+        else authReq("PUT", "/api/admin/exams/papers/$id", token, body)
+        examPaperFrom(parse(res) ?: throw ApiError("保存试卷响应异常"))
+    }
+
+    suspend fun adminDeletePaper(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/exams/papers/$id", token) }
+    }
+
+    suspend fun adminBatchDeletePapers(token: String, ids: List<Long>) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/exams/papers/batch-delete", token, "{\"ids\":${ids.joinToString(",", "[", "]")}}")
+        }
+    }
+
+    suspend fun adminSetPaperMock(token: String, id: Long, enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/exams/papers/$id/mock", token, "{\"enabled\":$enabled}")
+        }
+    }
+
+    /** items = (questionId, score)。保存后后端重算试卷总分/题量。 */
+    suspend fun adminAssemble(token: String, paperId: Long, items: List<Pair<Long, Int>>) {
+        withContext(Dispatchers.IO) {
+            val arr = items.joinToString(",", "[", "]") {
+                "{\"questionId\":${it.first},\"score\":${it.second}}"
+            }
+            authReq("POST", "/api/admin/exams/papers/$paperId/assemble", token, "{\"items\":$arr}")
+        }
+    }
+
+    // ---------- 培训管理（`/api/admin/courses` 课程 + 章节） ----------
+
+    data class AdminCourseItem(
+        val id: Long,
+        val title: String,
+        val cover: String,
+        val summary: String,
+        val category: String,
+        val level: Int,
+        val sortOrder: Int,
+        val learningMode: String,
+        val freeLearn: Boolean,
+        val progressBar: Boolean,
+        val tags: String,
+        val status: String,
+        val content: String,
+        val examPaperId: Long?,
+        val chapterCount: Int,
+        val totalDurationMin: Int,
+        val createdAt: String,
+    )
+
+    private fun courseFrom(o: JsonObject) = AdminCourseItem(
+        id = o.long("id") ?: 0L,
+        title = o.str("title").orEmpty(),
+        cover = o.str("cover").orEmpty(),
+        summary = o.str("summary").orEmpty(),
+        category = o.str("category").orEmpty(),
+        level = (o.long("level") ?: 1L).toInt(),
+        sortOrder = (o.long("sortOrder") ?: 0L).toInt(),
+        learningMode = o.str("learningMode").orEmpty().ifBlank { "FREE" },
+        freeLearn = o.bool("freeLearn") ?: true,
+        progressBar = o.bool("progressBar") ?: true,
+        tags = o.str("tags").orEmpty(),
+        status = o.str("status").orEmpty().ifBlank { "PUBLISHED" },
+        content = o.str("content").orEmpty(),
+        examPaperId = o.long("examPaperId"),
+        chapterCount = (o.long("chapterCount") ?: 0L).toInt(),
+        totalDurationMin = (o.long("totalDurationMin") ?: 0L).toInt(),
+        createdAt = o.str("createdAt").orEmpty(),
+    )
+
+    suspend fun adminCourses(token: String): List<AdminCourseItem> = withContext(Dispatchers.IO) {
+        val e = Json.parseToJsonElement(authReq("GET", "/api/admin/courses", token))
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { (it as? JsonObject)?.let(::courseFrom) }
+    }
+
+    suspend fun adminSaveCourse(
+        token: String, id: Long?, title: String, cover: String, summary: String, category: String,
+        level: Int, sortOrder: Int, learningMode: String, freeLearn: Boolean, progressBar: Boolean,
+        tags: String, status: String, content: String, examPaperId: Long?,
+    ): AdminCourseItem = withContext(Dispatchers.IO) {
+        val exam = if (examPaperId != null) examPaperId.toString() else "null"
+        val body = "{\"title\":${JsonPrimitive(title)},\"cover\":${JsonPrimitive(cover)}," +
+            "\"summary\":${JsonPrimitive(summary)},\"category\":${JsonPrimitive(category)},\"level\":$level," +
+            "\"sortOrder\":$sortOrder,\"learningMode\":${JsonPrimitive(learningMode)}," +
+            "\"freeLearn\":$freeLearn,\"progressBar\":$progressBar,\"tags\":${JsonPrimitive(tags)}," +
+            "\"status\":${JsonPrimitive(status)},\"content\":${JsonPrimitive(content)},\"examPaperId\":$exam}"
+        val res = if (id == null) authReq("POST", "/api/admin/courses", token, body)
+        else authReq("PUT", "/api/admin/courses/$id", token, body)
+        courseFrom(parse(res) ?: throw ApiError("保存课程响应异常"))
+    }
+
+    suspend fun adminDeleteCourse(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/courses/$id", token) }
+    }
+
+    data class AdminChapterItem(
+        val id: Long,
+        val courseId: Long,
+        val title: String,
+        val content: String,
+        val articleId: Long?,
+        val sortOrder: Int,
+        val durationMin: Int,
+    )
+
+    private fun chapterFrom(o: JsonObject) = AdminChapterItem(
+        id = o.long("id") ?: 0L,
+        courseId = o.long("courseId") ?: 0L,
+        title = o.str("title").orEmpty(),
+        content = o.str("content").orEmpty(),
+        articleId = o.long("articleId"),
+        sortOrder = (o.long("sortOrder") ?: 0L).toInt(),
+        durationMin = (o.long("durationMin") ?: 0L).toInt(),
+    )
+
+    suspend fun adminChapters(token: String, courseId: Long): List<AdminChapterItem> = withContext(Dispatchers.IO) {
+        val e = Json.parseToJsonElement(authReq("GET", "/api/admin/courses/$courseId/chapters", token))
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { (it as? JsonObject)?.let(::chapterFrom) }
+    }
+
+    suspend fun adminSaveChapter(
+        token: String, id: Long?, courseId: Long, title: String, content: String,
+        articleId: Long?, sortOrder: Int, durationMin: Int,
+    ): AdminChapterItem = withContext(Dispatchers.IO) {
+        val art = if (articleId != null) articleId.toString() else "null"
+        val body = "{\"courseId\":$courseId,\"title\":${JsonPrimitive(title)},\"content\":${JsonPrimitive(content)}," +
+            "\"articleId\":$art,\"sortOrder\":$sortOrder,\"durationMin\":$durationMin}"
+        val res = if (id == null) authReq("POST", "/api/admin/courses/chapters", token, body)
+        else authReq("PUT", "/api/admin/courses/chapters/$id", token, body)
+        chapterFrom(parse(res) ?: throw ApiError("保存章节响应异常"))
+    }
+
+    suspend fun adminDeleteChapter(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/courses/chapters/$id", token) }
     }
 
     /**
