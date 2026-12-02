@@ -210,8 +210,9 @@ public class AuthFilter implements Filter {
         if ("/api/auth/qr/status".equals(path) && "GET".equals(method)) return true;
         // 桌面端让浏览器渲染二维码：只回展示内容，同一 IP 才可取（见 QrLoginService.show）
         if ("/api/auth/qr/show".equals(path) && "GET".equals(method)) return true;
-        // 企业身份源（LDAP/AD）登录：控制器内按账号限流
-        if (path.startsWith("/api/auth/sso/") && "POST".equals(method)) return true;
+        // 企业身份源（LDAP/AD）登录：控制器内按账号限流。
+        // 只放行这一个确定的 POST：整段 /api/auth/sso/ 前缀放行会让将来新增的写接口默认公开
+        if ("/api/auth/sso/ldap/login".equals(path) && "POST".equals(method)) return true;
         // OIDC 授权跳转与回调（GET）必须免登录
         if (path.startsWith("/api/auth/sso/oidc/") && "GET".equals(method)) return true;
         // 第三方扫码登录的 start / callback 必须免登录（用户此刻还没登录）
