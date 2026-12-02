@@ -62,10 +62,12 @@ const paged = computed(() => {
   return posts.value
 })
 
-// 统计文案：列表模式用服务端总数，搜索模式用结果数
-const totalText = computed(() =>
-  mode.value === 'search' ? ('共 ' + total.value + ' 条结果') : ('共 ' + total.value + ' 条')
-)
+// 统计文案：列表模式用服务端总数，搜索模式用结果数。
+// 首帧还在拉数据时 total 是 0，直接显示会闪一下「共 0 条」，看起来像没内容。
+const totalText = computed(() => {
+  if (loading.value) return '正在加载…'
+  return mode.value === 'search' ? ('共 ' + total.value + ' 条结果') : ('共 ' + total.value + ' 条')
+})
 
 // 去掉 HTML 标签，得到纯文本摘要（避免卡片里出现 <p><strong> 等源码）
 const stripHtml = (html) => {

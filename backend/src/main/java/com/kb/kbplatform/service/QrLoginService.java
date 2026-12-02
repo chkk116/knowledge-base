@@ -158,7 +158,7 @@ public class QrLoginService {
         if (t == null || t.consumed.get() || t.expireAt < System.currentTimeMillis()) {
             throw new BizException("这张登录码已过期，请在电脑上点「重新获取」");
         }
-        if (!t.ip.isEmpty() && requesterIp != null && !t.ip.equals(requesterIp)) {
+        if (!t.ip.isEmpty() && !sameOrigin(t.ip, requesterIp)) {
             throw new BizException("这张登录码不是在本机发起的，为安全起见已拒绝展示；请回到发起登录的电脑上打开");
         }
         Map<String, Object> m = new LinkedHashMap<>();
@@ -166,6 +166,28 @@ public class QrLoginService {
         m.put("code", t.code);
         m.put("expireAt", t.expireAt);
         return m;
+    }
+
+    /**
+     * 是否来自「发起登录的那台机器」。IPv4 必须完全一致；IPv6 只比 /64——
+     * 运营商和系统都会轮转隐私地址，同一台机器两次请求的完整地址可能不同，
+     * 按整段比较会把正当用户挡在门外（12-02 报告里实测过同机被误判）。
+     */
+    private static boolean sameOrigin(String creatorIp, String requesterIp) {
+        if (creatorIp == null || requesterIp == null) return false;
+        if (creatorIp.equals(requesterIp)) return true;
+        // 只对 IP 字面量做归一化，避免 getByName 去解析域名
+        if (!creatorIp.matches("[0-9a-fA-F:.]+") || !requesterIp.matches("[0-9a-fA-F:.]+")) return false;
+        try {
+            byte[] a = java.net.InetAddress.getByName(creatorIp).getAddress();
+            byte[] b = java.net.InetAddress.getByName(requesterIp).getAddress();
+            if (a.length != b.length) return false;
+            if (a.length == 4) return false;   // IPv4 不放松：NAT 后面的同网段不代表同一台机器
+            for (int i = 0; i < 8; i++) if (a[i] != b[i]) return false;   // /64 前缀
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** App 确认：把当前登录用户绑定到票据（ticket 或短码都可） */
