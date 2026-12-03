@@ -68,6 +68,8 @@ internal fun DownloadTab(session: Session) {
     var toggling by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
+    // 上一次落库的文案（title to desc）：用来判断「改了没」以及防抖保存时不重复提交
+    var baseline by remember { mutableStateOf("" to "") }
 
     LaunchedEffect(session.server, session.token, reload) {
         loading = true
@@ -76,12 +78,44 @@ internal fun DownloadTab(session: Session) {
             val c = api.downloadCenterConfig()
             enabled = c.enabled; showApp = c.app; showDesktop = c.desktop
             title = c.title; desc = c.desc; loaded = true
+            baseline = c.title.trim() to c.desc.trim()
             desktopVer = runCatching { api.appVersion("desktop") }.getOrNull()
             androidVer = runCatching { api.appVersion("native") }.getOrNull()
         } catch (e: Exception) {
             err = e.message ?: "加载下载配置失败"
         } finally {
             loading = false
+        }
+    }
+
+    // 文案防抖自动保存（1.2s）：面板切走后就没有「保存」按钮可点了，之前改完直接离开会静默丢失。
+    // 这里和开关「拨动即存」统一成同一个模型，用户不用再记「哪些字段要按保存」。
+    LaunchedEffect(title, desc, loaded) {
+        if (!loaded) return@LaunchedEffect
+        val cur = title.trim() to desc.trim()
+        if (cur == baseline) return@LaunchedEffect
+        kotlinx.coroutines.delay(1200)
+        // 这 1.2s 里可能已经点过「保存配置」或拨过开关（它们成功后会把 baseline 更新成同一份内容）：
+        // 内容一致就不必再 PUT 一次，也免得把「已保存，全站生效」的提示改成「已自动保存」
+        val latest = title.trim() to desc.trim()
+        if (latest == baseline) return@LaunchedEffect
+        // 保存/拨开关进行中要等它结束，不能直接放弃：放弃了没有别的东西会再触发，改动就静默滞留了
+        while (saving || toggling) kotlinx.coroutines.delay(120)
+        saving = true
+        try {
+            // 这里不能用 snapshot()：它是本 composable 后面才声明的局部函数，前面引用不到
+            api.adminSaveDownloadCenter(
+                session.token,
+                ApiClient.DownloadCenterConfig(enabled, showApp, showDesktop, title.trim(), desc.trim())
+            )
+            baseline = latest
+            note = "已自动保存"
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e   // 结构化并发：取消不是失败，别写成「自动保存失败」
+        } catch (e: Exception) {
+            note = "自动保存失败：" + (e.message ?: "请检查网络")
+        } finally {
+            saving = false
         }
     }
 
@@ -95,6 +129,7 @@ internal fun DownloadTab(session: Session) {
         scope.launch {
             try {
                 api.adminSaveDownloadCenter(session.token, snapshot())
+                baseline = title.trim() to desc.trim()
                 note = "已保存，全站生效"
                 reload++
             } catch (e: Exception) {

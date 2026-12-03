@@ -992,7 +992,9 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                                                 }
                                                 updateMsg = "下载完成，正在启动安装程序…应用会自动关闭并在安装后重启"
                                                 if (!KbUpdater.launchApplyScript(file)) {
-                                                    updateMsg = "无法启动安装程序，请手动运行：" + file.toAbsolutePath()
+                                                    val why = KbUpdater.lastLaunchError?.takeIf { it.isNotBlank() }
+                                                    updateMsg = "无法启动安装程序" + (if (why != null) "（$why）" else "") +
+                                                        "，请手动运行：" + file.toAbsolutePath()
                                                 } else {
                                                     // 手动退出这一步不能被取消：面板若在这 1.2s 里被切走，协程被取消就不会退出，
                                                     // 而安装器的 2s 等待一到照样开始覆盖正在运行的文件。NonCancellable 保证走完。

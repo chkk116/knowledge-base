@@ -366,7 +366,7 @@ async function doBatch() {
         v-model:page-size="pageSize"
         :total="shown.length"
         :page-sizes="[20, 50, 100, 200]"
-        layout="total, sizes, prev, pager, next, jumper"
+        :layout="loading ? 'sizes, prev, pager, next, jumper' : 'total, sizes, prev, pager, next, jumper'"
         background
         small
       />

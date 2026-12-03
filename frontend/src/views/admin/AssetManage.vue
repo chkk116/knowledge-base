@@ -138,7 +138,7 @@
 
     <div class="pager">
       <el-pagination :current-page="page" :page-size="size" :total="total" :page-sizes="[15,30,50,100]"
-                     layout="total, sizes, prev, pager, next" @current-change="onPage" @size-change="onSize" />
+                     :layout="(loading && !total) ? 'sizes, prev, pager, next' : 'total, sizes, prev, pager, next'" @current-change="onPage" @size-change="onSize" />
     </div>
 
     <!-- 新增/编辑弹窗 -->

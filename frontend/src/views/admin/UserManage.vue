@@ -79,7 +79,10 @@ const pointsTarget = ref(null)
 const pointsSaving = ref(false)
 const pointsForm = ref({ delta: 0, reason: '' })
 
+// 加载中标记：首帧 total 还是 0，直接渲染会闪一下「0 用户」
+const loading = ref(false)
 const load = async () => {
+  loading.value = true
   try {
     const params = { keyword: keyword.value, sort: sort.value, page: page.value - 1, size: size.value }
     // 角色 / 状态 Tab → 后端过滤（对全量生效，解决大数据量下前端只筛当前页的缺陷）
@@ -91,6 +94,8 @@ const load = async () => {
     total.value = data.totalElements || 0
   } catch (e) {
     ElMessage.error('加载失败')
+  } finally {
+    loading.value = false
   }
 }
 
@@ -273,7 +278,7 @@ const loadOrg = async () => {
       </div>
       <div class="head-stats">
         <div class="stat">
-          <b>{{ total }}</b>
+          <b>{{ loading ? '—' : total }}</b>
           <span>{{ activeTabLabel }}用户</span>
         </div>
       </div>

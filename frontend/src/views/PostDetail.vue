@@ -479,7 +479,8 @@ const onToggleFav = async () => {
   try {
     const { data } = await toggleFavorite(currentDocId())
     favorited.value = data.favorited
-    ElMessage.success(data.favorited ? '已收藏' : '已取消收藏')
+    // 连点时用 grouping 合并同文案提示：原来每点一次弹一条，快速点几下会堆一屏 toast
+    ElMessage({ type: 'success', message: data.favorited ? '已收藏' : '已取消收藏', grouping: true })
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
   } finally {

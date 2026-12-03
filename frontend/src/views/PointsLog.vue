@@ -208,7 +208,7 @@ function goBack() { router.push('/profile') }
         :page-size="size"
         :total="total"
         :page-sizes="[20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
+        :layout="loading ? 'sizes, prev, pager, next, jumper' : 'total, sizes, prev, pager, next, jumper'"
         background
         @current-change="onPageChange"
         @size-change="onSizeChange"

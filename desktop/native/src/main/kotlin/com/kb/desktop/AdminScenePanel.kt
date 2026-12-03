@@ -292,7 +292,9 @@ internal fun ScenePackTab(session: Session) {
                     TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                         Text("放弃修改", fontSize = 12.sp)
                     }
-                    Text("保存后全站（网页 + 移动端 + 桌面）立即生效，无需重启", fontSize = 10.5.sp, color = KbTextSub)
+                    // 桌面端目前**没有**消费场景词包（MainScreen 里没有任何 scenario 引用），
+                    // 文案别再写「桌面立即生效」——那是做不到的承诺（N124）。
+                    Text("保存后网页与移动端立即生效，无需重启（桌面端暂未接入场景词包）", fontSize = 10.5.sp, color = KbTextSub)
                 }
             }
         }

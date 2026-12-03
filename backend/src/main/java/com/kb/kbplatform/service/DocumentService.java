@@ -297,6 +297,11 @@ public class DocumentService {
         }
     }
 
+    /** 单篇填充作者名：复用批量实现，避免详情接口再写一套取名的逻辑 */
+    private void fillOwnerName(Document d) {
+        fillOwners(java.util.Collections.singletonList(d));
+    }
+
     /** 详情访问：
      *  - 已发布：任何人可看，浏览量 +1，达热帖阈值给作者一次性奖励；
      *  - 非发布（草稿/待审核/封禁）：作者本人、完全管理员可预览；
@@ -306,6 +311,9 @@ public class DocumentService {
     @Transactional(rollbackFor = Exception.class)
     public Document view(Long id, TokenClaims c) {
         Document d = get(id);
+        // 详情页要显示作者名（ownerName 是 @Transient，列表/搜索各自填过，详情这里原来漏了，
+        // 前端读到 null 会显示「作者：null」）。查不到用户就留空，交给前端显示「已注销用户」。
+        fillOwnerName(d);
         boolean published = "PUBLISHED".equals(d.getStatus());
         if (!published) {
             boolean canPreview = c != null && (

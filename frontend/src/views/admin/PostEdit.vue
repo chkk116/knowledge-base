@@ -91,9 +91,17 @@ const ready = ref(false) // onMounted 加载完成后再开始监听，避免把
 const dirty = ref(false)
 let baseline = ''
 const syncBaseline = () => { baseline = JSON.stringify(form.value); dirty.value = false }
+// 用户点了「离开」＝明确放弃本次编辑。必须记下来：组件卸载时还有一段
+// 「真改过就写草稿」的兜底，会把刚清掉的草稿又写回去，下次进来照样问「是否恢复草稿」（N72③）
+let abandoned = false
 useUnsavedGuard(() => dirty.value, '文章还有未保存的修改，确定离开吗？', {
   // 选了「离开」等于放弃这次编辑：草稿一起清掉，不然下次进来还会问「是否恢复草稿」
-  onConfirmLeave: () => clearDraft(),
+  onConfirmLeave: () => {
+    abandoned = true
+    // 800ms 防抖可能还没到点：不清掉的话，离开后定时器照样触发 writeDraft，把刚清的草稿写回来
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+    clearDraft()
+  },
 })
 watch(form, () => {
   if (ready.value) dirty.value = JSON.stringify(form.value) !== baseline
@@ -110,13 +118,25 @@ const loadDraft = () => {
     const raw = localStorage.getItem(draftKey.value)
     if (!raw) return null
     const d = JSON.parse(raw)
-    if (!d || (!d.title && !d.content)) return null
+    // 与 writeDraft 同一口径：老版本写下的「无标题 + <p><br></p>」空草稿不该再弹恢复提示
+    if (!d || (!d.title && isBlankHtml(d.content))) {
+      localStorage.removeItem(draftKey.value)
+      return null
+    }
     return d
   } catch { return null }
 }
+// 富文本编辑器「空内容」是 <p><br></p>，按字符串判断非空会存出一份空草稿，
+// 于是刚打开 /write 就显示「已自动保存」（N72④）
+const isBlankHtml = (h) => {
+  const html = String(h || '')
+  // 图片/表情在编辑器里就是 <img>，去掉标签后会被误判成空，纯图片的稿子不该被当成空稿丢掉
+  if (/<img\b/i.test(html)) return false
+  return !html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim()
+}
 const writeDraft = () => {
   const { title, category, tags, content } = form.value
-  if (!title && !content) { clearDraft(); return }
+  if (!title && isBlankHtml(content)) { clearDraft(); return }
   const payload = { title, category, tags, content, updatedAt: Date.now() }
   localStorage.setItem(draftKey.value, JSON.stringify(payload))
   lastSavedAt.value = payload.updatedAt
@@ -209,7 +229,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   // 只在真改过时留草稿：原来只要标题/正文非空就写，光是打开看一眼再离开，
   // 下次进来就会提示「检测到未提交的本地草稿」，用户以为有东西没存（N72）
-  if (ready.value && dirty.value && (form.value.title || form.value.content)) writeDraft()
+  if (!abandoned && ready.value && dirty.value && (form.value.title || !isBlankHtml(form.value.content))) writeDraft()
 })
 
 /** 返回上一页；直接打开 /write（没有历史）时回退会原地不动，兜底回列表 */
@@ -342,7 +362,7 @@ const restoreVersion = async (v) => {
         <el-button size="small" @click="discardDraft">放弃</el-button>
       </template>
     </el-alert>
-    <div class="autosaved" v-else-if="lastSavedAt">✓ 已自动保存于 {{ fmtDraftTime(lastSavedAt) }}</div>
+    <div class="autosaved" v-else-if="lastSavedAt">✓ 已暂存到本机（尚未提交）· {{ fmtDraftTime(lastSavedAt) }}</div>
     <el-alert
       v-if="!auth.isAdmin"
       title="提交后由管理员通过才会对外公开；审核通过前仅你和管理员可见"

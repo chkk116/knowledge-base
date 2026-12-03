@@ -213,6 +213,7 @@ fun FavoritesScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openR
             value = kw,
             onValueChange = { kw = it },
             placeholder = { Text("按标题筛选", fontSize = 13.sp) },
+            trailingIcon = { ClearFilterIcon(kw) { kw = "" } },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
         )
@@ -576,6 +577,7 @@ fun RecycleScreen(onBack: () -> Unit) {
             value = kw,
             onValueChange = { kw = it },
             placeholder = { Text("按标题筛选", fontSize = 13.sp) },
+            trailingIcon = { ClearFilterIcon(kw) { kw = "" } },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
         )
@@ -1227,3 +1229,11 @@ fun HistoryScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     }
 }
 
+/** 筛选框的一键清空：两处（收藏/回收站）共用，顺手把点击区做到 44dp 以上，别让手指打不中 */
+@Composable
+private fun ClearFilterIcon(value: String, onClear: () -> Unit) {
+    if (value.isEmpty()) return
+    Box(Modifier.size(44.dp).clickable(onClick = onClear), contentAlignment = Alignment.Center) {
+        Text("✕", fontSize = 14.sp, color = KbTextDim)
+    }
+}

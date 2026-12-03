@@ -136,7 +136,7 @@ onMounted(load)
     </el-table>
 
     <el-pagination class="pager"
-                   layout="total, sizes, prev, pager, next, jumper"
+                   :layout="(loading && !total) ? 'sizes, prev, pager, next, jumper' : 'total, sizes, prev, pager, next, jumper'"
                    :total="total" :page-size="size" :current-page="page"
                    :page-sizes="[10, 20, 50, 100]"
                    @current-change="onPage" @size-change="onSize" />

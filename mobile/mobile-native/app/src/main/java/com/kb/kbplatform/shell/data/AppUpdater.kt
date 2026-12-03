@@ -131,6 +131,26 @@ object AppUpdater {
                     checksum = v.optString("checksum")
                 )
                 lastAvailable = a
+                // 上一次已经下完、包还躺在 filesDir 里：直接进 Ready，别再让用户下一遍。
+                // 之前只比版本号不看本地包，用户「下完 → 关掉 App → 重开」就又要从 0 下一遍
+                // （22~40MB，弱网下很折磨）。这里按服务端给的 SHA-256 认包，对得上才复用。
+                val cached = apkFile(ctx)
+                if (cached.exists() && cached.length() > 0) {
+                    val want = a.checksum.trim().lowercase()
+                    // 服务端没给 checksum 时只能按「包还在」认（与 downloadOnce 的「没给就跳过校验」保持一致）：
+                    // 否则这里恒判失败，缓存包被删掉，复用优化永远不生效
+                    val ok = if (want.isEmpty()) true else withContext(Dispatchers.IO) {
+                        runCatching { sha256Of(cached).lowercase() == want }.getOrDefault(false)
+                    }
+                    if (ok) {
+                        _state.value = State.Ready(cached)
+                        return
+                    }
+                    // 校验不过（换过版本 / 包损坏 / 服务端换了包）就删掉，避免拿旧包去装；
+                    // 顺手撤掉「更新包已下载」的通知，否则点它会去装一个已经不存在的文件
+                    withContext(Dispatchers.IO) { runCatching { cached.delete() } }
+                    runCatching { UpdateNotify.cancel(ctx) }
+                }
                 _state.value = a
             } else {
                 lastAvailable = null

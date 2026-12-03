@@ -266,7 +266,9 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
           </el-card>
         </el-col>
       </el-row>
-      <el-empty v-if="!loading && personalShares.length === 0" description="暂无个人空间" :image-size="60" />
+      <!-- 上面写「自动创建」、这里写「暂无」，读起来像自相矛盾。说明清楚触发时机 -->
+      <el-empty v-if="!loading && personalShares.length === 0"
+                description="还没有个人空间，进入本页时会自动创建，也可在上方直接新建" :image-size="60" />
     </div>
 
     <div class="section">
@@ -279,7 +281,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
       <div class="subsection">
         <div class="sub-head">
           <span class="sub-title">我创建的</span>
-          <span class="sub-count">{{ createdShares.length }}</span>
+          <span class="sub-count">{{ loading ? '—' : createdShares.length }}</span>
         </div>
         <el-row :gutter="16" v-loading="loading">
           <el-col :xs="24" :sm="12" :md="8" :lg="6" v-for="s in createdShares" :key="s.id" class="card-col">
@@ -323,7 +325,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
       <div class="subsection">
         <div class="sub-head">
           <span class="sub-title">我加入的</span>
-          <span class="sub-count">{{ joinedShares.length }}</span>
+          <span class="sub-count">{{ loading ? '—' : joinedShares.length }}</span>
         </div>
         <el-row :gutter="16" v-loading="loading">
           <el-col :xs="24" :sm="12" :md="8" :lg="6" v-for="s in joinedShares" :key="s.id" class="card-col">

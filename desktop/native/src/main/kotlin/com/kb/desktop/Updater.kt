@@ -109,8 +109,35 @@ object KbUpdater {
     /**
      * 写一个「等主程序退出 → 静默安装 → 启动新版」的批处理并立即运行，然后调用方应自行退出应用。
      * 返回 true 表示脚本已启动。
+     *
+     * 2026-12-03：批处理起不来时（非 Windows 宿主 / cmd.exe 不可用 / 被杀软拦）不再直接甩一句
+     * 「请手动运行」，而是退回「用系统默认程序打开安装包」——用户看到安装器界面点下一步即可，
+     * 比让他去文件管理器里找路径友好得多。两条都失败才把原因带出去。
      */
-    fun launchApplyScript(setup: Path): Boolean = runCatching {
+    fun launchApplyScript(setup: Path): Boolean {
+        // 入口先清空：否则上一次的失败原因会挂在「成功」这一次上，提示里带出无关错误
+        lastLaunchError = null
+        val viaScript = runCatching { startViaCmdScript(setup) }
+        viaScript.exceptionOrNull()?.let { lastLaunchError = it.message ?: it.toString() }
+        if (viaScript.isSuccess) return true
+        // 退路：交给系统 shell 打开安装包（会弹出安装器窗口）
+        val viaDesktop = runCatching {
+            if (!java.awt.Desktop.isDesktopSupported()) error("当前环境不支持打开外部程序")
+            java.awt.Desktop.getDesktop().open(setup.toFile())
+            true
+        }
+        viaDesktop.exceptionOrNull()?.let {
+            lastLaunchError = (lastLaunchError ?: "") + "；" + (it.message ?: it.toString())
+        }
+        return viaDesktop.getOrDefault(false)
+    }
+
+    /** 最近一次拉起安装程序失败的原因，供界面提示（成功时为 null） */
+    @Volatile
+    var lastLaunchError: String? = null
+        private set
+
+    private fun startViaCmdScript(setup: Path) {
         val selfExe = currentExePath()
         val script = updatesDir().resolve("apply-update.cmd")
         // 路径**不拼进命令行**：改用环境变量传给 cmd，脚本内以 "%VAR%" 引用。
@@ -133,8 +160,7 @@ object KbUpdater {
         pb.environment()["KB_UPDATE_SETUP"] = setup.toAbsolutePath().normalize().toString()
         if (selfExe != null) pb.environment()["KB_UPDATE_EXE"] = selfExe
         pb.start()
-        true
-    }.getOrElse { false }
+    }
 
     /** 当前进程 exe（安装版为 `<安装目录>\kb-desktop.exe`；开发态是 java.exe，返回 null 则不自动重启） */
     fun currentExePath(): String? {

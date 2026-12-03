@@ -349,11 +349,15 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 LoginField(
                     value = username,
                     onChange = { raw ->
-                        // 粘贴或误输入带进来的路径类字符直接挡掉，别让登录框被污染（N118）。
-                        // 只挡路径分隔符和服务端也拒的竖线：`* ? " < > :` 后端允许，
-                        // 拦掉会让这类合法账号在桌面端根本敲不进去
-                        username = raw.replace(USERNAME_BLOCKED, "").take(64)
-                        error = ""
+                        // 拖入文件时窗口会把整条路径当文本插进焦点框。原来只把 `/` `\` 删掉，
+                        // `/data/home/kbtest/a.png` 就变成 `datahomekbtesta.png` 混进用户名（N118）。
+                        // 这里改成：整段带路径分隔符的输入直接丢弃（不更新 state），保留原值并提示。
+                        if (raw.contains('/') || raw.contains('\\')) {
+                            error = "不支持拖入文件，请手动输入账号"
+                        } else {
+                            username = raw.replace(USERNAME_BLOCKED, "").take(64)
+                            error = ""
+                        }
                     },
                     hint = "请输入用户名",
                     focusRequester = userFocus,
@@ -362,7 +366,15 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 LoginField(
                     value = password,
-                    onChange = { password = it; error = "" },
+                    onChange = { raw ->
+                        // 焦点在密码框时拖入文件，整条路径同样会被塞进来（N118 只挡了用户名框）
+                        if (raw.contains('/') || raw.contains('\\')) {
+                            error = "不支持拖入文件，请手动输入密码"
+                        } else {
+                            password = raw
+                            error = ""
+                        }
+                    },
                     hint = "请输入密码",
                     obscure = !showPwd,
                     leading = { FieldGlyph(FieldIconKind.LOCK, Placeholder, Modifier.size(17.dp)) },

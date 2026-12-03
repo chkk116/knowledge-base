@@ -118,7 +118,7 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
           <option :value="90">近 90 天</option>
         </select>
         <input v-model="tags" class="tags-input" placeholder="标签，逗号分隔" @keyup.enter="doSearch" />
-        <span class="hint" v-if="hasSearched">共 <b>{{ list.length }}</b> 条结果
+        <span class="hint" v-if="hasSearched && !loading">共 <b>{{ list.length }}</b> 条结果
           <span class="scope-tip" title="协作空间（共享文档）的内容不进入全站搜索与 AI 检索，需进入空间内搜索">仅知识库文章</span>
         </span>
       </div>

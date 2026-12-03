@@ -205,6 +205,8 @@ public class AdminExamController {
     public ExamPaper updatePaper(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id, @RequestBody ExamPaper paper) {
         requirePerm(c, "EXAM_MANAGE");
         ExamPaper ex = svc.adminGetPaper(id);   // 定向 findById 替代全量列表过滤（M9）
+        // 改之前先记住旧状态：同一事务里实体已被改过，服务层再查库拿到的还是改后的值
+        String oldStatus = ex.getStatus();
         if (paper.getTitle() != null) ex.setTitle(paper.getTitle());
         if (paper.getDescription() != null) ex.setDescription(paper.getDescription());
         // 只认「传了且有意义的数值」：前端表单整体回传时，未填的字段是 0，
@@ -216,7 +218,7 @@ public class AdminExamController {
         if (paper.getStatus() != null && !paper.getStatus().equals(ex.getStatus())) ex.setStatus(paper.getStatus());
         // 「允许模拟」开关之前只写库不改值（PUT 里漏了），现在补上；null 表示前端没传，保持原值
         if (paper.getPracticeEnabled() != null) ex.setPracticeEnabled(paper.getPracticeEnabled());
-        return svc.adminSavePaper(ex);
+        return svc.adminSavePaper(ex, oldStatus);
     }
 
     @DeleteMapping("/papers/{id}")

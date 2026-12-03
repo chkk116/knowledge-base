@@ -691,6 +691,22 @@ public class ExamService {
     /** 保存试卷：与 adminDeletePaper / assemble 一致，需要事务保证多步写入原子 */
     @Transactional(rollbackFor = Exception.class)
     public ExamPaper adminSavePaper(ExamPaper p) {
+        return doSavePaper(p, null);
+    }
+
+    /**
+     * 保存试卷，并显式告知「保存前的状态」。
+     *
+     * 为什么需要这个参数：更新接口是先取出实体、改字段、再交回来保存，同一事务里
+     * `findById` 拿到的就是那个已被改成 PUBLISHED 的托管实例，查不到旧值 ——
+     * 「0 题的草稿不许发布」这条校验会因此永远不触发。旧值必须由调用方在改动前记下来。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ExamPaper adminSavePaper(ExamPaper p, String previousStatus) {
+        return doSavePaper(p, previousStatus);
+    }
+
+    private ExamPaper doSavePaper(ExamPaper p, String previousStatus) {
         if (p.getTitle() == null || p.getTitle().isBlank()) throw new IllegalArgumentException("试卷标题不能为空");
         // N100：新建试卷补「允许练习」默认值；PUT 更新时未传该字段保持 null，
         // 由控制器跳过不写库（见 AdminExamController.updatePaper），避免静默翻转已保存的值。
@@ -701,8 +717,13 @@ public class ExamService {
         if (p.getId() == null && "PUBLISHED".equals(p.getStatus())) {
             p.setStatus("DRAFT");
         }
-        // 0 题试卷发布出去就是「点开始即 0 分、结业闭环断裂」，实测已经踩过两次
+        // 0 题试卷发布出去就是「点开始即 0 分、结业闭环断裂」，实测已经踩过两次。
+        // 但只拦「从未发布 → 发布」这个动作：已经躺在 PUBLISHED 上的 0 题卷（历史脏数据）
+        // 如果也拦，管理员连改个标题都改不了，等于没法修（N101）。
+        String prevStatus = previousStatus != null ? previousStatus
+                : (p.getId() == null ? null : paperRepo.findById(p.getId()).map(ExamPaper::getStatus).orElse(null));
         if ("PUBLISHED".equals(p.getStatus()) && p.getId() != null
+                && !"PUBLISHED".equals(prevStatus)
                 && pqRepo.countByPaperId(p.getId()) == 0) {
             throw new IllegalArgumentException("试卷还没有题目，不能发布；请先在「组卷」里选题");
         }
