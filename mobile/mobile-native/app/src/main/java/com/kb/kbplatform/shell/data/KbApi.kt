@@ -1397,4 +1397,48 @@ object KbApi {
     suspend fun appVersion(): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.get("/api/public/app-version?channel=native")
     }
+
+    // ---------- 资产管理（内容与运营，2026-12-03） ----------
+    /** GET /admin/assets?… → Spring Page（含 content / totalElements） */
+    suspend fun adminAssets(keyword: String = "", status: String = "", borrowStatus: String = "", page: Int = 0, size: Int = 100): JSONObject =
+        withContext(Dispatchers.IO) {
+            val sb = StringBuilder("/api/admin/assets?page=$page&size=$size")
+            if (keyword.isNotBlank()) sb.append("&keyword=${java.net.URLEncoder.encode(keyword, "UTF-8")}")
+            if (status.isNotBlank()) sb.append("&status=${java.net.URLEncoder.encode(status, "UTF-8")}")
+            if (borrowStatus.isNotBlank()) sb.append("&borrowStatus=${java.net.URLEncoder.encode(borrowStatus, "UTF-8")}")
+            ApiClient.get(sb.toString())
+        }
+
+    /** GET /admin/assets/stats → {total, byStatus:{IN_USE..}, borrowed, overdue, totalValue} */
+    suspend fun adminAssetStats(): JSONObject = withContext(Dispatchers.IO) { ApiClient.get("/api/admin/assets/stats") }
+
+    suspend fun adminAssetBorrows(id: Long): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/admin/assets/$id/borrows") }
+
+    suspend fun adminAssetLogs(id: Long): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/admin/assets/$id/logs") }
+
+    suspend fun adminSaveAsset(body: JSONObject, id: Long?): JSONObject = withContext(Dispatchers.IO) {
+        if (id == null) ApiClient.post("/api/admin/assets", body) else ApiClient.put("/api/admin/assets/$id", body)
+    }
+
+    suspend fun adminDeleteAsset(id: Long): Unit = withContext(Dispatchers.IO) { ApiClient.delete("/api/admin/assets/$id") }
+
+    suspend fun adminBorrowAsset(id: Long, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/assets/$id/borrow", body)
+    }
+
+    suspend fun adminReturnAsset(id: Long, borrowId: Long, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/assets/$id/borrow/$borrowId/return", body)
+    }
+
+    suspend fun adminAssetCategories(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/admin/assets/categories") }
+
+    suspend fun adminSaveAssetCategory(id: Long?, name: String, sort: Int): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("name", name).put("sort", sort)
+        if (id == null) ApiClient.post("/api/admin/assets/categories", body)
+        else ApiClient.put("/api/admin/assets/categories/$id", body)
+    }
+
+    suspend fun adminDeleteAssetCategory(id: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/admin/assets/categories/$id")
+    }
 }

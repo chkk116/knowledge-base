@@ -172,6 +172,12 @@ fun AdminHomeScreen(
                     AdminEntry(index = enterIdx++, "角色管理", "角色与权限分配", Color(0xFF0EA5E9), onClick = { onOpen("admin-roles") })
                 }
             }
+            if (perm("ASSET_MANAGE") || isAdmin) {
+                item {
+                    AdminEntry(index = enterIdx++, "资产管理", "固定资产台账 / 借还 / 分类", Color(0xFF0EA5E9),
+                        onClick = { onOpen("admin-assets") })
+                }
+            }
             item {
                 AdminEntry(index = enterIdx++, "完整后台（Web）", "内容管理 / 检索测试 / 数据看板", Color(0xFF64748B),
                     onClick = { onOpenWeb("/m/manage/users", "后台管理") })

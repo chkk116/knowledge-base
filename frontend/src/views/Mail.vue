@@ -803,6 +803,91 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 .bind-tip { margin-bottom: 12px; }
 .bind-err { color: #dc2626; font-size: 12px; margin-top: 6px; }
 
+/* ===== 暗色模式 =====
+   这套样式原本全写死浅色，夜间模式下只有顶栏变黑、三栏仍是白底，夜里刺眼。
+   底色与文字统一走 Element Plus 的暗色变量，跟着主题走，不另造一套色板。 */
+html.dark .mail { background: var(--el-bg-color); }
+
+html.dark .mail-nav,
+html.dark .mail-list { background: var(--el-bg-color-page); border-right-color: var(--el-border-color-light); }
+
+html.dark .mn-acc:hover,
+html.dark .mn-folder:hover,
+html.dark .ml-item:hover { background: var(--el-fill-color-light); }
+
+html.dark .mn-acc.on,
+html.dark .mn-folder.on,
+html.dark .ml-item.on { background: rgb(99 102 241 / .22); }
+html.dark .mn-folder.on { color: #a5b4fc; }
+html.dark .mn-acc.on { border-left-color: #818cf8; }
+
+html.dark .mn-title,
+html.dark .mn-acc-mail,
+html.dark .ml-subject,
+html.dark .mr-from-name,
+html.dark .mc-title,
+html.dark .mr-head h2 { color: var(--el-text-color-primary); }
+
+html.dark .ml-item.unread .ml-from,   /* 基础规则权重更高（.ml-item.unread .ml-from），这里要单独盖 */
+html.dark .mn-folder,
+html.dark .ml-from,
+html.dark .clip,
+html.dark .mr-file,
+html.dark .mc-file,
+html.dark .bp-name { color: var(--el-text-color-regular); }
+
+html.dark .mn-empty,
+html.dark .mn-acc-sub,
+html.dark .mn-more,
+html.dark .mn-folder em,
+html.dark .mn-sep,
+html.dark .ml-hint,
+html.dark .ml-time,
+html.dark .ml-snippet,
+html.dark .mr-empty,
+html.dark .mr-from-sub,
+html.dark .fsize,
+html.dark .mc-file em,
+html.dark .mc-x,
+html.dark .mc-row label,
+html.dark .bp-type { color: var(--el-text-color-secondary); }
+
+html.dark .mn-foot,
+html.dark .mn-folders,
+html.dark .mn-sep,
+html.dark .ml-item,
+html.dark .ml-more,
+html.dark .mr-head,
+html.dark .mr-attach,
+html.dark .mc-head { border-color: var(--el-border-color-lighter); }
+
+html.dark .mr-file,
+html.dark .mc-file,
+html.dark .bind-p { border-color: var(--el-border-color); }
+html.dark .bind-p:hover { border-color: #6366f1; }
+html.dark .bind-p.on { border-color: #818cf8; background: rgb(99 102 241 / .22); }
+
+html.dark .fopen,
+html.dark .mn-sync,
+html.dark .mc-up { color: #a5b4fc; }
+html.dark .fnosave { color: var(--el-text-color-disabled); }
+html.dark .mr-empty-ico { color: var(--el-text-color-disabled); }
+
+/* 邮件正文保持白纸：来信 HTML 多半自带浅色底和深色字，
+   整块刷黑会让没写颜色的邮件变成黑底黑字。这里只在外面套一层深色留白。 */
+html.dark .mr-body,
+html.dark .mr-text {
+  background: #fff;
+  color: #334155;
+  /* 滚动条跟随 color-scheme 走：不锁成 light 的话白底卡片上会挂一条深色滚动条 */
+  color-scheme: light;
+  border-radius: 8px;
+  margin: 14px 18px 20px;
+  padding: 16px 18px;
+}
+html.dark .mr-body :deep(td),
+html.dark .mr-body :deep(th) { border-color: #e5e7eb; }
+
 @media (max-width: 1024px) {
   .mail-nav { width: 190px; }
   .mail-list { width: 280px; }
@@ -813,5 +898,11 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
   .mail-nav { max-height: 190px; }
   .mail-list { max-height: 46vh; }
   .mail-read { flex: 1; }
+}
+
+/* 窄屏下三栏竖排，下边框也要跟着暗色走 */
+@media (max-width: 640px) {
+  html.dark .mail-nav,
+  html.dark .mail-list { border-bottom-color: var(--el-border-color-light); }
 }
 </style>

@@ -193,7 +193,7 @@ onMounted(load)
     </el-table>
 
     <el-pagination v-if="total > 0" class="pager"
-                   layout="total, sizes, prev, pager, next, jumper"
+                   :layout="loading ? 'sizes, prev, pager, next, jumper' : 'total, sizes, prev, pager, next, jumper'"
                    :total="total" :page-size="size" :current-page="page"
                    :page-sizes="[10, 15, 30, 50]"
                    @current-change="onPage" @size-change="onSize" />

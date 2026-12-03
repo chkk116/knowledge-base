@@ -261,6 +261,9 @@ fun AppRoot() {
             composable("admin-spaces") {
                 com.kb.kbplatform.shell.ui.admin.SpacesAdminScreen(onBack = { nav.popBackStack() })
             }
+            composable("admin-assets") {
+                com.kb.kbplatform.shell.ui.admin.AssetAdminScreen(onBack = { nav.popBackStack() })
+            }
             composable("admin-recycle") {
                 com.kb.kbplatform.shell.ui.admin.AdminRecycleScreen(onBack = { nav.popBackStack() })
             }

@@ -2508,7 +2508,9 @@ class ApiClient(private val base: String) {
             val body = java.io.ByteArrayOutputStream()
             fun w(s: String) { body.write(s.toByteArray(Charsets.UTF_8)) }
             w("--$boundary\r\n")
-            w("Content-Disposition: form-data; name=\"file\"; filename=\"${file.name}\"\r\n")
+            // 文件名来自本机文件系统，可能带引号或换行（Linux/macOS 合法），直接拼会破坏头甚至多注入一个分片
+            val safeName = file.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "file" }
+            w("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
             w("Content-Type: $mime\r\n\r\n")
             body.write(file.readBytes())
             w("\r\n--$boundary--\r\n")
@@ -4082,6 +4084,458 @@ class ApiClient(private val base: String) {
             ) ?: throw ApiError("移动文档响应异常")
             parseSharedDoc(o) ?: throw ApiError("移动文档响应异常（缺少 id）")
         }
+
+    // ================= 资产管理（内容与运营 5/5，2026-12-03） =================
+    // 接口归 AdminAssetController（权限 ASSET_MANAGE）。台账支持服务端分页/多条件筛选，
+    // 借还记录、变更日志、分类管理各自独立；Excel 导入导出复用通用下载/上传能力。
+
+    data class AdminAssetItem(
+        val id: Long,
+        val code: String,
+        val name: String,
+        val categoryId: Long?,
+        val categoryName: String,
+        val brand: String,
+        val model: String,
+        val sn: String,
+        val status: String,
+        val ownerName: String,
+        val department: String,
+        val location: String,
+        val purchaseDate: String,
+        val price: Double?,
+        val warrantyExpire: String,
+        val supplier: String,
+        val remark: String,
+        val imageUrl: String,
+        val borrowStatus: String,
+        val createdAt: String,
+    )
+
+    data class AssetStats(
+        val total: Long,
+        val byStatus: Map<String, Long>,
+        val borrowed: Long,
+        val overdue: Long,
+        val totalValue: Double,
+    )
+
+    data class AssetBorrowItem(
+        val id: Long,
+        val assetId: Long?,
+        val assetName: String,
+        val borrower: String,
+        val borrowReason: String,
+        val borrowAt: String,
+        val expectedReturnAt: String,
+        val returnAt: String,
+        val status: String,
+        val returnRemark: String,
+    )
+
+    data class AssetLogItem(
+        val action: String,
+        val operatorName: String,
+        val detail: String,
+        val createdAt: String,
+    )
+
+    data class AssetCategoryItem(
+        val id: Long,
+        val name: String,
+        val parentId: Long?,
+        val sort: Int,
+    )
+
+    private fun parseAsset(j: JsonObject): AdminAssetItem? {
+        val id = j.long("id") ?: return null
+        val priceRaw = (j["price"] as? JsonPrimitive)?.contentOrNull
+        return AdminAssetItem(
+            id = id,
+            code = j.str("code").orEmpty(),
+            name = j.str("name").orEmpty(),
+            categoryId = j.long("categoryId"),
+            categoryName = j.str("categoryName").orEmpty(),
+            brand = j.str("brand").orEmpty(),
+            model = j.str("model").orEmpty(),
+            sn = j.str("sn").orEmpty(),
+            status = j.str("status").orEmpty(),
+            ownerName = j.str("ownerName").orEmpty(),
+            department = j.str("department").orEmpty(),
+            location = j.str("location").orEmpty(),
+            purchaseDate = j.str("purchaseDate").orEmpty(),
+            price = priceRaw?.toDoubleOrNull(),
+            warrantyExpire = j.str("warrantyExpire").orEmpty(),
+            supplier = j.str("supplier").orEmpty(),
+            remark = j.str("remark").orEmpty(),
+            imageUrl = j.str("imageUrl").orEmpty(),
+            borrowStatus = j.str("borrowStatus").orEmpty(),
+            createdAt = j.str("createdAt").orEmpty(),
+        )
+    }
+
+    /** GET /api/admin/assets?…（Spring Page）→ PageBox */
+    suspend fun adminAssetsPage(
+        token: String, keyword: String = "", categoryId: Long? = null,
+        status: String = "", borrowStatus: String = "", ownerName: String = "",
+        department: String = "", page: Int = 0, size: Int = 15, sort: String = "newest",
+    ): PageBox<AdminAssetItem> = withContext(Dispatchers.IO) {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        val q = StringBuilder("/api/admin/assets?page=$page&size=$size&sort=$sort")
+        if (keyword.isNotBlank()) q.append("&keyword=${enc(keyword)}")
+        if (categoryId != null) q.append("&categoryId=$categoryId")
+        if (status.isNotBlank()) q.append("&status=${enc(status)}")
+        if (borrowStatus.isNotBlank()) q.append("&borrowStatus=${enc(borrowStatus)}")
+        if (ownerName.isNotBlank()) q.append("&ownerName=${enc(ownerName)}")
+        if (department.isNotBlank()) q.append("&department=${enc(department)}")
+        val (arr, total) = pageParts(getAuth(q.toString(), token))
+        val items = arr.mapNotNull { (it as? JsonObject)?.let(::parseAsset) }
+        PageBox(items, total, page, size)
+    }
+
+    /** GET /api/admin/assets/stats → {total, byStatus:{IN_USE:..}, borrowed, overdue, totalValue} */
+    suspend fun adminAssetStats(token: String): AssetStats = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/assets/stats", token)) ?: throw ApiError("资产统计响应异常")
+        val byStatus = LinkedHashMap<String, Long>()
+        (o["byStatus"] as? JsonObject)?.forEach { (k, v) ->
+            (v as? JsonPrimitive)?.contentOrNull?.toLongOrNull()?.let { byStatus[k] = it }
+        }
+        AssetStats(
+            total = o.long("total") ?: 0L,
+            byStatus = byStatus,
+            borrowed = o.long("borrowed") ?: 0L,
+            overdue = o.long("overdue") ?: 0L,
+            totalValue = (o["totalValue"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0,
+        )
+    }
+
+    suspend fun adminAsset(token: String, id: Long): AdminAssetItem = withContext(Dispatchers.IO) {
+        parseAsset(parse(getAuth("/api/admin/assets/$id", token)) ?: throw ApiError("资产详情响应异常"))
+            ?: throw ApiError("资产详情响应异常")
+    }
+
+    suspend fun adminSaveAsset(
+        token: String, id: Long?, code: String, name: String, categoryId: Long?, status: String,
+        brand: String, model: String, sn: String, ownerName: String, department: String, location: String,
+        purchaseDate: String, price: String, warrantyExpire: String, supplier: String, remark: String,
+        imageUrl: String,
+    ): AdminAssetItem = withContext(Dispatchers.IO) {
+        val cat = categoryId?.toString() ?: "null"
+        val priceJson = if (price.isBlank()) "null" else price.toDoubleOrNull()?.toString() ?: "null"
+        val pd = if (purchaseDate.isBlank()) "null" else JsonPrimitive(purchaseDate).toString()
+        val we = if (warrantyExpire.isBlank()) "null" else JsonPrimitive(warrantyExpire).toString()
+        val body = "{\"code\":${JsonPrimitive(code)},\"name\":${JsonPrimitive(name)}," +
+            "\"categoryId\":$cat,\"status\":${JsonPrimitive(status)}," +
+            "\"brand\":${JsonPrimitive(brand)},\"model\":${JsonPrimitive(model)},\"sn\":${JsonPrimitive(sn)}," +
+            "\"ownerName\":${JsonPrimitive(ownerName)},\"department\":${JsonPrimitive(department)}," +
+            "\"location\":${JsonPrimitive(location)},\"purchaseDate\":$pd,\"price\":$priceJson," +
+            "\"warrantyExpire\":$we,\"supplier\":${JsonPrimitive(supplier)}," +
+            "\"remark\":${JsonPrimitive(remark)},\"imageUrl\":${JsonPrimitive(imageUrl)}}"
+        val res = if (id == null) authReq("POST", "/api/admin/assets", token, body)
+        else authReq("PUT", "/api/admin/assets/$id", token, body)
+        parseAsset(parse(res) ?: throw ApiError("保存资产响应异常")) ?: throw ApiError("保存资产响应异常")
+    }
+
+    suspend fun adminDeleteAsset(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/assets/$id", token) }
+    }
+
+    /** POST /api/admin/assets/batch-delete body 是 id 数组 → {ok, deleted, skipped} */
+    suspend fun adminBatchDeleteAssets(token: String, ids: List<Long>): JsonObject = withContext(Dispatchers.IO) {
+        parse(authReq("POST", "/api/admin/assets/batch-delete", token, ids.joinToString(",", "[", "]")))
+            ?: JsonObject(emptyMap())
+    }
+
+    suspend fun adminAssetBorrows(token: String, id: Long): List<AssetBorrowItem> = withContext(Dispatchers.IO) {
+        val arr = runCatching { Json.parseToJsonElement(getAuth("/api/admin/assets/$id/borrows", token)) }.getOrNull() as? JsonArray
+            ?: return@withContext emptyList()
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            val bid = j.long("id") ?: return@mapNotNull null
+            AssetBorrowItem(
+                id = bid,
+                assetId = j.long("assetId"),
+                assetName = j.str("assetName").orEmpty(),
+                borrower = j.str("borrower").orEmpty(),
+                borrowReason = j.str("borrowReason").orEmpty(),
+                borrowAt = j.str("borrowAt").orEmpty(),
+                expectedReturnAt = j.str("expectedReturnAt").orEmpty(),
+                returnAt = j.str("returnAt").orEmpty(),
+                status = j.str("status").orEmpty(),
+                returnRemark = j.str("returnRemark").orEmpty(),
+            )
+        }
+    }
+
+    suspend fun adminBorrowAsset(token: String, id: Long, borrower: String, borrowReason: String, expectedReturnAt: String) {
+        withContext(Dispatchers.IO) {
+            val exp = if (expectedReturnAt.isBlank()) "null" else JsonPrimitive(expectedReturnAt).toString()
+            val body = "{\"borrower\":${JsonPrimitive(borrower)},\"borrowReason\":${JsonPrimitive(borrowReason)},\"expectedReturnAt\":$exp}"
+            authReq("POST", "/api/admin/assets/$id/borrow", token, body)
+        }
+    }
+
+    suspend fun adminReturnAsset(token: String, id: Long, borrowId: Long, returnRemark: String) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/assets/$id/borrow/$borrowId/return", token,
+                "{\"returnRemark\":${JsonPrimitive(returnRemark)}}")
+        }
+    }
+
+    suspend fun adminAssetLogs(token: String, id: Long): List<AssetLogItem> = withContext(Dispatchers.IO) {
+        val arr = runCatching { Json.parseToJsonElement(getAuth("/api/admin/assets/$id/logs", token)) }.getOrNull() as? JsonArray
+            ?: return@withContext emptyList()
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            AssetLogItem(
+                action = j.str("action").orEmpty(),
+                operatorName = j.str("operatorName").orEmpty(),
+                detail = j.str("detail").orEmpty(),
+                createdAt = j.str("createdAt").orEmpty(),
+            )
+        }
+    }
+
+    suspend fun adminAssetCategories(token: String): List<AssetCategoryItem> = withContext(Dispatchers.IO) {
+        val arr = runCatching { Json.parseToJsonElement(getAuth("/api/admin/assets/categories", token)) }.getOrNull() as? JsonArray
+            ?: return@withContext emptyList()
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            val cid = j.long("id") ?: return@mapNotNull null
+            AssetCategoryItem(
+                id = cid,
+                name = j.str("name").orEmpty(),
+                parentId = j.long("parentId"),
+                sort = j.int("sort") ?: 0,
+            )
+        }
+    }
+
+    suspend fun adminSaveAssetCategory(token: String, id: Long?, name: String, parentId: Long?, sort: Int) {
+        withContext(Dispatchers.IO) {
+            val parent = parentId?.toString() ?: "null"
+            val body = "{\"name\":${JsonPrimitive(name)},\"parentId\":$parent,\"sort\":$sort}"
+            if (id == null) authReq("POST", "/api/admin/assets/categories", token, body)
+            else authReq("PUT", "/api/admin/assets/categories/$id", token, body)
+        }
+    }
+
+    suspend fun adminDeleteAssetCategory(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/assets/categories/$id", token) }
+    }
+
+    /** GET /api/admin/assets/export → 流式下载 xlsx 到 dest（导出列同模板，可改完导回） */
+    suspend fun adminExportAssets(
+        token: String, dest: java.nio.file.Path,
+        keyword: String = "", categoryId: Long? = null, status: String = "", borrowStatus: String = "",
+        ownerName: String = "", department: String = "", sort: String = "newest",
+    ): java.nio.file.Path = withContext(Dispatchers.IO) {
+        fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+        val q = StringBuilder("/api/admin/assets/export?sort=$sort")
+        if (keyword.isNotBlank()) q.append("&keyword=${enc(keyword)}")
+        if (categoryId != null) q.append("&categoryId=$categoryId")
+        if (status.isNotBlank()) q.append("&status=${enc(status)}")
+        if (borrowStatus.isNotBlank()) q.append("&borrowStatus=${enc(borrowStatus)}")
+        if (ownerName.isNotBlank()) q.append("&ownerName=${enc(ownerName)}")
+        if (department.isNotBlank()) q.append("&department=${enc(department)}")
+        downloadTo(token, q.toString(), dest, "导出失败")
+    }
+
+    suspend fun adminAssetTemplate(token: String, dest: java.nio.file.Path): java.nio.file.Path =
+        withContext(Dispatchers.IO) { downloadTo(token, "/api/admin/assets/template", dest, "下载模板失败") }
+
+    /** POST /api/admin/assets/import（multipart file）→ {success, failedCount, failures[]} */
+    suspend fun adminImportAssets(token: String, file: java.io.File): JsonObject = withContext(Dispatchers.IO) {
+        val boundary = "----kb" + System.nanoTime()
+        val body = java.io.ByteArrayOutputStream()
+        fun w(s: String) { body.write(s.toByteArray(Charsets.UTF_8)) }
+        w("--$boundary\r\n")
+        val safeName = file.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "assets.xlsx" }
+        w("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
+        w("Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n")
+        body.write(file.readBytes())
+        w("\r\n--$boundary--\r\n")
+        val resp = sendAuth("POST", uri("/api/admin/assets/import"), token, body.toByteArray(),
+            "multipart/form-data; boundary=$boundary", 120, HttpResponse.BodyHandlers.ofString())
+        if (resp.statusCode() == 401) throw ApiError("登录已过期，请重新登录")
+        if (resp.statusCode() >= 400) throw ApiError(parse(resp.body())?.str("error") ?: "导入失败（${resp.statusCode()}）")
+        parse(resp.body()) ?: JsonObject(emptyMap())
+    }
+
+    private fun downloadTo(token: String, path: String, dest: java.nio.file.Path, errPrefix: String): java.nio.file.Path {
+        val resp = sendAuth("GET", uri(path), token, null, null, 120, HttpResponse.BodyHandlers.ofInputStream())
+        if (resp.statusCode() >= 400) {
+            val text = runCatching { resp.body().use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            throw ApiError(parse(text)?.str("error") ?: "$errPrefix（HTTP ${resp.statusCode()}）")
+        }
+        resp.body().use { input -> java.nio.file.Files.newOutputStream(dest).use { out -> input.copyTo(out, 1 shl 16) } }
+        return dest
+    }
+
+    // ================= AI 三件套（2026-12-03）：模型管理 / 能力配置 / 反馈工作台 =================
+    data class AiAdminModel(
+        val id: Long, val provider: String, val name: String, val baseUrl: String, val model: String,
+        val enabled: Boolean, val isDefault: Boolean, val kind: String, val contextWindow: Int?,
+        val vision: Boolean, val hasKey: Boolean, val keyMasked: String, val updatedAt: String,
+    )
+    data class AiPlatformModel(val id: String, val label: String, val kind: String)
+    data class AiPlatformItem(
+        val key: String, val label: String, val baseUrl: String, val defaultModel: String,
+        val models: List<AiPlatformModel>, val doc: String,
+    )
+    data class AiCapItem(
+        val capability: String, val configured: Boolean, val enabled: Boolean, val provider: String,
+        val baseUrl: String, val model: String, val keyMasked: String, val updatedAt: String,
+    )
+    data class AiTestResult(val ok: Boolean, val message: String)
+    data class AiMissedItem(
+        val question: String, val count: Long, val status: String, val actionNote: String,
+        val recurred: Boolean, val verified: Boolean,
+    )
+    data class AiRecentMissed(val id: Long, val question: String, val mode: String, val createdAt: String)
+    data class AiFeedbackStats(
+        val days: Int, val total: Long, val kbTotal: Long, val hit: Long, val miss: Long, val hitRate: Long,
+        val positive: Long, val negative: Long,
+        val topMissed: List<AiMissedItem>, val recentMissed: List<AiRecentMissed>,
+    )
+
+    suspend fun adminAiModels(token: String): List<AiAdminModel> = withContext(Dispatchers.IO) {
+        val arr = runCatching { Json.parseToJsonElement(getAuth("/api/admin/ai/models", token)) }.getOrNull() as? JsonArray
+            ?: return@withContext emptyList()
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            AiAdminModel(
+                id, j.str("provider").orEmpty(), j.str("name").orEmpty(), j.str("baseUrl").orEmpty(),
+                j.str("model").orEmpty(), j.bool("enabled") ?: false, j.bool("isDefault") ?: false,
+                j.str("kind").orEmpty(), j.int("contextWindow"), j.bool("vision") ?: false,
+                j.bool("hasKey") ?: false, j.str("keyMasked").orEmpty(), j.str("updatedAt").orEmpty(),
+            )
+        }
+    }
+
+    suspend fun adminAiPlatforms(token: String): List<AiPlatformItem> = withContext(Dispatchers.IO) {
+        val arr = runCatching { Json.parseToJsonElement(getAuth("/api/admin/ai/models/platforms", token)) }.getOrNull() as? JsonArray
+            ?: return@withContext emptyList()
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            val models = (j["models"] as? JsonArray)?.mapNotNull { m ->
+                val mo = m as? JsonObject ?: return@mapNotNull null
+                AiPlatformModel(mo.str("id").orEmpty(), mo.str("label").orEmpty(), mo.str("kind").orEmpty())
+            } ?: emptyList()
+            AiPlatformItem(
+                j.str("key").orEmpty(), j.str("label").orEmpty(), j.str("baseUrl").orEmpty(),
+                j.str("defaultModel").orEmpty(), models, j.str("doc").orEmpty(),
+            )
+        }
+    }
+
+    suspend fun adminAiSaveModel(
+        token: String, id: Long?, provider: String, name: String, baseUrl: String, model: String,
+        kind: String, contextWindow: Int?, apiKey: String, enabled: Boolean, vision: Boolean, isDefault: Boolean,
+    ) {
+        withContext(Dispatchers.IO) {
+            val ctx = contextWindow?.toString() ?: "null"
+            val body = "{\"id\":${id ?: "null"},\"provider\":${JsonPrimitive(provider)},\"name\":${JsonPrimitive(name)}," +
+                "\"baseUrl\":${JsonPrimitive(baseUrl)},\"model\":${JsonPrimitive(model)},\"kind\":${JsonPrimitive(kind)}," +
+                "\"contextWindow\":$ctx,\"apiKey\":${JsonPrimitive(apiKey)},\"enabled\":$enabled," +
+                "\"vision\":$vision,\"isDefault\":$isDefault}"
+            authReq("POST", "/api/admin/ai/models", token, body)
+        }
+    }
+
+    suspend fun adminAiToggleModel(token: String, id: Long, enabled: Boolean) {
+        withContext(Dispatchers.IO) { authReq("POST", "/api/admin/ai/models/$id/toggle", token, "{\"enabled\":$enabled}") }
+    }
+
+    suspend fun adminAiSetDefaultModel(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("POST", "/api/admin/ai/models/$id/default", token) }
+    }
+
+    suspend fun adminAiTestModel(token: String, id: Long): AiTestResult = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/admin/ai/models/$id/test", token)) ?: return@withContext AiTestResult(false, "无响应")
+        val ok = o.bool("ok") ?: false
+        val msg = if (ok) "连接成功 · ${o.str("model").orEmpty()} · ${o.long("latencyMs") ?: 0}ms · ${o.str("reply").orEmpty()}"
+        else (o.str("error") ?: "连接失败")
+        AiTestResult(ok, msg)
+    }
+
+    suspend fun adminAiDeleteModel(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/ai/models/$id", token) }
+    }
+
+    suspend fun adminAiReindex(token: String): String = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/admin/ai/models/reindex", token))
+        "已重建索引：${o?.long("indexed") ?: 0} 篇"
+    }
+
+    private fun parseCap(cap: String, j: JsonObject): AiCapItem = AiCapItem(
+        capability = j.str("capability").orEmpty().ifBlank { cap },
+        configured = j.bool("configured") ?: false, enabled = j.bool("enabled") ?: false,
+        provider = j.str("provider").orEmpty(), baseUrl = j.str("baseUrl").orEmpty(),
+        model = j.str("model").orEmpty(), keyMasked = j.str("keyMasked").orEmpty(),
+        updatedAt = j.str("updatedAt").orEmpty(),
+    )
+
+    suspend fun adminAiCapabilities(token: String): Map<String, AiCapItem> = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/ai/capabilities", token)) ?: return@withContext emptyMap()
+        val out = LinkedHashMap<String, AiCapItem>()
+        for (cap in listOf("image", "video", "ocr")) {
+            (o[cap] as? JsonObject)?.let { out[cap] = parseCap(cap, it) }
+        }
+        out
+    }
+
+    suspend fun adminAiSaveCapabilities(
+        token: String,
+        iProvider: String, iBase: String, iModel: String, iKey: String, iEnabled: Boolean, iClear: Boolean,
+        vProvider: String, vBase: String, vModel: String, vKey: String, vEnabled: Boolean, vClear: Boolean,
+        oProvider: String, oBase: String, oModel: String, oKey: String, oEnabled: Boolean, oClear: Boolean,
+    ): Map<String, AiCapItem> = withContext(Dispatchers.IO) {
+        fun key(s: String) = if (s.isBlank()) "null" else JsonPrimitive(s).toString()
+        val body = "{\"image\":{\"provider\":${JsonPrimitive(iProvider)},\"baseUrl\":${JsonPrimitive(iBase)}," +
+            "\"model\":${JsonPrimitive(iModel)},\"apiKey\":${key(iKey)},\"enabled\":$iEnabled,\"clearKey\":$iClear}," +
+            "\"video\":{\"provider\":${JsonPrimitive(vProvider)},\"baseUrl\":${JsonPrimitive(vBase)}," +
+            "\"model\":${JsonPrimitive(vModel)},\"apiKey\":${key(vKey)},\"enabled\":$vEnabled,\"clearKey\":$vClear}," +
+            "\"ocr\":{\"provider\":${JsonPrimitive(oProvider)},\"baseUrl\":${JsonPrimitive(oBase)}," +
+            "\"model\":${JsonPrimitive(oModel)},\"apiKey\":${key(oKey)},\"enabled\":$oEnabled,\"clearKey\":$oClear}}"
+        val resp = parse(authReq("PUT", "/api/admin/ai/capabilities", token, body)) ?: return@withContext emptyMap()
+        val out = LinkedHashMap<String, AiCapItem>()
+        for (cap in listOf("image", "video", "ocr")) {
+            (resp[cap] as? JsonObject)?.let { out[cap] = parseCap(cap, it) }
+        }
+        out
+    }
+
+    suspend fun adminAiFeedback(token: String, days: Int = 7): AiFeedbackStats = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/ai/feedback?days=$days", token)) ?: throw ApiError("AI 反馈统计响应异常")
+        val topMissed = (o["topMissed"] as? JsonArray)?.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            AiMissedItem(
+                question = j.str("question").orEmpty(), count = j.long("count") ?: 0L,
+                status = j.str("status").orEmpty(), actionNote = j.str("actionNote").orEmpty(),
+                recurred = j.bool("recurred") ?: false, verified = j.bool("verified") ?: false,
+            )
+        } ?: emptyList()
+        val recentMissed = (o["recentMissed"] as? JsonArray)?.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            AiRecentMissed(id, j.str("question").orEmpty(), j.str("mode").orEmpty(), j.str("createdAt").orEmpty())
+        } ?: emptyList()
+        AiFeedbackStats(
+            days = o.int("days") ?: days, total = o.long("total") ?: 0L, kbTotal = o.long("kbTotal") ?: 0L,
+            hit = o.long("hit") ?: 0L, miss = o.long("miss") ?: 0L, hitRate = o.long("hitRate") ?: 0L,
+            positive = o.long("positive") ?: 0L, negative = o.long("negative") ?: 0L,
+            topMissed = topMissed, recentMissed = recentMissed,
+        )
+    }
+
+    suspend fun adminAiSaveFeedbackAction(token: String, key: String, status: String, note: String) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/ai/feedback/actions", token,
+                "{\"key\":${JsonPrimitive(key)},\"status\":${JsonPrimitive(status)},\"note\":${JsonPrimitive(note)}}")
+        }
+    }
 }
 
 /**

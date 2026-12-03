@@ -1,0 +1,446 @@
+package com.kb.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+
+/**
+ * AI 三件套（2026-12-03）：模型管理 / 能力配置（文生图·视频·OCR）/ 反馈工作台。
+ *
+ * 对应后端 AdminAiModelController（写操作仅完全管理员）、AdminAiCapabilityController（AI_MANAGE）、
+ * AdminAiFeedbackController（AI_MANAGE）。对话模型 CRUD 与「能力」的独立端点/密钥互不影响。
+ */
+@Composable
+internal fun AiTab(session: Session) {
+    var sub by remember { mutableStateOf("models") }
+    var refreshKey by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        AdminHeader("AI 管理", "模型池 · 生图/视频/OCR 能力 · 反馈工作台", onRefresh = { refreshKey++ })
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SortChip("模型管理", sub == "models") { sub = "models" }
+            SortChip("能力配置", sub == "caps") { sub = "caps" }
+            SortChip("反馈工作台", sub == "feedback") { sub = "feedback" }
+        }
+        HorizontalDivider(color = KbBorder)
+        when (sub) {
+            "models" -> AiModelsSub(session, refreshKey)
+            "caps" -> AiCapsSub(session, refreshKey)
+            else -> AiFeedbackSub(session, refreshKey)
+        }
+    }
+}
+
+// ---------------- 模型管理 ----------------
+
+@Composable
+private fun AiModelsSub(session: Session, refreshKey: Int) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+    var models by remember { mutableStateOf<List<ApiClient.AiAdminModel>>(emptyList()) }
+    var platforms by remember { mutableStateOf<List<ApiClient.AiPlatformItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+
+    var open by remember { mutableStateOf(false) }
+    var editId by remember { mutableStateOf<Long?>(null) }
+    var fProvider by remember { mutableStateOf("") }
+    var fName by remember { mutableStateOf("") }
+    var fBase by remember { mutableStateOf("") }
+    var fModel by remember { mutableStateOf("") }
+    var fKind by remember { mutableStateOf("CHAT") }
+    var fCtx by remember { mutableStateOf("") }
+    var fKey by remember { mutableStateOf("") }
+    var fKeyMasked by remember { mutableStateOf("") }
+    var fEnabled by remember { mutableStateOf(true) }
+    var fVision by remember { mutableStateOf(false) }
+    var fDefault by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+
+    var delTarget by remember { mutableStateOf<ApiClient.AiAdminModel?>(null) }
+
+    LaunchedEffect(session.server, session.token, refreshKey, reload) {
+        loading = true; err = null
+        try { models = api.adminAiModels(session.token) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+    }
+    LaunchedEffect(session.server, session.token, refreshKey) {
+        runCatching { api.adminAiPlatforms(session.token) }
+            .onSuccess { platforms = it }
+            // 平台清单拿不到时下拉是空的，保存会把 provider 写成空串：必须让管理员看到原因
+            .onFailure { note = "平台清单加载失败（点刷新重试）：" + (it.message ?: "") }
+    }
+
+    fun openNew() {
+        editId = null; fProvider = platforms.firstOrNull()?.key ?: ""; fName = ""; fBase = platforms.firstOrNull()?.baseUrl ?: ""
+        fModel = platforms.firstOrNull()?.defaultModel ?: ""; fKind = "CHAT"; fCtx = ""; fKey = ""; fKeyMasked = ""
+        fEnabled = true; fVision = false; fDefault = false; open = true
+    }
+    fun openEdit(m: ApiClient.AiAdminModel) {
+        editId = m.id; fProvider = m.provider; fName = m.name; fBase = m.baseUrl; fModel = m.model; fKind = m.kind
+        fCtx = m.contextWindow?.toString() ?: ""; fKey = ""; fKeyMasked = if (m.hasKey) m.keyMasked else ""
+        fEnabled = m.enabled; fVision = m.vision; fDefault = m.isDefault; open = true
+    }
+    fun save() {
+        if (fName.trim().isEmpty()) { note = "请填写配置名称"; return }
+        if (fModel.trim().isEmpty()) { note = "请填写模型名"; return }
+        if (saving) return
+        saving = true; note = ""
+        scope.launch {
+            try {
+                api.adminAiSaveModel(session.token, editId, fProvider.trim(), fName.trim(), fBase.trim(), fModel.trim(),
+                    fKind, fCtx.trim().toIntOrNull(), fKey.trim(), fEnabled, fVision, fDefault)
+                note = "已保存模型"; open = false; reload++
+            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AdminButton("+ 新增模型") { openNew() }
+            AdminButton("重建向量索引") { scope.launch { try { note = api.adminAiReindex(session.token) } catch (e: Exception) { note = "重建失败：" + (e.message ?: "") } } }
+            Spacer(Modifier.weight(1f))
+            Text("共 ${models.size} 个配置", fontSize = 11.sp, color = KbTextSub)
+        }
+        if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+        when {
+            loading && models.isEmpty() -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            err != null -> AdminError(err ?: "", { reload++ })
+            models.isEmpty() -> AdminHint("还没有 AI 模型配置，点「新增模型」添加")
+            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp)) {
+                models.forEach { m ->
+                    val shape = RoundedCornerShape(8.dp)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(m.name.ifBlank { m.provider }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                Spacer(Modifier.width(6.dp))
+                                if (m.isDefault) KbTag("默认", KbTone.Success)
+                                if (!m.enabled) KbTag("已停用", KbTone.Neutral)
+                                if (m.kind.isNotBlank() && m.kind != "CHAT") KbTag(m.kind, KbTone.Neutral)
+                            }
+                            Text("${m.provider} · ${m.model}", fontSize = 10.5.sp, color = KbTextSub)
+                            Text(m.baseUrl, fontSize = 10.sp, color = KbTextSub, maxLines = 1)
+                            if (m.hasKey) Text("Key：${m.keyMasked}", fontSize = 10.sp, color = KbTextSub) else Text("未配置 Key", fontSize = 10.sp, color = AdminErrRed)
+                        }
+                        TextButton(onClick = { openEdit(m) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("编辑", fontSize = 11.sp) }
+                        TextButton(onClick = {
+                            scope.launch {
+                                try {
+                                    val r = api.adminAiTestModel(session.token, m.id)
+                                    note = "${m.name}：" + r.message
+                                } catch (e: Exception) {
+                                    note = "${m.name} 测试失败：" + (e.message ?: "请检查网络")
+                                }
+                            }
+                        }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("测试", fontSize = 11.sp) }
+                        TextButton(onClick = { scope.launch { try { api.adminAiToggleModel(session.token, m.id, !m.enabled); reload++ } catch (e: Exception) { note = "操作失败：" + (e.message ?: "") } } }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text(if (m.enabled) "停用" else "启用", fontSize = 11.sp) }
+                        if (!m.isDefault) TextButton(onClick = { scope.launch { try { api.adminAiSetDefaultModel(session.token, m.id); note = "已设为默认"; reload++ } catch (e: Exception) { note = "设置失败：" + (e.message ?: "") } } }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("设默认", fontSize = 11.sp) }
+                        TextButton(onClick = { delTarget = m }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
+    if (open) {
+        KbDialog(
+            onDismissRequest = { open = false },
+            title = { Text(if (editId == null) "新增 AI 模型" else "编辑 AI 模型", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.width(720.dp).height(520.dp).verticalScroll(rememberScrollState())) {
+                    AiDropdown("平台", (platforms.firstOrNull { it.key == fProvider }?.label ?: fProvider.ifBlank { "选择平台" }),
+                        platforms.map { it.key to it.label }) { k ->
+                        fProvider = k
+                        platforms.firstOrNull { it.key == k }?.let { p -> fBase = p.baseUrl; if (fModel.isBlank()) fModel = p.defaultModel }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AiField(fName, "配置名称 *", Modifier.weight(1f)) { fName = it }
+                        AiField(fBase, "接口地址 baseUrl", Modifier.weight(1.4f)) { fBase = it }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val p = platforms.firstOrNull { it.key == fProvider }
+                        if (p != null && p.models.isNotEmpty()) {
+                            AiDropdown("模型版本", fModel.ifBlank { "选择" }, p.models.map { it.id to it.label }) { fModel = it }
+                        } else {
+                            AiField(fModel, "模型名 *", Modifier.weight(1f)) { fModel = it }
+                        }
+                        AiField(fCtx, "上下文窗口", Modifier.width(140.dp)) { fCtx = it.filter { c -> c.isDigit() } }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("用途", fontSize = 11.sp, color = KbTextSub)
+                        for (k in listOf("CHAT", "IMAGE", "VIDEO", "EMBEDDING")) SortChip(k, fKind == k) { fKind = k }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    AiField(fKey, if (fKeyMasked.isNotBlank()) "API Key（当前 ${fKeyMasked}，留空不改）" else "API Key", Modifier.fillMaxWidth()) { fKey = it }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text("启用", fontSize = 11.5.sp); Switch(checked = fEnabled, onCheckedChange = { fEnabled = it }) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text("用于图片 OCR", fontSize = 11.5.sp); Switch(checked = fVision, onCheckedChange = { fVision = it }) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text("设为默认", fontSize = 11.5.sp); Switch(checked = fDefault, onCheckedChange = { fDefault = it }) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { save() }, enabled = !saving) { Text(if (saving) "保存中…" else "保存", fontSize = 12.sp) } },
+            dismissButton = { TextButton(onClick = { open = false }) { Text("取消", fontSize = 12.sp) } },
+        )
+    }
+
+    delTarget?.let { m ->
+        KbDialog(
+            onDismissRequest = { delTarget = null },
+            title = { Text("删除模型配置", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = { Text("确定删除「${m.name}」（${m.model}）？删除后该配置不可恢复。", fontSize = 12.sp) },
+            confirmButton = { TextButton(onClick = { val id = m.id; delTarget = null; scope.launch { try { api.adminAiDeleteModel(session.token, id); note = "已删除"; reload++ } catch (e: Exception) { note = "删除失败：" + (e.message ?: "") } } }) { Text("确认删除", fontSize = 12.sp, color = AdminErrRed) } },
+            dismissButton = { TextButton(onClick = { delTarget = null }) { Text("取消", fontSize = 12.sp) } },
+        )
+    }
+}
+
+// ---------------- 能力配置（文生图 / 视频 / OCR） ----------------
+
+private data class EditCap(val provider: String, val baseUrl: String, val model: String, val apiKey: String, val enabled: Boolean, val clearKey: Boolean)
+
+@Composable
+private fun AiCapsSub(session: Session, refreshKey: Int) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+    var caps by remember { mutableStateOf<Map<String, EditCap>>(emptyMap()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+
+    var capConfigured by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    // 重试计数：refreshKey 是外层传进来的参数（val），子面板不能自己 ++
+    var retry by remember { mutableStateOf(0) }
+
+    fun apply(map: Map<String, ApiClient.AiCapItem>) {
+        capConfigured = map.mapValues { it.value.configured }
+        caps = listOf("image", "video", "ocr").associateWith { k ->
+            val c = map[k]
+            EditCap(c?.provider ?: "", c?.baseUrl ?: "", c?.model ?: "", "", c?.enabled ?: false, false)
+        }
+    }
+    LaunchedEffect(session.server, session.token, refreshKey, retry) {
+        loading = true; err = null
+        try { apply(api.adminAiCapabilities(session.token)) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+    }
+    fun upd(key: String, t: (EditCap) -> EditCap) { caps[key]?.let { caps = caps + (key to t(it)) } }
+    fun save() {
+        val i = caps["image"] ?: EditCap("", "", "", "", false, false)
+        val v = caps["video"] ?: EditCap("", "", "", "", false, false)
+        val o = caps["ocr"] ?: EditCap("", "", "", "", false, false)
+        if (saving) return
+        saving = true; note = ""
+        scope.launch {
+            try {
+                val res = api.adminAiSaveCapabilities(session.token,
+                    i.provider, i.baseUrl, i.model, i.apiKey, i.enabled, i.clearKey,
+                    v.provider, v.baseUrl, v.model, v.apiKey, v.enabled, v.clearKey,
+                    o.provider, o.baseUrl, o.model, o.apiKey, o.enabled, o.clearKey)
+                apply(res); note = "已保存能力配置"
+            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+        }
+    }
+
+    val meta = listOf("image" to "文生图", "video" to "文生视频", "ocr" to "图片 OCR")
+    when {
+        loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 5) }
+        err != null -> AdminError(err ?: "", { retry++ })
+        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+            Text("文生图 / 文生视频 / OCR 各自独立的端点与密钥；与「模型管理」的对话模型池互不影响。开关打开时必须填模型名与 API Key。", fontSize = 11.sp, color = KbTextSub)
+            Spacer(Modifier.height(8.dp))
+            meta.forEach { (key, label) ->
+                val c = caps[key] ?: EditCap("", "", "", "", false, false)
+                val shape = RoundedCornerShape(10.dp)
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.width(8.dp))
+                        if (capConfigured[key] == true) KbTag("已配置", KbTone.Success) else KbTag("未配置", KbTone.Neutral)
+                        Spacer(Modifier.weight(1f))
+                        Text("启用", fontSize = 11.5.sp)
+                        Switch(checked = c.enabled, onCheckedChange = { v -> upd(key) { it.copy(enabled = v) } })
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AiField(c.provider, "provider", Modifier.width(160.dp)) { v -> upd(key) { it.copy(provider = v) } }
+                        AiField(c.baseUrl, "baseUrl", Modifier.weight(1f)) { v -> upd(key) { it.copy(baseUrl = v) } }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AiField(c.model, "模型名", Modifier.weight(1f)) { v -> upd(key) { it.copy(model = v) } }
+                        AiField(c.apiKey, if (c.clearKey) "将清空密钥" else "API Key（留空不改）", Modifier.weight(1.4f)) { v -> upd(key) { it.copy(apiKey = v) } }
+                        SortChip("清空密钥", c.clearKey) { upd(key) { it.copy(clearKey = !c.clearKey) } }
+                    }
+                }
+            }
+            if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(8.dp))
+            AdminButton(if (saving) "保存中…" else "保存全部", enabled = !saving) { save() }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+// ---------------- 反馈工作台 ----------------
+
+@Composable
+private fun AiFeedbackSub(session: Session, refreshKey: Int) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+    var days by remember { mutableStateOf(7) }
+    var stats by remember { mutableStateOf<ApiClient.AiFeedbackStats?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var note by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(session.server, session.token, refreshKey, reload, days) {
+        loading = true; err = null
+        try { stats = api.adminAiFeedback(session.token, days) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+    }
+    fun mark(item: ApiClient.AiMissedItem, status: String) {
+        val key = "m:" + item.question.trim().take(120)
+        // 后端保存时无条件覆写 note：这里传空串会把之前写过的备注（比如「已创建草稿 #12」）抹掉，
+        // 所以沿用这一行现有的备注
+        val keepNote = item.actionNote
+        scope.launch {
+            try {
+                api.adminAiSaveFeedbackAction(session.token, key, status, keepNote)
+                note = if (status.isEmpty()) "已重开" else "已标记"
+                reload++
+            } catch (e: Exception) { note = "操作失败：" + (e.message ?: "") }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("统计周期", fontSize = 11.sp, color = KbTextSub)
+            for (d in listOf(7, 30, 90)) SortChip("${d}天", days == d) { days = d }
+            Spacer(Modifier.weight(1f))
+            if (note.isNotEmpty()) Text(note, fontSize = 11.sp, color = KbPrimary)
+        }
+        when {
+            loading && stats == null -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            err != null -> AdminError(err ?: "", { reload++ })
+            stats != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                val st = stats!!
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AiKpi("反馈总数", "${st.total}", Modifier.weight(1f))
+                    AiKpi("知识库问答", "${st.kbTotal}", Modifier.weight(1f))
+                    AiKpi("命中率", "${st.hitRate}%", Modifier.weight(1f))
+                    AiKpi("点赞 / 点踩", "${st.positive} / ${st.negative}", Modifier.weight(1.3f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("高频未命中问题（近 ${st.days} 天）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                if (st.topMissed.isEmpty()) Text("暂无未命中记录", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 6.dp))
+                st.topMissed.forEach { m ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.question, fontSize = 12.sp, color = KbTextMain, maxLines = 2)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("命中失败 ${m.count} 次", fontSize = 10.sp, color = KbTextSub)
+                                if (m.status.isNotBlank()) KbTag(if (m.status == "done") "已处理" else "已忽略", KbTone.Neutral)
+                                if (m.status == "done" && (m.verified || m.recurred)) Text(if (m.recurred) "处理后仍复现" else "已生效", fontSize = 10.sp, color = if (m.recurred) AdminErrRed else Color(0xFF059669))
+                                if (m.actionNote.isNotBlank()) Text(m.actionNote, fontSize = 10.sp, color = KbTextSub)
+                            }
+                        }
+                        TextButton(onClick = { mark(m, "done") }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("已处理", fontSize = 11.sp) }
+                        TextButton(onClick = { mark(m, "ignored") }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("忽略", fontSize = 11.sp) }
+                        if (m.status.isNotBlank()) TextButton(onClick = { mark(m, "") }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("重开", fontSize = 11.sp) }
+                    }
+                    HorizontalDivider(color = KbBorder)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("最近未命中（原始问法）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                if (st.recentMissed.isEmpty()) Text("暂无", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 6.dp))
+                st.recentMissed.forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text(fmtAdminTime(r.createdAt), fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(110.dp))
+                        Text(r.question, fontSize = 11.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                        if (r.mode.isNotBlank()) Text(r.mode, fontSize = 10.sp, color = KbTextSub)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+}
+
+// ---------------- 小件 ----------------
+
+@Composable
+private fun AiKpi(label: String, value: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(modifier.clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp)) {
+        Text(label, fontSize = 10.5.sp, color = KbTextSub)
+        Spacer(Modifier.height(3.dp))
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+    }
+}
+
+@Composable
+private fun AiField(value: String, label: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(value = value, onValueChange = onChange, singleLine = true,
+        label = { Text(label, fontSize = 10.5.sp) }, modifier = modifier)
+}
+
+@Composable
+private fun AiDropdown(label: String, display: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.width(220.dp)) {
+        OutlinedTextField(
+            value = display, onValueChange = {}, readOnly = true,
+            label = { Text(label, fontSize = 10.5.sp) },
+            trailingIcon = { TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (open) "▴" else "▾", fontSize = 11.sp) } },
+            modifier = Modifier.fillMaxWidth().clickable { open = true },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (k, l) ->
+                DropdownMenuItem(text = { Text(l, fontSize = 12.sp) }, onClick = { onPick(k); open = false })
+            }
+        }
+    }
+}

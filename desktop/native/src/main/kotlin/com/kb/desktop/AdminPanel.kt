@@ -88,6 +88,8 @@ private val ADMIN_TABS = listOf(
     "doc-share-manage" to "共享文档管理",
     "exam-manage" to "题库试卷",
     "course-manage" to "培训管理",
+    "asset-manage" to "资产管理",
+    "ai-manage" to "AI 管理",
 )
 
 @Composable
@@ -167,6 +169,8 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     "doc-share-manage" -> DocShareTab(session)
                     "exam-manage" -> ExamManageTab(session)
                     "course-manage" -> CourseTab(session)
+                    "asset-manage" -> AssetManageTab(session)
+                    "ai-manage" -> AiTab(session)
                     else -> AdminHint("未知的管理面板：$t")
                 }
             }
