@@ -218,13 +218,26 @@ object DocHtml {
 
     // ---- 块级遍历 ----
 
+    /** 原生画不了的媒体节点：块级要出提示，段落内嵌的也要出提示（N136） */
+    private val MEDIA_TAGS = setOf("video", "audio", "iframe", "embed", "object")
+
+    /** 深度优先找第一个媒体节点（`inlineOf` 只收文本，媒体一律画不出来） */
+    private fun findMediaTag(el: HElem): String? {
+        for (kid in el.kids) {
+            if (kid !is HElem) continue
+            if (kid.tag in MEDIA_TAGS) return kid.tag
+            findMediaTag(kid)?.let { return it }
+        }
+        return null
+    }
+
     private val BLOCK_TAGS = setOf(
         "p", "div", "section", "article", "main", "header", "footer", "figure", "figcaption",
         "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "pre", "blockquote", "table", "hr", "img",
         "dl", "dt", "dd", "address", "center",
-        // 内嵌媒体：原生画不了，但要出「去 Web 看」提示，不能静默丢
-        "iframe", "video", "audio", "embed", "object",
-    )
+        // 内嵌媒体：原生画不了，但要出「去 Web 看」提示，不能静默丢。
+        // 直接复用 MEDIA_TAGS，别在这里重抄一遍——两处各写一份迟早漂移
+    ) + MEDIA_TAGS
 
     /** 纯行内标签：文本收进散段落，不产生块 */
     private val INLINE_TAGS = setOf(
@@ -268,10 +281,19 @@ object DocHtml {
                 if (text.isNotEmpty()) out.add(DbHead(el.tag.last() - '0', text))
             }
             "p" -> {
-                val imgs = el.kids.filterIsInstance<HElem>().filter { it.tag == "img" }
+                val kids = el.kids.filterIsInstance<HElem>()
+                val imgs = kids.filter { it.tag == "img" }
                 val text = inlineOf(el)
                 if (text.isNotBlank()) out.add(DbPara(text))
                 imgs.forEach { img -> srcOf(img)?.let { out.add(DbImg(it, img.attrs["alt"].orEmpty())) } }
+                // 段落里内嵌的媒体：行内遍历只收文本，这类节点没有文本 → 会被静默丢掉（N136）。
+                // 这里补一条明确提示，用户至少知道「去 Web 端看」而不是以为正文就是空的。
+                // 必须递归找：粘贴来的 HTML 常见 <p><span><video>，只看直接子节点还是会漏。
+                val mediaTag = findMediaTag(el)
+                if (mediaTag != null) {
+                    out.add(DbNotice(if (mediaTag == "video" || mediaTag == "audio") "音视频 —— 请在 Web 端查看"
+                                     else "内嵌网页 —— 请在 Web 端查看"))
+                }
             }
             "ul", "ol" -> {
                 val items = collectItems(el, ordered = el.tag == "ol", indent = 0)
@@ -525,7 +547,12 @@ internal fun clearDocImageCache(): Int {
 }
 
 private val docImgHttp: HttpClient by lazy {
-    HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+    // 必须跟随重定向：正文图上传后走 COS，nginx 对 /cos/ 是 302 到 COS 直链，
+    // 默认 Redirect.NEVER 会把 302 响应当成图片体去解码，结果全站配图在桌面端一张都出不来（N135）
+    HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(10))
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
 }
 
 /** 正文图片地址解析：uploads 目录图走缩略图接口（宽度吸附 800 档），其余按服务器地址拼全。 */
@@ -560,9 +587,14 @@ private fun downloadDocImage(url: String): DocImgResult {
     val resp = docImgHttp.send(req, HttpResponse.BodyHandlers.ofInputStream())
     val body: InputStream = resp.body()
     try {
-        if (resp.statusCode() >= 400) {
+        if (resp.statusCode() >= 300) {
             docImgLog("http${resp.statusCode()}", url, null)
-            return DocImgResult.Failed("下载失败（HTTP ${resp.statusCode()}）")
+            // 3xx：Redirect.NORMAL 不会跟随 https→http 的降级跳转，这里要明确说出来，
+            // 否则把 3xx 响应当图片解码，只会得到一句误导的「下载或解码失败」
+            return DocImgResult.Failed(
+                if (resp.statusCode() in 300..399) "图片跳转未被跟随（HTTP ${resp.statusCode()}）"
+                else "下载失败（HTTP ${resp.statusCode()}）",
+            )
         }
         // 服务端给了 Content-Length 就先判：超限连 body 都不读
         val declared = resp.headers().firstValueAsLong("content-length").orElse(-1L)

@@ -12,7 +12,7 @@ const GB = 1024 * 1024 * 1024
 const formatGb = (b) => ((b || 0) / GB).toFixed(1) + ' GB'
 
 const shares = ref([])
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const activeTab = ref('spaces')
 // 空间类型筛选：个人空间每人自动生成一个（全站 159 个同名），默认只看团队空间
 const spaceType = ref('TEAM')
@@ -242,7 +242,10 @@ watch(activeTab, (t) => {
               <span>{{ row.capacity ? formatGb(row.capacity) : '不限' }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="createdAt" label="创建时间" width="170" />
+          <el-table-column label="创建时间" width="170">
+            <!-- 直接 prop 绑定会把后端 ISO 串原样打出来（2026-12-04T09:03:53.123），走 fmtTime 统一格式（N130） -->
+            <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
+          </el-table-column>
           <el-table-column label="操作" width="240" fixed="right">
             <template #default="{ row }">
               <el-button v-if="auth.isAdmin" link type="primary" @click="openCap(row)">设容量</el-button>

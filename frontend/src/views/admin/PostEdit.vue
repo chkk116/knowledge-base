@@ -104,7 +104,12 @@ useUnsavedGuard(() => dirty.value, '文章还有未保存的修改，确定离�
   },
 })
 watch(form, () => {
-  if (ready.value) dirty.value = JSON.stringify(form.value) !== baseline
+  if (!ready.value) return
+  // 新建时「空编辑器只点了标签/分类」不算脏，离开不该弹「未保存」（N72）；
+  // 但编辑已有文章时，把标题正文全删掉同样是改动，不能因为「现在没内容」就放行离开
+  const f = form.value
+  const hasContent = !!id || !!f.title.trim() || !isBlankHtml(f.content)
+  dirty.value = hasContent && JSON.stringify(f) !== baseline
 }, { deep: true })
 // 编辑模式下的正文/表单在初始化响应回来之前不渲染，避免用户先输入再被迟到响应整体覆盖（F14）
 const loaded = ref(false)

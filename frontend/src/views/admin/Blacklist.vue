@@ -6,7 +6,7 @@ import { listBlockedDocs, unblockDoc } from '../../api/admin'
 
 const router = useRouter()
 const docs = ref([])
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const page = ref(1)
 const size = ref(15)
 const total = ref(0)

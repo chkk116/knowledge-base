@@ -124,7 +124,7 @@ curl -H "Authorization: Bearer <token>" https://your-host.example/api/auth/me
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/search` | 参数 `q`（必填）、`category` `author` `sort` `days` `tags` `page` `size`；返回数组（非 Page） |
+| GET | `/api/search` | 参数 `q`（必填，缺失返回 400）、`category` `author` `sort` `days` `tags` `page` `size`；不传 `size` 返回全部结果，传了才切片；返回数组（非 Page） |
 
 `q` 为空串时返回空数组（不是全量）。`sort` 取 `relevance`（默认）/ `updated` / `hot`。
 

@@ -194,6 +194,13 @@ public class AdminExamController {
         return svc.adminListPapers();
     }
 
+    /** 单篇试卷：此前同路径只有 PUT/DELETE，GET 会直接 405（N149） */
+    @GetMapping("/papers/{id}")
+    public ExamPaper paper(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id) {
+        requirePerm(c, "EXAM_MANAGE");
+        return svc.adminGetPaper(id);
+    }
+
     @PostMapping("/papers")
     public ExamPaper createPaper(@RequestAttribute("kbUser") TokenClaims c, @RequestBody ExamPaper paper) {
         requirePerm(c, "EXAM_MANAGE");

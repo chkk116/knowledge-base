@@ -468,8 +468,12 @@ const load = async () => {
 }
 
 let favBusy = false
+let favAt = 0
 const onToggleFav = async () => {
-  if (favBusy) return   // 在途时忽略重复点击，否则服务端来回翻转、提示连弹
+  // 在途守卫之外再加 800ms 时间窗：请求通常几十毫秒就回来，只靠 busy 挡不住
+  // 「连点 4 次」这种（每次都在上一个请求返回之后），实测三场连败（N121）
+  if (favBusy || Date.now() - favAt < 800) return
+  favAt = Date.now()
   if (!auth.loggedIn) {
     ElMessage.warning('请先登录')
     router.push('/login')
@@ -489,8 +493,10 @@ const onToggleFav = async () => {
 }
 
 let likeBusy = false
+let likeAt = 0
 const onToggleLike = async () => {
-  if (likeBusy) return
+  if (likeBusy || Date.now() - likeAt < 800) return
+  likeAt = Date.now()
   if (!auth.loggedIn) {
     ElMessage.warning('请先登录')
     router.push('/login')

@@ -83,6 +83,13 @@ fun KbTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () 
     MaterialTheme(
         colorScheme = if (effectiveDark) DarkColors else LightColors,
         shapes = KbShapes,
-        content = content
-    )
+    ) {
+        // 必须包一层 Surface：Compose 的 LocalContentColor 默认是 Color.Black，
+        // 深色主题下顶栏标题/正文会变成「黑字压深底」（实测对比度 1.29:1 / 1.05:1，N132）。
+        // 包了之后 onBackground 会自动下发到所有没显式指定颜色的 Text。
+        androidx.compose.material3.Surface(
+            color = MaterialTheme.colorScheme.background,
+            content = content
+        )
+    }
 }

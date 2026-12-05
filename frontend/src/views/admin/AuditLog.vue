@@ -10,7 +10,7 @@ import { listAudit } from '../../api/admin'
 import { errMsg } from '../../utils/errMsg'
 
 const logs = ref([])
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const page = ref(1)
 const size = ref(20)
 const total = ref(0)

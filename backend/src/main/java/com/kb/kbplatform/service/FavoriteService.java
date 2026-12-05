@@ -7,8 +7,10 @@ package com.kb.kbplatform.service;
 
 import com.kb.kbplatform.domain.Document;
 import com.kb.kbplatform.domain.Favorite;
+import com.kb.kbplatform.domain.User;
 import com.kb.kbplatform.repository.DocumentRepository;
 import com.kb.kbplatform.repository.FavoriteRepository;
+import com.kb.kbplatform.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,10 +27,12 @@ public class FavoriteService {
 
     private final FavoriteRepository favoriteRepo;
     private final DocumentRepository docRepo;
+    private final UserRepository userRepo;
 
-    public FavoriteService(FavoriteRepository favoriteRepo, DocumentRepository docRepo) {
+    public FavoriteService(FavoriteRepository favoriteRepo, DocumentRepository docRepo, UserRepository userRepo) {
         this.favoriteRepo = favoriteRepo;
         this.docRepo = docRepo;
+        this.userRepo = userRepo;
     }
 
     /** 直接取消收藏（幂等） */
@@ -107,6 +111,19 @@ public class FavoriteService {
         for (Long id : ids) {
             Document d = byId.get(id);
             if (d != null && "PUBLISHED".equals(d.getStatus())) result.add(d);
+        }
+        // 收藏列表也要带作者名：ownerName 是 @Transient，不填就是 null，
+        // App 收藏页会如实渲染成「作者：null」（N133，与 N122 同源）
+        Set<Long> ownerIds = result.stream().map(Document::getOwnerId)
+                .filter(java.util.Objects::nonNull).collect(Collectors.toSet());
+        if (!ownerIds.isEmpty()) {
+            Map<Long, String> nameMap = userRepo.findAllById(ownerIds).stream()
+                    .collect(Collectors.toMap(User::getId, u ->
+                            (u.getDisplayName() != null && !u.getDisplayName().isBlank())
+                                    ? u.getDisplayName() : u.getUsername()));
+            for (Document d : result) {
+                d.setOwnerName(d.getOwnerId() == null ? null : nameMap.get(d.getOwnerId()));
+            }
         }
         return result;
     }

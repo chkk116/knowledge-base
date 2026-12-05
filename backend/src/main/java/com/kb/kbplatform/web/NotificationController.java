@@ -29,8 +29,17 @@ public class NotificationController {
 
     /** 登录用户：我的通知列表（倒序） */
     @GetMapping
-    public List<?> list(@RequestAttribute("kbUser") TokenClaims c) {
-        return svc.list(c.userId());
+    public List<?> list(@RequestAttribute("kbUser") TokenClaims c,
+                        @RequestParam(required = false) Integer page,
+                        @RequestParam(required = false) Integer size) {
+        List<?> all = svc.list(c.userId());
+        // page/size 以前完全被忽略，传 size=5 也回全量（N142）。不传 size 仍返回全量，
+        // 保持老客户端「一次拉全」的行为不变。
+        if (size == null || size <= 0) return all;
+        int p = (page == null || page < 0) ? 0 : page;
+        int from = Math.min(p * size, all.size());
+        int to = Math.min(from + size, all.size());
+        return all.subList(from, to);
     }
 
     /** 登录用户：未读数量 */

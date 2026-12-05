@@ -447,7 +447,7 @@ const STATUS_META = {
   SCRAPPED: { label: '报废', type: 'danger' },
 }
 
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const rows = ref([])
 const total = ref(0)
 const page = ref(1)

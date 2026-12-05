@@ -64,6 +64,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
     }
 
+    /** 请求体不是合法 JSON / 字段类型对不上：Spring 会把 Jackson 的原生异常文本整段回显
+     *  （"Cannot deserialize value of type `java.lang.Integer` from String \"abc\"..."），
+     *  既是内部实现泄露、用户也看不懂（N141）。统一收敛成一句人话。 */
+    @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleBodyUnreadable(
+            org.springframework.http.converter.HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败：{}", e.getMostSpecificCause().getMessage());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", "请求内容格式不正确，请检查提交的字段");
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
     /** 路径存在但 HTTP 方法不对（如 GET 打到一个只写了 DELETE 的 /{id} 路由）：
      *  这是客户端调用错误，应返回 405；走通用兜底会变成 500（外部测试 N35/N40）。 */
     @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)

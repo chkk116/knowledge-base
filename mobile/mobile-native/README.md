@@ -124,6 +124,10 @@ gradlew.bat assembleDebug
   其余（课程详情 / 版本 / 部分管理页）仍复用空态，后续统一。
 - 排行榜改用 `itemsIndexed` 取名次（原来 `items.indexOf(r)` 在 LazyColumn 里是 O(n²)）。
 
+## 深色主题可读性（2026-12-05）
+
+- `KbTheme` 外层补了一层 `Surface(color = background)`：Compose 的 `LocalContentColor` 默认是黑色，深色主题下没显式配色的文字会变成「黑字压深底」（实测对比度 1.29:1）。包上之后 `onBackground` 自动下发。
+
 ## 管理界面复核加固
 
 - 所有管理操作（改角色、审核通过/驳回、公告增删改/置顶/启停、举报处置、违禁词删除）只在接口成功后更新本地列表，失败给明确提示，不再出现「界面成功、服务端没变」

@@ -80,7 +80,7 @@ const pointsSaving = ref(false)
 const pointsForm = ref({ delta: 0, reason: '' })
 
 // 加载中标记：首帧 total 还是 0，直接渲染会闪一下「0 用户」
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const load = async () => {
   loading.value = true
   try {

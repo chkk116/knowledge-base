@@ -83,6 +83,8 @@ const routes = [
   // 文档级深链：/doc-shares/12/docs/34 统一收敛到 ?doc= 形式（工作区唯一canonical地址，便于复制分享单篇文档）
   { path: '/doc-shares/:id/docs/:docId', redirect: to => `/doc-shares/${to.params.id}?doc=${to.params.docId}` },
   // 积分明细：个人资料「查看完整明细」跳转，带分页 + 类型筛选的独立页
+  // 侧边栏/旧链接里有直接指向 /points 的，之前落到占位页（N129），统一跳到真正的明细页
+  { path: '/points', redirect: '/points/log' },
   { path: '/points/log', component: () => import('../views/PointsLog.vue'), meta: { title: '积分明细', maintenance: 'points' } },
   { path: '/notifications', component: () => import('../views/Notifications.vue'), meta: { title: '通知' } },
   // 搜索结果独立页（关键词高亮 + 空状态）

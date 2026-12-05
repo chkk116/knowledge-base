@@ -16,7 +16,7 @@ import { errMsg } from '../utils/errMsg'
 import { saveBinaryFile } from '../utils/shareOut'
 
 const router = useRouter()
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const docs = ref([])
 const spaces = ref([])
 const keyword = ref('')
@@ -304,7 +304,7 @@ async function doBatch() {
     </div>
 
     <div class="summary">
-      共 {{ shown.length }} 篇<template v-if="filtersActive">（已筛选，全部 {{ docs.length }} 篇）</template>
+      {{ loading ? '加载中…' : `共 ${shown.length} 篇` }}<template v-if="!loading && filtersActive">（已筛选，全部 {{ docs.length }} 篇）</template>
       <span v-if="contentLimited" class="coverage-tip" title="标题与标签检索不受影响">
         · 正文检索仅覆盖前 {{ contentCovered }} 篇
       </span>

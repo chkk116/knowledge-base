@@ -11,7 +11,7 @@ import { errMsg } from '../utils/errMsg'
 const router = useRouter()
 const auth = useAuthStore()
 const shares = ref([])
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const dialog = ref(false)
 const saving = ref(false)
 const form = ref({ name: '', description: '', color: 'indigo', members: [], memberPermission: 'WRITE' })
@@ -63,7 +63,9 @@ const personalShares = computed(() => shares.value.filter(s => s.type === 'PERSO
 const teamShares = computed(() => shares.value.filter(s => s.type !== 'PERSONAL'))
 const createdShares = computed(() => teamShares.value.filter(s => s.myPermission === 'OWNER'))
 const joinedShares = computed(() => teamShares.value.filter(s => s.myPermission !== 'OWNER'))
-const storageText = computed(() => `我的用量 ${formatSize(storage.value.used)} / ${formatSize(storage.value.quota)}`)
+const storageText = computed(() => loading.value
+  ? '用量加载中…'
+  : `我的用量 ${formatSize(storage.value.used)} / ${formatSize(storage.value.quota)}`)
 
 // 创建上限配额：有 SHARE_CREATE 权限的用户最多拥有 teamLimit 个团队空间，超出只能走申请
 const myQuota = ref({ teamLimit: 2, ownedTeamCount: 0, canCreate: true })

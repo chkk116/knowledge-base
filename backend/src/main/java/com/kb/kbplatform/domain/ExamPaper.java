@@ -44,8 +44,11 @@ public class ExamPaper {
 
     private Integer durationMin = 0;
 
+    // 不能给字段默认值：Jackson 反序列化时「JSON 里没这个字段」和「字段是 null」都会保留默认值，
+    // 于是 PUT 只改标题时 status 也是 "PUBLISHED"，控制器判不出「状态没变」，又走一遍发布校验，
+    // 0 题草稿卷改标题直接 400（N101）。默认值改由 ExamService.adminSavePaper 统一兜底。
     @Column(nullable = false)
-    private String status = "PUBLISHED";
+    private String status;
 
     private Long creatorId;
 

@@ -12,7 +12,7 @@ const list = ref([])
 const total = ref(0)
 const earned = ref(0)
 const spent = ref(0)
-const loading = ref(false)
+const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 
 const page = ref(1)            // el-pagination 用 1-based
 const size = ref(20)
@@ -140,15 +140,15 @@ function goBack() { router.push('/profile') }
       <dl class="pl-ov-kpis">
         <div class="pl-kpi">
           <dt>累计获得</dt>
-          <dd class="up">+{{ earned }}</dd>
+          <dd class="up">{{ loading ? '—' : '+' + earned }}</dd>
         </div>
         <div class="pl-kpi">
           <dt>累计支出</dt>
-          <dd class="down">-{{ spent }}</dd>
+          <dd class="down">{{ loading ? '—' : '-' + spent }}</dd>
         </div>
         <div class="pl-kpi">
           <dt>记录总数</dt>
-          <dd>{{ total }}</dd>
+          <dd>{{ loading ? '—' : total }}</dd>
         </div>
       </dl>
     </section>
