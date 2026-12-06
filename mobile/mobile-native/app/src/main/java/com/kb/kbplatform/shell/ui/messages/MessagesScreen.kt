@@ -275,7 +275,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        n.optString("actor").ifBlank { "系统" },
+                                        n.str("actor").ifBlank { "系统" },
                                         fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                                     )
                                     if (n.str("summary").isNotEmpty()) {

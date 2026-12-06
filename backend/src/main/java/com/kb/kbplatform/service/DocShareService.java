@@ -311,7 +311,11 @@ public class DocShareService {
 
     /** 某用户作为所有者拥有的团队空间数量（含归档），用于创建上限判定 */
     public long countUserTeamSpaces(Long ownerId) {
-        return shareRepo.countByOwnerIdAndType(ownerId, "TEAM");
+        // 回收站里的不算名额：硬删时代这一行会消失，改成软删后必须显式排除，
+        // 否则删掉的空间仍占着「每人最多建 N 个」的额度
+        return shareRepo.findByOwnerIdAndType(ownerId, "TEAM").stream()
+                .filter((s0) -> s0.getDeletedAt() == null)
+                .count();
     }
 
     /** 某用户作为文档所有者已用字节数（content + yjs_state 之和） */
@@ -553,14 +557,17 @@ public class DocShareService {
      * （实测丢了空间 10 + 文档 32，连选项/版本都找不回来）。现在只打标记，文档全部保留。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void delete(Long shareId, Long userId, boolean sysAdmin) {
+    public DocShare delete(Long shareId, Long userId, boolean sysAdmin) {
         DocShare s = shareRepo.findById(shareId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "共享空间不存在"));
-        if (s.getDeletedAt() != null) return;   // 幂等：已经在回收站里
         if (!sysAdmin && !s.getOwnerId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有所有者或系统管理员可删除空间");
-        s.setStatus("DELETED");
-        s.setDeletedAt(java.time.LocalDateTime.now());
-        s.setUpdatedAt(java.time.LocalDateTime.now());
-        shareRepo.save(s);
+        if (s.getDeletedAt() == null) {
+            // 只记删除时间，**不动 status**：归档空间删掉再恢复要能回到 ARCHIVED，
+            // 之前一律写 DELETED、恢复时写 ACTIVE，原状态就永久丢了
+            s.setDeletedAt(java.time.LocalDateTime.now());
+            s.setUpdatedAt(java.time.LocalDateTime.now());
+            shareRepo.save(s);
+        }
+        return s;   // 幂等：已经在回收站里也原样返回，控制器照样回 ok（重复删除不再 404）
     }
 
     /** 回收站列表：管理员看全部，普通用户只看自己创建的 */
@@ -578,8 +585,7 @@ public class DocShareService {
         DocShare s = shareRepo.findById(shareId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "共享空间不存在"));
         if (!sysAdmin && !s.getOwnerId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有所有者或系统管理员可恢复空间");
         if (s.getDeletedAt() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该空间不在回收站里");
-        s.setDeletedAt(null);
-        s.setStatus("ACTIVE");
+        s.setDeletedAt(null);   // 状态本来就没被改过，原样保留（ARCHIVED 仍是 ARCHIVED）
         s.setUpdatedAt(java.time.LocalDateTime.now());
         return shareRepo.save(s);
     }
@@ -593,7 +599,9 @@ public class DocShareService {
     @Transactional(rollbackFor = Exception.class)
     public boolean purgeOne(Long shareId) {
         DocShare s = shareRepo.findById(shareId).orElse(null);
-        if (s == null) return false;
+        // 复核：定时任务取列表与真正删除之间，所有者可能已经点了恢复。
+        // 事务里重新读一次，仍在回收站才删，否则跳过（否则会把刚恢复的空间连文档一起删掉）
+        if (s == null || s.getDeletedAt() == null) return false;
         hardDelete(s);
         return true;
     }

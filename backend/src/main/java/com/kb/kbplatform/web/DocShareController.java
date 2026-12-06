@@ -127,8 +127,9 @@ public class DocShareController {
 
     @DeleteMapping("/{id}")
     public Map<String, Object> delete(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id) {
-        DocShare s = svc.get(id, resolveUserId(c), isSysAdmin(c));
-        svc.delete(id, resolveUserId(c), isSysAdmin(c));
+        // 不能用 svc.get()：它对回收站里的空间已经 404，会让「重复删除」变成 404 而不是幂等成功。
+        // delete 自己会做归属校验，并把实体回传供审计
+        DocShare s = svc.delete(id, resolveUserId(c), isSysAdmin(c));
         audit.log(c.userId(), c.username(), "DELETE_SHARE_SPACE", "SHARE_SPACE", id, s.getName(),
                 "删除团队空间「" + s.getName() + "」（移入回收站，30 天内可恢复）");
         return Map.of("ok", true);

@@ -329,7 +329,7 @@ fun BadgesScreen(onBack: () -> Unit) {
                                 Text(
                                     b.optString("name").ifBlank { "徽章" }, fontSize = 14.sp, fontWeight = FontWeight.Medium
                                 )
-                                val desc = b.optString("desc").ifBlank { b.str("description") }
+                                val desc = b.str("desc").ifBlank { b.str("description") }
                                 if (desc.isNotEmpty()) {
                                     Text(desc, fontSize = 12.sp, color = KbTextDim, maxLines = 2)
                                 }

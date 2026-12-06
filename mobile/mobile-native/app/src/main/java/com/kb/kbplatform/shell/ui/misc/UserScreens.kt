@@ -137,7 +137,7 @@ fun UserProfileScreen(
                         card?.optString("displayName").orEmpty().ifBlank { "用户" },
                         color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
-                    card?.optString("bio")?.takeIf { it.isNotEmpty() }?.let {
+                    card?.str("bio")?.takeIf { it.isNotEmpty() }?.let {
                         Spacer(Modifier.height(4.dp))
                         Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                     }

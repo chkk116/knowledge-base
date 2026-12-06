@@ -90,9 +90,9 @@ fun AppRoot() {
         com.kb.kbplatform.shell.data.SseClient.events.collect { obj ->
             if (!com.kb.kbplatform.shell.data.AppForeground.active) {
                 val body = obj.str("summary")
-                    .ifBlank { obj.optString("content") }
+                    .ifBlank { obj.str("content") }
                     .ifBlank { "你有一条新消息" }
-                val who = obj.optString("actor")
+                val who = obj.str("actor")
                 com.kb.kbplatform.shell.data.MsgNotify.show(
                     appCtx,
                     if (who.isBlank()) "知识库" else who,

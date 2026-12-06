@@ -34,14 +34,16 @@ public class SearchController {
         // 缺 q 时 @RequestParam 强制校验抛的异常会被全局处理器包成 500，
         // 语义上应该是「参数不对」→ 400（N131）。
         //
-        // 但「只按作者检索」是合法用法：搜索页的作者 tab 就是发 q='' + author=关键词，
-        // 前端至今这么调。N131 的 400 条件必须放宽到「q 与 author 同时为空」，
-        // 否则整页搜索全灭（N150，2026-12-06 实测 5/5 失败）。
+        // 「只按作者」「只按分类」都是合法用法：搜索页的作者 tab 发 q=''+author=关键词，
+        // 分类下拉直接 @change 触发查询（q=''+category=），前端至今这么调。
+        // 所以 400 只在「三个筛选都没有」时才给——卡成「q 与 author 同时为空」还会把
+        // 只选分类的请求打成 400，整页搜索照样全灭（N150）。
         boolean noKeyword = (q == null || q.isBlank());
         boolean noAuthor = (author == null || author.isBlank());
-        if (noKeyword && noAuthor) {
+        boolean noCategory = (category == null || category.isBlank());
+        if (noKeyword && noAuthor && noCategory) {
             throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_REQUEST, "缺少搜索关键词 q");
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "缺少检索条件（q / author / category 至少给一个）");
         }
         List<Map<String, Object>> all = svc.hybrid(q, category, author, sort, days, tags);
         if (size == null || size <= 0) return all;

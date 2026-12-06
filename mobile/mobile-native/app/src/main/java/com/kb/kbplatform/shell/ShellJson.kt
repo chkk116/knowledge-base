@@ -20,6 +20,3 @@ fun JSONObject.str(name: String): String {
     val v = optString(name)
     return if (v == "null") "" else v
 }
-
-/** 同上，空值给兜底文案（例如「未分类」） */
-fun JSONObject.strOr(name: String, fallback: String): String = str(name).ifBlank { fallback }

@@ -221,9 +221,9 @@ private fun AssetRowCard(a: JSONObject, onOpen: () -> Unit, onEdit: () -> Unit, 
             }
             Text(a.optString("code"), fontSize = 11.5.sp, color = KbTextDim)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val cat = a.optString("categoryName"); if (cat.isNotBlank()) Text(cat, fontSize = 11.5.sp, color = KbTextDim)
+                val cat = a.str("categoryName"); if (cat.isNotBlank()) Text(cat, fontSize = 11.5.sp, color = KbTextDim)
                 val owner = a.str("ownerName"); if (owner.isNotBlank()) Text("责任人 $owner", fontSize = 11.5.sp, color = KbTextDim)
-                val dept = a.optString("department"); if (dept.isNotBlank()) Text(dept, fontSize = 11.5.sp, color = KbTextDim)
+                val dept = a.str("department"); if (dept.isNotBlank()) Text(dept, fontSize = 11.5.sp, color = KbTextDim)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val price = jdouble(a, "price")

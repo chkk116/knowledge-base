@@ -65,6 +65,10 @@ import org.json.JSONObject
  * 断网打开 → 直接读缓存，秒开可读。图片等外链资源离线时不可见（正文文字完整）。
  * 「编辑」进入 WebView 协同编辑页（Tiptap 能力不受影响）。
  */
+// 内嵌对象/嵌入标签：编译期常量，别在每次重组时重新编译正则（正文可能有几十 KB）
+private val OBJECT_BLOCK_RE = Regex("<object[^>]*>.*?</object>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val EMBED_TAG_RE = Regex("<embed[^>]*/?>", RegexOption.IGNORE_CASE)
+
 @Composable
 fun DocReaderScreen(
     shareId: Long,
@@ -298,11 +302,11 @@ private fun ReaderWebView(contentHtml: String) {
     // <object>/<embed> 在 WebView 里只会渲染成一个 [OBJ] 灰块（N137 里看到的就是它）。
     // 正文里出现这类节点一律换成可读提示，别让用户对着一个方框猜。
     val cleaned = safeHtml
-        .replace(Regex("<object[^>]*>.*?</object>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))) {
+        .replace(OBJECT_BLOCK_RE) {
             "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
                 "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象（如 PDF/Office 附件）—— 请在网页端查看</div>"
         }
-        .replace(Regex("<embed[^>]*/?>", RegexOption.IGNORE_CASE)) {
+        .replace(EMBED_TAG_RE) {
             "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
                 "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象 —— 请在网页端查看</div>"
         }
