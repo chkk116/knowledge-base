@@ -430,9 +430,11 @@ public class DocShareService {
             for (DocShare s : shareRepo.findAll()) {
                 if ("TEAM".equals(s.getType()) && seen.add(s.getId())) list.add(s);
             }
+            list.removeIf((s0) -> s0.getDeletedAt() != null);
         } else {
             ensurePersonalSpace(userId);   // 普通用户保证有专属个人空间
             list = shareRepo.findByOwnerIdOrMemberUserIdOrderByUpdatedAtDesc(userId);
+            list.removeIf((s0) -> s0.getDeletedAt() != null);
         }
         fillListInBatch(list, userId, sysAdmin);
         return list;
@@ -522,6 +524,8 @@ public class DocShareService {
 
     public DocShare get(Long shareId, Long userId, boolean sysAdmin) {
         DocShare s = shareRepo.findById(shareId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "共享空间不存在"));
+        // 回收站里的空间对所有人不可见（要恢复走 restore 接口）
+        if (s.getDeletedAt() != null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "共享空间已在回收站");
         String perm = myPermission(shareId, userId, sysAdmin);
         if (!canRead(perm)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权访问该共享空间");
         fillOwnerName(s);
@@ -542,12 +546,62 @@ public class DocShareService {
         return shareRepo.save(s);
     }
 
+    /**
+     * 删除空间 = 移入回收站（软删），30 天后由 DocShareCleanupTask 硬删。
+     *
+     * 2026-12-05 N146：以前这里直接删文档行、版本、权限、空间行，误删一次就永久丢
+     * （实测丢了空间 10 + 文档 32，连选项/版本都找不回来）。现在只打标记，文档全部保留。
+     */
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long shareId, Long userId, boolean sysAdmin) {
         DocShare s = shareRepo.findById(shareId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "共享空间不存在"));
+        if (s.getDeletedAt() != null) return;   // 幂等：已经在回收站里
         if (!sysAdmin && !s.getOwnerId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有所有者或系统管理员可删除空间");
+        s.setStatus("DELETED");
+        s.setDeletedAt(java.time.LocalDateTime.now());
+        s.setUpdatedAt(java.time.LocalDateTime.now());
+        shareRepo.save(s);
+    }
+
+    /** 回收站列表：管理员看全部，普通用户只看自己创建的 */
+    public List<DocShare> listTrash(Long userId, boolean sysAdmin) {
+        List<DocShare> list = sysAdmin
+                ? shareRepo.findByDeletedAtIsNotNullOrderByDeletedAtDesc()
+                : shareRepo.findByDeletedAtIsNotNullAndOwnerIdOrderByDeletedAtDesc(userId);
+        fillOwnerNamesInBatch(list);
+        return list;
+    }
+
+    /** 从回收站恢复：清掉删除标记即可，文档/版本/权限一直都在 */
+    @Transactional(rollbackFor = Exception.class)
+    public DocShare restore(Long shareId, Long userId, boolean sysAdmin) {
+        DocShare s = shareRepo.findById(shareId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "共享空间不存在"));
+        if (!sysAdmin && !s.getOwnerId().equals(userId)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有所有者或系统管理员可恢复空间");
+        if (s.getDeletedAt() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该空间不在回收站里");
+        s.setDeletedAt(null);
+        s.setStatus("ACTIVE");
+        s.setUpdatedAt(java.time.LocalDateTime.now());
+        return shareRepo.save(s);
+    }
+
+    /** 回收站里超过保留期的空间（定时任务逐条处理，便于单条失败不影响整批） */
+    public List<DocShare> listExpiredTrash(int keepDays) {
+        return shareRepo.findByDeletedAtBefore(java.time.LocalDateTime.now().minusDays(keepDays));
+    }
+
+    /** 彻底删除一个已软删的空间（含文档、版本、权限）。仅供超期清理调用。 */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean purgeOne(Long shareId) {
+        DocShare s = shareRepo.findById(shareId).orElse(null);
+        if (s == null) return false;
+        hardDelete(s);
+        return true;
+    }
+
+    /** 真删：只给 purge 用。删文档行之前先清版本（按 sharedDocId 冗余关联，否则留孤儿） */
+    private void hardDelete(DocShare s) {
+        Long shareId = s.getId();
         List<SharedDocument> docs = docRepo.findByShareIdOrderByUpdatedAtDesc(shareId);
-        // 版本历史按 sharedDocId 冗余关联，文档行删掉后仍会留下查不到的孤儿版本，需一并清理
         if (!docs.isEmpty()) {
             sharedDocVerRepo.deleteAllBySharedDocIdIn(docs.stream().map(SharedDocument::getId).collect(Collectors.toList()));
         }
@@ -1671,6 +1725,7 @@ public class DocShareService {
     public List<DocShare> listAll(Long userId, boolean sysAdmin, String type) {
         if (!sysAdmin) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要管理员权限");
         List<DocShare> list = shareRepo.findAll();
+        list.removeIf((s0) -> s0.getDeletedAt() != null);   // 回收站里的不进正常列表
         if (type != null && !type.isBlank()) {
             list = list.stream().filter((s0) -> type.equalsIgnoreCase(s0.getType())).collect(Collectors.toList());
         }

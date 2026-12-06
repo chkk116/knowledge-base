@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.misc
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -758,7 +759,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     // 标签清单：与 Web allTags 同口径（小写去重、保留原始大小写、按名称排序）
     val allTags = remember(items) {
         items.flatMap { d ->
-            d.optString("tags").split(Regex("[,，、;；\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            d.str("tags").split(Regex("[,，、;；\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }
         }.groupBy { it.lowercase() }.values.map { it.first() }.sorted()
     }
 
@@ -766,7 +767,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     val pickedType = typeFilter
     val since = daysFilter?.let { System.currentTimeMillis() - it.toLong() * 86_400_000L }
     val filtered = items.filter { d ->
-        val tags = d.optString("tags")
+        val tags = d.str("tags")
         val kwOk = keyword.isBlank() || d.optString("title").contains(keyword, ignoreCase = true) ||
             tags.contains(keyword, ignoreCase = true)
         val tagOk = pickedTag == null || tags.split(Regex("[,，、;；\\s]+"))
@@ -893,7 +894,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
                                     listOf(
                                         d.optString("spaceName").ifBlank { "空间" },
                                         formatDateTime(d.optString("updatedAt")),
-                                        d.optString("tags")
+                                        d.str("tags")
                                     ).filter { it.isNotBlank() }.joinToString(" · "),
                                     fontSize = 11.sp, color = KbTextDim
                                 )

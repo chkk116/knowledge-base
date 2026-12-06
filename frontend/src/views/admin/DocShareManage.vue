@@ -3,7 +3,8 @@ import { ref, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listAllShares, adminDeleteShare, adminSetCapacity, getShareStorage,
   listPendingCapacityRequests, approveCapacityRequest, rejectCapacityRequest,
-  listPendingCreateRequests, approveCreateRequest, rejectCreateRequest } from '../../api/docShare'
+  listPendingCreateRequests, approveCreateRequest, rejectCreateRequest,
+  listShareTrash, restoreShare } from '../../api/docShare'
 import { useAuthStore } from '../../store/auth'
 import { errMsg } from '../../utils/errMsg'
 
@@ -14,6 +15,10 @@ const formatGb = (b) => ((b || 0) / GB).toFixed(1) + ' GB'
 const shares = ref([])
 const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const activeTab = ref('spaces')
+// 回收站（N146：删空间改为软删，30 天内可恢复）
+const trash = ref([])
+const trashLoading = ref(false)
+const restoringId = ref(null)
 // 空间类型筛选：个人空间每人自动生成一个（全站 159 个同名），默认只看团队空间
 const spaceType = ref('TEAM')
 
@@ -109,7 +114,7 @@ const saveCap = async () => {
 
 const remove = async (row) => {
   try {
-    await ElMessageBox.confirm('确定删除「' + row.name + '」？该空间下所有文档将被一并删除。', '提示', { type: 'warning' })
+    await ElMessageBox.confirm('确定删除「' + row.name + '」？空间会移入回收站，30 天内可在「回收站」页签恢复。', '提示', { type: 'warning' })
   } catch { return }
   try {
     await adminDeleteShare(row.id)
@@ -201,7 +206,34 @@ onMounted(() => {
 watch(activeTab, (t) => {
   if (t === 'approval') loadCapReq()
   if (t === 'createApproval') loadCreateReq()
+  if (t === 'trash') loadTrash()
 })
+
+const loadTrash = async () => {
+  trashLoading.value = true
+  try {
+    const { data } = await listShareTrash()
+    trash.value = data || []
+  } catch (e) {
+    ElMessage.error(errMsg(e, '加载回收站失败'))
+  } finally {
+    trashLoading.value = false
+  }
+}
+
+const doRestore = async (row) => {
+  restoringId.value = row.id
+  try {
+    await restoreShare(row.id)
+    ElMessage.success('已恢复「' + row.name + '」')
+    trash.value = trash.value.filter((x) => x.id !== row.id)
+    load()   // 恢复后回到空间列表能看到
+  } catch (e) {
+    ElMessage.error(errMsg(e, '恢复失败'))
+  } finally {
+    restoringId.value = null
+  }
+}
 </script>
 
 <template>
@@ -301,6 +333,30 @@ watch(activeTab, (t) => {
             </div>
           </div>
         </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="回收站" name="trash">
+        <p class="hint" style="margin:0 0 10px">
+          删除的空间会在这里保留 30 天，期间可随时恢复（文档、版本、权限都还在）；超期由系统自动彻底删除。
+        </p>
+        <el-table v-loading="trashLoading" :data="trash" border stripe>
+          <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column prop="name" label="空间名" min-width="180" />
+          <el-table-column label="所有者" width="130">
+            <template #default="{ row }">{{ row.ownerName || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="删除时间" width="170">
+            <template #default="{ row }">{{ fmtTime(row.deletedAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" :loading="restoringId === row.id" @click="doRestore(row)">恢复</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <span class="hint">回收站是空的</span>
+          </template>
+        </el-table>
       </el-tab-pane>
     </el-tabs>
 

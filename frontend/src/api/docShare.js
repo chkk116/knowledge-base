@@ -18,6 +18,9 @@ export const createShare = (d) => api.post('/doc-shares', d)
 export const getShare = (id) => api.get('/doc-shares/' + pid(id))
 export const updateShare = (id, d) => api.put('/doc-shares/' + pid(id), d)
 export const deleteShare = (id) => api.delete('/doc-shares/' + pid(id))
+// 回收站（2026-12-05 N146：删空间改为软删，30 天内可恢复）
+export const listShareTrash = () => api.get('/doc-shares/trash')
+export const restoreShare = (id) => api.post('/doc-shares/' + pid(id) + '/restore')
 
 // 选人搜索（创建/邀请成员用）
 export const searchShareUsers = (keyword) => api.get('/doc-shares/users', { params: { keyword } })

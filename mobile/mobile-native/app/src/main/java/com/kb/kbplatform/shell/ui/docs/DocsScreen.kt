@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.docs
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -391,7 +392,7 @@ fun DocsScreen(
             SpaceSettingsDialog(
                 shareId = sid,
                 name = s.optString("name"),
-                description = s.optString("description"),
+                description = s.str("description"),
                 myPermission = s.optString("myPermission"),
                 type = s.optString("type"),
                 onClose = { settingsSpace = null },
@@ -413,7 +414,7 @@ fun DocsScreen(
                 shareId = sid,
                 docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0),
                 title = d.optString("title"),
-                tagsRaw = d.optString("tags"),
+                tagsRaw = d.str("tags"),
                 spaces = spaces,
                 onClose = { organizing = null },
                 onDone = { refreshKey++ }

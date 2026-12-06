@@ -737,8 +737,19 @@ public class ExamService {
         return paperRepo.save(p);
     }
 
+    /** 已删除的试卷（管理端「已删除」页签用，N147 之后删卷只打标记） */
+    public List<ExamPaper> adminListDeletedPapers() {
+        List<ExamPaper> list = paperRepo.findAllByOrderByCreatedAtDesc();
+        list.removeIf((p0) -> !"DELETED".equals(p0.getStatus()));
+        for (ExamPaper p : list) {
+            p.setQuestionCount((int) pqRepo.countByPaperId(p.getId()));
+        }
+        return list;
+    }
+
     public List<ExamPaper> adminListPapers() {
         List<ExamPaper> list = paperRepo.findAllByOrderByCreatedAtDesc();
+        list.removeIf((p0) -> "DELETED".equals(p0.getStatus()));   // 已删除的不进管理列表（N147）
         // ⚠️ questionCount 在实体里是 @Transient（不落库），这里不补就永远是 0 ——
         // 后台试卷列表此前一直显示「0 题」，即使组卷成功（2026-10-20 用户反馈）。
         for (ExamPaper p : list) {
@@ -747,14 +758,54 @@ public class ExamService {
         return list;
     }
 
-    /** 删除试卷：连带清理试卷题目与作答记录，整体需事务保证原子性 */
+    /**
+     * 删除试卷 = 打删除标记（status=DELETED），**不再连带删考试记录**。
+     *
+     * 2026-12-06 N147：原实现删卷时把 answer/record 一并 DELETE，学员已提交的成绩
+     * （含 100 分记录 114/119/120/121/125/126/134）全部消失且无处可查、无任何提示。
+     * 现在试卷只是从列表里消失，历史成绩仍在（ExamRecord 自带 paperTitle 快照，
+     * 不依赖试卷行），必要时还能恢复。
+     *
+     * 学员侧不受影响：getPaperForStudent / start 都要求 status=PUBLISHED，
+     * DELETED 会被「该试卷未发布」挡掉。
+     */
     @Transactional(rollbackFor = Exception.class)
     public void adminDeletePaper(Long id) {
-        pqRepo.deleteByPaperId(id);
-        // 按试卷批量清理作答明细与考试记录（单条 DELETE），替代原「全表扫描 + 逐条 N+1 删除」
-        answerRepo.deleteByPaperId(id);
-        recordRepo.deleteByPaperId(id);
-        paperRepo.deleteById(id);
+        ExamPaper p = paperRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("试卷不存在"));
+        p.setStatus("DELETED");
+        p.setDeletedAt(java.time.LocalDateTime.now());
+        paperRepo.save(p);
+    }
+
+    /**
+     * 彻底清理已删除超过保留期的试卷（定时任务用）。
+     * 只删试卷行与组卷关联：**考试记录和作答明细保留**，学员的历史成绩不受影响
+     * （ExamRecord 自带 paperTitle 快照，不依赖试卷行）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int purgeDeletedPapers(int keepDays) {
+        if (keepDays <= 0) return 0;
+        java.time.LocalDateTime cutoff = java.time.LocalDateTime.now().minusDays(keepDays);
+        int n = 0;
+        for (ExamPaper p : paperRepo.findAllByOrderByCreatedAtDesc()) {
+            if (!"DELETED".equals(p.getStatus())) continue;
+            java.time.LocalDateTime at = p.getDeletedAt() != null ? p.getDeletedAt() : p.getCreatedAt();
+            if (at == null || at.isAfter(cutoff)) continue;
+            pqRepo.deleteByPaperId(p.getId());
+            paperRepo.delete(p);
+            n++;
+        }
+        return n;
+    }
+
+    /** 从「已删除」恢复成草稿（避免直接复活成已发布、把 0 题卷又推给学员） */
+    @Transactional(rollbackFor = Exception.class)
+    public ExamPaper adminRestorePaper(Long id) {
+        ExamPaper p = paperRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("试卷不存在"));
+        if (!"DELETED".equals(p.getStatus())) throw new IllegalArgumentException("该试卷不在已删除状态");
+        p.setStatus("DRAFT");
+        p.setDeletedAt(null);
+        return paperRepo.save(p);
     }
 
     /** 组卷：替换试卷题目与分值，并回写总分/题量 */

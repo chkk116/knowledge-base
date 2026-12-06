@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.misc
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -378,7 +379,7 @@ fun PostViewScreen(
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "作者：${article?.optString("ownerName").orEmpty().ifBlank { "—"}}",
+                            "作者：${article?.str("ownerName").orEmpty().ifBlank { "—"}}",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.clickable(enabled = authorId > 0) {
@@ -477,8 +478,8 @@ fun PostViewScreen(
                                     val views = r.optInt("views", 0)
                                     Text(
                                         listOfNotNull(
-                                            r.optString("category").takeIf { it.isNotBlank() },
-                                            r.optString("ownerName").takeIf { it.isNotBlank() },
+                                            r.str("category").takeIf { it.isNotBlank() },
+                                            r.str("ownerName").takeIf { it.isNotBlank() },
                                             if (views > 0) "$views 阅" else null,
                                         ).joinToString(" · "),
                                         fontSize = 11.sp, color = KbTextDim,

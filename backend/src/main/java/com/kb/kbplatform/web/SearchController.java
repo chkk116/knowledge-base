@@ -32,8 +32,14 @@ public class SearchController {
                                             @RequestParam(required = false) Integer page,
                                             @RequestParam(required = false) Integer size) {
         // 缺 q 时 @RequestParam 强制校验抛的异常会被全局处理器包成 500，
-        // 语义上应该是「参数不对」→ 400（N131）
-        if (q == null || q.isBlank()) {
+        // 语义上应该是「参数不对」→ 400（N131）。
+        //
+        // 但「只按作者检索」是合法用法：搜索页的作者 tab 就是发 q='' + author=关键词，
+        // 前端至今这么调。N131 的 400 条件必须放宽到「q 与 author 同时为空」，
+        // 否则整页搜索全灭（N150，2026-12-06 实测 5/5 失败）。
+        boolean noKeyword = (q == null || q.isBlank());
+        boolean noAuthor = (author == null || author.isBlank());
+        if (noKeyword && noAuthor) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST, "缺少搜索关键词 q");
         }

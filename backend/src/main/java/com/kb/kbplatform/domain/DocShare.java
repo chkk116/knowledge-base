@@ -65,6 +65,13 @@ public class DocShare {
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime updatedAt = LocalDateTime.now();
 
+    /**
+     * 软删除时间：非 null 表示已进回收站（status 同时置 DELETED），30 天后由定时任务硬删。
+     * 2026-12-05 N146：此前删空间是硬删，空间里的文档/版本/权限一并消失且无恢复接口，
+     * 一次误删即永久丢数据（实测丢了空间 10 + 文档 32）。改成软删后至少 30 天内可恢复。
+     */
+    private LocalDateTime deletedAt;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -109,4 +116,7 @@ public class DocShare {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+    public LocalDateTime getDeletedAt() { return deletedAt; }
+    public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }
+
 }

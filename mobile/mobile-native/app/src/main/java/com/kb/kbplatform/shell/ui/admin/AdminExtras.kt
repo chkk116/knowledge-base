@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.admin
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -200,7 +201,7 @@ private fun InsightDashboardTab() {
                                             fontSize = 12.sp, maxLines = 2
                                         )
                                         Text(
-                                            listOf(a.optString("author"), a.optString("time"))
+                                            listOf(a.str("author"), a.optString("time"))
                                                 .filter { it.isNotBlank() }.joinToString(" · "),
                                             fontSize = 11.sp, color = KbTextDim
                                         )
@@ -581,7 +582,7 @@ fun AdminWordScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    l.optString("description").ifBlank { "启用后参与内容校验" },
+                    l.str("description").ifBlank { "启用后参与内容校验" },
                     fontSize = 11.sp, color = KbTextDim, modifier = Modifier.weight(1f), maxLines = 2
                 )
                 Text(
@@ -745,7 +746,7 @@ fun AdminRecycleScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(12.dp)) {
                             Text(d.optString("title").ifBlank { "未命名" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             val sub = listOfNotNull(
-                                d.optString("ownerName").takeIf { it.isNotBlank() },
+                                d.str("ownerName").takeIf { it.isNotBlank() },
                                 d.optString("updatedAt").takeIf { it.isNotBlank() }?.let { "更新于 " + formatDateTime(it) },
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)

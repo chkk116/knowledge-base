@@ -1,5 +1,6 @@
 package com.kb.kbplatform.shell.ui.docs
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,7 +87,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
             members = KbApi.shareMembers(shareId).objects()
             runCatching { KbApi.myShares() }.getOrNull()?.let { arr ->
                 arr.objects().firstOrNull { it.optLong("id", 0) == shareId }?.let { s ->
-                    ownerName = s.optString("ownerName")
+                    ownerName = s.str("ownerName")
                     myPerm = s.optString("myPermission")
                     used = s.optLong("used", 0)
                     capacity = s.optLong("capacity", 0)

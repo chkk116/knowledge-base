@@ -130,8 +130,23 @@ public class DocShareController {
         DocShare s = svc.get(id, resolveUserId(c), isSysAdmin(c));
         svc.delete(id, resolveUserId(c), isSysAdmin(c));
         audit.log(c.userId(), c.username(), "DELETE_SHARE_SPACE", "SHARE_SPACE", id, s.getName(),
-                "删除团队空间「" + s.getName() + "」");
+                "删除团队空间「" + s.getName() + "」（移入回收站，30 天内可恢复）");
         return Map.of("ok", true);
+    }
+
+    /** 回收站：已软删的空间（管理员看全部，普通用户看自己创建的） */
+    @GetMapping("/trash")
+    public List<DocShare> trash(@RequestAttribute("kbUser") TokenClaims c) {
+        return svc.listTrash(resolveUserId(c), isSysAdmin(c));
+    }
+
+    /** 从回收站恢复空间（文档/版本/权限都还在，只是清了删除标记） */
+    @PostMapping("/{id}/restore")
+    public DocShare restore(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id) {
+        DocShare d = svc.restore(id, resolveUserId(c), isSysAdmin(c));
+        audit.log(c.userId(), c.username(), "RESTORE_SHARE_SPACE", "SHARE_SPACE", id, d.getName(),
+                "从回收站恢复空间「" + d.getName() + "」");
+        return d;
     }
 
     // ---- 成员 ----

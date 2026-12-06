@@ -41,6 +41,7 @@
           <el-button type="primary" @click="openPaper()">新建试卷</el-button>
           <span class="count-hint">共 {{ papers.length }} 份</span>
           <el-button v-if="pSel.length" type="danger" plain @click="delPapersBatch">批量删除（{{ pSel.length }}）</el-button>
+          <el-button plain @click="openDeleted">已删除</el-button>
           <span class="mock-hint">「模拟卷」开关：全站学员的「模拟练习」固定用这份卷，同时只能有一份</span>
         </div>
         <el-table v-stack-table :data="papers" border stripe v-loading="loadingP"
@@ -198,6 +199,28 @@
         <el-button type="primary" @click="importDlg = false">知道了</el-button>
       </template>
     </el-dialog>
+
+    <!-- 已删除试卷（N147）：删卷只打标记，成绩保留，可恢复成草稿 -->
+    <el-dialog v-model="deletedDlg" title="已删除的试卷" width="640px">
+      <p class="mock-hint" style="margin:0 0 10px">
+        删除试卷不再清除考生的考试记录，历史成绩仍可查询。恢复后试卷为「草稿」状态，确认题目后再发布。
+      </p>
+      <el-table v-loading="deletedLoading" :data="deletedPapers" border stripe size="small">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="title" label="标题" min-width="180" />
+        <el-table-column prop="questionCount" label="题量" width="70" />
+        <el-table-column prop="totalScore" label="总分" width="70" />
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" :loading="restoringId === row.id" @click="doRestorePaper(row)">恢复</el-button>
+          </template>
+        </el-table-column>
+        <template #empty><span class="mock-hint">没有已删除的试卷</span></template>
+      </el-table>
+      <template #footer>
+        <el-button @click="deletedDlg = false">关闭</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <script setup>
@@ -208,6 +231,7 @@ import {
   adminQuestions, adminCreateQuestion, adminUpdateQuestion, adminDeleteQuestion, adminGetQuestion,
   adminPapers, adminCreatePaper, adminUpdatePaper, adminDeletePaper, adminAssemble,
   adminBatchDeleteQuestions, adminBatchDeletePapers, adminSetPaperMock,
+  listDeletedPapers, restorePaper,
   importQuestions, downloadQuestionsTemplate
 } from '../../api/training'
 
@@ -216,6 +240,11 @@ const qCat = ref('')
 const questions = ref([])
 const loadingQ = ref(false)
 const papers = ref([])
+// 已删除试卷（N147：删卷只打标记，成绩保留，可从这里恢复）
+const deletedPapers = ref([])
+const deletedDlg = ref(false)
+const deletedLoading = ref(false)
+const restoringId = ref(null)
 const loadingP = ref(false)
 // 多选删除
 const qSel = ref([])
@@ -335,7 +364,34 @@ const savePaper = () => {
     .catch(e => ElMessage.error(errMsg(e, '保存失败')))
     .finally(() => saving.value = false)
 }
-const delPaper = (row) => ElMessageBox.confirm('删除试卷会同时删除相关考试记录，确定？', '提示', { type: 'warning' })
+const openDeleted = async () => {
+  deletedDlg.value = true
+  deletedLoading.value = true
+  try {
+    const { data } = await listDeletedPapers()
+    deletedPapers.value = data || []
+  } catch (e) {
+    ElMessage.error(errMsg(e, '加载已删除试卷失败'))
+  } finally {
+    deletedLoading.value = false
+  }
+}
+
+const doRestorePaper = async (row) => {
+  restoringId.value = row.id
+  try {
+    await restorePaper(row.id)
+    ElMessage.success('已恢复为草稿：' + row.title)
+    deletedPapers.value = deletedPapers.value.filter((x) => x.id !== row.id)
+    loadP()
+  } catch (e) {
+    ElMessage.error(errMsg(e, '恢复失败'))
+  } finally {
+    restoringId.value = null
+  }
+}
+
+const delPaper = (row) => ElMessageBox.confirm('删除后试卷从列表移除，但考生的历史成绩会保留，可在「已删除」里恢复。确定删除？', '提示', { type: 'warning' })
   .then(() => adminDeletePaper(row.id)).then(() => { ElMessage.success('已删除'); loadP() })
   .catch((e) => { if (e !== 'cancel' && e !== 'close') ElMessage.error(errMsg(e, '删除失败')) })
 
@@ -364,7 +420,7 @@ async function toggleMock(row, enabled) {
 
 /** 批量删除试卷：考试记录会一并删除，提示要比单条更醒目 */
 const delPapersBatch = () => ElMessageBox.confirm(
-  `确定删除选中的 ${pSel.value.length} 份试卷？\n\n这些试卷下的组卷关联和考生的考试记录都会一并删除，且无法恢复。`,
+  `确定删除选中的 ${pSel.value.length} 份试卷？\n\n试卷会从列表移除，但考生的历史成绩保留，可在「已删除」里恢复。`,
   '批量删除', { type: 'warning', confirmButtonText: '删除', confirmButtonClass: 'el-button--danger' },
 )
   .then(() => adminBatchDeletePapers(pSel.value))

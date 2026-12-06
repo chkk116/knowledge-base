@@ -37,4 +37,13 @@ public interface DocShareRepository extends JpaRepository<DocShare, Long> {
 
     /** 某用户作为所有者拥有的团队空间数量（用于「每人最多建 N 个团队空间」上限判定） */
     long countByOwnerIdAndType(Long ownerId, String type);
+
+    /** 回收站：已软删的空间（按删除时间倒序） */
+    List<DocShare> findByDeletedAtIsNotNullOrderByDeletedAtDesc();
+
+    /** 某用户名下已软删的空间（回收站里只让他看到自己的） */
+    List<DocShare> findByDeletedAtIsNotNullAndOwnerIdOrderByDeletedAtDesc(Long ownerId);
+
+    /** 超期待清理：删除时间早于 cutoff */
+    List<DocShare> findByDeletedAtBefore(java.time.LocalDateTime cutoff);
 }

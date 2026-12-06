@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.messages
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -277,10 +278,10 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
                                         n.optString("actor").ifBlank { "系统" },
                                         fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                                     )
-                                    if (n.optString("summary").isNotEmpty()) {
+                                    if (n.str("summary").isNotEmpty()) {
                                         Spacer(Modifier.height(2.dp))
                                         Text(
-                                            n.optString("summary"),
+                                            n.str("summary"),
                                             fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 2

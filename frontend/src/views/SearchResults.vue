@@ -69,11 +69,13 @@ const load = async () => {
     // 文档维度：关键词匹配标题/正文/标签/分类（hybrid + 排序/时间/标签）
     const p1 = search(kw, cat, '', { sort: so, days: dy, tags: tg })
     // 作者维度：把输入当作者名，走 SearchService 的 author 路径（解析作者名 → 该作者已发布文档）
+    // 用 allSettled：作者维度失败不该把文档维度一起拖下水（N150 那次就是这么整页变空的）
     const p2 = kw ? search('', cat, kw) : Promise.resolve({ data: [] })
-    const [r1, r2] = await Promise.all([p1, p2])
+    const [s1, s2] = await Promise.allSettled([p1, p2])
     if (seq !== loadSeq) return   // 已有更新的搜索，丢弃本次结果
-    docResults.value = r1.data || []
-    authorResults.value = r2.data || []
+    if (s1.status === 'rejected') throw s1.reason
+    docResults.value = s1.value?.data || []
+    authorResults.value = s2.status === 'fulfilled' ? (s2.value?.data || []) : []
   } catch (e) {
     if (seq !== loadSeq) return
     error.value = '搜索失败，请稍后重试'

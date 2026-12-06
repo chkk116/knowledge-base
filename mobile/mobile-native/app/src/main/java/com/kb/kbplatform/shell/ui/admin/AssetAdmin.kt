@@ -1,5 +1,6 @@
 package com.kb.kbplatform.shell.ui.admin
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -221,7 +222,7 @@ private fun AssetRowCard(a: JSONObject, onOpen: () -> Unit, onEdit: () -> Unit, 
             Text(a.optString("code"), fontSize = 11.5.sp, color = KbTextDim)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val cat = a.optString("categoryName"); if (cat.isNotBlank()) Text(cat, fontSize = 11.5.sp, color = KbTextDim)
-                val owner = a.optString("ownerName"); if (owner.isNotBlank()) Text("责任人 $owner", fontSize = 11.5.sp, color = KbTextDim)
+                val owner = a.str("ownerName"); if (owner.isNotBlank()) Text("责任人 $owner", fontSize = 11.5.sp, color = KbTextDim)
                 val dept = a.optString("department"); if (dept.isNotBlank()) Text(dept, fontSize = 11.5.sp, color = KbTextDim)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -264,7 +265,7 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
                 DLine("品牌", asset.optString("brand"))
                 DLine("型号", asset.optString("model"))
                 DLine("序列号", asset.optString("sn"))
-                DLine("责任人", asset.optString("ownerName"))
+                DLine("责任人", asset.str("ownerName"))
                 DLine("部门", asset.optString("department"))
                 DLine("位置", asset.optString("location"))
                 DLine("价格", jdouble(asset, "price")?.let { "¥${money(it)}" } ?: "")
@@ -370,7 +371,7 @@ private fun AssetEditorDialog(seed: JSONObject?, onClose: () -> Unit, onSaved: (
     var brand by remember { mutableStateOf(seed?.optString("brand").orEmpty()) }
     var model by remember { mutableStateOf(seed?.optString("model").orEmpty()) }
     var sn by remember { mutableStateOf(seed?.optString("sn").orEmpty()) }
-    var owner by remember { mutableStateOf(seed?.optString("ownerName").orEmpty()) }
+    var owner by remember { mutableStateOf(seed?.str("ownerName").orEmpty()) }
     var dept by remember { mutableStateOf(seed?.optString("department").orEmpty()) }
     var location by remember { mutableStateOf(seed?.optString("location").orEmpty()) }
     var price by remember { mutableStateOf(seed?.let { jdouble(it, "price")?.toString() }.orEmpty()) }

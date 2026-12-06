@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.admin
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -1003,7 +1004,7 @@ fun AdminReviewScreen(onBack: () -> Unit) {
                             Text(d.optString("title").ifBlank { "未命名" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 listOfNotNull(
-                                    d.optString("ownerName").takeIf { it.isNotEmpty() },
+                                    d.str("ownerName").takeIf { it.isNotEmpty() },
                                     formatDateTime(d.optString("createdAt"))
                                 ).joinToString(" · "),
                                 fontSize = 11.sp, color = KbTextDim

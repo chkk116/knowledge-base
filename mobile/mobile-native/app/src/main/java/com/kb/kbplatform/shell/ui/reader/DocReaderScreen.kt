@@ -295,6 +295,18 @@ private fun ReaderWebView(contentHtml: String) {
                 "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
                 "该图形需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
         }
+    // <object>/<embed> 在 WebView 里只会渲染成一个 [OBJ] 灰块（N137 里看到的就是它）。
+    // 正文里出现这类节点一律换成可读提示，别让用户对着一个方框猜。
+    val cleaned = safeHtml
+        .replace(Regex("<object[^>]*>.*?</object>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))) {
+            "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
+                "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象（如 PDF/Office 附件）—— 请在网页端查看</div>"
+        }
+        .replace(Regex("<embed[^>]*/?>", RegexOption.IGNORE_CASE)) {
+            "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
+                "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象 —— 请在网页端查看</div>"
+        }
+
     val doc = """
         <!doctype html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -308,12 +320,20 @@ private fun ReaderWebView(contentHtml: String) {
           blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid #c7d2fe; color: #4b5563; }
           pre { background: #f3f4f6; padding: 10px; border-radius: 8px; overflow-x: auto; }
         </style></head>
-        <body>$safeHtml</body></html>
+        <body>$cleaned</body></html>
     """.trimIndent()
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
-        factory = { ctx -> WebView(ctx).apply { settings.javaScriptEnabled = false } }
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = false
+                // 图片必须显式打开：个别 ROM / 省流模式下默认会是关的（N137 里「图片全不出来」的疑因之一）
+                settings.loadsImagesAutomatically = true
+                settings.blockNetworkImage = false
+                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            }
+        }
     ) { view ->
         view.loadDataWithBaseURL(base + "/", doc, "text/html", "utf-8", null)
     }

@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui
 
+import com.kb.kbplatform.shell.str
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,7 +89,7 @@ fun AppRoot() {
     LaunchedEffect(Unit) {
         com.kb.kbplatform.shell.data.SseClient.events.collect { obj ->
             if (!com.kb.kbplatform.shell.data.AppForeground.active) {
-                val body = obj.optString("summary")
+                val body = obj.str("summary")
                     .ifBlank { obj.optString("content") }
                     .ifBlank { "你有一条新消息" }
                 val who = obj.optString("actor")

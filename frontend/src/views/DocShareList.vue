@@ -205,11 +205,11 @@ const enter = (id) => router.push('/doc-shares/' + id)
 
 const remove = async (row) => {
   try {
-    await ElMessageBox.confirm('确定删除「' + row.name + '」？空间内所有文档将一并删除。', '提示', { type: 'warning' })
+    await ElMessageBox.confirm('确定删除「' + row.name + '」？空间会移入回收站，30 天内可恢复（管理员可在后台回收站帮你恢复）。', '提示', { type: 'warning' })
   } catch { return }
   try {
     await deleteShare(row.id)
-    ElMessage.success('已删除')
+    ElMessage.success('已移入回收站，30 天内可恢复')
     await load()
   } catch (e) {
     ElMessage.error(errMsg(e, '删除失败'))

@@ -177,9 +177,17 @@ export const adminUpdatePaper = (id, p) =>
 export const adminDeletePaper = (id) =>
   api.delete('/admin/exams/papers/' + id)
 
-/** 批量删除试卷：{ ids: [..] }，连带清理组卷关联与作答记录 */
+/** 批量删除试卷：{ ids: [..] }（N147 起只打删除标记，考试记录保留） */
 export const adminBatchDeletePapers = (ids) =>
   api.post('/admin/exams/papers/batch-delete', { ids })
+
+/** 已删除试卷列表（可恢复） */
+export const listDeletedPapers = () =>
+  api.get('/admin/exams/papers/deleted')
+
+/** 恢复已删除试卷（恢复成草稿） */
+export const restorePaper = (id) =>
+  api.post('/admin/exams/papers/' + id + '/restore')
 
 export const adminAssemble = (paperId, items) =>
   api.post('/admin/exams/papers/' + paperId + '/assemble', { items })

@@ -321,7 +321,11 @@ internal fun CourseTab(session: Session) {
             confirmButton = { TextButton(onClick = { saveChapter() }, enabled = !saving) { Text(if (saving) "保存中…" else "保存", fontSize = 12.sp) } },
             dismissButton = { TextButton(onClick = { chOpen = false }) { Text("取消", fontSize = 12.sp) } },
         )
+    }
 
+    // 删除确认必须放在 if (chOpen) 之外：原来它嵌在章节弹窗分支里，
+    // 点「删除」只设置了 delText、章节弹窗没开 → 对话框永远不渲染，表现为「点了没反应」（N138，33 次点击无响应）
+    run {
         val dt = delText
         if (dt != null) {
             KbDialog(

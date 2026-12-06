@@ -54,6 +54,12 @@ public class ExamPaper {
 
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    /**
+     * 软删除时间（status=DELETED 时写入）。N147 起删卷只打标记、保留学员成绩，
+     * 这个字段给超期清理任务判断「删了多久」用。
+     */
+    private LocalDateTime deletedAt;
+
     @Transient
     private int questionCount = 0;
 
@@ -79,6 +85,9 @@ public class ExamPaper {
     public void setCreatorId(Long creatorId) { this.creatorId = creatorId; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public LocalDateTime getDeletedAt() { return deletedAt; }
+    public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }
     public int getQuestionCount() { return questionCount; }
     public void setQuestionCount(int questionCount) { this.questionCount = questionCount; }
 }

@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.misc
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -103,7 +104,7 @@ fun CoursesScreen(onBack: () -> Unit, openCourse: (Long, String) -> Unit) {
                             Text(c.optString("title").ifBlank { "未命名课程" },
                                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                             // 后端简介字段是 summary（description 不存在）
-                            val intro = c.optString("summary").ifBlank { c.optString("description") }
+                            val intro = c.str("summary").ifBlank { c.str("description") }
                             if (intro.isNotEmpty()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(intro, fontSize = 12.sp,
@@ -163,7 +164,7 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
             L2.Ok -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 // 后端 course 的简介字段是 summary（没有 description，别只读后者，否则整段不显示）
                 val intro = detail?.optJSONObject("course")?.let { c ->
-                    c.optString("summary").ifBlank { c.optString("description") }
+                    c.str("summary").ifBlank { c.str("description") }
                 }.orEmpty()
                 if (intro.isNotEmpty()) {
                     Text(intro, fontSize = 13.sp, color = KbTextDim)
@@ -328,7 +329,7 @@ fun BadgesScreen(onBack: () -> Unit) {
                                 Text(
                                     b.optString("name").ifBlank { "徽章" }, fontSize = 14.sp, fontWeight = FontWeight.Medium
                                 )
-                                val desc = b.optString("desc").ifBlank { b.optString("description") }
+                                val desc = b.optString("desc").ifBlank { b.str("description") }
                                 if (desc.isNotEmpty()) {
                                     Text(desc, fontSize = 12.sp, color = KbTextDim, maxLines = 2)
                                 }
@@ -581,8 +582,8 @@ fun AdminRolesScreen(onBack: () -> Unit) {
                     KbCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
                             Text(r.optString("name").ifBlank { "角色" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            if (r.optString("description").isNotEmpty()) {
-                                Text(r.optString("description"), fontSize = 12.sp, color = KbTextDim, maxLines = 2)
+                            if (r.str("description").isNotEmpty()) {
+                                Text(r.str("description"), fontSize = 12.sp, color = KbTextDim, maxLines = 2)
                             }
                             val perms = r.optString("permissions").split(',').filter { it.isNotBlank() }
                             if (perms.isNotEmpty()) {
@@ -664,7 +665,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
                             }
                             Text(
                                 listOfNotNull(
-                                    d.optString("ownerName").takeIf { it.isNotEmpty() },
+                                    d.str("ownerName").takeIf { it.isNotEmpty() },
                                     formatDateTime(d.optString("createdAt")).takeIf { it.isNotEmpty() },
                                     "${d.optInt("views")} 阅"
                                 ).joinToString(" · "),
@@ -743,7 +744,7 @@ fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 listOfNotNull(
-                                    d.optString("ownerName").takeIf { it.isNotEmpty() },
+                                    d.str("ownerName").takeIf { it.isNotEmpty() },
                                     formatDateTime(d.optString("updatedAt"))
                                 ).joinToString(" · "),
                                 fontSize = 11.sp, color = KbTextDim

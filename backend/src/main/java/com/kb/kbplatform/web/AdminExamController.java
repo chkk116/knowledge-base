@@ -194,6 +194,20 @@ public class AdminExamController {
         return svc.adminListPapers();
     }
 
+    /** 已删除试卷列表（N147：删卷改为打标记，成绩保留，可从这里恢复） */
+    @GetMapping("/papers/deleted")
+    public List<ExamPaper> deletedPapers(@RequestAttribute("kbUser") TokenClaims c) {
+        requirePerm(c, "EXAM_MANAGE");
+        return svc.adminListDeletedPapers();
+    }
+
+    /** 恢复已删除试卷（恢复成草稿，避免 0 题卷直接复活成已发布） */
+    @PostMapping("/papers/{id}/restore")
+    public ExamPaper restorePaper(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id) {
+        requirePerm(c, "EXAM_MANAGE");
+        return svc.adminRestorePaper(id);
+    }
+
     /** 单篇试卷：此前同路径只有 PUT/DELETE，GET 会直接 405（N149） */
     @GetMapping("/papers/{id}")
     public ExamPaper paper(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id) {
