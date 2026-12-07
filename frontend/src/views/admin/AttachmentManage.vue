@@ -225,13 +225,13 @@ onMounted(load)
 @keyframes attach-spin { to { transform: rotate(360deg); } }
 .thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid #e2e8f0; }
 .kind-ic { font-size: 22px; }
-.kind-ic.image { color: #3b82f6; }
+.kind-ic.image { color: var(--el-color-primary); }
 .kind-ic.audio { color: #10b981; }
 .audio-tag { color: #10b981; font-size: 12px; }
 .time { color: #64748b; font-size: 13px; }
 .pager { margin-top: 14px; justify-content: flex-end; }
 
-/* 暗色模式适配：本页 .tip / .time 已由全局 theme.css 覆盖，图标色 #3b82f6 / #10b981 在暗底对比度达标，均不改 */
+/* 暗色模式适配：本页 .tip / .time 已由全局 theme.css 覆盖，图标色 var(--el-color-primary) / #10b981 在暗底对比度达标，均不改 */
 html.dark .attach-header h2 { color: var(--el-text-color-primary); }
 html.dark .thumb { border-color: var(--el-border-color); }
 

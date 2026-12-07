@@ -218,10 +218,10 @@ function goBack() { router.push('/profile') }
 </template>
 
 <style scoped>
-/* 设计基调：企业控制台账单页。中性色底 + 单一主色 #6366f1，
+/* 设计基调：企业控制台账单页。中性色底 + 单一主色 var(--el-color-primary)，
    层级靠 1px 分隔线、留白与字重表达，不使用渐变/发光/多彩色块。 */
 .pl-page {
-  --pl-primary: #6366f1;
+  --pl-primary: var(--el-color-primary);
   --pl-line: #e7e9ee;
   --pl-line-soft: #f0f2f5;
   --pl-bg-soft: #fafbfc;

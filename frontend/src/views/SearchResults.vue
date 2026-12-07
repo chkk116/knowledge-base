@@ -193,21 +193,21 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
 .page { max-width: 880px; margin: 0 auto; padding: 24px; color: #0f172a; }
 .search .bar { display: flex; gap: 8px; }
 .q { flex: 1; padding: 12px 14px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 10px; outline: none; }
-.q:focus { border-color: #4f46e5; }
-.go { padding: 12px 18px; border: none; border-radius: 10px; background: #4f46e5; color: #fff; font-size: 15px; cursor: pointer; }
+.q:focus { border-color: var(--el-color-primary); }
+.go { padding: 12px 18px; border: none; border-radius: 10px; background: var(--el-color-primary); color: #fff; font-size: 15px; cursor: pointer; }
 .filters { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
 .filters select { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
 .tags-input { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; min-width: 150px; outline: none; }
-.tags-input:focus { border-color: #4f46e5; }
+.tags-input:focus { border-color: var(--el-color-primary); }
 .back { padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #475569; cursor: pointer; font-size: 14px; flex-shrink: 0; }
-.back:hover { border-color: #4f46e5; color: #4f46e5; }
+.back:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 .hint { color: #64748b; font-size: 13px; }
-.hint b { color: #4f46e5; }
+.hint b { color: var(--el-color-primary); }
 /* QQ 式双维度 tab */
 .tabs { display: flex; gap: 8px; margin: 6px 0 4px; border-bottom: 1px solid #e2e8f0; }
 .tab { border: none; background: none; padding: 10px 14px; font-size: 14px; color: #64748b; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tab:hover { color: #4f46e5; }
-.tab.on { color: #4f46e5; font-weight: 600; border-bottom-color: #4f46e5; }
+.tab:hover { color: var(--el-color-primary); }
+.tab.on { color: var(--el-color-primary); font-weight: 600; border-bottom-color: var(--el-color-primary); }
 .author-banner { padding: 8px 14px; margin: 6px 0 2px; background: #eef2ff; border: 1px solid #e0e7ff; border-radius: 10px; color: #4338ca; font-size: 13px; }
 .author-banner b { color: #4338ca; }
 .state { color: #64748b; padding: 12px 0; }
@@ -218,25 +218,25 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
 .empty .emoji { font-size: 44px; }
 .empty h3 { margin: 12px 0 6px; color: #334155; }
 .empty p { font-size: 14px; line-height: 1.7; }
-.empty a { color: #4f46e5; cursor: pointer; }
+.empty a { color: var(--el-color-primary); cursor: pointer; }
 .ai-hint { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.ask-ai { padding: 9px 20px; border: 0; border-radius: 999px; background: #4f46e5; color: #fff; font-size: 14px; cursor: pointer; }
+.ask-ai { padding: 9px 20px; border: 0; border-radius: 999px; background: var(--el-color-primary); color: #fff; font-size: 14px; cursor: pointer; }
 .ask-ai:hover { background: #4338ca; }
 .ai-hint span { font-size: 12.5px; color: #94a3b8; }
 .grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: start; }
 .card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s; }
-.card:hover { border-color: #4f46e5; box-shadow: 0 4px 14px rgba(79, 70, 229,.12); }
+.card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(79, 70, 229,.12); }
 .row { display: flex; justify-content: space-between; align-items: center; }
 .title { font-weight: 600; font-size: 16px; }
-.score { color: #4f46e5; font-size: 12px; }
+.score { color: var(--el-color-primary); font-size: 12px; }
 .side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .hot { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #fff; background: linear-gradient(135deg, #ff7a45, #ff4d4f); }
-.top { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #fff; background: linear-gradient(135deg, #36cfc9, #1677ff); }
+.top { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #fff; background: linear-gradient(135deg, #36cfc9, var(--el-color-primary)); }
 .meta { margin: 6px 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .au { color: #64748b; font-size: 12px; }
 .time { color: #94a3b8; font-size: 12px; }
 .stat { color: #94a3b8; font-size: 12px; }
-.tag { background: #eef2ff; color: #4f46e5; padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+.tag { background: #eef2ff; color: var(--el-color-primary); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
 .tag.grey { background: #f1f5f9; color: #64748b; }
 .snippet { margin: 6px 0 0; color: #475569; font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 :deep(mark) { background: #fde68a; color: #7c2d12; padding: 0 2px; border-radius: 3px; }
@@ -249,7 +249,7 @@ html.dark .filters select { background: var(--el-fill-color-blank); border-color
 html.dark .tags-input { background: var(--el-fill-color-blank); border-color: var(--el-border-color); color: var(--el-text-color-primary); }
 html.dark .tags-input:focus { border-color: #818cf8; }
 html.dark .stat { color: var(--el-text-color-secondary); }
-html.dark .ask-ai { background: #6366f1; }
+html.dark .ask-ai { background: var(--el-color-primary); }
 html.dark .ai-hint span { color: var(--el-text-color-secondary); }
 html.dark .back { background: var(--el-fill-color); border-color: var(--el-border-color); color: var(--el-text-color-regular); }
 html.dark .back:hover { border-color: #818cf8; color: #a5b4fc; }

@@ -118,7 +118,7 @@ html.dark .page-title { color: #e7e7ee; }
   cursor: pointer; line-height: 1; padding: 0; flex: none;
   transition: border-color .15s, color .15s, background-color .15s;
 }
-.info-circle:hover { border-color: #6366f1; color: #6366f1; background: #eef2ff; }
+.info-circle:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); background: #eef2ff; }
 html.dark .info-circle { border-color: #5a5b6d; color: #9c9db0; }
 html.dark .info-circle:hover { border-color: #818cf8; color: #a5b4fc; background: #1a1f2e; }
 
@@ -128,7 +128,7 @@ html.dark .pop-title { color: #e7e7ee; }
 .pop-rules { margin: 0 0 4px; padding-left: 18px; font-size: 12px; color: #475569; }
 html.dark .pop-rules { color: #a6a7b7; }
 .pop-rules li { margin: 3px 0; }
-.pop-rules b { color: #6366f1; font-weight: 700; }
+.pop-rules b { color: var(--el-color-primary); font-weight: 700; }
 html.dark .pop-rules b { color: #a5b4fc; }
 .lv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .lv-table td { padding: 3px 6px; border-bottom: 1px solid #f1f5f9; }
@@ -151,7 +151,7 @@ html.dark .lv-name { color: #c3c4d8; }
 html.dark .me-card { background: #18181f; border-color: #2a2a35; color: #e7e7ee; }
 .me-card::before {
   content: ''; position: absolute; left: 0; top: 12px; bottom: 12px;
-  width: 3px; border-radius: 0 3px 3px 0; background: #6366f1;
+  width: 3px; border-radius: 0 3px 3px 0; background: var(--el-color-primary);
 }
 .me-avatar { width: 52px; height: 52px; border-radius: 50%; background: #f1f5f9; overflow: hidden; flex: none; color: #475569; }
 html.dark .me-avatar { background: #2a2a35; color: #a6a7b7; }
@@ -168,7 +168,7 @@ html.dark .me-sub { color: #9c9db0; }
 html.dark .me-rank { color: #9c9db0; }
 .me-rank b { font-size: 20px; color: #1e293b; font-weight: 700; }
 html.dark .me-rank b { color: #e7e7ee; }
-.me-points { font-size: 13px; color: #6366f1; font-weight: 700; margin-top: 2px; }
+.me-points { font-size: 13px; color: var(--el-color-primary); font-weight: 700; margin-top: 2px; }
 html.dark .me-points { color: #a5b4fc; }
 
 /* 排行榜列表：白底卡片，mine 行只用浅灰，前三用金银铜 */

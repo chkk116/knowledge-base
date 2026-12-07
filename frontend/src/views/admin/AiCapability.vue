@@ -172,7 +172,7 @@ onMounted(load)
 .sec { padding: 16px 0 14px; }
 .sec.divided { border-top: 1px solid #f1f5f9; }
 .sec-hd { display: flex; align-items: center; gap: 8px; }
-.ic { width: 26px; height: 26px; border-radius: 7px; background: #eef2ff; color: #2563eb; display: inline-flex; align-items: center; justify-content: center; }
+.ic { width: 26px; height: 26px; border-radius: 7px; background: #eef2ff; color: var(--el-color-primary); display: inline-flex; align-items: center; justify-content: center; }
 .t { font-size: 15px; font-weight: 600; color: #1e293b; }
 .spacer { flex: 1; }
 .sw-label { font-size: 12px; color: #94a3b8; }

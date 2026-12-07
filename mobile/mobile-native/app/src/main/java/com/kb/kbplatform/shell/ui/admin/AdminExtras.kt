@@ -305,10 +305,10 @@ private fun InsightAuditTab() {
                             fontSize = 13.sp, fontWeight = FontWeight.Medium
                         )
                         val sub = listOfNotNull(
-                            a.optString("actorName").takeIf { it.isNotBlank() },
-                            a.optString("targetType").takeIf { it.isNotBlank() },
-                            a.optString("targetName").takeIf { it.isNotBlank() },
-                            a.optString("ip").takeIf { it.isNotBlank() },
+                            a.str("actorName").takeIf { it.isNotBlank() },
+                            a.str("targetType").takeIf { it.isNotBlank() },
+                            a.str("targetName").takeIf { it.isNotBlank() },
+                            a.str("ip").takeIf { it.isNotBlank() },
                             formatDateTime(a.optString("createdAt")).takeIf { it.isNotBlank() },
                         ).joinToString(" · ")
                         if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)
@@ -347,7 +347,7 @@ private fun InsightLoginTab() {
                         Column(Modifier.weight(1f)) {
                             Text(g.optString("username").ifBlank { "未知账号" }, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                             val sub = listOfNotNull(
-                                g.optString("ip").takeIf { it.isNotBlank() },
+                                g.str("ip").takeIf { it.isNotBlank() },
                                 formatDateTime(g.optString("createdAt")).takeIf { it.isNotBlank() },
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)
@@ -747,7 +747,7 @@ fun AdminRecycleScreen(onBack: () -> Unit) {
                             Text(d.optString("title").ifBlank { "未命名" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                             val sub = listOfNotNull(
                                 d.str("ownerName").takeIf { it.isNotBlank() },
-                                d.optString("updatedAt").takeIf { it.isNotBlank() }?.let { "更新于 " + formatDateTime(it) },
+                                d.str("updatedAt").takeIf { it.isNotBlank() }?.let { "更新于 " + formatDateTime(it) },
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)
                             Spacer(Modifier.height(6.dp))

@@ -324,6 +324,11 @@ public class DocumentService {
             return d; // 预览：不累计浏览量、不发热帖奖励
         }
         repo.incrementViews(id);                          // 浏览量原子自增，避免并发丢更新
+        // ⚠️ 下面这行依赖 incrementViews 上的 @Modifying(clearAutomatically = true)：
+        // 它会把持久化上下文清空，findViewsById 才会真的回表读到刚 +1 的值。
+        // 如果以后有人去掉 clearAutomatically（或改成 @Modifying(flushAutomatically=...))，
+        // 这里会拿到 get(id) 缓存的旧 views —— 表现为「浏览量永远不涨」，且极难排查。
+        // 同理，这里**不能**改成 repo.save(d)：那会把读到的旧实体整篇写回，覆盖并发编辑。
         int views = repo.findViewsById(id);               // 标量查询取最新浏览量（绕过一级缓存）
         d.setViews(views);
         if (!d.isHot() && views >= HOT_THRESHOLD) {

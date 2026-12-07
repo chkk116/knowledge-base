@@ -102,6 +102,26 @@ public class CaptchaService {
         }
     }
 
+    /** 票据池超上限时淘汰最早过期的条目，保留 target 条（等价 LRU，不再全局拒绝签发） */
+    private void evictOldestStore(int target) {
+        java.util.List<java.util.Map.Entry<String, Entry>> list = new java.util.ArrayList<>(store.entrySet());
+        list.sort(java.util.Comparator.comparingLong((java.util.Map.Entry<String, Entry> e) -> e.getValue().expireAt));
+        int drop = list.size() - target;
+        for (int i = 0; i < drop && i < list.size(); i++) {
+            store.remove(list.get(i).getKey(), list.get(i).getValue());
+        }
+    }
+
+    /** IP 统计超上限时淘汰窗口起点最早的条目 */
+    private void evictOldestIpStats(int target) {
+        java.util.List<java.util.Map.Entry<String, IpStat>> list = new java.util.ArrayList<>(ipStats.entrySet());
+        list.sort(java.util.Comparator.comparingLong((java.util.Map.Entry<String, IpStat> e) -> e.getValue().windowStart));
+        int drop = list.size() - target;
+        for (int i = 0; i < drop && i < list.size(); i++) {
+            ipStats.remove(list.get(i).getKey(), list.get(i).getValue());
+        }
+    }
+
     /**
      * 生成滑动拼图：返回 { token, bg(base64 PNG 风景底图+极淡槽位提示), piece(base64 PNG 拼块),
      * w, h, pieceW, pieceH, pieceY }。correctX 仅存于服务端票据，不出现在返回体中。
@@ -115,9 +135,14 @@ public class CaptchaService {
             IpStat s = en.getValue();
             return s.lockUntil < now && now - s.windowStart > IP_LOCK_MILLIS;
         });
-        if (store.size() >= MAX_STORE || ipStats.size() >= MAX_IP_STATS) {
-            throw new com.kb.kbplatform.service.BizException("验证码服务繁忙，请稍后再试");
-        }
+        // 池满时**淘汰最旧的**，而不是全局拒绝签发。
+        // 外部审查 2026-12-07：原来这里直接抛「服务繁忙」，分布式请求把 10 万张票刷满之后，
+        // 所有正常用户都拿不到验证码——等于用几台机器就能把登录页打死。
+        // 现在退化成 LRU：挤掉最早过期的票据（它们本来就快过期了），新用户始终能拿到。
+        // 淘汰到半量（而不是刚好降到上限）：否则攻击持续时每次签发都要排序 10 万条，
+        // 淘汰动作本身就成了新的性能瓶颈。
+        if (store.size() >= MAX_STORE) evictOldestStore(MAX_STORE / 2);
+        if (ipStats.size() >= MAX_IP_STATS) evictOldestIpStats(MAX_IP_STATS / 2);
 
         // correctX ∈ [PIECE_W+12, W-PIECE_W-12]，correctY ∈ [12, H-PIECE_H-12]
         int cx = PIECE_W + 12 + random.nextInt(W - 2 * PIECE_W - 24);

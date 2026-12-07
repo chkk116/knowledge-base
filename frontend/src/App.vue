@@ -1085,10 +1085,8 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
                  @keyup.enter="doGlobalSearch" />
         </div>
         <div class="right">
-          <el-button v-if="auth.loggedIn" class="pref-btn" text circle title="偏好设置"
-                     @click="router.push('/preferences')">
-            <el-icon size="18"><Setting /></el-icon>
-          </el-button>
+          <!-- 偏好设置已从顶栏移除：侧边栏一级入口 + 头像菜单里都有，
+               顶栏再放一个只会挤占空间（UI 评审 2026-12-07 第 5 条） -->
           <el-button class="help-btn" text circle title="帮助中心" @click="openHelp">
             <el-icon size="18"><InfoFilled /></el-icon>
           </el-button>
@@ -1101,7 +1099,9 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
           </el-button>
           <!-- 命令面板入口（快捷键 Ctrl/⌘ + K，和组件内保持同一个 window 事件） -->
           <el-button class="cmd-btn" text round title="命令面板（Ctrl/⌘ + K）" @click="openPalette">
-            <el-icon :size="15"><Search /></el-icon>
+            <!-- 图标不能再用 Search：左边那个搜索框已经是放大镜，两个一样用户分不清
+                 哪个是搜内容、哪个是跳页面（UI 评审 2026-12-07 第 5 条） -->
+            <el-icon :size="15"><Compass /></el-icon>
             <span class="cmd-txt">快速跳转</span>
             <span class="cmd-k">Ctrl K</span>
           </el-button>

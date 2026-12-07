@@ -805,7 +805,11 @@ public class ExamService {
         if (!"DELETED".equals(p.getStatus())) throw new IllegalArgumentException("该试卷不在已删除状态");
         p.setStatus("DRAFT");
         p.setDeletedAt(null);
-        return paperRepo.save(p);
+        ExamPaper saved = paperRepo.save(p);
+        // questionCount 是 @Transient，不显式回填就是 0——外部测试看到「恢复后是 0 题的卷」
+        // 其实是这个字段没填，题目一直都在（N151）。
+        saved.setQuestionCount((int) pqRepo.countByPaperId(id));
+        return saved;
     }
 
     /** 组卷：替换试卷题目与分值，并回写总分/题量 */

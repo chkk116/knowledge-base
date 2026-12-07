@@ -353,7 +353,7 @@ const ocrOne = async (file) => {
   padding: 46px 20px 40px; text-align: center; cursor: pointer;
   transition: border-color .15s, background .15s;
 }
-.drop-zone.over { border-color: #3b82f6; background: #eff6ff; }
+.drop-zone.over { border-color: var(--el-color-primary); background: #eff6ff; }
 .drop-zone:hover { border-color: #93c5fd; }
 .dz-icon { position: relative; width: 96px; height: 72px; margin: 0 auto 14px; }
 .dz-main { position: absolute; left: 14px; top: 6px; color: #60a5fa; }
@@ -363,7 +363,7 @@ const ocrOne = async (file) => {
 .dz-doc.d3 { right: 30px; top: -8px; transform: rotate(-12deg); color: #8b5cf6; }
 .dz-tip { font-size: 14px; color: #64748b; margin-bottom: 16px; }
 .dz-btns { display: flex; justify-content: center; gap: 12px; }
-.ghost-btn { color: #3b82f6; background: #eaf2fe; border-color: transparent; }
+.ghost-btn { color: var(--el-color-primary); background: #eaf2fe; border-color: transparent; }
 .ghost-btn:hover { background: #dbeafe; }
 
 /* ---- 导入结果：白底结果卡，每条带「打开文档」直达 ---- */
@@ -379,7 +379,7 @@ const ocrOne = async (file) => {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 2px; border-top: 1px solid #f1f5f9;
 }
-.done-ico { flex: none; font-size: 20px; color: #3b82f6; }
+.done-ico { flex: none; font-size: 20px; color: var(--el-color-primary); }
 .done-info { flex: 1; min-width: 0; }
 .done-name { font-size: 14px; font-weight: 500; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .done-meta { margin-top: 2px; font-size: 12px; color: #94a3b8; }
@@ -404,7 +404,7 @@ html.dark .fn-sub { color: var(--el-text-color-secondary); }
 html.dark .target-label, html.dark .notes-title { color: var(--el-text-color-regular); }
 html.dark .notes li, html.dark .notes li b { color: var(--el-text-color-secondary); }
 html.dark .drop-zone { background: var(--el-bg-color); border-color: var(--el-border-color); }
-html.dark .drop-zone.over { background: rgba(59, 130, 246, .1); border-color: #3b82f6; }
+html.dark .drop-zone.over { background: rgba(59, 130, 246, .1); border-color: var(--el-color-primary); }
 html.dark .dz-tip { color: var(--el-text-color-secondary); }
 html.dark .done-title { color: #4ade80; }
 html.dark .done-panel { background: #1e293b; border-color: rgba(255, 255, 255, .10); box-shadow: 0 2px 8px -4px rgba(0, 0, 0, .40); }

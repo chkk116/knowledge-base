@@ -236,7 +236,7 @@ const props = defineProps({ compact: { type: Boolean, default: false } })
 }
 .nav-i:hover { background: #f8fafc; color: #1e293b; }
 .nav-i.lv3 { padding-left: 24px; font-size: 12.5px; color: #64748b; }
-.nav-i.on { background: #eef4ff; color: #2563eb; font-weight: 600; }
+.nav-i.on { background: #eef4ff; color: var(--el-color-primary); font-weight: 600; }
 
 /* ---- 右侧正文 ---- */
 .dev-main {
@@ -279,7 +279,7 @@ const props = defineProps({ compact: { type: Boolean, default: false } })
 .dev-body :deep(p) { margin: 12px 0; }
 .dev-body :deep(ul), .dev-body :deep(ol) { margin: 10px 0; padding-left: 22px; }
 .dev-body :deep(li) { margin: 5px 0; }
-.dev-body :deep(a) { color: #2563eb; text-decoration: none; }
+.dev-body :deep(a) { color: var(--el-color-primary); text-decoration: none; }
 .dev-body :deep(a:hover) { text-decoration: underline; }
 .dev-body :deep(code) {
   padding: 1px 6px;
@@ -336,7 +336,7 @@ const props = defineProps({ compact: { type: Boolean, default: false } })
   padding: 2px 6px;
   border-radius: 5px;
 }
-.dev-body :deep(.code-copy:hover) { background: #e9eef6; color: #2563eb; }
+.dev-body :deep(.code-copy:hover) { background: #e9eef6; color: var(--el-color-primary); }
 .dev-body :deep(.code-pre) {
   margin: 0;
   padding: 14px 16px;
@@ -351,7 +351,7 @@ const props = defineProps({ compact: { type: Boolean, default: false } })
 .dev-body :deep(.token.comment) { color: #94a3b8; font-style: italic; }
 .dev-body :deep(.token.string) { color: #16a34a; }
 .dev-body :deep(.token.keyword) { color: #7c3aed; }
-.dev-body :deep(.token.function) { color: #2563eb; }
+.dev-body :deep(.token.function) { color: var(--el-color-primary); }
 .dev-body :deep(.token.number) { color: #ea580c; }
 .dev-body :deep(.token.property) { color: #0891b2; }
 .dev-body :deep(.token.punctuation) { color: #64748b; }

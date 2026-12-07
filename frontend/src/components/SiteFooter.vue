@@ -81,7 +81,7 @@ const safeHref = (u) => /^https?:\/\//i.test(String(u || '').trim())
   text-decoration: none;
   transition: color .15s;
 }
-.sf-link:hover { color: var(--el-color-primary, #4f46e5); }
+.sf-link:hover { color: var(--el-color-primary, var(--el-color-primary)); }
 .sf-police { display: inline-flex; align-items: center; gap: 4px; }
 .sf-police-ico { width: 15px; height: 16px; display: block; }
 
@@ -102,7 +102,7 @@ const safeHref = (u) => /^https?:\/\//i.test(String(u || '').trim())
   color: var(--m-text-dim, #98a2b3);
 }
 .site-footer.compact .sf-link { color: var(--m-text-dim, #98a2b3); }
-.site-footer.compact .sf-link:hover { color: var(--m-primary, #4f46e5); }
+.site-footer.compact .sf-link:hover { color: var(--m-primary, var(--el-color-primary)); }
 .site-footer.compact .sf-sep { color: var(--m-border, #eceef3); }
 .site-footer.compact .sf-police-ico { width: 13px; height: 14px; }
 </style>

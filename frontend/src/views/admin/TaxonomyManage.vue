@@ -142,15 +142,15 @@ onMounted(load)
 .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; }
 .hd { font-weight: 700; font-size: 15px; margin-bottom: 10px; }
 .cat-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.sel { font-size: 13px; color: #6366f1; margin-bottom: 8px; }
+.sel { font-size: 13px; color: var(--el-color-primary); margin-bottom: 8px; }
 .ctree { border: 1px solid #eef2f7; border-radius: 10px; padding: 8px; max-height: 360px; overflow: auto; }
 .empty { color: #94a3b8; font-size: 13px; padding: 8px 0; }
 .sync { margin-top: 10px; }
 .tag-add { display: flex; gap: 8px; margin-bottom: 10px; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.tg { background: #eef2ff; color: #4f46e5; border-radius: 999px; padding: 4px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.tg { background: #eef2ff; color: var(--el-color-primary); border-radius: 999px; padding: 4px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
 .tg i { font-style: normal; opacity: .7; }
-.tg .x { border: none; background: none; color: #6366f1; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
+.tg .x { border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
 .tg .x:hover { color: #ef4444; }
 
 /* 暗色模式适配（卡片背景/边框、树容器、说明文字、标签 chip 等硬编码浅色） */

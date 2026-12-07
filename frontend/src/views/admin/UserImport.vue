@@ -200,14 +200,14 @@ const statusMeta = (s) => STATUS_META[s] || { text: s || '-', type: 'info' }
 .card { background: #fff; border: 1px solid #eef2f7; border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
 .steps { display: flex; gap: 8px; margin-bottom: 14px; }
 .step { font-size: 12.5px; color: #94a3b8; background: #f1f5f9; border-radius: 999px; padding: 4px 12px; }
-.step.on { color: #2563eb; background: #eef2ff; font-weight: 600; }
+.step.on { color: var(--el-color-primary); background: #eef2ff; font-weight: 600; }
 
 .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .row + .row { margin-top: 12px; }
-.file-btn { position: relative; display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 9px; background: #2563eb; color: #fff; font-size: 13.5px; cursor: pointer; }
+.file-btn { position: relative; display: inline-flex; align-items: center; padding: 8px 16px; border-radius: 9px; background: var(--el-color-primary); color: #fff; font-size: 13.5px; cursor: pointer; }
 .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .file-name { font-size: 13px; color: #334155; }
-.file-cnt { font-size: 12.5px; color: #2563eb; background: #eef2ff; border-radius: 6px; padding: 2px 8px; }
+.file-cnt { font-size: 12.5px; color: var(--el-color-primary); background: #eef2ff; border-radius: 6px; padding: 2px 8px; }
 .opts .lab { font-size: 13px; color: #475569; }
 .opts .hint { font-size: 12px; color: #94a3b8; }
 

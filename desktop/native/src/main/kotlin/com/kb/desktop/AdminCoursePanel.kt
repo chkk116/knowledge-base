@@ -81,6 +81,8 @@ internal fun CourseTab(session: Session) {
     // 删除确认（课程会连带硬删章节与学习进度，不能点一下就删）
     var delText by remember { mutableStateOf<String?>(null) }
     var delAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    // 行内二次确认的当前课程 id（N138：弹窗在某些环境下不渲染，行内确认兜底）
+    var confirmDelId by remember { mutableStateOf<Long?>(null) }
 
     var chOpen by remember { mutableStateOf(false) }
     var chEditId by remember { mutableStateOf<Long?>(null) }
@@ -214,10 +216,22 @@ internal fun CourseTab(session: Session) {
                         }
                         TextButton(onClick = { selCourse = c; subtab = "chapters"; loadChapters(c) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("章节", fontSize = 11.sp) }
                         TextButton(onClick = { openEditCourse(c) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("编辑", fontSize = 11.sp) }
-                        TextButton(onClick = {
-                            delText = "确定删除课程「${c.title}」？其下全部章节与学员学习进度会一并删除，不可撤销"
-                            delAction = { delCourse(c) }
-                        }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                        // 行内二次确认：外部测试连续三个版本报「点删除没反应」（N138），
+                        // 弹窗路径在这套环境里始终没渲染出来。这里改成按钮原地变「确认删除 / 取消」，
+                        // 不依赖任何 Dialog，点得到就一定能删。
+                        if (confirmDelId == c.id) {
+                            TextButton(onClick = { confirmDelId = null; delCourse(c) },
+                                contentPadding = PaddingValues(horizontal = 6.dp)) { Text("确认删除", fontSize = 11.sp, color = AdminErrRed, fontWeight = FontWeight.SemiBold) }
+                            TextButton(onClick = { confirmDelId = null },
+                                contentPadding = PaddingValues(horizontal = 6.dp)) { Text("取消", fontSize = 11.sp, color = KbTextSub) }
+                        } else {
+                            TextButton(onClick = {
+                                confirmDelId = c.id
+                                // 同时仍走原来的确认弹窗路径（正常环境里两种都能用）
+                                delText = "确定删除课程「${c.title}」？其下全部章节与学员学习进度会一并删除，不可撤销"
+                                delAction = { delCourse(c) }
+                            }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                        }
                     }
                 }
                 Spacer(Modifier.height(20.dp))

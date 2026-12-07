@@ -198,7 +198,7 @@ async function save() {
 .brand-preview { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: #f8fafc; }
 .bp-cap { font-size: 12px; color: #94a3b8; margin-right: 6px; }
 .brand-preview img { width: 26px; height: 26px; object-fit: contain; border-radius: 6px; }
-.bp-name { font-size: 15px; font-weight: 700; color: #4f46e5; white-space: nowrap; }
+.bp-name { font-size: 15px; font-weight: 700; color: var(--el-color-primary); white-space: nowrap; }
 html.dark .brand-preview { background: #1b1b2e; }
 html.dark .brand-label { color: #b7b8cd; }
 html.dark .bp-name { color: #a5b4fc; }

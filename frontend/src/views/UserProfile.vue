@@ -272,7 +272,7 @@ onMounted(loadAppearance)
   border: 0.5px solid transparent; border-radius: 8px; cursor: pointer;
   transition: background .15s, color .15s, border-color .15s;
 }
-.back-btn:hover { background: var(--el-fill-color-light, #f1f5f9); border-color: #e2e8f0; color: #4f46e5; }
+.back-btn:hover { background: var(--el-fill-color-light, #f1f5f9); border-color: #e2e8f0; color: var(--el-color-primary); }
 .back-btn:active { transform: translateY(1px); }
 /* 异常态（用户不存在 / 加载失败）：居中显示 */
 .back-btn.plain { display: flex; margin: 12px auto 0; border-color: var(--el-border-color, #dcdfe6); color: var(--el-text-color-regular, #606266); }
@@ -288,7 +288,7 @@ onMounted(loadAppearance)
 .cover-fit { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cover.has-bg { background: #eef2f7; }
 .cover-avatar { position: absolute; left: 28px; bottom: -42px; width: 96px; height: 96px; border-radius: 50%; background: #fff; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
-.cover-avatar img, .cover-avatar span { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 700; color: #6366f1; background: #eef2ff; }
+.cover-avatar img, .cover-avatar span { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 700; color: var(--el-color-primary); background: #eef2ff; }
 .body { display: grid; grid-template-columns: 280px 1fr; gap: 18px; margin-top: 58px; }
 .side { background: #fff; border: 1px solid #eef2f7; border-radius: 16px; padding: 18px; align-self: stretch; }
 .name { font-size: 19px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -303,9 +303,9 @@ onMounted(loadAppearance)
 .rel { display: flex; gap: 10px; margin: 12px 0; }
 .rel-item { flex: 1; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 12px; padding: 10px; text-align: center; cursor: pointer; }
 .rel-item:hover { border-color: #c7d2fe; }
-.rel-item b { display: block; font-size: 16px; color: #4f46e5; }
+.rel-item b { display: block; font-size: 16px; color: var(--el-color-primary); }
 .rel-item span { font-size: 12px; color: #64748b; }
-.follow-btn { width: 100%; margin-top: 6px; border: 1px solid #6366f1; background: #6366f1; color: #fff; border-radius: 16px; padding: 8px; cursor: pointer; font-size: 14px; }
+.follow-btn { width: 100%; margin-top: 6px; border: 1px solid var(--el-color-primary); background: var(--el-color-primary); color: #fff; border-radius: 16px; padding: 8px; cursor: pointer; font-size: 14px; }
 .follow-btn.on { background: #fff; color: #64748b; border-color: #e2e8f0; }
 .follow-btn.ghost { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
 
@@ -317,13 +317,13 @@ onMounted(loadAppearance)
 .b-chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px 4px 5px; border-radius: 999px;
-  background: color-mix(in srgb, var(--c1, #6366f1) 12%, #fff);
-  border: 1px solid color-mix(in srgb, var(--c1, #6366f1) 36%, #fff);
+  background: color-mix(in srgb, var(--c1, var(--el-color-primary)) 12%, #fff);
+  border: 1px solid color-mix(in srgb, var(--c1, var(--el-color-primary)) 36%, #fff);
 }
 .b-ic {
   width: 20px; height: 20px; border-radius: 50%; flex: none;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, var(--c1, #6366f1), var(--c2, #8b5cf6));
+  background: linear-gradient(135deg, var(--c1, var(--el-color-primary)), var(--c2, #8b5cf6));
   color: #fff;
 }
 .b-ic :deep(svg) { width: 12px; height: 12px; }
@@ -332,7 +332,7 @@ onMounted(loadAppearance)
 .main { background: #fff; border: 1px solid #eef2f7; border-radius: 16px; padding: 18px 20px; min-height: 360px; }
 .tabs { display: flex; gap: 6px; border-bottom: 1px solid #eef2f7; margin-bottom: 14px; }
 .tabs button { border: none; background: none; padding: 10px 14px; cursor: pointer; font-size: 15px; color: #64748b; border-bottom: 2px solid transparent; }
-.tabs button.on { color: #4f46e5; font-weight: 700; border-bottom-color: #4f46e5; }
+.tabs button.on { color: var(--el-color-primary); font-weight: 700; border-bottom-color: var(--el-color-primary); }
 
 .doc-list { list-style: none; padding: 0; margin: 0; }
 .doc-list li { padding: 12px 4px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
@@ -340,7 +340,7 @@ onMounted(loadAppearance)
 .doc-list li:hover { background: #fafbff; }
 .doc-title { font-size: 15px; font-weight: 600; color: #1e293b; }
 .doc-meta { display: flex; gap: 10px; margin-top: 6px; align-items: center; }
-.cat { font-size: 12px; color: #6366f1; background: #eef2ff; padding: 1px 8px; border-radius: 6px; }
+.cat { font-size: 12px; color: var(--el-color-primary); background: #eef2ff; padding: 1px 8px; border-radius: 6px; }
 .time { color: #94a3b8; font-size: 12px; }
 
 .user-list { list-style: none; padding: 0; margin: 0; }
@@ -356,7 +356,7 @@ onMounted(loadAppearance)
 .user-list li.more { justify-content: center; padding: 14px 4px; cursor: default; }
 .user-list li.more:hover { background: transparent; }
 .user-list li.more button {
-  padding: 6px 18px; font-size: 13px; color: #4f46e5; background: transparent;
+  padding: 6px 18px; font-size: 13px; color: var(--el-color-primary); background: transparent;
   border: 0.5px solid #c7d2fe; border-radius: 8px; cursor: pointer;
   transition: background .15s;
 }
@@ -384,7 +384,7 @@ html.dark .follow-btn.on { background: var(--el-fill-color); color: var(--el-tex
 html.dark .follow-btn.ghost { background: var(--el-fill-color); color: var(--el-text-color-regular); border-color: var(--el-border-color); }
 html.dark .badge-box { background: #1b1b26; border-color: #2c2c3a; }
 html.dark .badge-hd { color: #e8e8f0; }
-html.dark .b-chip { background: color-mix(in srgb, var(--c1, #6366f1) 18%, #1b1b26); border-color: color-mix(in srgb, var(--c1, #6366f1) 45%, #2c2c3a); }
+html.dark .b-chip { background: color-mix(in srgb, var(--c1, var(--el-color-primary)) 18%, #1b1b26); border-color: color-mix(in srgb, var(--c1, var(--el-color-primary)) 45%, #2c2c3a); }
 html.dark .b-chip .b-name { color: #cbd5e1; }
 html.dark .main { background: var(--el-bg-color-overlay); border-color: var(--el-border-color-lighter); }
 html.dark .tabs { border-bottom-color: var(--el-border-color-lighter); }

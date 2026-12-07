@@ -228,17 +228,17 @@ const closePinned = () => {
   border: none;
   background: transparent;
   font-size: 12px;
-  color: #4f46e5;
+  color: var(--el-color-primary);
   cursor: pointer;
   padding: 0;
   transition: color .15s;
 }
-.ann-expand:hover { color: #6366f1; text-decoration: underline; }
+.ann-expand:hover { color: var(--el-color-primary); text-decoration: underline; }
 /* 展开按钮在场时，收掉关闭按钮的 auto 左边距，避免两个 auto 平分空间把按钮挤到中间 */
 .ann-expand + .ann-close { margin-left: 10px; }
 /* 链接直接展示 URL 原文，可点击；文件下载链接绿色、普通链接靛紫 */
 .ann-link {
-  color: #4f46e5;
+  color: var(--el-color-primary);
   font-size: 12px;
   text-decoration: none;
   word-break: break-all;

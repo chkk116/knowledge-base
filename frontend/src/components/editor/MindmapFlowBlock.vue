@@ -1041,7 +1041,7 @@ onBeforeUnmount(() => {
   background: #fff;
   position: relative;
 }
-.kb-mindmap.editing { border-color: #6366f1; }
+.kb-mindmap.editing { border-color: var(--el-color-primary); }
 .kb-mindmap-bar {
   display: flex;
   align-items: center;
@@ -1055,7 +1055,7 @@ onBeforeUnmount(() => {
 .kb-mindmap-ico { flex: none; }
 .kb-mindmap-status { font-size: 12px; }
 .kb-mindmap-status.locked { color: #d97706; }
-.kb-mindmap-status.editing { color: #6366f1; }
+.kb-mindmap-status.editing { color: var(--el-color-primary); }
 .kb-mindmap-actions { margin-left: auto; display: flex; gap: 8px; }
 .kb-mm-btn {
   border: 1px solid var(--border, #e5e7eb);
@@ -1066,13 +1066,13 @@ onBeforeUnmount(() => {
   font-size: 12px;
   cursor: pointer;
 }
-.kb-mm-btn.primary { background: #6366f1; border-color: #6366f1; color: #fff; }
+.kb-mm-btn.primary { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
 .kb-mm-btn:hover { opacity: 0.88; }
 .kb-mm-btn.help {
   width: 24px; height: 24px; padding: 0; border-radius: 50%;
   font-weight: 700; color: #64748b; line-height: 1;
 }
-.kb-mm-btn.help.on { background: #e0e7ff; border-color: #a5b4fc; color: #4f46e5; }
+.kb-mm-btn.help.on { background: #e0e7ff; border-color: #a5b4fc; color: var(--el-color-primary); }
 .kb-mm-btn:disabled { opacity: .55; cursor: default; }
 
 /* 导入下拉 */
@@ -1117,7 +1117,7 @@ html.dark .kb-mm-paste { background: #1b1b24; }
   color: #1f2937; background: #fff; outline: none;
 }
 html.dark .kb-mm-paste-area { background: #16161d; color: #e7e7ee; border-color: #2a2a35; }
-.kb-mm-paste-area:focus { border-color: #6366f1; }
+.kb-mm-paste-area:focus { border-color: var(--el-color-primary); }
 .kb-mm-paste-foot {
   display: flex; align-items: center; gap: 8px;
   margin-top: 10px; justify-content: flex-end;
@@ -1156,7 +1156,7 @@ html.dark .kb-mm-help b { color: #f1f5f9; }
 /* 节点外观 */
 .mm-node {
   position: relative;   /* 八向 Handle 的定位基准 */
-  background: #6366f1;
+  background: var(--el-color-primary);
   color: #fff;
   border: 1px solid rgba(0,0,0,.1);
   border-radius: 8px;
@@ -1201,5 +1201,5 @@ html.dark .kb-mm-help b { color: #f1f5f9; }
   text-align: center;
 }
 /* ProseMirror 选中态：外框高亮 */
-.kb-mindmap-wrap.ProseMirror-selectednode .kb-mindmap { border-color: #6366f1; }
+.kb-mindmap-wrap.ProseMirror-selectednode .kb-mindmap { border-color: var(--el-color-primary); }
 </style>

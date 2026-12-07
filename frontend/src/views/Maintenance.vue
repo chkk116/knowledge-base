@@ -60,14 +60,14 @@ function goBack() {
   transition: all .18s ease;
 }
 .mt-back:hover {
-  color: var(--el-color-primary, #4f46e5);
-  border-color: var(--el-color-primary, #4f46e5);
+  color: var(--el-color-primary, var(--el-color-primary));
+  border-color: var(--el-color-primary, var(--el-color-primary));
   background: rgba(79, 70, 229, .06);
 }
 .mt-back:active { transform: translateY(1px); }
 .mt-back .el-icon { font-size: 14px; }
 html.dark .mt-back { background: #151a2e; border-color: #2a3858; color: #b9c4dc; }
-html.dark .mt-back:hover { background: rgba(129, 140, 248, .14); border-color: #6366f1; color: #a5b4fc; }
+html.dark .mt-back:hover { background: rgba(129, 140, 248, .14); border-color: var(--el-color-primary); color: #a5b4fc; }
 
 .mt {
   min-height: 60vh;

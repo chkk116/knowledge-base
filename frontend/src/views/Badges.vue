@@ -161,19 +161,19 @@ onMounted(async () => {
 .hd h1 { font-size: 24px; font-weight: 800; letter-spacing: -.3px; color: #0f172a; margin: 0; }
 .sub { font-size: 13px; color: #94a3b8; margin: 6px 0 0; max-width: 560px; line-height: 1.5; }
 .count { display: flex; align-items: baseline; gap: 2px; }
-.count .num { font-size: 30px; font-weight: 800; color: #6366f1; font-variant-numeric: tabular-nums; }
+.count .num { font-size: 30px; font-weight: 800; color: var(--el-color-primary); font-variant-numeric: tabular-nums; }
 .count .sep { font-size: 22px; color: #cbd5e1; }
 .count .tot { font-size: 18px; color: #94a3b8; font-variant-numeric: tabular-nums; }
 .count .lbl { font-size: 13px; color: #64748b; margin-left: 6px; }
 
 .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .worn-count { font-size: 13px; color: #64748b; font-weight: 600; }
-.worn-count b { color: #4f46e5; font-size: 15px; }
+.worn-count b { color: var(--el-color-primary); font-size: 15px; }
 html.dark .worn-count { color: #9aa0b4; }
 html.dark .worn-count b { color: #a5b4fc; }
 .tiers { display: inline-flex; background: #f1f5f9; border-radius: 10px; padding: 3px; }
 .tier { border: none; background: transparent; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; color: #64748b; font-weight: 600; }
-.tier.on { background: #fff; color: #4f46e5; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.tier.on { background: #fff; color: var(--el-color-primary); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
 .card {
@@ -184,7 +184,7 @@ html.dark .worn-count b { color: #a5b4fc; }
 }
 .card::before {
   content: ''; position: absolute; inset: 0 0 auto 0; height: 3px;
-  background: linear-gradient(90deg, var(--c1, #6366f1), var(--c2, #8b5cf6));
+  background: linear-gradient(90deg, var(--c1, var(--el-color-primary)), var(--c2, #8b5cf6));
   opacity: 0; transition: opacity .18s ease;
 }
 .card:not(.locked):hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgba(79,70,229,.14); border-color: #dfe1ff; }
@@ -225,15 +225,15 @@ html.dark .worn-count b { color: #a5b4fc; }
 
 .wear-btn {
   width: 100%; padding: 7px 0; border-radius: 10px; cursor: pointer;
-  font-size: 13px; font-weight: 700; border: 1.5px solid #e2e8f0; background: #fff; color: #4f46e5;
+  font-size: 13px; font-weight: 700; border: 1.5px solid #e2e8f0; background: #fff; color: var(--el-color-primary);
   transition: all .15s ease;
 }
 .wear-btn:hover:not(:disabled) { border-color: #c7d2fe; background: #f5f3ff; }
-.wear-btn.on { background: linear-gradient(135deg, var(--c1, #6366f1), var(--c2, #8b5cf6)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(79,70,229,.28); }
+.wear-btn.on { background: linear-gradient(135deg, var(--c1, var(--el-color-primary)), var(--c2, #8b5cf6)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(79,70,229,.28); }
 .wear-btn:disabled { opacity: .6; cursor: default; }
 
 .empty { color: #94a3b8; font-size: 14px; padding: 40px 0; text-align: center; }
-.empty a { color: #6366f1; cursor: pointer; }
+.empty a { color: var(--el-color-primary); cursor: pointer; }
 
 @keyframes badge-bob {
   0%, 100% { transform: translateY(0); filter: drop-shadow(0 8px 16px var(--glow)); }

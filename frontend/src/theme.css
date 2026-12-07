@@ -6,33 +6,37 @@
    ============================================================ */
 
 /* ============================================================
-   配色约定
-   - 通用 element 组件（el-button / el-pagination / el-switch / 弹窗确认等）
-     保持 Element 自带天空蓝 #409eff，不强行统一成品牌色。
-   - 品牌强调色（菜单高亮、logo、链接、积分明细等）用手写靛紫 #6366f1 族，
-     与 element 天空蓝并存，互不覆盖。
+   配色约定（2026-12-07 统一）
+   - 全站只有一个品牌主色：靛紫 #6366f1。Element 的 --el-color-primary 整套
+     色阶都改成了靛紫，所以按钮/开关/分页/弹窗确认会自动跟着变。
+   - 之前是「Element 天空蓝 var(--el-color-primary) + 手写靛紫 #6366f1 并存」，结果是
+     菜单高亮紫色、确定按钮蓝色，页面里还混着 var(--el-color-primary) / var(--el-color-primary) / var(--el-color-primary) /
+     var(--el-color-primary) 几种蓝，观感不统一（UI 评审 2026-12-07 第 1 条）。
+   - 新代码一律用 var(--el-color-primary) 或 color-mix(...)，不要再写死蓝色 hex。
    ============================================================ */
 :root {
-  --el-color-primary: #409eff;
-  --el-color-primary-rgb: 64, 158, 255;
-  --el-color-primary-light-1: #66b1ff;
-  --el-color-primary-light-2: #79bbff;
-  --el-color-primary-light-3: #8cc5ff;
-  --el-color-primary-light-4: #a0cfff;
-  --el-color-primary-light-5: #b3d8ff;
-  --el-color-primary-light-6: #c6e2ff;
-  --el-color-primary-light-7: #d9ecff;
-  --el-color-primary-light-8: #ecf5ff;
-  --el-color-primary-light-9: #f5f9ff;
-  --el-color-primary-dark-2: #337ecc;
+  /* 与 store/prefs.js 的默认强调色（indigo #4f46e5）保持一致：
+     JS 未执行前的首屏、以及未登录页，用的就是这套值。 */
+  --el-color-primary: #4f46e5;
+  --el-color-primary-rgb: 79, 70, 229;
+  --el-color-primary-light-1: #6159e8;
+  --el-color-primary-light-2: #726bea;
+  --el-color-primary-light-3: #847eed;
+  --el-color-primary-light-4: #9590ef;
+  --el-color-primary-light-5: #a7a3f2;
+  --el-color-primary-light-6: #b9b5f5;
+  --el-color-primary-light-7: #cac8f7;
+  --el-color-primary-light-8: #dcdafa;
+  --el-color-primary-light-9: #ededfc;
+  --el-color-primary-dark-2: #3f38b7;
 }
 
 html.dark { color-scheme: dark; }
 
-/* 暗色下主色用 Element 自带天空蓝（light 阶由 element 暗色 theme 自带，不在此覆盖） */
+/* 暗色下同样用靛紫：暗背景上 #6366f1 偏暗，提亮一档到 #818cf8 保证对比度 */
 html.dark {
-  --el-color-primary: #409eff;
-  --el-color-primary-rgb: 64, 158, 255;
+  --el-color-primary: #818cf8;
+  --el-color-primary-rgb: 129, 140, 248;
 }
 
 /* ============================================================
@@ -572,3 +576,24 @@ html.dark .el-pagination .el-pager li:hover {
   color: #a5b4fc;
 }
 html.dark .el-pagination .el-pagination__total { color: #7b8190; }
+
+/* ============================================================
+   键盘焦点可见（无障碍）
+   全项目 53 处写了 outline: none/0，键盘用户完全看不到焦点在哪；
+   :focus-visible 一处都没用过。这里只给「本来就没有焦点样式」的
+   可交互元素补环，输入框交给 Element 自己的 box-shadow，避免双框。
+   ============================================================ */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* 鼠标点击不显示焦点环，只有键盘导航时出现 */
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role="button"]:focus:not(:focus-visible) {
+  outline: none;
+}

@@ -299,9 +299,25 @@ private fun ReaderWebView(contentHtml: String) {
                 "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
                 "该图形需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
         }
-    // <object>/<embed> 在 WebView 里只会渲染成一个 [OBJ] 灰块（N137 里看到的就是它）。
-    // 正文里出现这类节点一律换成可读提示，别让用户对着一个方框猜。
-    val cleaned = safeHtml
+    // 相对路径补绝对前缀：共享文档里的图常写成 src="/uploads/..."，
+    // 靠 loadDataWithBaseURL 的 base 解析虽然理论可行，但 WebView 在 data: 文档里
+    // 对相对子资源的处理各版本不一致，直接补成绝对地址最稳。
+    val absolutized = Regex("(<img[^>]*\\ssrc=)([\"'])(/(?!/)[^\"']*)\\2", RegexOption.IGNORE_CASE)
+        .replace(safeHtml) { m -> m.groupValues[1] + "\"" + base + m.groupValues[3] + "\"" }
+
+    // 没有 src 的 <img>（图块专属文档的空壳就是 <img alt="思维导图" class="kb-diagram-snapshot">）：
+    // WebView 只会画一个空框，外部测试描述成「[OBJ] 占位」（N137）。
+    // 换成可读的图块提示卡，至少让人知道这里是什么、去哪看。
+    val noSrcFixed = Regex("<img(?![^>]*\\ssrc=)[^>]*>", RegexOption.IGNORE_CASE).replace(absolutized) { m ->
+        val alt = Regex("alt=[\"']([^\"']*)[\"']").find(m.value)?.groupValues?.get(1).orEmpty()
+        val label = alt.ifBlank { "图表" }
+        "<div style=\"margin:10px 0;padding:14px 16px;border:1px dashed #c7d2fe;border-radius:10px;" +
+            "background:#f5f7ff;color:#4338ca;font-size:14px;line-height:1.7\">" +
+            "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
+            "该图块需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
+    }
+
+    val cleaned = noSrcFixed
         .replace(OBJECT_BLOCK_RE) {
             "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
                 "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象（如 PDF/Office 附件）—— 请在网页端查看</div>"
@@ -332,6 +348,17 @@ private fun ReaderWebView(contentHtml: String) {
         factory = { ctx ->
             WebView(ctx).apply {
                 settings.javaScriptEnabled = false
+                // 外部测试 N137 反复报「正文图片/视频不出来，只剩 [OBJ] 占位」，但线上文章
+                // 只有 <img>/<video>，没有 <object>/<embed>——说明是 WebView 里这些资源加载失败。
+                // 这里挂一个 WebViewClient 把失败原因打到 logcat（tag=KbReader），
+                // 下次真机跑 FTL 时用 `adb logcat -s KbReader` 就能定位是 DNS、证书还是被拦。
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onReceivedError(
+                        view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError
+                    ) {
+                        android.util.Log.w("KbReader", "资源加载失败 ${request.url} : ${error.description}")
+                    }
+                }
                 // 图片必须显式打开：个别 ROM / 省流模式下默认会是关的（N137 里「图片全不出来」的疑因之一）
                 settings.loadsImagesAutomatically = true
                 settings.blockNetworkImage = false

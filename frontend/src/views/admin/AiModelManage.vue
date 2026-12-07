@@ -752,7 +752,7 @@ html.dark .kind-hint { color: #7c7d96; }
 .ph-icon {
   width: 42px; height: 42px; border-radius: 12px; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
-  font-size: 21px; color: #6366f1; background: rgba(99, 102, 241, .10);
+  font-size: 21px; color: var(--el-color-primary); background: rgba(99, 102, 241, .10);
 }
 html.dark .ph-icon { background: rgba(129, 140, 248, .20); color: #a5b4fc; }
 .ph-title { font-size: 18px; font-weight: 700; color: #0f172a; line-height: 1.3; }
@@ -833,7 +833,7 @@ html.dark .pc-badge.off { background: #26262f; color: #8b8f9a; }
 .pc-caps { display: flex; gap: 6px; flex-wrap: wrap; }
 .pc-caps .cap {
   font-size: 11px; padding: 1px 8px; border-radius: 6px; font-weight: 600;
-  background: rgba(99, 102, 241, .10); color: #6366f1;
+  background: rgba(99, 102, 241, .10); color: var(--el-color-primary);
 }
 html.dark .pc-caps .cap { background: rgba(129, 140, 248, .18); color: #a5b4fc; }
 .p-card.unset .pc-caps .cap { background: #f1f5f9; color: #94a3b8; font-weight: 400; }
@@ -904,7 +904,7 @@ html.dark .row .v { color: #d5d7e0; }
 .dk { color: #94a3b8; flex-shrink: 0; width: 64px; }
 .dv { color: #334155; word-break: break-all; }
 html.dark .dv { color: #d5d7e0; }
-.dlink { color: #6366f1; text-decoration: none; }
+.dlink { color: var(--el-color-primary); text-decoration: none; }
 .dtitle { font-size: 13px; font-weight: 600; color: #334155; margin: 10px 0 2px; }
 html.dark .dtitle { color: #d5d7e0; }
 .dempty { color: #98a2b3; font-size: 13px; padding: 24px 0; text-align: center; }

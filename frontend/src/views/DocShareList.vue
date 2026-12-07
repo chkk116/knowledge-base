@@ -488,7 +488,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
 .subsection { margin-bottom: 18px; }
 .sub-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 12px; padding-left: 2px; }
 .sub-title { font-size: 13.5px; font-weight: 600; color: #334155; }
-.sub-count { font-size: 12px; font-weight: 600; color: #6366f1; background: #eef2ff; border-radius: 10px; padding: 1px 9px; min-width: 20px; text-align: center; }
+.sub-count { font-size: 12px; font-weight: 600; color: var(--el-color-primary); background: #eef2ff; border-radius: 10px; padding: 1px 9px; min-width: 20px; text-align: center; }
 html.dark .sub-count { background: #2b2c4d; color: #a5b4fc; }
 .share-card { cursor: pointer; transition: transform .15s, box-shadow .15s; border-radius: 10px; }
 .share-card.personal { border-color: #c7d2fe; background: linear-gradient(180deg, #eef2ff 0%, #ffffff 60%); }
@@ -502,7 +502,7 @@ html.dark .sub-count { background: #2b2c4d; color: #a5b4fc; }
 .avatars { display: flex; align-items: center; min-width: 0; }
 /* 头像组：EP 自带重叠间距与跟随主题的描边，这里只收字号 + 折叠块配色 */
 .avatars :deep(.el-avatar) { font-size: 11px; font-weight: 600; }
-.avatars :deep(.collapse-ava) { --el-avatar-bg-color: #eef2ff; --el-avatar-text-color: #4f46e5; }
+.avatars :deep(.collapse-ava) { --el-avatar-bg-color: #eef2ff; --el-avatar-text-color: var(--el-color-primary); }
 html.dark .avatars :deep(.collapse-ava) { --el-avatar-bg-color: #2b2c4d; --el-avatar-text-color: #a5b4fc; }
 .more { margin-left: 5px; font-size: 12px; color: #94a3b8; }
 .perm { margin-left: 10px; font-size: 11.5px; padding: 1px 8px; border-radius: 10px; }
@@ -528,8 +528,8 @@ html.dark .avatars :deep(.collapse-ava) { --el-avatar-bg-color: #2b2c4d; --el-av
 .cap-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .cap-chip { border: 1px solid #e2e8f0; background: #fff; color: #475569; padding: 6px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; transition: all .15s; }
 html.dark .cap-chip { background: #1c1c38; border-color: #2e2e52; color: #c7cbf5; }
-.cap-chip:hover { border-color: #6366f1; }
-.cap-chip.active { background: #eef2ff; border-color: #6366f1; color: #4f46e5; font-weight: 600; }
+.cap-chip:hover { border-color: var(--el-color-primary); }
+.cap-chip.active { background: #eef2ff; border-color: var(--el-color-primary); color: var(--el-color-primary); font-weight: 600; }
 html.dark .cap-chip.active { background: #2b2c4d; color: #a5b4fc; }
 .cap-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .cap-text { font-size: 11.5px; color: #94a3b8; white-space: nowrap; }

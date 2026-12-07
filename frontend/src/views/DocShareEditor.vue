@@ -784,7 +784,7 @@ defineExpose({ insertMention })
   transition: background .12s, color .12s;
 }
 .tb-btn:hover { background: #f1f5f9; color: #1e293b; }
-.tb-btn.on { background: #eef2ff; color: #4f46e5; }
+.tb-btn.on { background: #eef2ff; color: var(--el-color-primary); }
 .tb-btn.txt { font-size: 12.5px; padding: 0 8px; }
 .tb-btn.txt.saving { color: #94a3b8; cursor: default; }
 .tb-btn.txt.danger:hover { background: #fef2f2; color: #dc2626; }
@@ -828,7 +828,7 @@ defineExpose({ insertMention })
 .save-state { font-size: 12.5px; color: #94a3b8; white-space: nowrap; }
 .save-state.dirty { color: #d97706; }
 .save-state.conflict { color: #dc2626; }
-.save-reload { margin-left: 6px; color: #2563eb; cursor: pointer; text-decoration: underline; }
+.save-reload { margin-left: 6px; color: var(--el-color-primary); cursor: pointer; text-decoration: underline; }
 .conn .dot { width: 7px; height: 7px; border-radius: 50%; }
 .conn.connected .dot { background: #10b981; }
 .conn.connecting .dot { background: #f59e0b; }
@@ -864,12 +864,12 @@ defineExpose({ insertMention })
 .page-inner :deep(.kb-collab-body ul),
 .page-inner :deep(.kb-collab-body ol) { padding-left: 1.5em; margin: 4px 0; }
 .page-inner :deep(.kb-collab-body li) { margin: 3px 0; }
-.page-inner :deep(.kb-collab-body li::marker) { color: #6366f1; }
+.page-inner :deep(.kb-collab-body li::marker) { color: var(--el-color-primary); }
 .page-inner :deep(.kb-collab-body ul.task-list) { list-style: none; padding-left: 2px; }
 .page-inner :deep(.kb-collab-body ul.task-list li) { display: flex; gap: 8px; align-items: flex-start; }
 .page-inner :deep(.kb-collab-body ul.task-list li > label) { margin-top: 5px; user-select: none; }
 .page-inner :deep(.kb-collab-body ul.task-list li > div) { flex: 1; }
-.page-inner :deep(.kb-collab-body input[type='checkbox']) { accent-color: #6366f1; width: 15px; height: 15px; cursor: pointer; }
+.page-inner :deep(.kb-collab-body input[type='checkbox']) { accent-color: var(--el-color-primary); width: 15px; height: 15px; cursor: pointer; }
 .page-inner :deep(.kb-collab-body blockquote) {
   border-left: 3px solid #a5b4fc; background: #f8faff; color: #4b5563;
   margin: 10px 0; padding: 8px 16px; border-radius: 0 6px 6px 0;
@@ -881,11 +881,11 @@ defineExpose({ insertMention })
 }
 .page-inner :deep(.kb-collab-body code) {
   font-family: ui-monospace, Consolas, monospace; font-size: .9em;
-  background: #f1f5f9; color: #4f46e5; border-radius: 4px; padding: 1px 5px;
+  background: #f1f5f9; color: var(--el-color-primary); border-radius: 4px; padding: 1px 5px;
 }
 .page-inner :deep(.kb-collab-body pre code) { background: none; color: inherit; padding: 0; }
 .page-inner :deep(.kb-collab-body hr) { border: none; border-top: 1px solid #e2e8f0; margin: 18px auto; width: 72%; }
-.page-inner :deep(.kb-collab-body a) { color: #4f46e5; }
+.page-inner :deep(.kb-collab-body a) { color: var(--el-color-primary); }
 
 /* 表格（飞书式：细边框 + 浅灰表头 + 选中高亮 + 列宽拖拽把手） */
 .page-inner :deep(.kb-collab-body .tableWrapper) { overflow: visible; margin: 10px 0; }
@@ -905,7 +905,7 @@ defineExpose({ insertMention })
 }
 .page-inner :deep(.kb-collab-body .column-resize-handle) {
   position: absolute; right: -2px; top: 0; bottom: 0; width: 4px;
-  background: #6366f1; cursor: col-resize; z-index: 2;
+  background: var(--el-color-primary); cursor: col-resize; z-index: 2;
 }
 .page-inner :deep(.kb-collab-body.resize-cursor) { cursor: col-resize; }
 

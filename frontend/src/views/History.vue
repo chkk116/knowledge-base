@@ -90,13 +90,13 @@ const rm = (id) => history.remove(id)
 }
 .x:hover { color: #ef4444; }
 .hm { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; color: #94a3b8; font-size: 12px; }
-.cat { color: #6366f1; background: #eef2ff; padding: 1px 8px; border-radius: 10px; }
+.cat { color: var(--el-color-primary); background: #eef2ff; padding: 1px 8px; border-radius: 10px; }
 .au { color: #475569; }
 
 /* 暗色适配 */
 html.dark .hist { color: #e7e9ee; }
 html.dark .hi { background: #181820; border-color: #2c2c36; }
-html.dark .hi:hover { border-color: #4f46e5; }
+html.dark .hi:hover { border-color: var(--el-color-primary); }
 html.dark .title { color: #e7e9ee; }
 html.dark .cat { background: #232347; color: #a5b4fc; }
 html.dark .au { color: #c2c6d2; }

@@ -116,14 +116,14 @@ async function submit() {
   background: #fff;
   color: #1e293b;
 }
-.ipt:focus { border-color: #4f46e5; }
+.ipt:focus { border-color: var(--el-color-primary); }
 .btn {
   width: 100%;
   padding: 11px 0;
   margin-top: 4px;
   border: 0;
   border-radius: 10px;
-  background: #2563eb;
+  background: var(--el-color-primary);
   color: #fff;
   font-size: 15px;
   cursor: pointer;

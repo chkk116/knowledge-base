@@ -334,8 +334,8 @@ onMounted(load)
 /* 消息中心 Tab 切换（私信 / 通知），与 Messages.vue 保持一致 */
 .mc-switch { display: inline-flex; gap: 2px; background: #eef2f7; border-radius: 8px; padding: 3px; }
 .mc-switch span { font-size: 13px; font-weight: 500; color: #64748b; padding: 5px 13px; border-radius: 6px; cursor: pointer; line-height: 1; }
-.mc-switch span:hover { color: #2563eb; }
-.mc-switch span.on { background: #fff; color: #2563eb; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
+.mc-switch span:hover { color: var(--el-color-primary); }
+.mc-switch span.on { background: #fff; color: var(--el-color-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
 :deep(html.dark) .mc-switch { background: #23233a; }
 :deep(html.dark) .mc-switch span { color: #a5a7bd; }
 :deep(html.dark) .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
@@ -351,11 +351,11 @@ onMounted(load)
 .group-title { font-size: 12px; color: #94a3b8; font-weight: 500; margin: 14px 0 6px; }
 .list { list-style: none; padding: 0; margin: 0; }
 .item { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 0.5px solid #e2e8f0; border-radius: 12px; margin-bottom: 8px; cursor: pointer; transition: .15s; }
-.item:hover { border-color: #4f46e5; }
+.item:hover { border-color: var(--el-color-primary); }
 /* 未读：左侧强调条 + 浅底色 + 正文加粗；已读：白底 + 正文/摘要降饱和，一眼可分 */
 .item.unread {
   background: #eef2ff; border-color: #c7d2fe;
-  box-shadow: inset 3px 0 0 0 #4f46e5;   /* inset 阴影代替 border-left，避免挤压内容 */
+  box-shadow: inset 3px 0 0 0 var(--el-color-primary);   /* inset 阴影代替 border-left，避免挤压内容 */
 }
 .item.unread .line { font-weight: 600; color: #0f172a; }
 .item.unread .time { color: #64748b; }
@@ -380,7 +380,7 @@ onMounted(load)
 /* 暗色模式适配（自定义列表项 / 边框 / 文字色；el-checkbox、el-button、el-empty 由 Element 暗色变量自动处理） */
 html.dark .page { color: var(--el-text-color-primary); }
 html.dark .tabs button { border-color: var(--el-border-color); color: var(--el-text-color-regular); }
-html.dark .tabs button.active { background: #2563eb; border-color: #2563eb; }
+html.dark .tabs button.active { background: var(--el-color-primary); border-color: var(--el-color-primary); }
 html.dark .selall { color: var(--el-text-color-secondary); }
 html.dark .group-title { color: var(--el-text-color-secondary); }
 html.dark .item { border-color: var(--el-border-color-light); }

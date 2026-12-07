@@ -77,7 +77,7 @@ onMounted(load)
 </template>
 
 <style scoped>
-.link { color: #4f46e5; cursor: pointer; }
+.link { color: var(--el-color-primary); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .pager { margin-top: 14px; justify-content: flex-end; }
 

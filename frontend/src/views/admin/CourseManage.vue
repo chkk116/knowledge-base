@@ -578,11 +578,11 @@ onMounted(() => { load(); loadCategories() })
 .row-main { flex: 1; min-width: 0; }
 .row-title { font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 6px; }
 .row-meta { color: #64748b; font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.row-meta .stat { display: inline-block; padding: 1px 8px; background: #eef2ff; color: #6366f1; border-radius: 4px; }
+.row-meta .stat { display: inline-block; padding: 1px 8px; background: #eef2ff; color: var(--el-color-primary); border-radius: 4px; }
 .row-meta .cat { color: #64748b; }
 .row-meta .lv { padding: 1px 8px; border-radius: 4px; }
 .row-meta .lv.lv1 { background: #ecfdf5; color: #059669; }
-.row-meta .lv.lv2 { background: #eff6ff; color: #2563eb; }
+.row-meta .lv.lv2 { background: #eff6ff; color: var(--el-color-primary); }
 .row-meta .lv.lv3 { background: #fef3c7; color: #d97706; }
 .row-ops { display: flex; gap: 6px; flex-shrink: 0; }
 
@@ -591,8 +591,8 @@ onMounted(() => { load(); loadCategories() })
 .publish-steps { width: 120px; border-right: 1px solid #ebeef5; padding-top: 8px; }
 .publish-steps .step { display: flex; align-items: center; gap: 10px; padding: 14px 12px; cursor: pointer; color: #909399; position: relative; }
 .publish-steps .step .num { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #dcdfe6; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; background: #fff; }
-.publish-steps .step.active { color: #409eff; font-weight: 600; }
-.publish-steps .step.active .num { background: #409eff; color: #fff; border-color: #409eff; }
+.publish-steps .step.active { color: var(--el-color-primary); font-weight: 600; }
+.publish-steps .step.active .num { background: var(--el-color-primary); color: #fff; border-color: var(--el-color-primary); }
 .publish-steps .step.done { color: #67c23a; }
 .publish-steps .step.done .num { background: #67c23a; color: #fff; border-color: #67c23a; }
 .publish-form { flex: 1; padding: 4px 8px 0 16px; min-width: 0; }
@@ -616,12 +616,12 @@ onMounted(() => { load(); loadCategories() })
 .cover-preview { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cover-empty { color: #909399; text-align: center; font-size: 12px; padding: 0 8px; }
 .cover-icon { font-size: 26px; margin-bottom: 4px; }
-.cover-text em { color: #409eff; font-style: normal; }
+.cover-text em { color: var(--el-color-primary); font-style: normal; }
 .cover-hint { font-size: 12px; color: #909399; line-height: 1.5; margin-top: 6px; }
 
 /* 富文本：固定高度 + overflow，避免 wangEditor 在 dialog 里高度失控 */
 .editor-insert-bar { margin-top: 8px; display: flex; gap: 8px; }
-.editor-divider { text-align: center; color: #409eff; margin: 12px 0 4px; position: relative; font-size: 12px; }
+.editor-divider { text-align: center; color: var(--el-color-primary); margin: 12px 0 4px; position: relative; font-size: 12px; }
 .editor-divider::before, .editor-divider::after { content: ''; display: inline-block; width: 80px; height: 1px; background: #ebeef5; vertical-align: middle; margin: 0 10px; }
 :deep(.publish-form .w-e-toolbar), :deep(.publish-form .w-e-text-container) { max-width: 100% !important; }
 
@@ -632,7 +632,7 @@ onMounted(() => { load(); loadCategories() })
 /* el-form-item 内容区是 flex，富文本工具栏需要整行宽度 */
 .chapter-form :deep(.el-form-item__content) { display: block; }
 .field-hint { font-size: 12px; color: #909399; line-height: 1.5; margin-top: 4px; }
-.linked-article { color: #6366f1; font-size: 12px; }
+.linked-article { color: var(--el-color-primary); font-size: 12px; }
 .muted { color: #c0c4cc; }
 
 /* dialog footer 蓝色全宽 */

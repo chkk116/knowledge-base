@@ -179,11 +179,11 @@ onMounted(load)
 .ch { background: #fff; border: 1px solid #eef2f7; border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
 .ch.done { background: #f6fdf8; border-color: #c7ecd5; }
 .ch-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
-.idx { width: 28px; height: 28px; border-radius: 50%; background: #6366f1; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; flex: none; }
+.idx { width: 28px; height: 28px; border-radius: 50%; background: var(--el-color-primary); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; flex: none; }
 .info { flex: 1; cursor: pointer; }
 .ct { font-weight: 600; }
 .cm { color: #94a3b8; font-size: 12px; margin-top: 2px; }
-.ctip { color: #6366f1; font-size: 12px; margin-top: 4px; }
+.ctip { color: var(--el-color-primary); font-size: 12px; margin-top: 4px; }
 .act { display: flex; align-items: center; gap: 8px; flex: none; }
 .body { padding: 6px 24px 22px; border-top: 1px dashed #eef2f7; color: #334155; line-height: 1.8; font-size: 14px; }
 .body :deep(h1), .body :deep(h2), .body :deep(h3) { margin: 16px 0 8px; line-height: 1.4; }
@@ -191,7 +191,7 @@ onMounted(load)
 .body :deep(img) { max-width: 100%; border-radius: 8px; }
 .body :deep(pre) { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 8px; overflow: auto; }
 .body :deep(code) { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
-.body :deep(a) { color: #6366f1; }
+.body :deep(a) { color: var(--el-color-primary); }
 .body :deep(ul), .body :deep(ol) { padding-left: 22px; margin: 8px 0; }
 .body :deep(blockquote) { margin: 8px 0; padding: 6px 14px; border-left: 3px solid #c7d2fe; background: #f8fafc; color: #475569; }
 .bar { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; color: #64748b; font-size: 13px; }
@@ -206,7 +206,7 @@ onMounted(load)
 :deep(html.dark) .ch.done { background: #16241c; border-color: #2f5a3f; }
 :deep(html.dark) .body { border-top-color: #2c2c44; color: #c7c9d9; }
 :deep(html.dark) .body :deep(code) { background: #2a2a40; }
-:deep(html.dark) .body :deep(blockquote) { background: #20203a; border-left-color: #4f46e5; color: #a5a7bd; }
+:deep(html.dark) .body :deep(blockquote) { background: #20203a; border-left-color: var(--el-color-primary); color: #a5a7bd; }
 
 /* 课程详情页其余区块暗色适配：章节标题/副标题、页头简介、进度条、结业卡片 */
 :deep(html.dark) .chapter-wrap h2 { color: var(--el-text-color-primary); }

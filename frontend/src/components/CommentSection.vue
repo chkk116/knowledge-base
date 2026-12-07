@@ -309,29 +309,29 @@ html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 .cform { margin-bottom: 16px; }
 .cform-bar { margin-bottom: 8px; }
 .emoji-btn { border: 1px solid #dcdfe6; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 13px; color: #475569; cursor: pointer; transition: .12s; }
-.emoji-btn:hover { border-color: #c7d2fe; color: #4f46e5; background: #eef2ff; }
+.emoji-btn:hover { border-color: #c7d2fe; color: var(--el-color-primary); background: #eef2ff; }
 .cbox {
   min-height: 78px; max-height: 220px; overflow: auto; padding: 8px 11px;
   border: 1px solid #dcdfe6; border-radius: 4px; background: #fff;
   font-size: 14px; line-height: 1.6; color: #0f172a; outline: none;
 }
-.cbox:focus { border-color: #6366f1; }
+.cbox:focus { border-color: var(--el-color-primary); }
 .cbox.empty::before { content: attr(data-ph); color: #7a8494; pointer-events: none; }
 .cbox :deep(img.kb-emoji) { height: 20px; vertical-align: middle; margin: 0 1px; }
-.reply-hint { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; color: #4f46e5; font-size: 13px; }
-.reply-hint .x { border: none; background: none; color: #6366f1; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+.reply-hint { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; color: var(--el-color-primary); font-size: 13px; }
+.reply-hint .x { border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
 .reply-hint .x:hover { color: #4338ca; }
 
 .ch-row { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 12px; }
 .ch { margin: 0; font-size: 16px; font-weight: 700; color: #1e293b; }
 .csort { display: inline-flex; background: #f1f5f9; border-radius: 8px; padding: 2px; }
 .csort button { border: none; background: none; cursor: pointer; font-size: 13px; color: #64748b; padding: 4px 12px; border-radius: 6px; transition: .15s; }
-.csort button.on { background: #fff; color: #4f46e5; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.csort button.on { background: #fff; color: var(--el-color-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 
 .clist { list-style: none; padding: 0; margin: 0; }
 .citem { padding: 12px 0; border-top: 1px solid #f1f5f9; }
 .citem:first-child { border-top: none; }
-.creply { margin-left: 10px; border: none; background: none; color: #6366f1; cursor: pointer; font-size: 12px; padding: 0; }
+.creply { margin-left: 10px; border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 12px; padding: 0; }
 .creply:hover { text-decoration: underline; }
 .clike { display: inline-flex; align-items: center; gap: 3px; margin-left: 10px; border: 1px solid #e2e8f0; background: #f8fafc; color: #64748b; cursor: pointer; font-size: 12px; padding: 2px 8px; border-radius: 999px; transition: .15s; }
 .clike:hover { border-color: #fecaca; background: #fef2f2; color: #ef4444; }
@@ -341,8 +341,8 @@ html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 .replies { list-style: none; padding: 8px 0 0 16px; margin: 8px 0 0; border-left: 2px solid #eef2f7; }
 .ritem { padding: 10px 0; border-top: 1px solid #f1f5f9; }
 .ritem:first-child { border-top: none; }
-.r-to { color: #6366f1; font-size: 12px; }
-.more-replies { display: inline-block; margin: 4px 0 0 16px; border: none; background: none; color: #6366f1; cursor: pointer; font-size: 13px; padding: 2px 0; }
+.r-to { color: var(--el-color-primary); font-size: 12px; }
+.more-replies { display: inline-block; margin: 4px 0 0 16px; border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 13px; padding: 2px 0; }
 .more-replies:hover { text-decoration: underline; }
 .chead { display: flex; gap: 10px; align-items: center; color: #334155; flex-wrap: wrap; }
 .ctime { color: #94a3b8; font-size: 12px; }

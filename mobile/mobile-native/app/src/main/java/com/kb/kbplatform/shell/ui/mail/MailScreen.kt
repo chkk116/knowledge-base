@@ -1,5 +1,6 @@
 package com.kb.kbplatform.shell.ui.mail
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -128,7 +129,7 @@ fun MailScreen(onBack: () -> Unit) {
                 composing = ComposeSeed(
                     to = dd.optString("fromAddr"),
                     subject = "Re: " + dd.optString("subject"),
-                    inReplyTo = dd.optString("messageId").takeIf { it.isNotBlank() }
+                    inReplyTo = dd.str("messageId").takeIf { it.isNotBlank() }
                 )
             },
             onEditDraft = if (folder == "DRAFT") {

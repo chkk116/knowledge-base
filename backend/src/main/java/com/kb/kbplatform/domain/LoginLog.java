@@ -24,7 +24,7 @@ public class LoginLog {
     @Column(length = 64)
     private String username;         // 登录时输入的用户名（原样记录，便于排查爆破）
     @Column(length = 64)
-    private String ip;               // 客户端 IP（X-Forwarded-For 首个地址）
+    private String ip;               // 客户端 IP（ClientIp：受信代理的 X-Real-IP 优先，回退 XFF 末段）
     @Column(length = 255)
     private String userAgent;        // 浏览器 UA（截断 255）
     private boolean success;         // 是否登录成功

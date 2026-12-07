@@ -104,7 +104,11 @@ public class SearchService {
                 || (days != null && days > 0)
                 || (tags != null && !tags.isBlank());
         // 带作者筛选或需要排序/时间/标签：一律走 MySQL（作者名解析也在服务端完成）
-        if (!au.isEmpty() || needMysql) return searchByMysql(kw, category, au, so, days, tags);
+        // 只选了分类（没有关键词、没有作者）也必须走 MySQL：否则会掉到下面的
+        // `kw.isEmpty() → emptyList()`，搜索页选个分类永远「0 条」（N152）。
+        boolean categoryOnly = kw.isEmpty() && au.isEmpty()
+                && category != null && !category.isBlank();
+        if (!au.isEmpty() || needMysql || categoryOnly) return searchByMysql(kw, category, au, so, days, tags);
         if (kw.isEmpty()) return Collections.emptyList();
         if (meili.isEnabled() && System.currentTimeMillis() > meiliCooldownUntil) {
             try {
@@ -184,10 +188,20 @@ public class SearchService {
         // 取候选文档：有作者但无关键词 → 直接取该作者已发布文档；否则按关键词检索
         List<Document> docs;
         if (kwEmpty) {
-            if (finalAuthorIds == null) return Collections.emptyList();
-            docs = new ArrayList<>();
-            for (Long id : finalAuthorIds) {
-                docs.addAll(repo.findByOwnerIdAndStatusOrderByUpdatedAtDesc(id, "PUBLISHED"));
+            // 只按分类检索：作者为空但给了分类，直接取该分类下的已发布文档，
+            // 后面统一的循环会再做状态/分类/时间/标签过滤并组装结果（N152）。
+            if (finalAuthorIds == null) {
+                if (category != null && !category.isBlank()) {
+                    docs = repo.findByStatusAndCategory("PUBLISHED", category.trim(),
+                            org.springframework.data.domain.PageRequest.of(0, 200)).getContent();
+                } else {
+                    return Collections.emptyList();
+                }
+            } else {
+                docs = new ArrayList<>();
+                for (Long id : finalAuthorIds) {
+                    docs.addAll(repo.findByOwnerIdAndStatusOrderByUpdatedAtDesc(id, "PUBLISHED"));
+                }
             }
         } else {
             docs = repo.search(kw);

@@ -57,9 +57,12 @@ function applyAccent(key) {
   const found = ACCENTS.find((a) => a.key === key) || ACCENTS[0]
   const root = document.documentElement
   root.style.setProperty('--el-color-primary', found.color)
-  ;[[3, 0.3], [5, 0.5], [7, 0.7], [8, 0.8], [9, 0.9]].forEach(([lv, r]) => {
-    root.style.setProperty(`--el-color-primary-light-${lv}`, mix(found.color, '#ffffff', r))
-  })
+  // 必须把 light-1..9 全部算出来：以前只算了 3/5/7/8/9，
+  // 剩下的 1/2/4/6 还留着 CSS 里另一套蓝紫，Element 的 hover / disabled /
+  // 浅底高亮就会和新主色对不上（UI 评审 2026-12-07 第 1 条）。
+  for (let lv = 1; lv <= 9; lv++) {
+    root.style.setProperty(`--el-color-primary-light-${lv}`, mix(found.color, '#ffffff', lv / 10))
+  }
   root.style.setProperty('--el-color-primary-dark-2', mix(found.color, '#000000', 0.2))
   root.style.setProperty('--kb-accent', found.color)
 }

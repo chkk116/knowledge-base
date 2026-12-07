@@ -35,29 +35,11 @@ html.dark {
   --kb-txt-3: #79818e;
 }
 
-/* ---------------- 主色统一：品牌靛紫 ---------------- */
-:root,
-html.dark {
-  --el-color-primary: #6366f1;
-  --el-color-primary-rgb: 99, 102, 241;
-  --el-color-primary-light-1: #7375f3;
-  --el-color-primary-light-2: #8285f4;
-  --el-color-primary-light-3: #9294f5;
-  --el-color-primary-light-4: #a1a3f7;
-  --el-color-primary-light-5: #b1b3f8;
-  --el-color-primary-light-6: #c1c2f9;
-  --el-color-primary-light-7: #d0d1fb;
-  --el-color-primary-light-8: #e0e0fc;
-  --el-color-primary-light-9: #eff0fe;
-  --el-color-primary-dark-2: #4f52c1;
-}
-html.dark {
-  --el-color-primary-light-3: #4f52c1;
-  --el-color-primary-light-5: #3a3c8f;
-  --el-color-primary-light-7: #2b2d63;
-  --el-color-primary-light-8: #232347;
-  --el-color-primary-light-9: #1d1d3a;
-}
+/* ---------------- 主色 ---------------- */
+/* 这里原来又定义了一套 #6366f1 色阶，和 theme.css 的那套并存，谁后加载谁生效，
+   改主色要改两个文件、还容易改漏。现在统一由 theme.css 提供兜底值，
+   运行时再由 store/prefs.js 的强调色覆盖（UI 评审 2026-12-07 第 1 条）。 */
+
 
 /* ============================================================
    1. 按钮

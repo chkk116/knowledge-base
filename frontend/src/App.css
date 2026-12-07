@@ -105,7 +105,7 @@ body.kb-drop-commit .drag-item, body.kb-drop-commit .ms-item { transition: none 
   .drag-item.just-dropped, .ms-item.just-dropped { animation: none; }
 }
 .brand {
-  flex: none; font-weight: 700; font-size: 17px; color: #4f46e5;
+  flex: none; font-weight: 700; font-size: 17px; color: var(--el-color-primary);
   padding: 15px 18px; cursor: pointer; display: flex; align-items: center; gap: 10px;
   border-bottom: 1px solid #f2f4f8; letter-spacing: .3px;
 }
@@ -137,18 +137,18 @@ html.dark .aside { background: #14142b; border-right-color: #26264a; }
 /* 二级分组（el-sub-menu）标题：圆角 pill + 加粗，作为层级锚点 */
 .menu .el-sub-menu__title { height: 42px; line-height: 42px; margin: 3px 0; border-radius: 10px; color: #334155; font-weight: 600; transition: background-color .15s, color .15s, transform .16s ease; }
 html.dark .menu .el-sub-menu__title { color: #c3c4d8; }
-.menu .el-sub-menu__title:hover { background: #f1f5f9; color: #4f46e5; }
+.menu .el-sub-menu__title:hover { background: #f1f5f9; color: var(--el-color-primary); }
 html.dark .menu .el-sub-menu__title:hover { background: #23234a; color: #a5b4fc; }
 
 /* 菜单项：圆角 pill。过渡只用 background/color，无重排重绘 */
 .menu .el-menu-item { height: 42px; line-height: 42px; margin: 3px 0; border-radius: 10px; color: #475569; position: relative; transition: background-color .15s, color .15s, transform .16s ease; }
 html.dark .menu .el-menu-item { color: #b7b8cd; }
-.menu .el-menu-item:hover { background: #f1f5f9; color: #4f46e5; }
+.menu .el-menu-item:hover { background: #f1f5f9; color: var(--el-color-primary); }
 html.dark .menu .el-menu-item:hover { background: #23234a; color: #a5b4fc; }
 
 /* 激活项：浅蓝 pill + 左侧指示条（深蓝） */
 /* 激活项：浅靛紫圆角胶囊（去左侧指示条 → 整体更圆润，贴合参考图） */
-.menu .el-menu-item.is-active { background: #eff0fe; color: #4f46e5; font-weight: 600; }
+.menu .el-menu-item.is-active { background: #eff0fe; color: var(--el-color-primary); font-weight: 600; }
 html.dark .menu .el-menu-item.is-active { background: #23234a; color: #a5b4fc; }
 
 /* 二级子项：缩进 + 左侧引导线，制造树形层次 */
@@ -218,7 +218,7 @@ html.dark .fold-btn { color: #b4b8c2; }
 .avatar {
   /* 36x36 圆形头像，与左侧 el-button text-circle（约 32px）视觉等齐 */
   width: 36px; height: 36px; flex: none; border-radius: 50%;
-  background: #eef2ff; color: #6366f1;
+  background: #eef2ff; color: var(--el-color-primary);
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   font-weight: 600; outline: none; overflow: hidden; border: 2px solid #fff;
   box-shadow: 0 0 0 1px #cbd5e1; vertical-align: middle;
@@ -330,10 +330,10 @@ html.dark .demo-banner { color: #f0c469; background: #2c2410; border-color: #5c4
 html.dark .demo-banner strong { color: #fbbf24; }
 
 /* 通知铃铛 */
-.bell { padding: 7px; color: #6366f1; }
+.bell { padding: 7px; color: var(--el-color-primary); }
 .bell:hover { background: #eef2ff; }
 /* 夜间模式切换按钮 */
-.theme-toggle { padding: 7px; color: #6366f1; }
+.theme-toggle { padding: 7px; color: var(--el-color-primary); }
 .theme-toggle:hover { background: #eef2ff; }
 .theme-toggle .el-icon { display: inline-flex; }
 .theme-toggle.spinning .el-icon { animation: kb-theme-spin .46s ease; }
@@ -346,19 +346,19 @@ html.dark .theme-toggle:hover { background: #232347; }
 
 /* 命令面板入口：像搜索框一样安静，只在 hover/点击时给反馈 */
 .cmd-btn { height: 30px; padding: 0 10px; gap: 6px; color: #4e5969; font-size: 12.5px; border-radius: 999px; }
-.cmd-btn:hover { background: #f2f3f5; color: #1677ff; }
+.cmd-btn:hover { background: #f2f3f5; color: var(--el-color-primary); }
 .cmd-btn .el-icon { display: inline-flex; }
 .cmd-txt { line-height: 1; }
 .cmd-k { padding: 1px 5px; border: 1px solid #e5e6eb; border-radius: 4px; background: #fff; color: #86909c; font-size: 10.5px; line-height: 1.4; font-family: ui-monospace, monospace; }
-.cmd-btn:hover .cmd-k { border-color: #bedaff; color: #1677ff; }
+.cmd-btn:hover .cmd-k { border-color: #bedaff; color: var(--el-color-primary); }
 html.dark .cmd-btn { color: #a8a8b3; }
-html.dark .cmd-btn:hover { background: #2a2a35; color: #409eff; }
+html.dark .cmd-btn:hover { background: #2a2a35; color: var(--el-color-primary); }
 html.dark .cmd-k { background: #23232e; border-color: #3a3a4a; color: #8b8b9a; }
 /* 窄屏把文字和快捷键收掉，只留放大镜图标 */
 @media (max-width: 720px) { .cmd-txt, .cmd-k { display: none; } }
 
 /* 帮助中心按钮 */
-.help-btn { padding: 7px; color: #6366f1; }
+.help-btn { padding: 7px; color: var(--el-color-primary); }
 .help-btn:hover { background: #eef2ff; }
 html.dark .help-btn { color: #c7c8d4; }
 html.dark .help-btn:hover { background: #232347; }
@@ -372,8 +372,8 @@ html.dark .pref-btn:hover { background: #232347; }
 .help-wrap { display: flex; gap: 16px; height: 60vh; }
 .help-nav { width: 132px; flex-shrink: 0; overflow: auto; border-right: 1px solid #e2e8f0; padding-right: 8px; }
 .help-nav-item { display: block; width: 100%; text-align: left; border: none; background: transparent; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: #475569; font-size: 13px; transition: background-color .15s, color .15s; }
-.help-nav-item:hover { background: #f1f5f9; color: #4f46e5; }
-.help-nav-item.active { background: #eef2ff; color: #4f46e5; font-weight: 600; }
+.help-nav-item:hover { background: #f1f5f9; color: var(--el-color-primary); }
+.help-nav-item.active { background: #eef2ff; color: var(--el-color-primary); font-weight: 600; }
 .help-content { flex: 1; overflow: auto; padding-right: 8px; line-height: 1.7; color: #334155; }
 .help-content h3 { margin: 4px 0 10px; color: #1e293b; font-size: 16px; }
 .help-content h4 { margin: 14px 0 6px; color: #334155; font-size: 14px; }

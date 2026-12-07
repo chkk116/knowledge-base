@@ -631,9 +631,13 @@ function startParticles() {
         </div>
 
         <el-form v-else @submit.prevent="submit" class="login-form">
-          <el-input v-model="username" placeholder="请输入账号" :prefix-icon="User" size="large" class="login-input" />
+          <!-- autocomplete 必须显式声明：否则浏览器和密码管理器无法稳定自动填充（UI 评审 P0）。
+               username 框也要绑回车——原来只有密码框能回车提交，账号框按回车没反应。 -->
+          <el-input v-model="username" placeholder="请输入账号" :prefix-icon="User" size="large" class="login-input"
+                    name="username" autocomplete="username" @keyup.enter="submit" />
           <el-input v-model="password" type="password" show-password placeholder="请输入密码"
-                    :prefix-icon="Lock" size="large" class="login-input" @keyup.enter="submit" />
+                    :prefix-icon="Lock" size="large" class="login-input"
+                    name="password" autocomplete="current-password" @keyup.enter="submit" />
           <div v-if="slidePassed" class="captcha-state passed">✓ 已通过安全验证</div>
 
           <el-button type="primary" size="large" class="login-submit" :loading="loading" @click="submit">
@@ -762,7 +766,7 @@ function startParticles() {
   box-shadow: 0 0 0 2px #fff;
 }
 .qr-badge.wx  { background: #22c55e; }
-.qr-badge.sup { background: #3b82f6; }
+.qr-badge.sup { background: var(--el-color-primary); }
 .qr-empty { height: 100%; display: grid; place-items: center; color: #94a3b8; font-size: 12px; background: #f8fafc; border-radius: 4px; }
 .qr-cap { font-size: 12px; color: #6b7a99; }
 

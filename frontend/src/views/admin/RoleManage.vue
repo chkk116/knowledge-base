@@ -196,7 +196,7 @@ onMounted(async () => { await load(); await loadMembers() })
 .page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .head-icon {
   width: 46px; height: 46px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
-  background: #e0e7ff; color: #4f46e5; flex-shrink: 0;
+  background: #e0e7ff; color: var(--el-color-primary); flex-shrink: 0;
 }
 .head-text { flex: 1; min-width: 220px; }
 .head-text h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--el-text-color-primary); }

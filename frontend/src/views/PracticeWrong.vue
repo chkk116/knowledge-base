@@ -184,9 +184,9 @@ onMounted(reload)
 :deep(html.dark) .c-q, :deep(html.dark) .st b, :deep(html.dark) .empty-t { color: #e5e7eb; }
 
 .c-docs { margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f7f8ff; border: 1px solid #e4e7ff; }
-.c-docs-t { font-size: 12px; color: #6366f1; margin-bottom: 6px; }
+.c-docs-t { font-size: 12px; color: var(--el-color-primary); margin-bottom: 6px; }
 .c-doc { padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px solid #eef0f7; cursor: pointer; margin-bottom: 6px; }
-.c-doc:hover { border-color: #6366f1; }
+.c-doc:hover { border-color: var(--el-color-primary); }
 .c-doc-t { font-size: 13.5px; font-weight: 600; color: #1f2340; }
 .c-doc-s { font-size: 12.5px; color: #6b7280; margin-top: 3px; line-height: 1.6; }
 </style>

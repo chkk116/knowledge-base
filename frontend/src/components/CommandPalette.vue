@@ -284,7 +284,7 @@ watch(() => router.currentRoute.value.fullPath, () => { if (open.value) close() 
 .cp-row { display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
 .cp-row.on { background: var(--el-color-primary-light-9, #eef4ff); }
 .cp-tag { flex: none; width: 22px; height: 22px; border-radius: 6px; background: var(--el-fill-color, #f2f3f5); color: var(--el-text-color-secondary, #4e5969); font-size: 12px; display: flex; align-items: center; justify-content: center; }
-.cp-row.on .cp-tag { background: var(--el-color-primary, #1677ff); color: #fff; }
+.cp-row.on .cp-tag { background: var(--el-color-primary, var(--el-color-primary)); color: #fff; }
 .cp-label { font-size: 13px; color: var(--el-text-color-primary, #1d2129); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-hint { flex: 1; min-width: 0; font-size: 11px; color: var(--el-text-color-placeholder, #a8a8b3); font-family: var(--el-font-family-mono, monospace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .cp-empty { padding: 26px; text-align: center; font-size: 13px; color: var(--el-text-color-secondary, #86909c); }

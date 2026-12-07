@@ -66,7 +66,7 @@ const coverStyle = (c) => c.cover
 .hd .sub { color: #64748b; margin: 6px 0 0; font-size: 14px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 22px; }
 .chip { padding: 6px 14px; border-radius: 999px; background: #f1f5f9; color: #475569; cursor: pointer; font-size: 13px; transition: .15s; }
-.chip.on { background: #6366f1; color: #fff; }
+.chip.on { background: var(--el-color-primary); color: #fff; }
 .tip, .empty { color: #94a3b8; padding: 40px 0; text-align: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
 .card { background: #fff; border: 1px solid #eef2f7; border-radius: 14px; overflow: hidden; cursor: pointer; transition: .18s; }

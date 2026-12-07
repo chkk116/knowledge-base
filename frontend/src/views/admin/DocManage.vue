@@ -220,7 +220,7 @@ onMounted(load)
 .seg { margin-bottom: 4px; }
 .filters { display: flex; gap: 10px; margin-bottom: 12px; }
 .pager { margin-top: 14px; justify-content: flex-end; }
-.link { color: #4f46e5; cursor: pointer; }
+.link { color: var(--el-color-primary); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .pin { color: #f59e0b; vertical-align: middle; margin-left: 4px; }
 .st { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px; font-size: 13px; font-weight: 500; }

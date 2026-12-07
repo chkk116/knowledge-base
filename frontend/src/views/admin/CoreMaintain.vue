@@ -313,7 +313,7 @@ onMounted(() => { load(); loadRedis() })
 html.dark .head h2 { color: #e7e7ee; }
 .sub { margin: 0; color: #94a3b8; font-size: 13px; max-width: 640px; line-height: 1.6; }
 .group { margin-bottom: 22px; }
-.group-title { font-size: 14px; font-weight: 600; color: #4f46e5; margin: 0 0 8px 4px; }
+.group-title { font-size: 14px; font-weight: 600; color: var(--el-color-primary); margin: 0 0 8px 4px; }
 html.dark .group-title { color: #a5b4fc; }
 .fname { font-weight: 600; color: #0f172a; }
 html.dark .fname { color: #e7e7ee; }
@@ -324,7 +324,7 @@ html.dark .desc { color: #b7b8cd; }
 html.dark .mmsg { color: #fbbf24; }
 .mmsg.restore { color: #64748b; }
 html.dark .mmsg.restore { color: #94a3b8; }
-.admin-link { display: inline-flex; align-items: center; gap: 4px; color: #4f46e5; font-size: 12px; margin-top: 6px; cursor: pointer; }
+.admin-link { display: inline-flex; align-items: center; gap: 4px; color: var(--el-color-primary); font-size: 12px; margin-top: 6px; cursor: pointer; }
 .admin-link:hover { text-decoration: underline; }
 html.dark .admin-link { color: #a5b4fc; }
 .dlg-feature { margin-bottom: 14px; }

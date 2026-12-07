@@ -143,7 +143,7 @@ const retake = (row) => router.push('/exams/' + row.paperId + '/take')
 
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin: 18px 0 4px; }
 .stat { background: #fff; border: 1px solid #eef2f7; border-radius: 14px; padding: 16px; text-align: center; }
-.stat .v { font-size: 26px; font-weight: 800; color: #4f46e5; line-height: 1.1; }
+.stat .v { font-size: 26px; font-weight: 800; color: var(--el-color-primary); line-height: 1.1; }
 .stat .v .u { font-size: 14px; font-weight: 600; color: #94a3b8; margin-left: 2px; }
 .stat .k { color: #94a3b8; font-size: 13px; margin-top: 4px; }
 

@@ -192,13 +192,13 @@ onMounted(loadDocs)
 .head-text h2 { margin: 0; font-size: 20px; font-weight: 700; color: #1e293b; }
 .head-text p { margin: 4px 0 0; font-size: 13px; color: #94a3b8; }
 .panel { border-radius: 14px; }
-.link { color: #4f46e5; cursor: pointer; }
+.link { color: var(--el-color-primary); cursor: pointer; }
 .link:hover { text-decoration: underline; }
 .tab-label { display: inline-flex; align-items: center; gap: 6px; }
 .sub { margin-left: 6px; font-size: 12px; color: #94a3b8; }
 .av-thumb { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; }
 .av-thumb.old { opacity: .65; }
-.av-thumb.new { box-shadow: 0 0 0 2px #6366f1; }
+.av-thumb.new { box-shadow: 0 0 0 2px var(--el-color-primary); }
 .av-default {
   display: inline-block; padding: 2px 10px; border-radius: 999px; background: #f1f5f9; color: #64748b; font-size: 12px;
 }

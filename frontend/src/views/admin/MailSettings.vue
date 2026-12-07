@@ -355,7 +355,7 @@ onMounted(() => {
 <style scoped>
 .mail-page { max-width: 860px; margin: 0 auto; padding: 24px 16px 40px; }
 .page-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
-.head-icon { width: 40px; height: 40px; border-radius: 10px; background: #eef4ff; color: #1677ff;
+.head-icon { width: 40px; height: 40px; border-radius: 10px; background: #eef4ff; color: var(--el-color-primary);
   display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .head-text h2 { margin: 0; font-size: 18px; }
 .sub { margin: 4px 0 0; font-size: 13px; color: #86909c; line-height: 1.6; }

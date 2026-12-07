@@ -48,8 +48,8 @@ function toggle() {
   border-left: 2px solid #eef2f7; transition: .15s;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.toc-row:hover { color: #6366f1; }
-.toc-i.on > .toc-row { color: #4f46e5; border-left-color: #4f46e5; font-weight: 600; }
+.toc-row:hover { color: var(--el-color-primary); }
+.toc-i.on > .toc-row { color: var(--el-color-primary); border-left-color: var(--el-color-primary); font-weight: 600; }
 /* 折叠态：竖线变淡，提示其下还有内容 */
 .toc-row.collapsed { border-left-color: #e2e8f0; }
 .tw {
@@ -64,7 +64,7 @@ function toggle() {
 /* 子层级缩进 + 字号区分（h2~h6，层级越深缩进越多、字号越小） */
 .toc-i.lv2 > .toc-row { padding-left: 20px; }
 .toc-i.lv3 > .toc-row { padding-left: 32px; font-size: 12px; color: #64748b; }
-.toc-i.lv3.on > .toc-row { color: #4f46e5; }
+.toc-i.lv3.on > .toc-row { color: var(--el-color-primary); }
 .toc-i.lv4 > .toc-row { padding-left: 44px; font-size: 12px; color: #94a3b8; }
 .toc-i.lv5 > .toc-row { padding-left: 56px; font-size: 12px; color: #94a3b8; }
 .toc-i.lv6 > .toc-row { padding-left: 68px; font-size: 12px; color: #94a3b8; }

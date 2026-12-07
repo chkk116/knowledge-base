@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.docs
 
+import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -154,7 +155,7 @@ fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
                                     formatDateTime(d.optString("updatedAt")).takeIf { it.isNotBlank() }
                                         ?.let { "更新于 $it" },
                                     "${d.optInt("views")} 阅",
-                                    d.optString("rejectReason").takeIf { it.isNotBlank() }?.let { "驳回：$it" },
+                                    d.str("rejectReason").takeIf { it.isNotBlank() }?.let { "驳回：$it" },
                                 ).joinToString(" · "),
                                 fontSize = 11.sp,
                                 color = KbTextDim,

@@ -146,7 +146,7 @@ onMounted(load)
 .time { font-size: 12px; color: #9ca3af; }
 .note { font-size: 12px; color: #6b7280; }
 
-.t-link { color: #2563eb; text-decoration: none; }
+.t-link { color: var(--el-color-primary); text-decoration: none; }
 .t-link:hover { text-decoration: underline; }
 .t-author { color: #9ca3af; font-weight: 400; font-size: 12px; margin-left: 8px; }
 .act-target { margin: 0 0 10px; font-size: 13px; color: #4b5563; }

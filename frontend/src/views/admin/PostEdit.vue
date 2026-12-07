@@ -470,7 +470,7 @@ const restoreVersion = async (v) => {
 .parent-tip { margin-bottom: 14px; }
 .edit { max-width: 960px; margin: 0 auto; color: #0f172a; }
 .editor-extra { margin-bottom: 6px; }
-.editor-extra :deep(.el-button) { color: #6366f1; }
+.editor-extra :deep(.el-button) { color: var(--el-color-primary); }
 .draft-tip { margin: 14px 0; }
 .draft-tip :deep(.el-alert__content) { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .autosaved { color: #16a34a; font-size: 13px; margin: 10px 0 0; }

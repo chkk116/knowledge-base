@@ -245,6 +245,6 @@ html.dark .expand { color: var(--el-text-color-regular); }
 
 /* 页头彩色图标徽章（与用户管理页统一） */
 .head-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.head-icon { width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e0e7ff; color: #4f46e5; }
+.head-icon { width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #e0e7ff; color: var(--el-color-primary); }
 html.dark .head-icon { background: rgb(79 70 229 / .2); color: #a5b4fc; }
 </style>

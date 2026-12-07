@@ -181,7 +181,7 @@ onMounted(load)
 .dl-card.primary { border-color: var(--el-color-primary-light-5); box-shadow: 0 10px 30px -18px var(--el-color-primary); }
 .dc-top { display: flex; align-items: center; gap: 12px; }
 .dc-icon { width: 48px; height: 48px; border-radius: 13px; display: flex; align-items: center; justify-content: center; color: #fff; flex: none; }
-.dc-icon.win { background: linear-gradient(135deg, #3b82f6, #6366f1); }
+.dc-icon.win { background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2)); }
 .dc-icon.android { background: linear-gradient(135deg, #10b981, #059669); }
 .dc-title { flex: 1; min-width: 0; }
 .dc-title h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--el-text-color-primary); }

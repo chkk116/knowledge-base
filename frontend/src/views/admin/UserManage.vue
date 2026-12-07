@@ -503,7 +503,7 @@ const loadOrg = async () => {
   border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
   background: #e0e7ff;
-  color: #4f46e5;
+  color: var(--el-color-primary);
   flex-shrink: 0;
 }
 .head-text { flex: 1; min-width: 220px; }
@@ -513,7 +513,7 @@ const loadOrg = async () => {
 .stat { text-align: center; min-width: 48px; }
 .stat b {
   display: block; font-size: 22px; line-height: 1.1;
-  font-weight: 700; color: #4f46e5;
+  font-weight: 700; color: var(--el-color-primary);
   font-variant-numeric: tabular-nums;
 }
 .stat span { font-size: 12px; color: #94a3b8; }
@@ -543,9 +543,9 @@ const loadOrg = async () => {
   transition: .15s;
   white-space: nowrap;
 }
-.seg-pill:hover { color: #4f46e5; }
+.seg-pill:hover { color: var(--el-color-primary); }
 .seg-pill.active {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2));
   color: #fff;
   font-weight: 600;
   box-shadow: 0 2px 6px rgba(79, 70, 229, .3);
@@ -569,7 +569,7 @@ const loadOrg = async () => {
 }
 .role { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .role.admin { color: #f59e0b; }
-.role.user { color: #6366f1; }
+.role.user { color: var(--el-color-primary); }
 .role .el-icon { font-size: 15px; }
 .perm-tag { margin-left: 6px; }
 
@@ -580,7 +580,7 @@ const loadOrg = async () => {
 .status.off { color: #d97706; }
 .status.off .dot { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .15); }
 
-.pts { font-weight: 600; font-variant-numeric: tabular-nums; color: #4f46e5; }
+.pts { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--el-color-primary); }
 
 /* ===== 页脚分页 ===== */
 .foot {

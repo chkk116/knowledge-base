@@ -102,8 +102,8 @@ const twSrc = (c) => '/stickers/twemoji/' + c + '.svg'
   flex: 0 0 auto; border: none; background: none; padding: 5px 7px; cursor: pointer;
   font-size: 12px; color: #64748b; border-radius: 7px; white-space: nowrap;
 }
-.tabs button:hover { color: #2563eb; background: #f8fafc; }
-.tabs button.on { color: #2563eb; font-weight: 600; background: #eef2ff; }
+.tabs button:hover { color: var(--el-color-primary); background: #f8fafc; }
+.tabs button.on { color: var(--el-color-primary); font-weight: 600; background: #eef2ff; }
 .body { padding: 8px; height: 196px; overflow-y: auto; }
 .grid { display: grid; gap: 2px; }
 .img-grid { grid-template-columns: repeat(8, 1fr); }
@@ -116,7 +116,7 @@ const twSrc = (c) => '/stickers/twemoji/' + c + '.svg'
 .cell:hover { background: #eef2ff; border-color: #dbe3ff; }
 .img-grid .cell img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; }
 .k-grid .cell { font-size: 12px; color: #334155; padding: 4px 2px; line-height: 1.25; word-break: break-all; }
-.k-grid .cell:hover { color: #2563eb; }
+.k-grid .cell:hover { color: var(--el-color-primary); }
 .foot { padding: 4px 8px 6px; font-size: 10.5px; color: #b6bdc9; text-align: right; }
 
 /* 移动端底部弹层：占满宽度，网格更大更好点 */

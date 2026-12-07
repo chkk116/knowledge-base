@@ -111,11 +111,11 @@ watch(() => [props.total, props.pageSize], () => {
 .pill:hover:not(.active):not(:disabled),
 .arrow:hover:not(:disabled) {
   border-color: #c7d2fe;
-  color: #4f46e5;
+  color: var(--el-color-primary);
   background: #eef2ff;
 }
 .pill.active {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2));
   border-color: transparent;
   color: #fff;
   font-weight: 600;
@@ -148,7 +148,7 @@ watch(() => [props.total, props.pageSize], () => {
   background: #fff;
   font-size: 13px;
 }
-.jump input:focus { outline: none; border-color: #6366f1; }
+.jump input:focus { outline: none; border-color: var(--el-color-primary); }
 
 /* 暗色模式适配 */
 html.dark .pagebar { color: #c2c6d2; }
@@ -162,12 +162,12 @@ html.dark .arrow {
 }
 html.dark .pill:hover:not(.active):not(:disabled),
 html.dark .arrow:hover:not(:disabled) {
-  border-color: #4f46e5;
+  border-color: var(--el-color-primary);
   color: #a5b4fc;
   background: #232347;
 }
 html.dark .pill.active {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2));
   color: #fff;
   border-color: transparent;
 }
@@ -176,7 +176,7 @@ html.dark .jump input {
   border-color: #2c2c36;
   color: #e7e9ee;
 }
-html.dark .jump input:focus { border-color: #6366f1; }
+html.dark .jump input:focus { border-color: var(--el-color-primary); }
 
 @media (max-width: 640px) {
   .pagebar { justify-content: center; gap: 10px; }

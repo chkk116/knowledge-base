@@ -238,7 +238,7 @@ onMounted(() => loadList())
 .m-title { font-size: 16px; font-weight: 600; color: #1e293b; }
 .m-sub { margin-top: 4px; font-size: 12.5px; color: #64748b; }
 .m-total { text-align: right; }
-.t-num { display: block; font-size: 26px; font-weight: 800; color: #2563eb; line-height: 1; }
+.t-num { display: block; font-size: 26px; font-weight: 800; color: var(--el-color-primary); line-height: 1; }
 .t-lab { font-size: 11.5px; color: #94a3b8; }
 
 .q-card { border: 1px solid #eef2f7; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: #fcfdff; }

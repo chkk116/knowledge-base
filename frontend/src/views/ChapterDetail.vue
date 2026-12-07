@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
 .page { max-width: 820px; margin: 0 auto; padding: 20px 16px 60px; }
 .crumb { color: #94a3b8; font-size: 13px; margin-bottom: 10px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .crumb .lk { cursor: pointer; }
-.crumb .lk:hover { color: #6366f1; }
+.crumb .lk:hover { color: var(--el-color-primary); }
 .crumb .sep { color: #cbd5e1; }
 .crumb .cur { color: #475569; }
 .title { margin: 6px 0 10px; font-size: 24px; }
@@ -309,7 +309,7 @@ onBeforeUnmount(() => {
 .content :deep(img) { max-width: 100%; border-radius: 8px; }
 .content :deep(pre) { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 8px; overflow: auto; }
 .content :deep(code) { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
-.content :deep(a) { color: #6366f1; }
+.content :deep(a) { color: var(--el-color-primary); }
 .content :deep(ul), .content :deep(ol) { padding-left: 22px; margin: 8px 0; }
 .content :deep(blockquote) { margin: 8px 0; padding: 6px 14px; border-left: 3px solid #c7d2fe; background: #f8fafc; color: #475569; }
 .nav { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; }
@@ -319,10 +319,10 @@ onBeforeUnmount(() => {
 :deep(html.dark) .auto-next { background: #1b1b2e; border-color: #2c2c44; }
 :deep(html.dark) .auto-next .an-text { color: #a5a7bd; }
 .nav-btn { border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 9px 18px; cursor: pointer; color: #475569; font-size: 14px; transition: .15s; }
-.nav-btn:hover:not(:disabled) { border-color: #c7d2fe; color: #4f46e5; }
+.nav-btn:hover:not(:disabled) { border-color: #c7d2fe; color: var(--el-color-primary); }
 .nav-btn:disabled { opacity: .45; cursor: not-allowed; }
-.nav-btn.primary { background: #6366f1; color: #fff; border-color: #6366f1; }
-.nav-btn.primary:hover:not(:disabled) { background: #4f46e5; }
+.nav-btn.primary { background: var(--el-color-primary); color: #fff; border-color: var(--el-color-primary); }
+.nav-btn.primary:hover:not(:disabled) { background: var(--el-color-primary); }
 .note-hd { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .note-hd h3 { margin: 0; font-size: 16px; color: #1e293b; }
 .note-state { color: #94a3b8; font-size: 12px; }
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
 :deep(html.dark) .title { color: #e6e7f2; }
 :deep(html.dark) .content { color: #c7c9d9; }
 :deep(html.dark) .content :deep(code) { background: #2a2a40; }
-:deep(html.dark) .content :deep(blockquote) { background: #20203a; border-left-color: #4f46e5; color: #a5a7bd; }
+:deep(html.dark) .content :deep(blockquote) { background: #20203a; border-left-color: var(--el-color-primary); color: #a5a7bd; }
 :deep(html.dark) .nav-btn { background: #1b1b2e; border-color: #2c2c44; color: #a5a7bd; }
 :deep(html.dark) .note-hd h3 { color: #e6e7f2; }
 :deep(html.dark) .crumb .cur { color: #a5a7bd; }

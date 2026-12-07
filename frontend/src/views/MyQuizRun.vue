@@ -174,7 +174,7 @@ onMounted(start)
 .q-body { font-size: 15px; line-height: 1.8; color: #1f2937; }
 .opts { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
 .opt { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 10px; cursor: pointer; }
-.opt.on { border-color: #1677ff; background: #f3f8ff; }
+.opt.on { border-color: var(--el-color-primary); background: #f3f8ff; }
 .opt.ok { border-color: #16a34a; background: #f0fdf4; }
 .opt.bad { border-color: #dc2626; background: #fef2f2; }
 .lab { font-weight: 600; color: #374151; }

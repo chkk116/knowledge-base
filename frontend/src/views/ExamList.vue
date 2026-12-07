@@ -98,7 +98,7 @@ const goMock = () => router.push({ path: '/exams/practice', query: { paperId: mo
   background: #eef2ff; border: 1px solid #dbe3ff; border-radius: 14px; }
 .mock-info { display: flex; flex-direction: column; gap: 4px; }
 .mock-info b { font-size: 15px; color: #312e81; }
-.mock-info span { font-size: 12px; color: #6366f1; }
+.mock-info span { font-size: 12px; color: var(--el-color-primary); }
 :deep(html.dark) .card { background: #1b1b2e; border-color: #2c2c44; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */

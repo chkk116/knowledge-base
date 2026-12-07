@@ -187,19 +187,19 @@ onMounted(() => load({
 .opts { display: flex; flex-direction: column; gap: 10px; }
 .opt { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid #e9eef5; border-radius: 10px; background: #fff; cursor: pointer; text-align: left; font-family: inherit; }
 .opt:hover { border-color: #c7d2fe; }
-.opt.on { border-color: #6366f1; background: #eef2ff; }
+.opt.on { border-color: var(--el-color-primary); background: #eef2ff; }
 .opt.ok { border-color: #16a34a; background: #f0fdf4; }
 .opt.bad { border-color: #dc2626; background: #fef2f2; }
 .opt:disabled { cursor: default; }
 .k { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #f1f5f9; color: #64748b; display: grid; place-items: center; font-size: 13px; font-weight: 600; }
-.opt.on .k { background: #6366f1; color: #fff; }
+.opt.on .k { background: var(--el-color-primary); color: #fff; }
 .opt.ok .k { background: #16a34a; color: #fff; }
 .opt.bad .k { background: #dc2626; color: #fff; }
 .ot { flex: 1; font-size: 14px; line-height: 1.6; color: #0f172a; }
 .fill { width: 100%; min-height: 120px; border: 1px solid #e9eef5; border-radius: 10px; padding: 12px; font-size: 14px; font-family: inherit; box-sizing: border-box; }
 .res { margin-top: 16px; border-left: 3px solid #dc2626; background: #f8fafc; border-radius: 10px; padding: 12px 14px; }
 .res.ok { border-left-color: #16a34a; }
-.res.manual { border-left-color: #6366f1; }
+.res.manual { border-left-color: var(--el-color-primary); }
 .res-title { font-weight: 600; font-size: 14px; margin-bottom: 8px; }
 .res.ok .res-title { color: #16a34a; }
 .ans-block { display: flex; gap: 4px; font-size: 13px; }
@@ -218,7 +218,7 @@ onMounted(() => load({
 .cell.done { background: #dcfce7; border-color: #86efac; color: #15803d; }
 .cell.wrong { background: #fee2e2; border-color: #fca5a5; color: #b91c1c; }
 .cell.manual { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
-.cell.cur { box-shadow: inset 0 0 0 2px #6366f1; font-weight: 700; }
+.cell.cur { box-shadow: inset 0 0 0 2px var(--el-color-primary); font-weight: 700; }
 .lg-legend { display: flex; flex-flow: row wrap; gap: 6px 10px; margin-top: 12px; font-size: 11.5px; color: #94a3b8; }
 .lg-legend > span { display: flex; flex-direction: row; align-items: center; gap: 4px; height: 14px; line-height: 14px; }
 .lg-dot { flex: none; width: 9px; height: 9px; border-radius: 3px; border: 1px solid #e9eef5; display: block; box-sizing: border-box; }

@@ -1193,18 +1193,18 @@ async function copyPubUrl() {
 .doc-item { padding: 9px 10px; border-radius: 6px; cursor: pointer; color: #334155; font-size: 13px; }
 .doc-item:hover { background: #f1f5f9; }
 .doc-item.active { background: #eef2ff; }
-.doc-item.active .doc-title { color: #4f46e5; font-weight: 600; }
+.doc-item.active .doc-title { color: var(--el-color-primary); font-weight: 600; }
 .doc-ic { color: #94a3b8; flex-shrink: 0; }
 .doc-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .doc-menu { color: #94a3b8; padding: 0 2px; }
-.doc-menu:hover { color: #4f46e5; }
+.doc-menu:hover { color: var(--el-color-primary); }
 .doc-meta { width: 100%; display: flex; align-items: center; gap: 5px; padding-left: 20px; font-size: 11.5px; color: #94a3b8; margin-top: 2px; }
 .doc-meta .dot { color: #cbd5e1; }
 .doc-owner { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ava { width: 18px; height: 18px; border-radius: 50%; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .ava img { width: 100%; height: 100%; object-fit: cover; }
-.ava-tx { background: #6366f1; color: #fff; font-size: 10px; font-weight: 600; }
+.ava-tx { background: var(--el-color-primary); color: #fff; font-size: 10px; font-weight: 600; }
 .ava-tx.sm { width: 20px; height: 20px; font-size: 11px; vertical-align: middle; }
 .editor { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: #f2f3f5; }
 .editor.empty { align-items: center; justify-content: center; }
@@ -1217,8 +1217,8 @@ async function copyPubUrl() {
   border: 1px solid transparent; background: transparent; color: #94a3b8;
   cursor: pointer; transition: all .16s;
 }
-.reading-btn:hover { background: #fff; border-color: #e2e8f0; color: #6366f1; }
-.wrap.reading .reading-btn { color: #6366f1; background: #eef2ff; }
+.reading-btn:hover { background: #fff; border-color: #e2e8f0; color: var(--el-color-primary); }
+.wrap.reading .reading-btn { color: var(--el-color-primary); background: #eef2ff; }
 
 /* ---- 全屏阅读：整页覆盖，只留标题 + 正文 ---- */
 .wrap.reading {
@@ -1243,15 +1243,15 @@ async function copyPubUrl() {
 /* 扩容申请 */
 .cap-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .cap-chip { border: 1px solid #e2e8f0; background: #fff; color: #475569; padding: 6px 16px; border-radius: 8px; cursor: pointer; font-size: 13px; transition: all .15s; }
-.cap-chip:hover { border-color: #c7d2fe; color: #4f46e5; }
-.cap-chip.active { background: #4f46e5; border-color: #4f46e5; color: #fff; font-weight: 600; }
+.cap-chip:hover { border-color: #c7d2fe; color: var(--el-color-primary); }
+.cap-chip.active { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; font-weight: 600; }
 .cap-req-row { padding: 8px 10px; border: 1px solid #eef0f4; border-radius: 8px; margin-bottom: 8px; }
 .cap-req-row .cr-top { display: flex; align-items: center; justify-content: space-between; }
 .cap-req-row .cr-cap { font-weight: 600; color: #0f172a; font-size: 14px; }
 .cap-req-row .cr-meta { color: #94a3b8; font-size: 12px; margin-top: 4px; line-height: 1.5; }
 html.dark .cap-chip { background: #1c1c28; border-color: #2a2a35; color: #c2c6d2; }
-html.dark .cap-chip:hover { border-color: #6366f1; color: #a5b4fc; }
-html.dark .cap-chip.active { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+html.dark .cap-chip:hover { border-color: var(--el-color-primary); color: #a5b4fc; }
+html.dark .cap-chip.active { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
 html.dark .cap-req-row { border-color: #2a2a35; }
 html.dark .cap-req-row .cr-cap { color: #e7e7ee; }
 
@@ -1329,8 +1329,8 @@ html.dark .title-bar .title-input:disabled { color: #c2c6d2; }
 .dl-tip code { padding: 1px 4px; border-radius: 3px; background: var(--el-fill-color, #f2f3f5); font-size: 11px; }
 .dl-group { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .dl-label { font-size: 11.5px; color: var(--el-text-color-secondary, #86909c); margin-right: 2px; }
-.dl-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 3px 9px; border: 1px solid var(--el-color-primary-light-7, #c6e2ff); border-radius: 999px; background: var(--el-color-primary-light-9, #eff6ff); color: var(--el-color-primary, #1677ff); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dl-chip:hover { border-color: var(--el-color-primary, #1677ff); }
+.dl-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 260px; padding: 3px 9px; border: 1px solid var(--el-color-primary-light-7, #c6e2ff); border-radius: 999px; background: var(--el-color-primary-light-9, #eff6ff); color: var(--el-color-primary, var(--el-color-primary)); font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-chip:hover { border-color: var(--el-color-primary, var(--el-color-primary)); }
 /* 引用了但找不到同名文档：灰掉，不假装是有效链接 */
 .dl-chip.miss { border-color: var(--el-border-color, #e5e6eb); background: var(--el-fill-color-light, #f7f8fa); color: var(--el-text-color-placeholder, #a8a8b3); cursor: not-allowed; text-decoration: line-through; }
 .dl-space { font-size: 10.5px; color: var(--el-text-color-placeholder, #a8a8b3); }
@@ -1338,7 +1338,7 @@ html.dark .title-bar .title-input:disabled { color: #c2c6d2; }
 html.dark .doc-links { background: #1c1c24; border-color: #2a2a35; }
 /* ---------- 提及成员 ---------- */
 .mention-btn { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--el-border-color, #e5e6eb); border-radius: 999px; background: transparent; color: var(--el-text-color-secondary, #4e5969); font-size: 12px; cursor: pointer; }
-.mention-btn:hover { border-color: var(--el-color-primary, #1677ff); color: var(--el-color-primary, #1677ff); }
+.mention-btn:hover { border-color: var(--el-color-primary, var(--el-color-primary)); color: var(--el-color-primary, var(--el-color-primary)); }
 .mb-txt { line-height: 1; }
 .mention-row { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; text-align: left; }
 .mention-row:hover { background: var(--el-fill-color-light, #f7f8fa); }

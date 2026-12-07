@@ -735,8 +735,8 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 /* 消息中心 Tab 切换（私信 / 通知） */
 .mc-switch { display: inline-flex; gap: 2px; background: #eef2f7; border-radius: 8px; padding: 3px; }
 .mc-switch span { font-size: 13px; font-weight: 500; color: #64748b; padding: 4px 11px; border-radius: 6px; cursor: pointer; line-height: 1; }
-.mc-switch span:hover { color: #2563eb; }
-.mc-switch span.on { background: #fff; color: #2563eb; font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
+.mc-switch span:hover { color: var(--el-color-primary); }
+.mc-switch span.on { background: #fff; color: var(--el-color-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
 :deep(html.dark) .mc-switch { background: #23233a; }
 :deep(html.dark) .mc-switch span { color: #a5a7bd; }
 :deep(html.dark) .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
@@ -756,7 +756,7 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 .dm-swipe-act .sa { display: flex; align-items: center; gap: 6px;
   transform: scale(calc(.82 + .18 * var(--p, 0))); transition: transform .12s ease; }
 .dm-swipe-act .el-icon { font-size: 18px; }
-.act-archive { left: 8px; background: linear-gradient(135deg, #4c9aff, #1677ff); box-shadow: 0 2px 8px rgba(22, 119, 255, .25); }
+.act-archive { left: 8px; background: linear-gradient(135deg, #4c9aff, var(--el-color-primary)); box-shadow: 0 2px 8px rgba(22, 119, 255, .25); }
 .act-delete { right: 8px; background: linear-gradient(135deg, #ff8a8a, #ef4444); box-shadow: 0 2px 8px rgba(239, 68, 68, .25); }
 .dm-conv { position: relative; z-index: 1; background: #fafbfc; display: flex; gap: 10px; padding: 10px 12px; cursor: pointer;
   transition: transform .22s cubic-bezier(.22, .61, .36, 1), box-shadow .2s; touch-action: pan-y; will-change: transform;
@@ -812,7 +812,7 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 .dm-row:hover .row-acts { opacity: 1; }
 .row-acts button { border: 0; background: #fff; color: #64748b; font-size: 12px; padding: 3px 8px;
   border-radius: 6px; cursor: pointer; box-shadow: 0 1px 4px rgba(15, 23, 42, .12); }
-.row-acts button:hover { color: #2563eb; }
+.row-acts button:hover { color: var(--el-color-primary); }
 .row-meta { display: flex; gap: 6px; margin-top: 4px; font-size: 10.5px; color: #b6bdc9; opacity: .55; transition: opacity .15s; }
 .dm-row:hover .row-meta { opacity: 1; }
 .row-meta .read { color: #9ca3af; }
@@ -826,7 +826,7 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 .dm-tools { display: flex; align-items: center; gap: 2px; }
 .tool { width: 30px; height: 30px; border: 0; background: transparent; border-radius: 8px; cursor: pointer;
   font-size: 16px; color: #64748b; display: inline-flex; align-items: center; justify-content: center; }
-.tool:hover, .tool.on { background: #eef2ff; color: #2563eb; }
+.tool:hover, .tool.on { background: #eef2ff; color: var(--el-color-primary); }
 .tool:disabled { opacity: .4; cursor: default; }
 .tool-hint { font-size: 11px; color: #b6bdc9; margin-left: 4px; white-space: nowrap; }
 .dm-editor { position: relative; width: 100%; }
@@ -844,7 +844,7 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 html.dark .pending-imgs { background: #1f2024; border-color: #2a2c33; }
 html.dark .pi-x { background: #4e5969; }
 .emoji-pop { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; }
-.send-btn { height: 38px; border-radius: 8px; background: #1677ff; border: none; box-shadow: none; }
+.send-btn { height: 38px; border-radius: 8px; background: var(--el-color-primary); border: none; box-shadow: none; }
 .st-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .st-t { font-size: 13.5px; font-weight: 600; }
 .st-s { font-size: 12px; color: #6b7280; margin-top: 4px; line-height: 1.6; }
@@ -876,7 +876,7 @@ html.dark .dm-chat-hd { border-bottom-color: #2a2a35; }
 html.dark .dm-chat-hd .nm { color: #e7e7ee; }
 html.dark .dm-msgs { background: #13131a; }
 html.dark .bubble { background: #23232e; border-color: #2a2a35; color: #d7dae2; }
-html.dark .dm-row.mine .bubble { background: #2563eb; border-color: #2563eb; color: #fff; }
+html.dark .dm-row.mine .bubble { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
 html.dark .meta { color: #5b5f6b; }
 html.dark .recalled { background: #23232e; color: #7b8190; }
 html.dark .quote { background: #1f2330; color: #8b90a0; }

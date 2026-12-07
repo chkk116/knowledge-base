@@ -89,10 +89,10 @@ onMounted(load)
 
 .sub-list { display: flex; flex-direction: column; gap: 8px; }
 .sub-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-bg-color); }
-.sub-item:hover { border-color: #6366f1; }
+.sub-item:hover { border-color: var(--el-color-primary); }
 .sub-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
 .sub-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--el-text-color-primary); font-size: 14px; }
-.sub-main:hover .sub-title { color: #6366f1; }
+.sub-main:hover .sub-title { color: var(--el-color-primary); }
 .sub-meta { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .sub-time { color: var(--el-text-color-secondary); font-size: 12px; }
 .sub-item.dead { opacity: .6; }
