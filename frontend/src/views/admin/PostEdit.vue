@@ -191,6 +191,18 @@ const onFilePicked = async (e) => {
   }
 }
 
+// Ctrl/⌘ + S 保存（编辑已发布文章 → 保存修改；其余 → 存草稿），不用滚到底部找按钮
+function onHotkey(e) {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault()
+    if (loading.value || loadFailed.value) return
+    const editingPublished = isEdit && currentStatus.value === 'PUBLISHED'
+    save(editingPublished ? null : 'DRAFT')
+  }
+}
+onMounted(() => window.addEventListener('keydown', onHotkey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onHotkey))
+
 onMounted(async () => {
   // 标签与分类、正文互不依赖：标签那路先发出去，别排在正文加载前面白等两个往返
   const tagsTask = loadTagOptions()
@@ -253,19 +265,32 @@ const save = async (status) => {
     ElMessage.warning('请填写标题')
     return
   }
-  if (!form.value.content.trim()) {
+  // 必须用 isBlankHtml：富文本清空后正文是 <p><br></p>，trim() 非空会放过空文章
+  if (isBlankHtml(form.value.content)) {
     ElMessage.warning('请填写正文')
     return
   }
   // 发布前确认（N73）：点一下就提交并跳转，误触等于直接把文章对外公开。
-  // 只拦「发布」这一种（status 为空且不是编辑已发布文章），存草稿/提交审核保持一步到位。
-  const isPublish = status == null && !(isEdit && currentStatus.value === 'PUBLISHED')
+  // 只拦「发布」这一种（新建时 status=PUBLISHED，或编辑已发布文章时的「保存修改」），
+  // 存草稿/提交审核保持一步到位。
+  const isPublish = status === 'PUBLISHED' || (status == null && !(isEdit && currentStatus.value === 'PUBLISHED'))
   if (isPublish) {
     try {
       await ElMessageBox.confirm(
         '发布后这篇文章立即对所有访客可见，不进审核队列。确定发布？',
         '确认发布',
         { type: 'warning', confirmButtonText: '发布', cancelButtonText: '再检查一下' },
+      )
+    } catch { return }
+  }
+  // 普通用户修改已发布的文章，后端会打回 PENDING_REVIEW（并可能暂扣积分），
+  // 前端原来一句说明都没有，用户点完「保存修改」发现文章从首页消失，以为丢稿
+  if (isEdit && !auth.isAdmin && currentStatus.value === 'PUBLISHED' && status !== 'DRAFT') {
+    try {
+      await ElMessageBox.confirm(
+        '这篇文章已发布。保存后会重新进入审核队列，审核通过前访客看不到。继续吗？',
+        '保存后需要重新审核',
+        { type: 'warning', confirmButtonText: '继续保存', cancelButtonText: '取消' },
       )
     } catch { return }
   }
@@ -276,18 +301,30 @@ const save = async (status) => {
     if (status) payload.status = status
     // 层级归属（新建时生效；编辑接口只采纳标题/正文/分类/标签，不会覆盖层级）
     if (parentId.value) payload.parentId = parentId.value
+    // 提示要按**后端实际落库的状态**给：原来管理员点「发布」传的 status 是 null，
+    // 后端存成草稿，前端却提示「已存草稿」——用户以为发出去了，首页却没有（UI 评审 2026-12-08）
+    let saved = null
     if (isEdit) {
       // 管理员可改任意帖子；普通用户只能改自己的
-      if (auth.isAdmin) await updateDoc(id, payload)
-      else await updateMyDoc(id, payload)
-      ElMessage.success(status === 'PENDING_REVIEW' ? '已提交审核' : (status === 'DRAFT' ? '已存草稿' : '已保存'))
+      const r = auth.isAdmin ? await updateDoc(id, payload) : await updateMyDoc(id, payload)
+      saved = r?.data || null
     } else {
-      await createMyDoc(payload)
-      ElMessage.success(status === 'PENDING_REVIEW' ? '已提交审核，等待管理员通过' : '已存草稿')
+      const r = await createMyDoc(payload)
+      saved = r?.data || null
     }
+    const finalStatus = (saved && saved.status) || status
+    if (finalStatus === 'PUBLISHED') ElMessage.success('已发布')
+    else if (finalStatus === 'PENDING_REVIEW') ElMessage.success('已提交审核，等待管理员通过')
+    else if (finalStatus === 'DRAFT') ElMessage.success('已存草稿')
+    else ElMessage.success('已保存')
     clearDraft() // 保存成功后清掉本地草稿
     syncBaseline()
-    router.push(auth.isAdmin ? '/admin/docs' : '/my/posts')
+    // 存草稿就留在原地：原来一律 router.push 跳走，用户想「顺手存一下继续写」都做不到
+    if (finalStatus === 'DRAFT') {
+      ElMessage.info('已保存，可以继续编辑')
+    } else {
+      router.push(auth.isAdmin ? '/admin/docs' : '/my/posts')
+    }
   } catch (e) {
     ElMessage.error(errMsg(e, '保存失败'))
   } finally {
@@ -337,6 +374,7 @@ const restoreVersion = async (v) => {
   try {
     await restoreDocVersion(id, v.id)
     const { data } = await getDoc(id)
+    // 恢复完要同步基线：否则刚恢复完直接离开会误弹「有未保存的修改」
     form.value = {
       title: data.title || '',
       category: data.category || '',
@@ -348,6 +386,7 @@ const restoreVersion = async (v) => {
     ElMessage.success('已恢复到该版本')
     versionsDrawer.value = false
     clearDraft()
+    syncBaseline()   // 刚恢复完内容就是库里的最新版，不同步的话离开时会误弹未保存提示
   } catch (e) {
     ElMessage.error(errMsg(e, '恢复失败'))
   }
@@ -412,7 +451,7 @@ const restoreVersion = async (v) => {
         </template>
         <template v-else-if="auth.isAdmin">
           <el-button :loading="loading" :disabled="loadFailed" @click="save('DRAFT')">存草稿</el-button>
-          <el-button type="primary" :loading="loading" :disabled="loadFailed" @click="save(null)">发布</el-button>
+          <el-button type="primary" :loading="loading" :disabled="loadFailed" @click="save('PUBLISHED')">发布</el-button>
         </template>
         <template v-else>
           <el-button :loading="loading" :disabled="loadFailed" @click="save('DRAFT')">存草稿</el-button>

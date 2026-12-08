@@ -135,7 +135,8 @@ const onTagClick = (t) => {
   tag.value = (tag.value === t) ? '' : t
   mode.value = 'list'
   q.value = ''
-  category.value = ''
+  // 不再清空分类：后端 listPublicFiltered 本来就支持 分类+标签+作者 组合下推，
+  // 前端这里清空会让用户以为「选了标签，分类就没了」（UI 评审 2026-12-08）
   authorId.value = null
   currentPage.value = 1
   loadPosts()
@@ -155,6 +156,16 @@ const clearAuthor = () => {
 // 服务端分页：只拉当前页，不拉全量（最省资源）
 // 请求序号：快速切标签/翻页时，慢的旧请求回来不能覆盖新结果，也不能替新请求关掉 loading
 let loadSeq = 0
+/** 清空首页所有筛选并回到第一页 */
+const clearFilters = () => {
+  tag.value = ''
+  category.value = ''
+  authorId.value = null
+  q.value = ''
+  currentPage.value = 1
+  loadPosts()
+}
+
 const loadPosts = async () => {
   const seq = ++loadSeq
   loading.value = true
@@ -176,7 +187,7 @@ const loadPosts = async () => {
 const onCategoryChange = () => {
   mode.value = 'list'
   q.value = ''
-  tag.value = ''
+  // 同上：保留已选标签，两者可以叠加
   authorId.value = null
   currentPage.value = 1
   loadPosts()
@@ -340,7 +351,7 @@ onMounted(async () => {
         <span class="ov-item"><b>{{ ov.members }}</b> 位成员</span>
         <template v-if="ov.pendingReview != null">
           <span class="ov-dot"></span>
-          <span class="ov-item warn">待审核 <b>{{ ov.pendingReview }}</b></span>
+          <a class="ov-item warn ov-link" :href="'/admin/review'" @click.prevent="$router.push('/admin/review')">待审核 <b>{{ ov.pendingReview }}</b></a>
         </template>
       </div>
       <div class="tagcloud" v-if="tagOptions.length">
@@ -410,9 +421,17 @@ onMounted(async () => {
         </svg>
         <!-- 这里的 mode 只会是 'list'（搜索已改为跳 /search 页），所以只留 list 这一套文案；
              原来那套 mode==='search' 的分支和「查看全部文档」按钮永远不会渲染 -->
-        <p class="es-title">还没有文档</p>
-        <p class="es-sub">写下第一篇，把知识沉淀下来</p>
-        <el-button type="primary" size="small" @click="router.push('/write')">写第一篇文章</el-button>
+        <!-- 有筛选条件时说「还没有文档 / 写第一篇文章」会误导：用户会以为这个分类下真的没有内容 -->
+        <template v-if="tag || category || authorId">
+          <p class="es-title">没有符合条件的文档</p>
+          <p class="es-sub">换个关键词，或者清空筛选看看全部</p>
+          <el-button size="small" @click="clearFilters">清空筛选</el-button>
+        </template>
+        <template v-else>
+          <p class="es-title">还没有文档</p>
+          <p class="es-sub">写下第一篇，把知识沉淀下来</p>
+          <el-button type="primary" size="small" @click="router.push('/write')">写第一篇文章</el-button>
+        </template>
       </div>
 
       <el-pagination v-if="!loading && total > 0"
@@ -482,6 +501,8 @@ html.dark .tagcloud .chip.more { border-color: #3a3b45; color: #7b8190; }
 /* 空状态：插图 + 主次文案 + 明确的下一步操作 */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 34px 16px 40px; text-align: center; }
 .es-ico { margin-bottom: 4px; }
+.ov-link { color: inherit; text-decoration: none; cursor: pointer; }
+.ov-link:hover { text-decoration: underline; }
 .es-title { margin: 0; font-size: 15px; font-weight: 600; color: #334155; }
 .es-sub { margin: 0 0 8px; font-size: 12.5px; color: #94a3b8; }
 html.dark .es-title { color: #e2e8f0; }

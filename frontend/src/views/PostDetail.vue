@@ -748,12 +748,17 @@ onBeforeUnmount(() => {
             </router-link>
           </nav>
           <div v-if="auth.isAdmin || (doc.ownerId && auth.user && doc.ownerId === auth.user.id)" class="doc-actions">
+            <!-- 编辑入口：原来详情页只有「新建子文档 / 版本历史 / 导出」，作者发现错别字
+                 只能退回列表翻出来再进编辑器（UI 评审 2026-12-08） -->
+            <el-button size="small" type="primary" @click="router.push('/write/edit/' + doc.id)">编辑</el-button>
             <el-button size="small" @click="router.push('/write?parent=' + doc.id)">在该文档下新建子文档</el-button>
           </div>
           <h1 class="title">{{ doc.title }}</h1>
 
           <!-- 管理员审核条：仅对非发布状态（待审核/草稿/封禁）显示 -->
-          <div class="review-bar" v-if="auth.isAdmin && doc.status && doc.status !== 'PUBLISHED'">
+          <!-- 审核条权限要和后端一致：有 DOC_REVIEW 的非完全管理员也能审，
+               原来只判断 auth.isAdmin，这类账号能预览正文却看不到通过/驳回按钮 -->
+          <div class="review-bar" v-if="(auth.isAdmin || auth.hasPerm('DOC_REVIEW')) && doc.status && doc.status !== 'PUBLISHED'">
             <el-tag :type="doc.status === 'PENDING_REVIEW' ? 'warning' : (doc.status === 'BLOCKED' ? 'danger' : 'info')" size="small">
               {{ doc.status === 'BLOCKED' ? '已封禁' : (doc.status === 'PENDING_REVIEW' ? '待审核' : '草稿') }}
             </el-tag>

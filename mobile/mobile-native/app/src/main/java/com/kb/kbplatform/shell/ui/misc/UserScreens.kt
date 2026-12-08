@@ -4,6 +4,9 @@
  */
 package com.kb.kbplatform.shell.ui.misc
 
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -438,18 +441,47 @@ fun PostViewScreen(
                         Text(msg, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
-                    val articleText = remember(article) {
-                        android.text.Html.fromHtml(
-                            article?.optString("content").orEmpty(),
-                            android.text.Html.FROM_HTML_MODE_LEGACY
-                        ).toString()
+                    // N137(a)：这里原来用 Html.fromHtml(...).toString() —— 只取纯文本，
+                    // 图片/视频节点在 Android 的 Html 解析里被替换成 "[OBJ]"，所以正文里
+                    // 图片位置永远是一个 [OBJ]。改成带 ImageGetter 的 Spannable 渲染：
+                    // 先把图片预下载成 Bitmap（限宽、带超时），再让 Html 把 img 画出来；
+                    // 视频没法内嵌播放，统一换成一行可读提示。
+                    var articleSpanned by remember(article) { mutableStateOf<android.text.Spanned?>(null) }
+                    LaunchedEffect(article) {
+                        val raw = article?.str("content").orEmpty()
+                        if (raw.isBlank()) { articleSpanned = null; return@LaunchedEffect }
+                        articleSpanned = withContext(Dispatchers.IO) {
+                            renderArticleHtml(ctx, raw)
+                        }
                     }
-                    Text(
-                        articleText,
-                        fontSize = 14.sp,
-                        lineHeight = 23.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                    )
+                    if (articleSpanned != null) {
+                        // Compose 的 Text 只吃 String / AnnotatedString，渲染不了 ImageSpan，
+                        // 所以图片正文必须交给原生 TextView（它能正常画 Spanned 里的图片）。
+                        val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f).value.toLong()
+                        AndroidView(
+                            modifier = Modifier.fillMaxWidth(),
+                            factory = { c ->
+                                android.widget.TextView(c).apply {
+                                    setTextIsSelectable(true)
+                                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
+                                    setLineSpacing(9f * c.resources.displayMetrics.density, 1f)
+                                }
+                            },
+                            update = { tv ->
+                                tv.text = articleSpanned
+                                tv.setTextColor(bodyColor.toInt())
+                            }
+                        )
+                    } else {
+                        Text(
+                            article?.str("content").orEmpty().let { h ->
+                                android.text.Html.fromHtml(h, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                            },
+                            fontSize = 14.sp,
+                            lineHeight = 23.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+                        )
+                    }
                     Spacer(Modifier.height(20.dp))
                     // 相关阅读：同分类 + 标签重叠的文章（公开接口，失败就整块不出现）
                     if (related.isNotEmpty()) {
@@ -671,3 +703,64 @@ private fun CommentCard(
         }
     }
 }
+
+/**
+ * 把文章 HTML 渲染成带图片的 Spannable（N137(a)）。
+ *
+ * 为什么不用 `Html.fromHtml(...).toString()`：那只是纯文本，`<img>` / `<video>` 在
+ * Android 的 Html 解析里会被替换成 "[OBJ]"，正文里图片位置就永远是一个 [OBJ]。
+ * 这里先用 ImageGetter 把图片画出来；视频/iframe 无法内嵌播放，换成一行可读提示。
+ *
+ * 图片下载有 8s 超时、按屏幕宽度等比缩放，失败就返回 null（Html 会退化成 alt 文本），
+ * 绝不因为一张图挂住整页。
+ */
+private fun renderArticleHtml(ctx: android.content.Context, raw: String): android.text.Spanned {
+    val videoNotice = "<p>▶ 视频请在网页端播放</p>"
+    val iframeNotice = "<p>内嵌内容请在网页端查看</p>"
+    val clean = raw
+        .replace(Regex("<video[^>]*>.*?</video>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), videoNotice)
+        .replace(Regex("<video[^>]*/?>", RegexOption.IGNORE_CASE), videoNotice)
+        .replace(Regex("<iframe[^>]*>.*?</iframe>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), iframeNotice)
+        .replace(Regex("<iframe[^>]*/?>", RegexOption.IGNORE_CASE), iframeNotice)
+
+    val maxWidth = ctx.resources.displayMetrics.widthPixels -
+        (32 * ctx.resources.displayMetrics.density).toInt()
+    val cache = HashMap<String, android.graphics.drawable.Drawable?>()
+    Regex("<img[^>]*\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+        val src = m.groupValues[1]
+        if (!cache.containsKey(src)) cache[src] = loadImageDrawable(ctx, src, maxWidth)
+    }
+    val getter = android.text.Html.ImageGetter { src -> cache[src] }
+    return android.text.Html.fromHtml(clean, android.text.Html.FROM_HTML_MODE_LEGACY, getter, null)
+}
+
+/** 下载并缩放一张正文图；任何失败都返回 null（调用方交给 Html 的 alt 文本兜底） */
+private fun loadImageDrawable(
+    ctx: android.content.Context, src: String, maxWidth: Int
+): android.graphics.drawable.Drawable? = try {
+    val abs = if (src.startsWith("http", ignoreCase = true)) src
+    else com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl + (if (src.startsWith("/")) src else "/$src")
+    val conn = (java.net.URL(abs).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 8000
+        readTimeout = 8000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "KbApp")
+    }
+    conn.inputStream.use { input ->
+        val bytes = input.readBytes()
+        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        when {
+            bmp == null -> null
+            maxWidth > 0 && bmp.width > maxWidth -> {
+                val h = (bmp.height.toFloat() * maxWidth / bmp.width).toInt().coerceAtLeast(1)
+                android.graphics.drawable.BitmapDrawable(
+                    ctx.resources, android.graphics.Bitmap.createScaledBitmap(bmp, maxWidth, h, true)
+                )
+            }
+            else -> android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+        }
+    }
+} catch (e: Exception) {
+    null
+}
+

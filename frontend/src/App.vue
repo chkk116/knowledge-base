@@ -195,6 +195,16 @@ watch(() => route.fullPath, () => { drawerOpen.value = false })
 // 首页固定不可关；其余按访问顺序累积，sessionStorage 持久化（刷新/切页不丢）。
 const HOME_TAB = { path: '/', title: '首页', pinned: true }
 const TABS_KEY = 'kb_tabs'
+/**
+ * router-view 的 key：默认按 fullPath（页面级重建，最省心），
+ * 但协作空间切文档只是改 ?doc=，按 fullPath 会把整个空间卸载重建——
+ * 空间信息、成员、配额、文档列表全部重拉一遍，画面还会闪一下（UI 评审 2026-12-08）。
+ * DocShareWorkspace 自己 watch 了 route.query.doc，所以这里只按 path 就够。
+ */
+const routeKey = computed(() => (
+  route.path.startsWith('/doc-shares/') ? route.path : route.fullPath
+))
+
 const tabs = ref([{ ...HOME_TAB }])
 function loadTabs() {
   try {
@@ -1203,7 +1213,7 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
           <el-icon><InfoFilled /></el-icon>
           <span>当前为<strong>演示账户</strong>：可浏览全部页面，但不能保存、删除或发布数据。如需操作请使用正式账号登录。</span>
         </div>
-        <router-view :key="$route.fullPath" />
+        <router-view :key="routeKey" />
         <!-- 站点页脚：备案信息（合规要求网站底部必须可见）+ 自定义内容 + 版本。
              吸底布局见下方 .main 的 CSS 注释（内容短时贴底、内容长时随内容滚动）。
              /login 走 barePage 分支不经过 el-main，其页脚由 Login.vue 自行渲染 -->

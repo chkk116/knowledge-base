@@ -696,9 +696,13 @@ public class DocShareController {
     @PostMapping("/create-requests")
     public DocShareCreateRequest submitCreateRequest(@RequestAttribute("kbUser") TokenClaims c,
                                                      @RequestBody Map<String, Object> body) {
-        if (c == null || !c.hasPerm("SHARE_CREATE"))
+        // 不要求 SHARE_CREATE：**没有权限的人正是最需要这条申请通道的人**。
+        // 原来这里直接 403「请联系系统管理员开通」，但页面上没有任何申请入口，
+        // 新手第一步就卡死（外部测试 N37）。申请只是提交一条待审批记录，管理员批准时才建空间，
+        // 风险可控；重复提交由 service 里的待审条数上限拦住。
+        if (c == null)
             throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "无「创建团队空间」权限，请联系系统管理员开通");
+                    org.springframework.http.HttpStatus.UNAUTHORIZED, "未登录");
         return createReqSvc.submit(c, body);
     }
 

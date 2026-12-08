@@ -57,6 +57,11 @@ const convMessages = ref({})
 const input = ref('')
 const loadingSet = ref(new Set())
 const loading = computed(() => (currentId.value ? loadingSet.value.has(currentId.value) : false))
+/** 当前会话是否已有 AI 气泡在流式输出（用于隐藏底部那个重复的「头像 + 加载点」） */
+const anyStreaming = computed(() => {
+  const arr = convMessages.value[currentId.value] || []
+  return arr.some((m) => m && m.streaming)
+})
 const abortCtrl = ref(null)   // 当前请求的中断控制器（停止生成按钮用）
 // video generation polls status async; timers are tracked here and cleared on unmount.
 // (previously referenced without declaration -> ReferenceError on opening AiChat)
@@ -693,7 +698,8 @@ async function send(text) {
       fn(arr[startIdx])
       convMessages.value[convId] = [...arr]
       const now = Date.now()
-      if (currentId.value === convId && now - lastScroll > 80) { lastScroll = now; scrollToBottom() }
+      // 用户已经往上翻看上文时不要抢滚动条（showScrollBtn 就是「离底部超过 140px」）
+      if (currentId.value === convId && !showScrollBtn.value && now - lastScroll > 80) { lastScroll = now; scrollToBottom() }
     }
 
     let data
@@ -750,11 +756,14 @@ async function send(text) {
   }
 }
 
-async function regenerate() {
+async function regenerate(msg, idx) {
   if (loading.value) return
   const arr = convMessages.value[currentId.value] || []
+  // 从被点的那条回答往前找它对应的提问：原来固定从末尾往前找，
+  // 点哪一条都会重跑最后一条提问（UI 评审 2026-12-08）
+  const from = Number.isInteger(idx) ? Math.min(idx - 1, arr.length - 1) : arr.length - 1
   let ui = -1
-  for (let i = arr.length - 1; i >= 0; i--) { if (arr[i].role === 'user') { ui = i; break } }
+  for (let i = from; i >= 0; i--) { if (arr[i].role === 'user') { ui = i; break } }
   if (ui < 0) return
   const lastQ = arr[ui].content
   const convId = currentId.value
@@ -771,7 +780,9 @@ async function regenerate() {
       role: 'ai', content: data.answer || '（暂无返回内容）',
       sources: data.sources || [], mode: mode.value, meta: buildMeta(data), qaId: data.qaId || null
     }
-    if (newArr[ui + 1] && newArr[ui + 1].role === 'ai') newArr[ui + 1] = aiMsg
+    // 替换「被点的那条」，找不到才退回提问后面那条
+    const target = (Number.isInteger(idx) && newArr[idx] && newArr[idx].role === 'ai') ? idx : ui + 1
+    if (newArr[target] && newArr[target].role === 'ai') newArr[target] = aiMsg
     else newArr.splice(ui + 1, 0, aiMsg)
     convMessages.value[convId] = newArr
   } catch (e) {
@@ -818,6 +829,8 @@ function onBodyClick(e) {
 }
 
 function onKey(e) {
+  // isComposing：中文/日文输入法选词时按的回车是在确认候选，不该当发送（UI 评审 2026-12-08）
+  if (e.isComposing || e.keyCode === 229) return
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
 }
 
@@ -1004,9 +1017,11 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                   <span class="ai-mode-chip">{{ m.mode === 'agent' ? 'Agent 执行' : (m.mode === 'general' ? '通用问答' : '基于知识库') }}</span>
                 </div>
                 <!-- 思考过程：思考型模型才有，默认折叠（历史回答不保留） -->
-                <details v-if="m.meta && m.meta.reasoning" class="ai-reasoning">
-                  <summary>💭 思考过程（{{ m.meta.reasoning.length }} 字）</summary>
-                  <div class="ai-reasoning-body">{{ m.meta.reasoning }}</div>
+                <!-- 流式期间思考文本写在 m.reasoning（onReasoning 回调），回答完成后才进 m.meta。
+                     原来只读 m.meta.reasoning，思考型模型思考十几秒时页面看着像卡死（UI 评审 2026-12-08） -->
+                <details v-if="m.reasoning || (m.meta && m.meta.reasoning)" class="ai-reasoning" :open="!!m.streaming">
+                  <summary>💭 思考过程（{{ (m.reasoning || (m.meta && m.meta.reasoning) || '').length }} 字）</summary>
+                  <div class="ai-reasoning-body">{{ m.reasoning || (m.meta && m.meta.reasoning) }}</div>
                 </details>
                 <div v-if="m.steps && m.steps.length" class="ai-agent-steps msg-steps">
                   <div class="ai-agent-head" @click="msgStepsOpen[i] = !msgStepsOpen[i]">
@@ -1036,7 +1051,7 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                 </div>
                 <!-- 检索未命中：明确告知「查过知识库但没找到」，把这种回答和「引用了资料」区分开。
                      否则答案看上去和引用资料时一模一样，用户无法判断它到底有没有依据知识库。 -->
-                <div v-else-if="m.mode !== 'general'" class="ai-no-source">
+                <div v-else-if="m.mode !== 'general' && !m.streaming" class="ai-no-source">
                   <el-icon><Search /></el-icon>
                   <span>已检索知识库，未命中相关内容</span>
                 </div>
@@ -1074,14 +1089,15 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                     <button type="button" class="ai-icon-btn" @click="copyAnswer(m)"><el-icon><CopyDocument /></el-icon></button>
                   </el-tooltip>
                   <el-tooltip content="重新生成" placement="top" :show-after="200">
-                    <button type="button" class="ai-icon-btn" :disabled="loading" @click="regenerate"><el-icon><Refresh /></el-icon></button>
+                    <button type="button" class="ai-icon-btn" :disabled="loading" @click="regenerate(m, i)"><el-icon><Refresh /></el-icon></button>
                   </el-tooltip>
                 </div>
               </div>
             </div>
           </template>
 
-          <div v-if="loading" class="ai-msg ai">
+          <!-- 流式期间最后一条 AI 气泡自己就在打字，再画一个「头像 + 加载点」是重复的（UI 评审 2026-12-08） -->
+          <div v-if="loading && !anyStreaming" class="ai-msg ai">
             <div class="ai-avatar ai-av">
               <svg class="ai-av-mark" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 2 C12 8 8 12 2 12 C8 12 12 16 12 22 C12 16 16 12 22 12 C16 12 12 8 12 2 Z" fill="#fff"/>

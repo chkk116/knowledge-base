@@ -159,7 +159,7 @@ html.dark .ai-body::-webkit-scrollbar-thumb { background: #2b2c4d; }
 .ai-empty { margin: 36px auto 0; text-align: center; color: #94a3b8; max-width: 600px; padding: 0 24px; }
 .ai-orb {
   width: 72px; height: 72px; border-radius: 22px; margin: 0 auto 20px;
-  background: linear-gradient(135deg,var(--el-color-primary) 0%, var(--el-color-primary) 60%, #7c3aed 100%);
+  background: linear-gradient(135deg, var(--el-color-primary) 0%, var(--el-color-primary-dark-2) 60%, #7c3aed 100%);
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 14px 36px rgba(79,70,229,.32), inset 0 0 0 1px rgba(255,255,255,.18);
   position: relative;
@@ -212,7 +212,7 @@ html.dark .ai-disclaimer { color: #5b5c74; }
   font-size: 13px; font-weight: 700; color: #fff; overflow: hidden;
 }
 .ai-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ai-av { background: linear-gradient(135deg,var(--el-color-primary),var(--el-color-primary) 60%,#7c3aed); border-radius: 10px; }
+.ai-av { background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2) 60%, #7c3aed); border-radius: 10px; }
 .ai-av-mark { width: 16px; height: 16px; }
 .user-av { /* 背景由 :style 注入（基于用户名 hash 的渐变），区分每个用户 */ }
 
@@ -491,7 +491,7 @@ html.dark .ai-round-btn.ghost:hover { background: #26264f; border-color: var(--e
 .ai-send {
   display: inline-flex; align-items: center; gap: 5px; height: 36px; padding: 0 16px;
   border: none; border-radius: 10px; cursor: pointer;
-  background: linear-gradient(135deg,var(--el-color-primary),var(--el-color-primary)); color: #fff; font-size: 13.5px; font-weight: 600;
+  background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2)); color: #fff; font-size: 13.5px; font-weight: 600;
   transition: filter .15s, transform .1s;
 }
 .ai-send:hover:not(:disabled) { filter: brightness(1.08); }

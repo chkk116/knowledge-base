@@ -249,6 +249,13 @@ public class AdminExamController {
         return Map.of("ok", true);
     }
 
+    /** 彻底删除回收站里的试卷（N153：原来试卷只有软删，没有 purge，回收站清不掉） */
+    @DeleteMapping("/papers/{id}/purge")
+    public Map<String, Object> purgePaper(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id) {
+        requirePerm(c, "EXAM_MANAGE");
+        return Map.of("ok", svc.adminPurgePaper(id));
+    }
+
     /** 删除试卷（批量）：连带清理组卷关联与作答记录 */
     @PostMapping("/papers/batch-delete")
     @Transactional(rollbackFor = Exception.class)   // 审查 r11：批量整体原子

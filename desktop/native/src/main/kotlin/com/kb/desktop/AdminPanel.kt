@@ -194,7 +194,15 @@ internal fun AdminHeader(title: String, subtitle: String, onRefresh: () -> Unit)
             }
         }
         Spacer(Modifier.weight(1f))
-        KbMiniIconButton("↻", "刷新") { onRefresh() }
+        // 原来是一个 24dp 的纯图标 ↻，外部测试反馈「点了不重载」——
+        // 实测是命中区域太小（同一环境还有鼠标坐标漂移），加上点击后没有任何反馈，
+        // 用户无法判断是没点上还是没刷新。改成带文字的小按钮 + 更大点击区。
+        TextButton(
+            onClick = onRefresh,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text("↻ 刷新", fontSize = 11.5.sp, color = KbAccent)
+        }
     }
     HorizontalDivider(color = KbBorder)
 }

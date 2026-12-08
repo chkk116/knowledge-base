@@ -109,9 +109,29 @@ public class ExamService {
         ExamRecord running = recordRepo.findByUserIdOrderByStartedAtDesc(userId).stream()
                 .filter(r -> r.getPaperId().equals(paperId) && r.getSubmittedAt() == null)
                 .findFirst().orElse(null);
-        if (running == null) throw new ResponseStatusException(FORBIDDEN, "请先开始考试");
-        // 已超时不再发题（否则可以「开考后关页面，几小时后再取题慢慢做」绕过限时）
-        if (expired(running)) throw new ResponseStatusException(FORBIDDEN, "考试已超时结束，请重新开始");
+        if (running == null) {
+            // 没开考时**不再 403**：学员在「考试详情」页需要先看到标题/时长/及格分/题数
+            // 才决定要不要开始，直接甩 403 只会让人以为页面坏了（外部测试 N156：
+            // GET /exams/3 403 但随后 start/submit 又能走通，口径自相矛盾）。
+            // 这里只返回试卷元信息 + 空题目列表，题目仍然只在开考后才下发（防泄题闸门不动）。
+            paper.setQuestionCount((int) pqRepo.countByPaperId(paperId));
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("paper", paper);
+            meta.put("questions", new ArrayList<>());
+            meta.put("started", false);
+            return meta;
+        }
+        // 已超时不再发题（否则可以「开考后关页面，几小时后再取题慢慢做」绕过限时），
+        // 但也不甩 403：同样返回试卷元信息 + 空题目，让前端提示「已超时，请重新开始」（N156）
+        if (expired(running)) {
+            paper.setQuestionCount((int) pqRepo.countByPaperId(paperId));
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("paper", paper);
+            meta.put("questions", new ArrayList<>());
+            meta.put("started", false);
+            meta.put("expired", true);
+            return meta;
+        }
         List<ExamPaperQuestion> pqs = pqRepo.findByPaperIdOrderBySortOrderAscIdAsc(paperId);
         Map<Long, ExamPaperQuestion> pqMap = new LinkedHashMap<>();
         for (ExamPaperQuestion pq : pqs) pqMap.put(pq.getQuestionId(), pq);
@@ -135,8 +155,10 @@ public class ExamService {
             questions.add(m);
         }
         Map<String, Object> res = new LinkedHashMap<>();
+        paper.setQuestionCount(questions.size());
         res.put("paper", paper);
         res.put("questions", questions);
+        res.put("started", true);
         return res;
     }
 
@@ -775,6 +797,21 @@ public class ExamService {
         p.setStatus("DELETED");
         p.setDeletedAt(java.time.LocalDateTime.now());
         paperRepo.save(p);
+    }
+
+    /**
+     * 彻底删除一份「已删除」状态的试卷（回收站里的「彻底删除」按钮用，N153）。
+     * 与定时清理同口径：只删试卷行与组卷关联，**考试记录保留**（成绩要一直可查）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean adminPurgePaper(Long id) {
+        ExamPaper p = paperRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("试卷不存在"));
+        if (!"DELETED".equals(p.getStatus())) {
+            throw new IllegalArgumentException("只能彻底删除已在回收站里的试卷，请先删除");
+        }
+        pqRepo.deleteByPaperId(id);
+        paperRepo.delete(p);
+        return true;
     }
 
     /**

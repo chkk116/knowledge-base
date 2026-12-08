@@ -113,8 +113,8 @@ const load = async () => {
 }
 
 const openCreate = () => {
-  // 已达创建上限：引导走申请流程，而非直接创建
-  if (auth.hasPerm('SHARE_CREATE') && !myQuota.value.canCreate) {
+  // 两种情况都走申请流程：没有创建权限（N37）、或有权限但已达上限
+  if (!auth.hasPerm('SHARE_CREATE') || !myQuota.value.canCreate) {
     openApply()
     return
   }
@@ -238,9 +238,12 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
       <el-button @click="router.push('/doc-shares/graph')" title="按 [[双向链接]] 生成全站文档关系图">
         知识图谱
       </el-button>
-      <el-button type="primary" :disabled="!auth.hasPerm('SHARE_CREATE')" @click="openCreate"
-                 :title="auth.hasPerm('SHARE_CREATE') ? (myQuota.canCreate ? '' : '已达创建上限，点击提交创建申请') : '需要「创建团队空间」权限，请联系系统管理员开通'">
-        {{ !auth.hasPerm('SHARE_CREATE') ? '暂无创建权限' : (myQuota.canCreate ? '新建共享空间' : '申请创建空间') }}
+      <!-- 没有「创建团队空间」权限时不再禁用按钮：原来只写「暂无创建权限」且点不了，
+           新手第一步就卡死、也没有任何求助入口（外部测试 N37）。现在直接引导到申请流程。 -->
+      <el-button type="primary" @click="openCreate"
+                 :title="!auth.hasPerm('SHARE_CREATE') ? '你没有创建权限，可以提交申请由管理员开通并代建'
+                        : (myQuota.canCreate ? '' : '已达创建上限，点击提交创建申请')">
+        {{ !auth.hasPerm('SHARE_CREATE') ? '申请创建空间' : (myQuota.canCreate ? '新建共享空间' : '申请创建空间') }}
       </el-button>
     </div>
 
@@ -368,7 +371,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
       </div>
 
       <el-empty v-if="!loading && teamShares.length === 0"
-                :description="!auth.hasPerm('SHARE_CREATE') ? '暂无团队空间，可联系管理员分配创建权限' : (myQuota.canCreate ? '暂无团队空间，点击右上角新建' : '暂无团队空间，当前额度已用尽，可申请扩容')" />
+                :description="!auth.hasPerm('SHARE_CREATE') ? '暂无团队空间，点右上角「申请创建空间」由管理员开通并代建' : (myQuota.canCreate ? '暂无团队空间，点击右上角新建' : '暂无团队空间，当前额度已用尽，可申请扩容')" />
     </div>
 
     <el-dialog v-model="dialog" width="620px" class="create-dialog" :close-on-click-modal="false">

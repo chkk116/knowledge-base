@@ -118,6 +118,13 @@ const load = () => {
   getPaper(route.params.id).then(r => {
     if (unmounted) return   // 卸载后迟到的响应：不建定时器、不触发自动交卷（2026-10-13 审查 H8）
     paper.value = r.data || r
+    // 服务端只在「已开考且未超时」时下发题目。GET 不再 403 之后，直接访问 / 超时后刷新的
+    // 场景会拿到 started=false + 空题目：页面会变成「0 题卷」，既不能作答又可能误交白卷。
+    if (paper.value.started !== true) {
+      ElMessage.warning(paper.value.expired ? '考试已超时结束，请重新开始' : '请先开始考试')
+      router.push('/exams')
+      return
+    }
     // 多选题选中集合预初始化：checkbox v-model 绑到 undefined 会被当布尔开关，后续 .includes 直接崩（2026-10-13 审查 C5）
     paper.value.questions.forEach(q => {
       if (q.type === 'MULTI' && !Array.isArray(multi[q.id])) multi[q.id] = []

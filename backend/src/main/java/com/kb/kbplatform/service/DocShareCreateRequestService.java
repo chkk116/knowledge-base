@@ -51,6 +51,12 @@ public class DocShareCreateRequestService {
         String name = str(body.get("requestedName"));
         if (name == null || name.isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写拟创建的空间名称");
+        // 放宽权限后必须防刷：同一用户最多 3 条待审批申请（超过只会堆给管理员，没有意义）
+        long pending = repo.findByApplicantIdOrderByCreatedAtDesc(uid).stream()
+                .filter((r0) -> "PENDING".equals(r0.getStatus())).count();
+        if (pending >= 3)
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "你已有 " + pending + " 条待审批的创建申请，请等待管理员处理");
         // 解析附带成员（逗号分隔的 id 字符串，或 List）
         List<Long> members = parseMembers(body.get("requestedMembers"));
         DocShareCreateRequest r = new DocShareCreateRequest();

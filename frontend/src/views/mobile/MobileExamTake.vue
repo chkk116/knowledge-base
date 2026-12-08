@@ -112,6 +112,9 @@ async function load() {
     })
     paper.value = p?.paper || null
     questions.value = p?.questions || []
+    // 超时后服务端不再发题（返回 expired=true + 空题目），别让用户对着 0 题页点交卷
+    if (p?.expired) { errMsg.value = '考试已超时结束，请重新开始'; return }
+    if (p?.started === false) { errMsg.value = '请先开始考试'; return }
     startTimer()
   } finally { loading.value = false }
 }

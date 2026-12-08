@@ -174,7 +174,7 @@ internal fun CourseTab(session: Session) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        AdminHeader("培训管理", "课程发布与课时（章节）管理；结业试卷可选绑定", onRefresh = { reload++ })
+        AdminHeader("培训管理", "课程发布与课时（章节）管理；结业试卷可选绑定", onRefresh = { reload++; note = "已刷新" })
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SortChip("课程", subtab == "courses") { subtab = "courses" }
             SortChip("章节" + (selCourse?.let { " · ${it.title}" } ?: ""), subtab == "chapters") { subtab = "chapters" }
@@ -226,10 +226,9 @@ internal fun CourseTab(session: Session) {
                                 contentPadding = PaddingValues(horizontal = 6.dp)) { Text("取消", fontSize = 11.sp, color = KbTextSub) }
                         } else {
                             TextButton(onClick = {
+                                // 只走行内确认：原来这里同时设置了 delText，导致行内确认和模态弹窗
+                                // 一起弹出来（N154），而且两个「取消」语义还不一致。
                                 confirmDelId = c.id
-                                // 同时仍走原来的确认弹窗路径（正常环境里两种都能用）
-                                delText = "确定删除课程「${c.title}」？其下全部章节与学员学习进度会一并删除，不可撤销"
-                                delAction = { delCourse(c) }
                             }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
                         }
                     }

@@ -18,7 +18,9 @@ const pkgVersion = require('./package.json').version || '0.0.0'
 // 兼容单/双引号，取所有 version 条目并跳过 -native 壳专属版本（与 changelog.js 的 CURRENT_VERSION 语义一致）
 const changelogSrc = fs.readFileSync(path.join(__dirname, 'src/changelog.js'), 'utf8')
 const versions = [...changelogSrc.matchAll(/version:\s*['"]([^'"]+)['"]/g)].map((m) => m[1])
-const firstVersion = versions.find((v) => !/-native$/.test(v))
+// 只比 1.3.x 的前端版本：1.1.x 是桌面端、带 -native 的是 App 壳，
+// 它们也写在同一份 changelog 里，混着比会误报（2026-12-08）
+const firstVersion = versions.find((v) => !/-native$/.test(v) && v.startsWith('1.3.'))
 if (firstVersion !== pkgVersion) {
   console.error('版本号不一致：package.json=' + pkgVersion + '，changelog 最新=' + (firstVersion || '未找到'))
   process.exit(1)

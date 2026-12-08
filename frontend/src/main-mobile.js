@@ -40,6 +40,7 @@ import {
   Check, ArrowLeft, MoreFilled, Delete, EditPen, Search, Refresh, Bell,
   Loading, CircleCheckFilled, WarningFilled, InfoFilled, Star, Clock,
   Setting, SwitchButton, DocumentCopy, FolderOpened, Upload, Sunny, Moon,
+  Timer,   // 考试页「限时」图标（原来两处注册表都漏了 → 图标位置空白）
   Right, Edit, Files, Promotion, View, Lock, UserFilled, Calendar, Trophy, Reading,
   MagicStick,   // AI 问答入口图标
   Paperclip,    // AI 页「上传附件」按钮（此前漏注册 → 图标空白）
@@ -95,6 +96,7 @@ const icons = {
   Check, ArrowLeft, MoreFilled, Delete, EditPen, Search, Refresh, Bell,
   Loading, CircleCheckFilled, WarningFilled, InfoFilled, Star, Clock,
   Setting, SwitchButton, DocumentCopy, FolderOpened, Upload, Sunny, Moon,
+  Timer,   // 考试页「限时」图标（原来两处注册表都漏了 → 图标位置空白）
   Right, Edit, Files, Promotion, View, Lock, UserFilled, Calendar, Trophy, Reading,
   MagicStick,   // AI 问答入口图标
   Paperclip,    // AI 页「上传附件」按钮（此前漏注册 → 图标空白）
