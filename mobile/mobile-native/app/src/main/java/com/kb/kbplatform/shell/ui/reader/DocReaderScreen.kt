@@ -196,7 +196,7 @@ fun DocReaderScreen(
         when {
             loading -> CenterHint("加载中…", loading = true)
             error.isNotEmpty() -> CenterHint(error)
-            html != null && html!!.isBlank() ->
+            html?.isBlank() == true ->
                 CenterHint("这篇文档还没有正文。图块（导图/流程图/表格）请到网页端或编辑页查看")
             html != null -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 // 纯文本类正文（段落/标题/列表/粗体/链接）**原生渲染**，滚动/选中/深色/字体缩放都跟系统走；

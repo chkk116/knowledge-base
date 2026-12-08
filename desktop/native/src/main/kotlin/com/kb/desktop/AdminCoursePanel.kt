@@ -97,6 +97,8 @@ internal fun CourseTab(session: Session) {
         try {
             courses = api.adminCourses(session.token)
             papers = runCatching { api.adminPapers(session.token) }.getOrDefault(emptyList())
+            // 刷新反馈放在请求**成功之后**：点下去就喊「已刷新」会在失败时和错误提示自相矛盾
+            if (reload > 0) note = "已刷新"
         } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
     }
 
@@ -174,7 +176,7 @@ internal fun CourseTab(session: Session) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        AdminHeader("培训管理", "课程发布与课时（章节）管理；结业试卷可选绑定", onRefresh = { reload++; note = "已刷新" })
+        AdminHeader("培训管理", "课程发布与课时（章节）管理；结业试卷可选绑定", onRefresh = { reload++ })
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SortChip("课程", subtab == "courses") { subtab = "courses" }
             SortChip("章节" + (selCourse?.let { " · ${it.title}" } ?: ""), subtab == "chapters") { subtab = "chapters" }
@@ -228,6 +230,8 @@ internal fun CourseTab(session: Session) {
                             TextButton(onClick = {
                                 // 只走行内确认：原来这里同时设置了 delText，导致行内确认和模态弹窗
                                 // 一起弹出来（N154），而且两个「取消」语义还不一致。
+                                // 级联范围（章节 + 学员进度）写在提示条里，别让人以为只删课程标题
+                                note = "删除课程会连带删除其下全部章节与学员学习进度，不可撤销"
                                 confirmDelId = c.id
                             }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
                         }

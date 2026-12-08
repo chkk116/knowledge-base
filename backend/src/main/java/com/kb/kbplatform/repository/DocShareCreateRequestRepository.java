@@ -23,6 +23,9 @@ public interface DocShareCreateRequestRepository extends JpaRepository<DocShareC
 
     List<DocShareCreateRequest> findByStatusOrderByCreatedAtDesc(String status);
 
+    /** 待审条数：只看 PENDING，交给数据库 count，别把历史审批记录全捞到内存里数 */
+    long countByApplicantIdAndStatus(Long applicantId, String status);
+
     /** 悲观写锁：审批时用，避免并发双提交同时读到 PENDING 导致重复建空间/发通知 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM DocShareCreateRequest r WHERE r.id = :id")

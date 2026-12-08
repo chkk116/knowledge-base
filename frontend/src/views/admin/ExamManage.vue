@@ -210,9 +210,10 @@
         <el-table-column prop="title" label="标题" min-width="180" />
         <el-table-column prop="questionCount" label="题量" width="70" />
         <el-table-column prop="totalScore" label="总分" width="70" />
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" :loading="restoringId === row.id" @click="doRestorePaper(row)">恢复</el-button>
+            <el-button link type="danger" :loading="purgingId === row.id" @click="doPurgePaper(row)">彻底删除</el-button>
           </template>
         </el-table-column>
         <template #empty><span class="mock-hint">没有已删除的试卷</span></template>
@@ -231,7 +232,7 @@ import {
   adminQuestions, adminCreateQuestion, adminUpdateQuestion, adminDeleteQuestion, adminGetQuestion,
   adminPapers, adminCreatePaper, adminUpdatePaper, adminDeletePaper, adminAssemble,
   adminBatchDeleteQuestions, adminBatchDeletePapers, adminSetPaperMock,
-  listDeletedPapers, restorePaper,
+  listDeletedPapers, restorePaper, purgePaper,
   importQuestions, downloadQuestionsTemplate
 } from '../../api/training'
 
@@ -375,6 +376,25 @@ const openDeleted = async () => {
   } finally {
     deletedLoading.value = false
   }
+}
+
+const purgingId = ref(0)
+/** 彻底删除试卷：不可撤销，且课程若绑定该卷为结业考试需先解绑（后端会拦并给提示） */
+const doPurgePaper = async (row) => {
+  try {
+    await ElMessageBox.confirm(
+      `彻底删除试卷「${row.title}」？试卷与组卷记录会被物理删除，不可恢复；学员的历史成绩仍保留。`,
+      '彻底删除', { type: 'warning', confirmButtonText: '彻底删除', cancelButtonText: '取消' }
+    )
+  } catch { return }
+  purgingId.value = row.id
+  try {
+    await purgePaper(row.id)
+    ElMessage.success('已彻底删除：' + row.title)
+    deletedPapers.value = deletedPapers.value.filter((x) => x.id !== row.id)
+  } catch (e) {
+    ElMessage.error(errMsg(e, '彻底删除失败'))
+  } finally { purgingId.value = 0 }
 }
 
 const doRestorePaper = async (row) => {

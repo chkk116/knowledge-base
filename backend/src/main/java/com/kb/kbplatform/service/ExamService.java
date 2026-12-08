@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 import static org.springframework.http.HttpStatus.BAD_REQUEST;
 import static org.springframework.http.HttpStatus.CONFLICT;
@@ -809,8 +810,17 @@ public class ExamService {
         if (!"DELETED".equals(p.getStatus())) {
             throw new IllegalArgumentException("只能彻底删除已在回收站里的试卷，请先删除");
         }
+        // 试卷可能是课程的结业考试：删了会留下悬空 examPaperId，学员从课程进入直接「试卷不存在」，
+        // 且彻底删除不可恢复。要求先在课程里解绑。
+        List<Course> bound = courseRepo.findByExamPaperId(id);
+        if (bound != null && !bound.isEmpty()) {
+            String names = bound.stream().map(Course::getTitle).limit(3).collect(Collectors.joining("、"));
+            throw new IllegalArgumentException("该试卷是课程「" + names + "」的结业考试，请先在课程里取消绑定再彻底删除");
+        }
         pqRepo.deleteByPaperId(id);
-        paperRepo.delete(p);
+        // 条件删除：期间如果被 restore 改成 DRAFT，受影响行数为 0，不能假装删成功
+        int n = paperRepo.deleteIfStillDeleted(id);
+        if (n == 0) throw new IllegalArgumentException("试卷状态已变化（可能已被恢复），请刷新后重试");
         return true;
     }
 

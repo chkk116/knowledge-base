@@ -189,6 +189,10 @@ export const listDeletedPapers = () =>
 export const restorePaper = (id) =>
   api.post('/admin/exams/papers/' + id + '/restore')
 
+/** 彻底删除回收站里的试卷（不可恢复；学员成绩仍保留） */
+export const purgePaper = (id) =>
+  api.delete('/admin/exams/papers/' + id + '/purge')
+
 export const adminAssemble = (paperId, items) =>
   api.post('/admin/exams/papers/' + paperId + '/assemble', { items })
 

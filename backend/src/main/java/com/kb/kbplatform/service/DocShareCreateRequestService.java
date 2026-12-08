@@ -44,6 +44,9 @@ public class DocShareCreateRequestService {
         this.notificationService = notificationService;
     }
 
+    /** 同一账号最多几条待审批的创建申请 */
+    private static final int MAX_PENDING = 3;
+
     /** 有 SHARE_CREATE 权限但已达团队空间上限的用户提交创建申请 */
     @Transactional(rollbackFor = Exception.class)
     public DocShareCreateRequest submit(TokenClaims c, Map<String, Object> body) {
@@ -52,9 +55,8 @@ public class DocShareCreateRequestService {
         if (name == null || name.isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写拟创建的空间名称");
         // 放宽权限后必须防刷：同一用户最多 3 条待审批申请（超过只会堆给管理员，没有意义）
-        long pending = repo.findByApplicantIdOrderByCreatedAtDesc(uid).stream()
-                .filter((r0) -> "PENDING".equals(r0.getStatus())).count();
-        if (pending >= 3)
+        long pending = repo.countByApplicantIdAndStatus(uid, "PENDING");
+        if (pending >= MAX_PENDING)
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
                     "你已有 " + pending + " 条待审批的创建申请，请等待管理员处理");
         // 解析附带成员（逗号分隔的 id 字符串，或 List）
@@ -71,6 +73,13 @@ public class DocShareCreateRequestService {
         r.setStatus("PENDING");
         r.setCreatedAt(LocalDateTime.now());
         DocShareCreateRequest saved = repo.save(r);
+        // 插入后再数一次并强制落库：并发提交时上面的检查都会读到旧值（READ_COMMITTED），
+        // 这里靠「写后再校验」兜底，超限就抛异常回滚，最多放进来几条而不是无限刷
+        repo.flush();
+        if (repo.countByApplicantIdAndStatus(uid, "PENDING") > MAX_PENDING) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "你已有 " + MAX_PENDING + " 条待审批的创建申请，请等待管理员处理");
+        }
         audit.log(c.userId(), c.username(), "APPLY_SHARE_CREATE", "SHARE_SPACE", null, name.trim(),
                 "申请创建团队空间「" + name.trim() + "」" + (r.getReason() != null && !r.getReason().isBlank() ? "，理由：" + r.getReason() : ""));
         notificationService.notifyShareRequestSubmit(uid, c.username(), "SHARE_CREATE_PENDING",

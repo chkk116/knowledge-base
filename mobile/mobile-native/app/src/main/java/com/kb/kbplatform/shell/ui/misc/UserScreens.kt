@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.misc
 
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -457,19 +458,23 @@ fun PostViewScreen(
                     if (articleSpanned != null) {
                         // Compose 的 Text 只吃 String / AnnotatedString，渲染不了 ImageSpan，
                         // 所以图片正文必须交给原生 TextView（它能正常画 Spanned 里的图片）。
-                        val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f).value.toLong()
+                        // Color.value 是打包的 ULong（ARGB 在高 32 位），直接 toLong().toInt() 会截断成 0，
+                        // 结果是 setTextColor(0) → 正文完全透明（看不见字）。必须走 toArgb()
+                        val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f).toArgb()
                         AndroidView(
                             modifier = Modifier.fillMaxWidth(),
                             factory = { c ->
                                 android.widget.TextView(c).apply {
                                     setTextIsSelectable(true)
+                                    // 正文里的 <a> 是 URLSpan，不装 LinkMovementMethod 只能看不能点
+                                    movementMethod = android.text.method.LinkMovementMethod.getInstance()
                                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
                                     setLineSpacing(9f * c.resources.displayMetrics.density, 1f)
                                 }
                             },
                             update = { tv ->
                                 tv.text = articleSpanned
-                                tv.setTextColor(bodyColor.toInt())
+                                tv.setTextColor(bodyColor)
                             }
                         )
                     } else {
@@ -714,6 +719,9 @@ private fun CommentCard(
  * 图片下载有 8s 超时、按屏幕宽度等比缩放，失败就返回 null（Html 会退化成 alt 文本），
  * 绝不因为一张图挂住整页。
  */
+/** 正文单张图片上限（超过直接放弃，交给 alt 文本兜底） */
+private const val MAX_ARTICLE_IMAGE_BYTES = 8 * 1024 * 1024
+
 private fun renderArticleHtml(ctx: android.content.Context, raw: String): android.text.Spanned {
     val videoNotice = "<p>▶ 视频请在网页端播放</p>"
     val iframeNotice = "<p>内嵌内容请在网页端查看</p>"
@@ -746,19 +754,36 @@ private fun loadImageDrawable(
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", "KbApp")
     }
-    conn.inputStream.use { input ->
-        val bytes = input.readBytes()
-        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        when {
-            bmp == null -> null
-            maxWidth > 0 && bmp.width > maxWidth -> {
-                val h = (bmp.height.toFloat() * maxWidth / bmp.width).toInt().coerceAtLeast(1)
-                android.graphics.drawable.BitmapDrawable(
-                    ctx.resources, android.graphics.Bitmap.createScaledBitmap(bmp, maxWidth, h, true)
-                )
+    try {
+        conn.inputStream.use { input ->
+            // 正文图统一限制 8MB：不设上限时一张超大图就能把 App 撑到 OOM
+            // （OutOfMemoryError 是 Error，外面的 catch(Exception) 接不住，会直接崩）
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                total += n
+                if (total > MAX_ARTICLE_IMAGE_BYTES) return null
+                buf.write(chunk, 0, n)
             }
-            else -> android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+            val bytes = buf.toByteArray()
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            when {
+                bmp == null -> null
+                maxWidth > 0 && bmp.width > maxWidth -> {
+                    val h = (bmp.height.toFloat() * maxWidth / bmp.width).toInt().coerceAtLeast(1)
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, maxWidth, h, true)
+                    // 缩放后原图没人用了：不回收就是每张图占两份内存
+                    if (scaled !== bmp) bmp.recycle()
+                    android.graphics.drawable.BitmapDrawable(ctx.resources, scaled)
+                }
+                else -> android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+            }
         }
+    } finally {
+        conn.disconnect()
     }
 } catch (e: Exception) {
     null
