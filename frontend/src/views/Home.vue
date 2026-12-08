@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Monitor, DataLine, Collection, Document } from '@element-plus/icons-vue'
@@ -156,6 +156,39 @@ const clearAuthor = () => {
 // 服务端分页：只拉当前页，不拉全量（最省资源）
 // 请求序号：快速切标签/翻页时，慢的旧请求回来不能覆盖新结果，也不能替新请求关掉 loading
 let loadSeq = 0
+// ---- 筛选状态与 URL 同步（UI 评审 2026-12-08）----
+// 原来筛选只存在内存里：翻到第 3 页点进一篇文章，按浏览器「后退」会全部重置回第 1 页。
+// 现在把 标签/分类/作者/页码/排序 都写进 query，后退能原样回来。
+let applyingQuery = false
+const readQuery = () => {
+  tag.value = route.query.tag ? String(route.query.tag) : ''
+  category.value = route.query.cat ? String(route.query.cat) : ''
+  const a = Number(route.query.author)
+  authorId.value = Number.isInteger(a) && a > 0 ? a : null
+  const p = Number(route.query.page)
+  currentPage.value = Number.isInteger(p) && p > 0 ? p : 1
+  sort.value = route.query.sort ? String(route.query.sort) : 'latest'
+}
+const writeQuery = () => {
+  const next = {}
+  if (tag.value) next.tag = tag.value
+  if (category.value) next.cat = category.value
+  if (authorId.value) next.author = String(authorId.value)
+  if (currentPage.value > 1) next.page = String(currentPage.value)
+  if (sort.value && sort.value !== 'latest') next.sort = sort.value
+  const cur = route.query
+  const same = ['tag', 'cat', 'author', 'page', 'sort'].every((k) => String(cur[k] || '') === String(next[k] || ''))
+  if (same) return
+  applyingQuery = true
+  router.replace({ query: next }).finally(() => { nextTick(() => { applyingQuery = false }) })
+}
+
+watch(() => route.query, () => {
+  if (applyingQuery) return          // 自己写的，不要反过来再触发一次加载
+  readQuery()
+  loadPosts()
+})
+
 /** 清空首页所有筛选并回到第一页 */
 const clearFilters = () => {
   tag.value = ''
@@ -167,6 +200,7 @@ const clearFilters = () => {
 }
 
 const loadPosts = async () => {
+  writeQuery()
   const seq = ++loadSeq
   loading.value = true
   error.value = ''
@@ -307,15 +341,10 @@ const loadAnnouncements = async () => {
 
 onMounted(async () => {
   loadCategories(); loadTags(); loadAnnouncements(); loadOverview()
-  if (route.query.tag) tag.value = String(route.query.tag)
-  if (route.query.author) {
-    // 非法值不能直接塞进请求：Number('abc') 是 NaN，会打一个必然失败的 /users/NaN
-    const raw = Number(route.query.author)
-    if (Number.isInteger(raw) && raw > 0) {
-      authorId.value = raw
-      try { const c = (await getUserCard(raw)).data; authorName.value = c.displayName || c.username } catch (e) {}
-      mode.value = 'list'
-    }
+  readQuery()
+  if (authorId.value) {
+    try { const c = (await getUserCard(authorId.value)).data; authorName.value = c.displayName || c.username } catch (e) {}
+    mode.value = 'list'
   }
   loadPosts(); loadMyMarks()
 })
@@ -374,7 +403,15 @@ onMounted(async () => {
 
     <div class="content">
     <section class="list">
-      <p v-if="loading" class="state">加载中…</p>
+      <!-- 骨架屏：原来一行「加载中…」，列表出来后页面会大幅跳动 -->
+      <ul v-if="loading" class="grid skeleton-grid">
+        <li v-for="n in 4" :key="'sk' + n" class="card sk-card">
+          <div class="sk sk-title"></div>
+          <div class="sk sk-line"></div>
+          <div class="sk sk-line short"></div>
+          <div class="sk sk-foot"></div>
+        </li>
+      </ul>
       <div v-else-if="error" class="state err">
         {{ error }}
         <button type="button" class="retry" @click="loadPosts">重试</button>
@@ -503,6 +540,20 @@ html.dark .tagcloud .chip.more { border-color: #3a3b45; color: #7b8190; }
 .es-ico { margin-bottom: 4px; }
 .ov-link { color: inherit; text-decoration: none; cursor: pointer; }
 .ov-link:hover { text-decoration: underline; }
+/* ---- 骨架屏 ---- */
+.sk-card { pointer-events: none; }
+.sk {
+  background: linear-gradient(90deg, var(--kb-line) 25%, var(--kb-line-2) 37%, var(--kb-line) 63%);
+  background-size: 400% 100%;
+  animation: sk-shimmer 1.4s ease infinite;
+  border-radius: 6px;
+}
+.sk-title { height: 16px; width: 62%; margin-bottom: 12px; }
+.sk-line { height: 12px; width: 100%; margin-bottom: 8px; }
+.sk-line.short { width: 74%; }
+.sk-foot { height: 11px; width: 40%; margin-top: 14px; }
+@keyframes sk-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
 .es-title { margin: 0; font-size: 15px; font-weight: 600; color: #334155; }
 .es-sub { margin: 0 0 8px; font-size: 12.5px; color: #94a3b8; }
 html.dark .es-title { color: #e2e8f0; }

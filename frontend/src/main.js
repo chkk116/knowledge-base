@@ -162,10 +162,29 @@ document.addEventListener('click', (e) => {
   if (btn.disabled || btn.classList.contains('is-disabled')) return
   const text = (btn.innerText || btn.textContent || '').trim()
   if (!text || !DEMO_WRITE_BTN.test(text)) return
+  // 只读弹窗（ElMessageBox 的「确定 / 取消」）里没有输入控件，点确定只是关掉提示，
+  // 拦下来反而让人以为页面坏了（UI 评审 2026-12-08）
+  const box = btn.closest('.el-message-box, .el-message-box__btns')
+  if (box && !box.querySelector('input, textarea, .el-select, .el-checkbox, .el-radio')) return
   e.preventDefault()
   e.stopPropagation()
   if (e.stopImmediatePropagation) e.stopImmediatePropagation()
   ElMessage.warning('演示账户不能执行写操作（' + text.replace(/\s+/g, '') + '），请使用正式账号')
+}, true)
+
+// 表单回车提交绕过了按钮点击：在输入框里按回车时同样拦下
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return
+  if (typeof window.__kbIsDemo !== 'function' || !window.__kbIsDemo()) return
+  const t = e.target
+  if (!t || !t.closest) return
+  const field = t.closest('input, textarea')
+  if (!field) return
+  // 输入法选词 / 多行文本框（Ctrl+Enter 之类）不拦
+  if (field.tagName === 'TEXTAREA' && !e.ctrlKey && !e.metaKey) return
+  e.preventDefault()
+  e.stopPropagation()
+  ElMessage.warning('演示账户不能提交，请使用正式账号')
 }, true)
 
 // 全局错误兜底：把未捕获异常显示成页面底部浮条（避免 Vite 红色浮层反复闪屏）
@@ -179,7 +198,15 @@ function reportError(msg) {
     el.onclick = () => el.remove()
     document.body.appendChild(el)
   }
-  el.textContent = '⚠️ 运行时报错（点我关闭）：\n' + msg
+  // 生产环境不要把完整堆栈糊给最终用户（既吓人又泄露内部结构）：
+  // 只给一句温和提示，堆栈留在控制台和 console.error 里
+  if (import.meta.env.DEV) {
+    el.textContent = '⚠️ 运行时报错（点我关闭）：\n' + msg
+  } else {
+    el.textContent = '页面出现了一点异常，刷新一下通常就好（点我关闭）'
+    el.style.background = '#334155'
+    el.style.font = '13px/1.6 system-ui,sans-serif'
+  }
 }
 window.__kbError = reportError
 app.config.errorHandler = (err, _vm, info) => reportError((err && err.stack) || String(err) + '\n' + info)

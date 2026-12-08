@@ -17,6 +17,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
 import { listAllShareDocs } from '../api/docShare'
+import { listDocs } from '../api/kb'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -43,7 +44,6 @@ const PAGES = [
   { label: '培训课程', path: '/study/courses', kw: 'peixun kecheng course' },
   { label: '在线考试', path: '/exams', kw: 'kaoshi exam' },
   { label: '我的题库（AI 出题）', path: '/my-quiz', kw: 'wodeceti quiz personal' },
-  { label: '考试与练习', path: '/exams', kw: 'kaoshi lianxi exams' },
   { label: '我的收藏', path: '/favorites', kw: 'shoucang favorite' },
   { label: '浏览历史', path: '/history', kw: 'liulan history' },
   { label: '我的订阅', path: '/subscriptions', kw: 'dingyue subscribe' },
@@ -97,6 +97,9 @@ const ACTIONS = [
 const visiblePages = computed(() =>
   PAGES.filter((p) => (!p.adminOnly || auth.isAdmin) && (!p.perm || auth.hasPerm(p.perm))))
 
+/** 主站文章（知识库公开文章，和「共享空间文档」是两套东西） */
+const articles = ref([])
+
 const allItems = computed(() => {
   const items = []
   for (const p of visiblePages.value) {
@@ -104,6 +107,15 @@ const allItems = computed(() => {
   }
   for (const a of ACTIONS) {
     items.push({ group: '动作', label: a.label, hint: a.hint, kw: a.kw, run: a.go })
+  }
+  for (const a of articles.value) {
+    items.push({
+      group: '文章',
+      label: a.title || '未命名文章',
+      hint: [a.category, a.ownerName].filter(Boolean).join(' · ') || '知识库文章',
+      kw: '',
+      run: () => router.push(`/post/${a.id}`)
+    })
   }
   for (const d of docs.value) {
     const tags = Array.isArray(d.tags)
@@ -126,7 +138,16 @@ const results = computed(() => {
   const hit = allItems.value.filter((i) =>
     i.label.toLowerCase().includes(q) || i.hint.toLowerCase().includes(q) || (i.kw || '').includes(q))
   // 有搜索词时，文档的结果通常更想要，提到前面来
-  return hit.sort((a, b) => (a.group === '文档' ? 0 : 1) - (b.group === '文档' ? 0 : 1)).slice(0, 20)
+  const sorted = hit.sort((a, b) => (a.group === '文档' ? 0 : 1) - (b.group === '文档' ? 0 : 1)).slice(0, 20)
+  // 兜底项：面板里没命中不代表站内没有，回车直接去全文搜索
+  sorted.push({
+    group: '搜索',
+    label: `在知识库中搜索「${query.value.trim()}」`,
+    hint: '全文搜索（含正文）',
+    kw: '',
+    run: () => router.push({ path: '/search', query: { q: query.value.trim() } })
+  })
+  return sorted
 })
 
 /** 打开时拉一次文档清单（不带正文，只要标题/标签/空间名） */
@@ -136,6 +157,14 @@ async function ensureDocs() {
   try {
     const { data } = await listAllShareDocs(false)
     docs.value = Array.isArray(data) ? data : []
+    // 顺带拉最近 50 篇主站文章：原来命令面板只索引共享空间文档，
+    // 搜不到知识库主站的文章（UI 评审 2026-12-08）
+    try {
+      const r = await listDocs(0, 50, 'latest')
+      articles.value = (r.data && r.data.content) || []
+    } catch {
+      articles.value = []
+    }
   } catch {
     docs.value = []   // 拉不到也不阻塞：页面和动作照样能用
   }

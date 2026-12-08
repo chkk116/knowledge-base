@@ -230,8 +230,11 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
 .title { font-weight: 600; font-size: 16px; }
 .score { color: var(--el-color-primary); font-size: 12px; }
 .side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.hot { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #fff; background: linear-gradient(135deg, #ff7a45, #ff4d4f); }
-.top { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #fff; background: linear-gradient(135deg, #36cfc9, var(--el-color-primary)); }
+.hot { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #dc2626; background: #fee2e2; }
+.top { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #0284c7; background: #e0f2fe; }
+/* 暗色下浅底徽章会变成一块亮斑：换成半透明底 + 提亮文字，和首页徽章口径一致 */
+html.dark .hot { color: #fca5a5; background: rgb(220 38 38 / .22); }
+html.dark .top { color: #7dd3fc; background: rgb(2 132 199 / .22); }
 .meta { margin: 6px 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .au { color: #64748b; font-size: 12px; }
 .time { color: #94a3b8; font-size: 12px; }

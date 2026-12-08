@@ -10,7 +10,8 @@
             <div class="exam-meta">
               <span>满分 {{ paper.paper.totalScore }}</span>
               <span>及格 {{ paper.paper.passScore }}</span>
-              <span v-if="paper.paper.durationMin">题量 {{ paper.questions.length }}</span>
+              <!-- 题量和限时无关：原来绑在 durationMin 上，不限时试卷就不显示题量 -->
+              <span>题量 {{ paper.questions.length }}</span>
             </div>
           </div>
         </div>
@@ -28,8 +29,29 @@
         <el-progress class="exam-bar" :percentage="progress" :stroke-width="6" color="#4379c6" :show-text="false" />
       </div>
 
+      <!-- 答题卡：50 题时靠肉眼滚到底找漏题太痛苦（UI 评审 2026-12-08） -->
+      <div class="sheet-wrap">
+        <button type="button" class="sheet-toggle" @click="sheetOpen = !sheetOpen">
+          {{ sheetOpen ? '收起答题卡' : '答题卡' }}
+        </button>
+        <div v-if="sheetOpen" class="sheet">
+          <div class="sheet-head">
+            <span>已答 <b>{{ answered }}</b> / {{ paper.questions.length }}</span>
+            <button v-if="firstUnanswered >= 0" type="button" class="sheet-jump" @click="jumpTo(firstUnanswered)">
+              定位未答
+            </button>
+          </div>
+          <div class="sheet-grid">
+            <button v-for="(q, i) in paper.questions" :key="'s' + q.id" type="button"
+                    class="sheet-cell" :class="{ done: isAnswered(q) }" @click="jumpTo(i)">
+              {{ i + 1 }}
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="qs">
-        <div v-for="(q, i) in paper.questions" :key="q.id" class="q">
+        <div v-for="(q, i) in paper.questions" :key="q.id" :id="'q-' + q.id" class="q">
           <div class="qt">
             <span class="q-no">{{ i + 1 }}</span>
             <span class="q-text">{{ q.content }}</span>
@@ -97,13 +119,29 @@ const deadlineTs = ref(0)
 let timer = null
 let unmounted = false   // 卸载标记：异步回调里据此提前返回，防止卸载后重建定时器（H8）
 
+/** 单题是否已作答（答题卡和交卷提示共用同一套判定） */
+const isAnswered = (q) => {
+  if (!q) return false
+  if (q.type === 'MULTI') return (multi[q.id] || []).length > 0
+  if (q.type === 'SINGLE' || q.type === 'JUDGE') return !!pick[q.id]
+  return !!text[q.id]
+}
 const answered = computed(() => paper.value
-  ? paper.value.questions.filter(q => {
-      if (q.type === 'MULTI') return (multi[q.id] || []).length > 0
-      if (q.type === 'SINGLE' || q.type === 'JUDGE') return !!pick[q.id]
-      return !!text[q.id]
-    }).length
+  ? paper.value.questions.filter(isAnswered).length
   : 0)
+/** 第一道未答题的下标（-1 = 全答完了） */
+const firstUnanswered = computed(() => paper.value
+  ? paper.value.questions.findIndex((q) => !isAnswered(q))
+  : -1)
+
+// ---- 答题卡 ----
+const sheetOpen = ref(false)
+function jumpTo(i) {
+  const q = paper.value && paper.value.questions[i]
+  if (!q) return
+  const el = document.getElementById('q-' + q.id)
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 const progress = computed(() => paper.value
   ? Math.round(answered.value / paper.value.questions.length * 100)
   : 0)
@@ -299,4 +337,30 @@ html.dark .opt.checked .opt-mark { background: #a5b4fc; border-color: #a5b4fc; c
   .exam-foot { gap: 10px; }
   .exam-foot :deep(.el-button) { flex: 1 1 calc(50% - 5px); margin-left: 0; }
 }
+
+
+/* ---- 答题卡 ---- */
+.sheet-wrap { position: sticky; top: 0; z-index: 20; display: flex; justify-content: flex-end; padding: 6px 0; }
+.sheet-toggle {
+  border: 1px solid var(--kb-line-2); background: #fff; color: #334155;
+  border-radius: 999px; padding: 5px 14px; font-size: 12.5px; cursor: pointer;
+}
+.sheet-toggle:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.sheet {
+  position: absolute; right: 0; top: 38px; width: 260px; padding: 12px;
+  background: #fff; border: 1px solid var(--kb-line); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, .14);
+}
+.sheet-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: #475569; margin-bottom: 8px; }
+.sheet-jump {
+  border: 0; background: transparent; color: var(--el-color-primary); font-size: 12px; cursor: pointer; padding: 0;
+}
+.sheet-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.sheet-cell {
+  height: 30px; border-radius: 6px; border: 1px solid var(--kb-line-2);
+  background: #fff; color: #64748b; font-size: 12px; cursor: pointer;
+}
+.sheet-cell.done { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
+html.dark .sheet-toggle, html.dark .sheet, html.dark .sheet-cell { background: #1f2029; color: #cbd5e1; }
+html.dark .sheet-cell.done { background: var(--el-color-primary); color: #fff; }
 </style>

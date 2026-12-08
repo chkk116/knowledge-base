@@ -2,6 +2,7 @@
 import { docIdFromParam } from '../utils/docCode'
 import ReportDialog from '../components/ReportDialog.vue'
 import { ref, reactive, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
+import { FullScreen, DocumentCopy, Clock, Download, Star, StarFilled } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../store/auth'
@@ -779,14 +780,15 @@ onBeforeUnmount(() => {
 
       <!-- 富文本正文（后端已做 XSS 净化） -->
       <div class="content-bar">
-        <button class="mini-reader-btn" type="button" @click="openStandalone" title="在桌面弹出独立窗口阅读（可单独最小化/移动）">⧉ 独立窗口</button>
-        <button class="mini-reader-btn" type="button" @click="openReader(doc.title, renderedContent)" title="把文章拖到页面内小窗阅读（切页不关闭）">⊞ 小窗阅读</button>
-        <button class="mini-reader-btn" type="button" v-if="canManageDoc" @click="router.push('/post/' + doc.id + '/versions')" title="查看/回滚历史版本">🕑 版本历史</button>
-        <button class="mini-reader-btn" type="button" v-if="auth.hasPerm('DOC_EXPORT')" @click="exportWord" title="导出为 Word 文档（.doc）">⬇ Word</button>
-        <button class="mini-reader-btn" type="button" v-if="auth.hasPerm('DOC_EXPORT')" @click="exportPdf" title="导出为 PDF（浏览器打印另存）">⬇ PDF</button>
+        <button class="mini-reader-btn" type="button" @click="openStandalone" title="在桌面弹出独立窗口阅读（可单独最小化/移动）"><el-icon><FullScreen /></el-icon>独立窗口</button>
+        <button class="mini-reader-btn" type="button" @click="openReader(doc.title, renderedContent)" title="把文章拖到页面内小窗阅读（切页不关闭）"><el-icon><DocumentCopy /></el-icon>小窗阅读</button>
+        <button class="mini-reader-btn" type="button" v-if="canManageDoc" @click="router.push('/post/' + doc.id + '/versions')" title="查看/回滚历史版本"><el-icon><Clock /></el-icon>版本历史</button>
+        <button class="mini-reader-btn" type="button" v-if="auth.hasPerm('DOC_EXPORT')" @click="exportWord" title="导出为 Word 文档（.doc）"><el-icon><Download /></el-icon>Word</button>
+        <button class="mini-reader-btn" type="button" v-if="auth.hasPerm('DOC_EXPORT')" @click="exportPdf" title="导出为 PDF（浏览器打印另存）"><el-icon><Download /></el-icon>PDF</button>
         <button class="mini-reader-btn" type="button" :class="{ 'on': subscribed }" @click="onToggleSubscribe"
                 :title="subscribed ? '取消订阅（文档更新时不再通知）' : '订阅该文档，更新时收到站内通知'">
-          {{ subscribed ? '★ 已订阅' : '☆ 订阅' }}<span v-if="subCount > 0" class="sub-cnt">{{ subCount }}</span>
+          <el-icon><component :is="subscribed ? StarFilled : Star" /></el-icon>
+          {{ subscribed ? '已订阅' : '订阅' }}<span v-if="subCount > 0" class="sub-cnt">{{ subCount }}</span>
         </button>
       </div>
       <div class="content" ref="contentRef" v-html="renderedContent"></div>
