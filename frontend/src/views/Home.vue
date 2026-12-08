@@ -170,7 +170,9 @@ const readQuery = () => {
   sort.value = route.query.sort ? String(route.query.sort) : 'latest'
 }
 const writeQuery = () => {
-  const next = {}
+  // 以现有 query 为底：外部带进来的参数（如 ?from=、utm 之类）不该因为我们改了个筛选就被清掉
+  const next = { ...route.query }
+  delete next.tag; delete next.cat; delete next.author; delete next.page; delete next.sort
   if (tag.value) next.tag = tag.value
   if (category.value) next.cat = category.value
   if (authorId.value) next.author = String(authorId.value)

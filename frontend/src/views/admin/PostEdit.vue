@@ -196,8 +196,10 @@ function onHotkey(e) {
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
     e.preventDefault()
     if (loading.value || loadFailed.value) return
-    const editingPublished = isEdit && currentStatus.value === 'PUBLISHED'
-    save(editingPublished ? null : 'DRAFT')
+    // 已发布 / 待审核的文章按 Ctrl+S 只能是「仅保存」：传 'DRAFT' 会把在审的文章撤出审核队列，
+    // 作者以为还在排队，实际上已经退回草稿（N 系列：以为提交了其实丢了）
+    const keepStatus = isEdit && (currentStatus.value === 'PUBLISHED' || currentStatus.value === 'PENDING_REVIEW')
+    save(keepStatus ? null : 'DRAFT')
   }
 }
 onMounted(() => window.addEventListener('keydown', onHotkey))
@@ -313,12 +315,22 @@ const save = async (status) => {
       saved = r?.data || null
     }
     const finalStatus = (saved && saved.status) || status
-    if (finalStatus === 'PUBLISHED') ElMessage.success('已发布')
+    // 状态没变就是「保存修改」，不能提示「已发布」——管理员编辑已发布文章点保存，
+    // 原来会弹「已发布」并跳走，像刚执行了一次发布
+    if (isEdit && finalStatus === currentStatus.value) ElMessage.success('已保存')
+    else if (finalStatus === 'PUBLISHED') ElMessage.success('已发布')
     else if (finalStatus === 'PENDING_REVIEW') ElMessage.success('已提交审核，等待管理员通过')
     else if (finalStatus === 'DRAFT') ElMessage.success('已存草稿')
     else ElMessage.success('已保存')
     clearDraft() // 保存成功后清掉本地草稿
     syncBaseline()
+    // 新建成功后立刻转入编辑模式：否则「存草稿」后仍是 create 模式，
+    // 再点保存/发布会再建一篇（同一内容的多篇草稿就是这么来的）
+    if (!isEdit && saved && saved.id) {
+      // /write 与 /write/edit/:id 是两条路由记录，跳过去会重新挂载组件、重新读 id，
+      // 之后就真的是「在编辑刚建的这篇」了
+      router.replace('/write/edit/' + saved.id)
+    }
     // 存草稿就留在原地：原来一律 router.push 跳走，用户想「顺手存一下继续写」都做不到
     if (finalStatus === 'DRAFT') {
       ElMessage.info('已保存，可以继续编辑')

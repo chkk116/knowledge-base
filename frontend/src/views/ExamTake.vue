@@ -34,6 +34,7 @@
         <button type="button" class="sheet-toggle" @click="sheetOpen = !sheetOpen">
           {{ sheetOpen ? '收起答题卡' : '答题卡' }}
         </button>
+        <div v-if="sheetOpen" class="sheet-mask" @click="sheetOpen = false" />
         <div v-if="sheetOpen" class="sheet">
           <div class="sheet-head">
             <span>已答 <b>{{ answered }}</b> / {{ paper.questions.length }}</span>
@@ -139,6 +140,7 @@ const sheetOpen = ref(false)
 function jumpTo(i) {
   const q = paper.value && paper.value.questions[i]
   if (!q) return
+  sheetOpen.value = false   // 跳完就收起：覆盖层留着会挡住刚定位到的那道题
   const el = document.getElementById('q-' + q.id)
   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
 }
@@ -340,7 +342,9 @@ html.dark .opt.checked .opt-mark { background: #a5b4fc; border-color: #a5b4fc; c
 
 
 /* ---- 答题卡 ---- */
-.sheet-wrap { position: sticky; top: 0; z-index: 20; display: flex; justify-content: flex-end; padding: 6px 0; }
+/* 不用 sticky：.exam-head 已经 sticky 在 top:0，两个一起粘会互相覆盖 */
+.sheet-wrap { position: relative; z-index: 20; display: flex; justify-content: flex-end; padding: 6px 0; }
+.sheet-mask { position: fixed; inset: 0; z-index: 19; }
 .sheet-toggle {
   border: 1px solid var(--kb-line-2); background: #fff; color: #334155;
   border-radius: 999px; padding: 5px 14px; font-size: 12.5px; cursor: pointer;
@@ -361,6 +365,7 @@ html.dark .opt.checked .opt-mark { background: #a5b4fc; border-color: #a5b4fc; c
   background: #fff; color: #64748b; font-size: 12px; cursor: pointer;
 }
 .sheet-cell.done { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
-html.dark .sheet-toggle, html.dark .sheet, html.dark .sheet-cell { background: #1f2029; color: #cbd5e1; }
+html.dark .sheet-toggle, html.dark .sheet, html.dark .sheet-cell { background: var(--el-bg-color-overlay); color: #cbd5e1; }
+html.dark .sheet-head { color: #cbd5e1; }   /* 漏了这条时「已答 x / y」是浅底深字，暗色下几乎看不见 */
 html.dark .sheet-cell.done { background: var(--el-color-primary); color: #fff; }
 </style>

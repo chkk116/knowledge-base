@@ -440,7 +440,9 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
     <!-- 创建空间申请（已达上限时） -->
     <el-dialog v-model="applyDialog" width="620px" :close-on-click-modal="false" title="申请创建团队空间">
       <el-alert type="info" :closable="false" show-icon
-                :title="'您已创建 ' + myQuota.ownedTeamCount + ' 个团队空间（上限 ' + myQuota.teamLimit + ' 个），超过上限需管理员审批通过后才会创建'"
+                :title="auth.hasPerm('SHARE_CREATE')
+                  ? '您已创建 ' + myQuota.ownedTeamCount + ' 个团队空间（上限 ' + myQuota.teamLimit + ' 个），超过上限需管理员审批通过后才会创建'
+                  : '你还没有「创建团队空间」权限。提交申请后由管理员审批，通过即代你建好空间并设为所有者'"
                 style="margin-bottom: 16px" />
       <el-form label-position="top" class="create-form">
         <el-form-item label="拟创建空间名称">

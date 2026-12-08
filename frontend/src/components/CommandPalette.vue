@@ -139,13 +139,15 @@ const results = computed(() => {
     i.label.toLowerCase().includes(q) || i.hint.toLowerCase().includes(q) || (i.kw || '').includes(q))
   // 有搜索词时，文档的结果通常更想要，提到前面来
   const sorted = hit.sort((a, b) => (a.group === '文档' ? 0 : 1) - (b.group === '文档' ? 0 : 1)).slice(0, 20)
-  // 兜底项：面板里没命中不代表站内没有，回车直接去全文搜索
+  // 兜底项：面板里没命中不代表站内没有，回车直接去全文搜索。
+  // 词必须在这里捕获：pick() 是先关面板（query 置空）再执行 run()，闭包里再读 query 只会拿到空串
+  const keyword = query.value.trim()
   sorted.push({
     group: '搜索',
-    label: `在知识库中搜索「${query.value.trim()}」`,
+    label: `在知识库中搜索「${keyword}」`,
     hint: '全文搜索（含正文）',
     kw: '',
-    run: () => router.push({ path: '/search', query: { q: query.value.trim() } })
+    run: () => router.push({ path: '/search', query: { q: keyword } })
   })
   return sorted
 })
@@ -154,19 +156,22 @@ const results = computed(() => {
 async function ensureDocs() {
   if (docsTried.value) return
   docsTried.value = true
-  try {
-    const { data } = await listAllShareDocs(false)
+  // 两边都要拉，且互不依赖：用 allSettled 并行，任一失败只丢自己那部分
+  const [docsRes, artRes] = await Promise.allSettled([
+    listAllShareDocs(false),
+    listDocs(0, 50, 'latest')
+  ])
+  if (docsRes.status === 'fulfilled') {
+    const data = docsRes.value && docsRes.value.data
     docs.value = Array.isArray(data) ? data : []
-    // 顺带拉最近 50 篇主站文章：原来命令面板只索引共享空间文档，
-    // 搜不到知识库主站的文章（UI 评审 2026-12-08）
-    try {
-      const r = await listDocs(0, 50, 'latest')
-      articles.value = (r.data && r.data.content) || []
-    } catch {
-      articles.value = []
-    }
-  } catch {
+  } else {
     docs.value = []   // 拉不到也不阻塞：页面和动作照样能用
+  }
+  if (artRes.status === 'fulfilled') {
+    const r = artRes.value
+    articles.value = (r && r.data && r.data.content) || []
+  } else {
+    articles.value = []
   }
 }
 

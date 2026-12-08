@@ -110,11 +110,12 @@ async function load() {
       errMsg.value = e?.response?.data?.error || e?.message || '取卷失败'
       return null
     })
+    // 超时/未开考时服务端只回元信息 + 空题目：**必须把 paper 置空**，
+    // 否则模板的 v-if="paper" 会继续渲染考试页，错误提示落在 v-else 分支里永远看不到
+    if (p?.expired) { paper.value = null; questions.value = []; errMsg.value = '考试已超时结束，请重新开始'; return }
+    if (p?.started === false) { paper.value = null; questions.value = []; errMsg.value = '请先开始考试'; return }
     paper.value = p?.paper || null
     questions.value = p?.questions || []
-    // 超时后服务端不再发题（返回 expired=true + 空题目），别让用户对着 0 题页点交卷
-    if (p?.expired) { errMsg.value = '考试已超时结束，请重新开始'; return }
-    if (p?.started === false) { errMsg.value = '请先开始考试'; return }
     startTimer()
   } finally { loading.value = false }
 }

@@ -164,7 +164,9 @@ document.addEventListener('click', (e) => {
   if (!text || !DEMO_WRITE_BTN.test(text)) return
   // 只读弹窗（ElMessageBox 的「确定 / 取消」）里没有输入控件，点确定只是关掉提示，
   // 拦下来反而让人以为页面坏了（UI 评审 2026-12-08）
-  const box = btn.closest('.el-message-box, .el-message-box__btns')
+  // 注意只能取最外层 .el-message-box：写成 「.el-message-box, .el-message-box__btns」时
+  // closest 会先命中最靠内的按钮行（__btns），里面永远查不到输入框 → 带输入框的 prompt 也被放行
+  const box = btn.closest('.el-message-box')
   if (box && !box.querySelector('input, textarea, .el-select, .el-checkbox, .el-radio')) return
   e.preventDefault()
   e.stopPropagation()
@@ -180,8 +182,12 @@ document.addEventListener('keydown', (e) => {
   if (!t || !t.closest) return
   const field = t.closest('input, textarea')
   if (!field) return
-  // 输入法选词 / 多行文本框（Ctrl+Enter 之类）不拦
-  if (field.tagName === 'TEXTAREA' && !e.ctrlKey && !e.metaKey) return
+  // 只拦「表单/弹窗里的回车提交」：顶栏搜索、命令面板、按编号查询这类只读回车照常走，
+  // 否则会出现「弹了警告但搜索还是执行」的自相矛盾
+  const scope = field.closest('form, .el-dialog, .el-message-box')
+  if (!scope) return
+  // 多行文本框里的回车是编辑正文，Ctrl/⌘+Enter 是各编辑器的提交快捷键，都不拦
+  if (field.tagName === 'TEXTAREA') return
   e.preventDefault()
   e.stopPropagation()
   ElMessage.warning('演示账户不能提交，请使用正式账号')
