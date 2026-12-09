@@ -246,6 +246,21 @@ fun AppRoot() {
             }
             composable("admin/users") { AdminUsersScreen(onBack = { nav.popBackStack() }) }
             composable("admin/ai") { AdminAiScreen(onBack = { nav.popBackStack() }) }
+            composable("admin-ai-caps") {
+                com.kb.kbplatform.shell.ui.admin.AiCapabilitiesScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-ai-feedback") {
+                com.kb.kbplatform.shell.ui.admin.AiFeedbackScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-features") {
+                com.kb.kbplatform.shell.ui.admin.FeaturesScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-system") {
+                com.kb.kbplatform.shell.ui.admin.SystemStatusScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-notify") {
+                com.kb.kbplatform.shell.ui.admin.NotifyWebhookScreen(onBack = { nav.popBackStack() })
+            }
             composable("admin/review") { AdminReviewScreen(onBack = { nav.popBackStack() }) }
             composable("admin/announce") { AdminAnnounceScreen(onBack = { nav.popBackStack() }) }
             // 管理端扩展屏（原生）：看板/日志、举报、违禁词、回收站、分类标签
