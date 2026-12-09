@@ -452,7 +452,17 @@ fun PostViewScreen(
                         val raw = article?.str("content").orEmpty()
                         if (raw.isBlank()) { articleSpanned = null; return@LaunchedEffect }
                         articleSpanned = withContext(Dispatchers.IO) {
-                            renderArticleHtml(ctx, raw)
+                            // 渲染失败就退回纯文本路径：宁可少图，不能让正文整块消失。
+                            // 注意不能用 runCatching——它连 CancellationException 一起吞，
+                            // 用户翻页离开时会被当成「渲染失败」继续往下跑
+                            try {
+                                renderArticleHtml(ctx, raw)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                android.util.Log.w("KbArticle", "正文渲染失败，退回纯文本：${e.javaClass.simpleName}")
+                                null
+                            }
                         }
                     }
                     if (articleSpanned != null) {
@@ -716,13 +726,11 @@ private fun CommentCard(
  * Android 的 Html 解析里会被替换成 "[OBJ]"，正文里图片位置就永远是一个 [OBJ]。
  * 这里先用 ImageGetter 把图片画出来；视频/iframe 无法内嵌播放，换成一行可读提示。
  *
- * 图片下载有 8s 超时、按屏幕宽度等比缩放，失败就返回 null（Html 会退化成 alt 文本），
- * 绝不因为一张图挂住整页。
+ * 图片交给 Coil 加载（重定向、缓存、webp 解码都在它那侧），按屏宽解码；
+ * 单张失败返回 null（Html 退化成 alt 文本），绝不因为一张图挂住整页。
  */
-/** 正文单张图片上限（超过直接放弃，交给 alt 文本兜底） */
-private const val MAX_ARTICLE_IMAGE_BYTES = 8 * 1024 * 1024
 
-private fun renderArticleHtml(ctx: android.content.Context, raw: String): android.text.Spanned {
+private suspend fun renderArticleHtml(ctx: android.content.Context, raw: String): android.text.Spanned {
     val videoNotice = "<p>▶ 视频请在网页端播放</p>"
     val iframeNotice = "<p>内嵌内容请在网页端查看</p>"
     val clean = raw
@@ -733,59 +741,72 @@ private fun renderArticleHtml(ctx: android.content.Context, raw: String): androi
 
     val maxWidth = ctx.resources.displayMetrics.widthPixels -
         (32 * ctx.resources.displayMetrics.density).toInt()
+    // 懒加载图常见写法：只有 data-src（没有 src）或只有 srcset。
+    // Html 只认 src，缺了就直接不画 —— 这里先把可用的地址补成 src，再统一预下载。
+    val normalized = clean
+        .replace(Regex("<img([^>]*?)\\sdata-src=[\"']([^\"']+)[\"']([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
+            val body = m.groupValues[1] + m.groupValues[3]
+            if (Regex("\\ssrc=", RegexOption.IGNORE_CASE).containsMatchIn(body)) "<img$body>"
+            else "<img$body src=\"" + m.groupValues[2] + "\">"
+        }
+        .replace(Regex("<img([^>]*?)\\sdata-srcset=[\"']([^\"']+)[\"']([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
+            val body = m.groupValues[1] + m.groupValues[3]
+            if (Regex("\\ssrc=", RegexOption.IGNORE_CASE).containsMatchIn(body)) "<img$body>"
+            else {
+                val first = m.groupValues[2].split(',').firstOrNull()?.trim()?.split(' ')?.firstOrNull().orEmpty()
+                if (first.isEmpty()) "<img$body>" else "<img$body src=\"" + first + "\">"
+            }
+        }
+        .replace(Regex("<img([^>]*?)\\ssrcset=[\"']([^\"']+)[\"']([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
+            val body = m.groupValues[1] + m.groupValues[3]
+            if (Regex("\\ssrc=", RegexOption.IGNORE_CASE).containsMatchIn(body)) "<img$body>"
+            else {
+                // srcset 取第一段（"url 1x, url2 2x" 里的 url）
+                val first = m.groupValues[2].split(',').firstOrNull()?.trim()?.split(' ')?.firstOrNull().orEmpty()
+                if (first.isEmpty()) "<img$body>" else "<img$body src=\"" + first + "\">"
+            }
+        }
+
+    // 先收集去重再预取（同一张图在正文里出现多次只下一次）；张数通常个位数，串行即可
+    val srcs = Regex("<img[^>]*\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+        .findAll(normalized).map { it.groupValues[1] }.distinct().toList()
     val cache = HashMap<String, android.graphics.drawable.Drawable?>()
-    Regex("<img[^>]*\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
-        val src = m.groupValues[1]
-        if (!cache.containsKey(src)) cache[src] = loadImageDrawable(ctx, src, maxWidth)
-    }
+    for (src in srcs) cache[src] = loadImageDrawable(ctx, src, maxWidth)
     val getter = android.text.Html.ImageGetter { src -> cache[src] }
-    return android.text.Html.fromHtml(clean, android.text.Html.FROM_HTML_MODE_LEGACY, getter, null)
+    return android.text.Html.fromHtml(normalized, android.text.Html.FROM_HTML_MODE_LEGACY, getter, null)
 }
 
-/** 下载并缩放一张正文图；任何失败都返回 null（调用方交给 Html 的 alt 文本兜底） */
-private fun loadImageDrawable(
+/** 下载并按屏宽缩放一张正文图；任何失败都返回 null（Html 会退化成 alt 文本），绝不因为一张图挂住整页 */
+private suspend fun loadImageDrawable(
     ctx: android.content.Context, src: String, maxWidth: Int
 ): android.graphics.drawable.Drawable? = try {
     val abs = if (src.startsWith("http", ignoreCase = true)) src
     else com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl + (if (src.startsWith("/")) src else "/$src")
-    val conn = (java.net.URL(abs).openConnection() as java.net.HttpURLConnection).apply {
-        connectTimeout = 8000
-        readTimeout = 8000
-        instanceFollowRedirects = true
-        setRequestProperty("User-Agent", "KbApp")
-    }
-    try {
-        conn.inputStream.use { input ->
-            // 正文图统一限制 8MB：不设上限时一张超大图就能把 App 撑到 OOM
-            // （OutOfMemoryError 是 Error，外面的 catch(Exception) 接不住，会直接崩）
-            val buf = java.io.ByteArrayOutputStream()
-            val chunk = ByteArray(16 * 1024)
-            var total = 0
-            while (true) {
-                val n = input.read(chunk)
-                if (n < 0) break
-                total += n
-                if (total > MAX_ARTICLE_IMAGE_BYTES) return null
-                buf.write(chunk, 0, n)
-            }
-            val bytes = buf.toByteArray()
-            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            when {
-                bmp == null -> null
-                maxWidth > 0 && bmp.width > maxWidth -> {
-                    val h = (bmp.height.toFloat() * maxWidth / bmp.width).toInt().coerceAtLeast(1)
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, maxWidth, h, true)
-                    // 缩放后原图没人用了：不回收就是每张图占两份内存
-                    if (scaled !== bmp) bmp.recycle()
-                    android.graphics.drawable.BitmapDrawable(ctx.resources, scaled)
-                }
-                else -> android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
-            }
+    // 走 Coil：和头像同一套加载器，自带重定向、磁盘/内存缓存、webp/svg 解码；
+    // 手写 HttpURLConnection 时 302 与证书链都要自己处理，正文图经常卡在这一步
+    val loader = coil.Coil.imageLoader(ctx)
+    val builder = coil.request.ImageRequest.Builder(ctx).data(abs)
+    if (maxWidth > 0) builder.size(maxWidth)   // 按屏宽解码，图再大也不会整张拉进内存
+    val req = builder.build()
+    when (val r = loader.execute(req)) {
+        is coil.request.SuccessResult -> r.drawable.apply {
+            // Html 会按 intrinsic 尺寸摆图；BitmapDrawable 的 intrinsic 可能为 -1，先兜一下
+            val w = if (intrinsicWidth > 0) intrinsicWidth else maxWidth
+            val h = if (intrinsicHeight > 0) intrinsicHeight else (maxWidth * 3 / 4)
+            if (w > 0 && h > 0) setBounds(0, 0, w, h)
         }
-    } finally {
-        conn.disconnect()
+        else -> {
+            android.util.Log.w("KbArticle", "正文图加载失败：$abs（${r.javaClass.simpleName}）")
+            null
+        }
     }
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e   // 页面关了就别继续拉图，也别把取消说成失败
 } catch (e: Exception) {
+    android.util.Log.w("KbArticle", "正文图异常：$src ${e.javaClass.simpleName}")
+    null
+} catch (e: OutOfMemoryError) {
+    // 单张图解码就 OOM：放弃这张，别让整篇文章连带崩掉
     null
 }
 

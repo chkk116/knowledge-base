@@ -76,7 +76,9 @@ public class DocShareController {
         // 创建团队空间需要 SHARE_CREATE 权限（ADMIN 隐式拥有）
         if (c != null && !c.hasPerm("SHARE_CREATE")) {
             throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.FORBIDDEN, "无「创建团队空间」权限，请联系系统管理员开通");
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    // 文案要指路：只说「联系管理员开通」，用户不知道界面里就有申请入口（N37 复测反馈）
+                    "无「创建团队空间」权限。可在这里提交创建申请，由管理员审批后自动建好空间（无需另外开通权限）");
         }
         // 团队空间创建上限：非完全管理员，已拥有达到上限（默认 2 个）团队空间则禁止直接创建，需走申请流程
         if (!"PERSONAL".equals(type) && !isSysAdmin(c) && svc.countUserTeamSpaces(uid) >= DocShareService.MAX_TEAM_SPACE_PER_USER) {

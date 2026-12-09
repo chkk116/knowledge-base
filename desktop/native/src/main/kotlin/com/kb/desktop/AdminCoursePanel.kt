@@ -98,7 +98,11 @@ internal fun CourseTab(session: Session) {
             courses = api.adminCourses(session.token)
             papers = runCatching { api.adminPapers(session.token) }.getOrDefault(emptyList())
             // 刷新反馈放在请求**成功之后**：点下去就喊「已刷新」会在失败时和错误提示自相矛盾
-            if (reload > 0) note = "已刷新"
+            // 带上时间：只写「已刷新」时，数据没变化的话用户看不出到底刷没刷
+            if (reload > 0) {
+                note = "已刷新（" + java.time.LocalTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) + "）"
+            }
         } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
     }
 

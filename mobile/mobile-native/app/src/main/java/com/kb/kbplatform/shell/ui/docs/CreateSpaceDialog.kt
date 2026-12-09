@@ -112,7 +112,7 @@ fun CreateSpaceDialog(onClose: () -> Unit, onCreated: () -> Unit, onRequested: (
                                 note = msg
                                 // 只有「已达数量上限」才切到申请流程：申请接口同样要 SHARE_CREATE，
                                 // 权限不足时切过去只会再吃一次一模一样的 403，白绕一圈。
-                                if (msg.contains("已达上限")) needRequest = true
+                                if (msg.contains("已达上限") || msg.contains("创建申请")) needRequest = true
                             } finally {
                                 busy = false
                             }

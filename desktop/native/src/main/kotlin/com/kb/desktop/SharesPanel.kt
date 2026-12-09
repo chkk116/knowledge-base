@@ -2575,9 +2575,9 @@ private fun CreateSpaceDialog(
             } catch (e: Exception) {
                 val msg = e.message ?: "创建失败"
                 note = msg
-                // 只有「已达上限」才切到申请流程：申请接口同样要 SHARE_CREATE，
-                // 权限不足时切过去只会吃到同一个 403（而且按钮不会再切回来）
-                if (msg.contains("已达上限")) needRequest = true
+                // 「已达上限」和「没有创建权限」都给申请入口：申请接口本身不再校验 SHARE_CREATE，
+                // 没有权限的人正是最需要走申请的（后端文案已改成指向申请入口）
+                if (msg.contains("已达上限") || msg.contains("创建申请")) needRequest = true
             } finally {
                 busy = false
             }
