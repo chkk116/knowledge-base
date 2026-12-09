@@ -88,11 +88,13 @@ public class FeatureFlagService {
     public FeatureFlag updateFeature(String featureKey, FeatureEditReq req) {
         FeatureFlag f = repo.findByFeatureKey(featureKey)
                 .orElseThrow(() -> new IllegalArgumentException("未知功能：" + featureKey));
+        // 一律「null = 不改」：以前这几个字段无条件覆盖，客户端只想切个开关（body 只有 enabled）时
+        // 会把维护公告、预计恢复时间、管理页地址一起清成 NULL。要清空请显式传空串。
         if (req.enabled != null) f.setEnabled(req.enabled);
         if (req.closeMode != null) f.setCloseMode(req.closeMode);
-        f.setMaintenanceMsg(req.maintenanceMsg);
-        f.setExpectedRestoreAt(req.expectedRestoreAt);
-        f.setAdminPage(req.adminPage);
+        if (req.maintenanceMsg != null) f.setMaintenanceMsg(req.maintenanceMsg);
+        if (req.expectedRestoreAt != null) f.setExpectedRestoreAt(req.expectedRestoreAt);
+        if (req.adminPage != null) f.setAdminPage(req.adminPage);
         f.setUpdatedAt(java.time.LocalDateTime.now());
         return repo.save(f);
     }

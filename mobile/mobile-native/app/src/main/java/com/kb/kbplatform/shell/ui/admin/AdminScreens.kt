@@ -163,6 +163,34 @@ fun AdminHomeScreen(
                         onClick = { onOpen("admin/ai") })
                 }
             }
+            if (perm("AI_MANAGE")) {
+                item {
+                    AdminEntry(index = enterIdx++, "AI 能力配置", "文生图 / 视频 / OCR 独立密钥", Color(0xFF8B5CF6),
+                        onClick = { onOpen("admin-ai-caps") })
+                }
+                item {
+                    AdminEntry(index = enterIdx++, "AI 反馈工作台", "命中率 / 高频未命中处置", Color(0xFF8B5CF6),
+                        onClick = { onOpen("admin-ai-feedback") })
+                }
+            }
+            if (isAdmin || perm("CORE_MAINTAIN")) {
+                item {
+                    AdminEntry(index = enterIdx++, "功能开关", "各功能对外开放 / 维护中", Color(0xFF64748B),
+                        onClick = { onOpen("admin-features") })
+                }
+            }
+            if (isAdmin || perm("CORE_MAINTAIN")) {
+                item {
+                    AdminEntry(index = enterIdx++, "系统状态", "Redis 键值存储运行状态", Color(0xFF64748B),
+                        onClick = { onOpen("admin-system") })
+                }
+            }
+            if (isAdmin) {
+                item {
+                    AdminEntry(index = enterIdx++, "通知外发", "Webhook 通知外发配置", Color(0xFF64748B),
+                        onClick = { onOpen("admin-notify") })
+                }
+            }
             if (perm("ANNOUNCEMENT_MANAGE")) {
                 item {
                     AdminEntry(index = enterIdx++, "公告管理", "发布 / 置顶 / 启停", KbWarn, onClick = { onOpen("admin/announce") })

@@ -4536,6 +4536,44 @@ class ApiClient(private val base: String) {
                 "{\"key\":${JsonPrimitive(key)},\"status\":${JsonPrimitive(status)},\"note\":${JsonPrimitive(note)}}")
         }
     }
+
+    // ---- AI 用量统计（GET /api/admin/ai/models/usage：汇总 + 日趋势 + 按模型分组） ----
+    data class AiUsageDaily(val date: String, val requests: Long, val tokens: Long)
+    data class AiUsageModel(
+        val modelName: String, val model: String, val requests: Long, val success: Long, val failed: Long,
+        val tokens: Long, val avgLatencyMs: Long,
+    )
+    data class AiUsage(
+        val days: Int, val requests: Long, val success: Long, val failed: Long, val tokens: Long,
+        val promptTokens: Long, val completionTokens: Long, val avgLatencyMs: Long,
+        val daily: List<AiUsageDaily>, val models: List<AiUsageModel>,
+    )
+
+    suspend fun adminAiUsage(token: String, days: Int = 30): AiUsage = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/admin/ai/models/usage?days=$days", token)) ?: throw ApiError("用量统计响应异常")
+        // summary 是契约里的必填块：缺了说明接口变了，直接报错比让 KPI 全显示 0（像是没流量）好排查
+        val s = o["summary"] as? JsonObject ?: throw ApiError("用量统计缺少 summary 字段，接口可能已变更")
+        val daily = (o["daily"] as? JsonArray)?.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            AiUsageDaily(j.str("date").orEmpty(), j.long("requests") ?: 0L, j.long("tokens") ?: 0L)
+        } ?: emptyList()
+        val models = (o["models"] as? JsonArray)?.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            AiUsageModel(
+                modelName = j.str("modelName").orEmpty(), model = j.str("model").orEmpty(),
+                requests = j.long("requests") ?: 0L, success = j.long("success") ?: 0L,
+                failed = j.long("failed") ?: 0L, tokens = j.long("tokens") ?: 0L,
+                avgLatencyMs = j.long("avgLatencyMs") ?: 0L,
+            )
+        } ?: emptyList()
+        AiUsage(
+            days = o.int("days") ?: days,
+            requests = s.long("requests") ?: 0L, success = s.long("success") ?: 0L,
+            failed = s.long("failed") ?: 0L, tokens = s.long("tokens") ?: 0L,
+            promptTokens = s.long("promptTokens") ?: 0L, completionTokens = s.long("completionTokens") ?: 0L,
+            avgLatencyMs = s.long("avgLatencyMs") ?: 0L, daily = daily, models = models,
+        )
+    }
 }
 
 /**

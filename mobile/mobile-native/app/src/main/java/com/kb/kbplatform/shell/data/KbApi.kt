@@ -1441,4 +1441,78 @@ object KbApi {
     suspend fun adminDeleteAssetCategory(id: Long): Unit = withContext(Dispatchers.IO) {
         ApiClient.delete("/api/admin/assets/categories/$id")
     }
+
+    // ---------- AI 能力配置 / 反馈工作台（2026-12-09，App） ----------
+    /** GET /admin/ai/capabilities → {image:{…}, video:{…}, ocr:{…}} */
+    suspend fun adminAiCapabilities(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/ai/capabilities")
+    }
+
+    /** PUT /admin/ai/capabilities body {image:{provider,baseUrl,model,apiKey,enabled,clearKey}, video:{…}, ocr:{…}} */
+    suspend fun adminAiSaveCapabilities(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.put("/api/admin/ai/capabilities", body)
+    }
+
+    /** GET /admin/ai/feedback?days= → {total,kbTotal,hitRate,positive,negative,topMissed:[…],recentMissed:[…]} */
+    suspend fun adminAiFeedback(days: Int = 7): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/ai/feedback?days=$days")
+    }
+
+    /** POST /admin/ai/feedback/actions {key,status,note}；key = "m:" + question.trim().take(120) */
+    suspend fun adminAiSaveFeedbackAction(key: String, status: String, note: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/ai/feedback/actions", JSONObject().put("key", key).put("status", status).put("note", note))
+    }
+
+    // ---------- 系统：功能开关 / 系统状态（2026-12-09，App） ----------
+    /** GET /admin/features → 全部功能开关（FeatureFlag 列表） */
+    suspend fun adminFeatures(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/admin/features")
+    }
+
+    /** PUT /admin/features/{key}；body 只带要改的字段（enabled 等价切换开关） */
+    /**
+     * PUT /api/admin/features/{key}：**只传要改的字段**，其余字段传 null（不传）表示保持原值；
+     * 要清空维护公告/管理页地址请显式传空串。
+     */
+    suspend fun adminFeatureUpdate(
+        key: String, enabled: Boolean, closeMode: String? = null,
+        maintenanceMsg: String? = null, expectedRestoreAt: String? = null, adminPage: String? = null,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("enabled", enabled)
+        if (closeMode != null) body.put("closeMode", closeMode)
+        if (maintenanceMsg != null) body.put("maintenanceMsg", maintenanceMsg)
+        if (expectedRestoreAt != null) body.put("expectedRestoreAt", expectedRestoreAt)
+        if (adminPage != null) body.put("adminPage", adminPage)
+        ApiClient.put("/api/admin/features/$key", body)
+    }
+
+    /** GET /admin/system/redis → {enabled,backend,connected,version,mode,uptimeDays,usedMemory,peakMemory,maxMemory,dbSize,keys…} */
+    suspend fun adminSystemRedis(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/system/redis")
+    }
+
+    /** POST /admin/system/redis/toggle {enabled} → 热开关（不重启） */
+    suspend fun adminToggleRedis(enabled: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/system/redis/toggle", JSONObject().put("enabled", enabled))
+    }
+
+    // ---------- 通知外发 Webhook（仅完全管理员） ----------
+    /** GET /admin/notify/webhook → {enabled,type,urlMasked,hasUrl,hasSecret} */
+    suspend fun adminNotifyWebhook(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/notify/webhook")
+    }
+
+    /** PUT /admin/notify/webhook；url/secret 传空 = 不改原值 */
+    suspend fun adminSaveNotifyWebhook(enabled: Boolean, type: String, url: String, secret: String): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("enabled", enabled)
+        if (type.isNotBlank()) body.put("type", type)
+        if (url.isNotBlank()) body.put("url", url)
+        if (secret.isNotBlank()) body.put("secret", secret)
+        ApiClient.put("/api/admin/notify/webhook", body)
+    }
+
+    /** POST /admin/notify/webhook/test → {ok, message|error} */
+    suspend fun adminTestNotifyWebhook(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/notify/webhook/test")
+    }
 }

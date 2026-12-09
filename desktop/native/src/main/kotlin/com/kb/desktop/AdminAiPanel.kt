@@ -56,11 +56,14 @@ internal fun AiTab(session: Session) {
             SortChip("模型管理", sub == "models") { sub = "models" }
             SortChip("能力配置", sub == "caps") { sub = "caps" }
             SortChip("反馈工作台", sub == "feedback") { sub = "feedback" }
+            SortChip("用量统计", sub == "usage") { sub = "usage" }
         }
         HorizontalDivider(color = KbBorder)
         when (sub) {
             "models" -> AiModelsSub(session, refreshKey)
             "caps" -> AiCapsSub(session, refreshKey)
+            "usage" -> AiUsageSub(session, refreshKey)
+            // 其余（含 feedback 与未知值）都落到反馈工作台
             else -> AiFeedbackSub(session, refreshKey)
         }
     }
@@ -440,6 +443,75 @@ private fun AiDropdown(label: String, display: String, options: List<Pair<String
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options.forEach { (k, l) ->
                 DropdownMenuItem(text = { Text(l, fontSize = 12.sp) }, onClick = { onPick(k); open = false })
+            }
+        }
+    }
+}
+
+// ---------------- 用量统计 ----------------
+
+@Composable
+private fun AiUsageSub(session: Session, refreshKey: Int) {
+    val api = remember(session) { ApiClient(session.server) }
+    var days by remember { mutableStateOf(30) }
+    var usage by remember { mutableStateOf<ApiClient.AiUsage?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableStateOf(0) }
+
+    LaunchedEffect(session.server, session.token, refreshKey, reload, days) {
+        loading = true; err = null
+        try {
+            usage = api.adminAiUsage(session.token, days)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e   // 切周期/离开页面：别把取消当成「加载失败」显示出来
+        } catch (e: Exception) {
+            err = e.message ?: "加载失败"
+        } finally { loading = false }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("统计周期", fontSize = 11.sp, color = KbTextSub)
+            for (d in listOf(7, 30, 90)) SortChip("${d}天", days == d) { days = d }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { reload++ }) { Text("刷新", fontSize = 12.sp) }
+        }
+        when {
+            loading && usage == null -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            err != null -> AdminError(err ?: "", { reload++ })
+            usage != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+                val u = usage ?: return@Column
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AiKpi("请求总数", "${u.requests}", Modifier.weight(1f))
+                    AiKpi("成功 / 失败", "${u.success} / ${u.failed}", Modifier.weight(1f))
+                    AiKpi("总 Tokens", "${u.tokens}", Modifier.weight(1f))
+                    AiKpi("平均延迟", "${u.avgLatencyMs}ms", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Text("日请求趋势（近 ${u.days} 天）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                val maxReq = u.daily.maxOfOrNull { it.requests } ?: 0L
+                u.daily.forEach { d ->
+                    val frac = if (maxReq <= 0L) 0f else (d.requests.toFloat() / maxReq.toFloat()).coerceIn(0.02f, 1f)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(d.date, fontSize = 10.sp, color = KbTextSub, modifier = Modifier.width(90.dp))
+                        Box(Modifier.weight(1f)) {
+                            Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(RoundedCornerShape(4.dp)).background(KbAccent.copy(alpha = 0.55f)))
+                        }
+                        Text("${d.requests}", fontSize = 10.sp, color = KbTextSub, modifier = Modifier.width(60.dp))
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("按模型分组", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                if (u.models.isEmpty()) AdminHint("暂无调用记录")
+                u.models.take(20).forEach { m ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // 显示优先级反过来：modelName 是管理员起的可读名，model 是 gpt-… 这种原始 id
+                        Text(m.modelName.ifBlank { m.model }, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text("请求 ${m.requests} · tok ${m.tokens} · ${m.avgLatencyMs}ms", fontSize = 10.5.sp, color = KbTextSub)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
             }
         }
     }
