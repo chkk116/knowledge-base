@@ -10,6 +10,7 @@ import { useUiStore } from '../store/ui'
 import { fromNow, fmtDateTime } from '../utils/time'
 import { splitTags, cleanSnippetMarkdown } from '../utils/text'
 import { errMsg } from '../utils/errMsg'
+import { guardClick, releaseClick } from '../utils/clickGuard'
 
 const router = useRouter()
 const route = useRoute()
@@ -285,9 +286,9 @@ const loadMyMarks = async () => {
 }
 
 // 同一篇的收藏/点赞请求在途时忽略再次点击：服务端会翻转两次（净无变化），
-// 但两个响应先后不定，本地集合与计数就可能和真实状态对不上
-const favBusy = new Set()
-const likeBusy = new Set()
+// 但两个响应先后不定，本地集合与计数就可能和真实状态对不上。
+// 光挡在途不够 —— 接口几十毫秒就回来，连点 4 次每次都在上一个响应之后，
+// 因此统一走 guardClick 的「在途 + 800ms 时间窗」（N121，列表页连续五场复现）。
 // 收藏 / 取消收藏（卡片上，@click.stop 不触发打开详情）
 const onToggleFav = async (d) => {
   if (!auth.loggedIn) {
@@ -295,18 +296,17 @@ const onToggleFav = async (d) => {
     router.push('/login')
     return
   }
-  if (favBusy.has(d.id)) return
-  favBusy.add(d.id)
+  if (!guardClick('fav:' + d.id)) return
   try {
     const { data } = await toggleFavorite(d.id)
     const next = new Set(favIds.value)
     if (data.favorited) next.add(d.id); else next.delete(d.id)
     favIds.value = next
-    ElMessage.success(data.favorited ? '已收藏' : '已取消收藏')
+    ElMessage({ type: 'success', message: data.favorited ? '已收藏' : '已取消收藏', grouping: true })
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
   } finally {
-    favBusy.delete(d.id)
+    releaseClick('fav:' + d.id)
   }
 }
 
@@ -317,8 +317,7 @@ const onToggleLike = async (d) => {
     router.push('/login')
     return
   }
-  if (likeBusy.has(d.id)) return
-  likeBusy.add(d.id)
+  if (!guardClick('like:' + d.id)) return
   try {
     const { data } = await toggleLike(d.id)
     const next = new Set(likeIds.value)
@@ -328,7 +327,7 @@ const onToggleLike = async (d) => {
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
   } finally {
-    likeBusy.delete(d.id)
+    releaseClick('like:' + d.id)
   }
 }
 

@@ -8,6 +8,11 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import MindmapFlowBlock from '../components/editor/MindmapFlowBlock.vue'
 
+// ⚠️ 不能用 defineAsyncComponent 懒加载（N49 试过，已回滚）：VueNodeViewRenderer 会
+// 同步抓首帧的 firstElementChild 当 node view 的 dom，异步组件首帧只有占位节点，
+// 直接抛「Please use the NodeViewWrapper component for your node view.」。
+// 瘦身交给 vite.config.js 的 @vue-flow 独立 chunk + 编辑器懒路由。
+
 export default Node.create({
   name: 'mindmapBlock',
   group: 'block',

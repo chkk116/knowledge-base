@@ -162,6 +162,14 @@ export default defineConfig({
             { name: 'vue-vendor', test: /node_modules[\\/](@vue|vue|vue-router|vue-demi|pinia)[\\/]/ },
             { name: 'ep-deps', test: /node_modules[\\/](dayjs|lodash-es|async-validator|@vueuse)[\\/]/ },
             { name: 'markdown', test: /node_modules[\\/](marked|markdown-it|dompurify|prismjs|highlight\.js)[\\/]/ },
+            // 导图/流程图图块专用的画布引擎（N49）：必须排在 vendor 之前单独成组，
+            // 否则会被 vendor 收走——而 vendor 是首屏静态加载的，等于白拆。
+            // 图块组件本身必须同步引入（Tiptap 的 VueNodeViewRenderer 同步取
+            // firstElementChild，defineAsyncComponent 会直接抛错），所以瘦身全靠这里：
+            // 只有编辑器那条懒路由才会带上 vue-flow chunk，首屏 index.html 不预加载它。
+            // 注意 d3 本体（无后缀）也要算进来：写成 d3-[a-z]+ 只覆盖 d3-* 子包，
+            // 将来引入整包 d3 会被 vendor 收走，重新变成首屏负担
+            { name: 'vue-flow', test: /node_modules[\\/](@vue-flow|d3(-[a-z]+)?)[\\/]/ },
             { name: 'vendor', test: /node_modules[\\/]/ }
           ]
         }

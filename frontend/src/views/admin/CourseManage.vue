@@ -324,7 +324,7 @@ import { errMsg } from '../../utils/errMsg'
 
 const tab = ref('courses')
 const courses = ref([])
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const selCourse = ref(null)
 const filterCat = ref('')
 const keyword = ref('')

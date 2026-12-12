@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { myFavorites, toggleFavorite, setFavoriteGroup, favoriteGroups, favoriteGroupMap } from '../api/kb'
 import PageBar from '../components/PageBar.vue'
 import { errMsg } from '../utils/errMsg'
+import { guardClick, releaseClick } from '../utils/clickGuard'
 
 const router = useRouter()
 const posts = ref([])
@@ -77,13 +78,18 @@ async function editGroup(d) {
 }
 
 // 在收藏页直接取消收藏
+// 连点守卫（N121）：取消收藏会把卡片从列表移除，连点时第二次点击落在已移除的
+// 卡片上仍会发请求，服务端翻回「已收藏」，列表却已经不显示它了。
 const onRemove = async (d) => {
+  if (!guardClick('fav:' + d.id)) return
   try {
     await toggleFavorite(d.id)
     posts.value = posts.value.filter(p => p.id !== d.id)
     ElMessage.success('已取消收藏')
   } catch (e) {
     ElMessage.error(errMsg(e, '操作失败'))
+  } finally {
+    releaseClick('fav:' + d.id)
   }
 }
 

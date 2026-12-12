@@ -8,7 +8,7 @@ import { gradingPending, gradingDetail, submitGrading } from '../../api/admin'
  * 背景：填空 / 简答交卷时无法自动判分，ExamService 会把作答标记为 pending 并暂不计入总分。
  * 这里列出待阅卷的考试，管理员逐题给分（0 ~ 该题满分）并可选写批注；全部阅完后后端重算总分与通过状态。
  */
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const list = ref([])
 const selectedId = ref(null)
 const detail = ref(null)

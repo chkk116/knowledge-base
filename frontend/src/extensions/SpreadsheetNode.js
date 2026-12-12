@@ -9,6 +9,11 @@ import { Node, mergeAttributes } from '@tiptap/core'
 import { VueNodeViewRenderer } from '@tiptap/vue-3'
 import SpreadsheetBlock from '../components/editor/SpreadsheetBlock.vue'
 
+// ⚠️ 不能用 defineAsyncComponent 懒加载（N49 试过，已回滚）：VueNodeViewRenderer 会
+// 同步抓首帧的 firstElementChild 当 node view 的 dom，异步组件首帧只有占位节点，
+// 直接抛「Please use the NodeViewWrapper component for your node view.」。
+// 表格引擎的体积靠编辑器路由懒加载分摊，不靠这里异步。
+
 export default Node.create({
   name: 'sheetBlock',
   group: 'block',

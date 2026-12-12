@@ -5,14 +5,13 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ChatDotRound, Plus, Delete, EditPen, ChatLineRound, Document,
   Paperclip, Link, ArrowDown, CopyDocument, Refresh, Reading, Promotion, VideoCamera,
-  Fold, Expand, VideoPause, Cpu, Search, Select
+  Fold, Expand, VideoPause, Cpu, Search, Select, WarningFilled
 } from '@element-plus/icons-vue'
 import ProviderLogo from '../components/ProviderLogo.vue'
 import { useAuthStore } from '../store/auth'
 import {
   aiAsk, aiAskStream, listConversations, createConversation, updateConversation,
-  listMessages
-, generateImage, createVideo, videoStatus } from '../api/ai'
+  listMessages, aiStatus, generateImage, createVideo, videoStatus } from '../api/ai'
 import { useMarkdownView } from '../features/ai/useMarkdownView'
 import { useAiFeedback } from '../features/ai/useAiFeedback'
 import { useAiModelSelection } from '../features/ai/useAiModelSelection'
@@ -127,6 +126,37 @@ const {
 } = useAiModelSelection()
 const { attachments, fileInput, attBusy, pickFiles, removeAttachment, toggleAttMode,
   onFilesPicked, clearAttachments } = useAiAttachments()
+
+/* ---------- 服务可用性横幅：额度耗尽 / 限流 / 未配置模型 ----------
+ * 参照 Claude / ChatGPT 的做法：不是等用户点了发送再报错，而是在输入框上方常驻一条提示，
+ * 说清楚「为什么不能用」和「该找谁」。
+ * 只在「进页面」和「每次提问结束」各查一次，不做定时轮询——这个接口虽然不耗模型额度，
+ * 但按秒级轮询没有意义还容易被刷；恢复后用户点「重新检查」即可立刻刷新。 */
+const aiQuota = ref(null)
+const quotaBanner = computed(() => {
+  const s = aiQuota.value
+  if (!s || s.available) return null
+  if (s.reason === 'NO_MODEL') {
+    return { level: 'error', text: '尚未配置可用的 AI 模型，问答不可用。请联系管理员在「AI 模型管理」中添加。' }
+  }
+  if (s.reason === 'QUOTA') {
+    return {
+      level: 'error',
+      text: '当前 AI 额度已用尽（模型余额不足或密钥失效），暂时无法回答。'
+        + '请联系管理员充值或更换密钥，恢复后点「重新检查」。'
+    }
+  }
+  return { level: 'warn', text: '模型当前访问繁忙（限流），建议 1 分钟后再试。' }
+})
+async function loadAiQuota() {
+  try {
+    const { data } = await aiStatus()
+    aiQuota.value = data || null
+  } catch {
+    // 状态查不到就不显示横幅：宁可没有提示，也不要显示一条假的「额度耗尽」
+    aiQuota.value = null
+  }
+}
 // ---------- 调用可视化：本次实际用的模型 / 耗时 / token 用量，回答下方一行展示 ----------
 function buildMeta(data) {
   if (!data) return null
@@ -592,6 +622,7 @@ async function sendAgent(raw) {
     agentStepsOpen.value = false   // 完成后自动收起步骤（数据保留，可点「展开」回看）
     loadingSet.value.delete(convId)
     abortCtrl.value = null
+    loadAiQuota()                  // agent 链路同样烧额度：跑完必须复查，否则横幅一直停在旧状态
     await nextTick()
     scrollToBottom()
   }
@@ -753,6 +784,8 @@ async function send(text) {
     abortCtrl.value = null
     loadingSet.value.delete(convId)
     if (currentId.value === convId) scrollToBottom()
+    // 每次提问后复查一次：模型刚欠费 / 刚恢复都能第一时间反映到横幅上
+    loadAiQuota()
   }
 }
 
@@ -791,6 +824,7 @@ async function regenerate(msg, idx) {
   } finally {
     abortCtrl.value = null
     loadingSet.value.delete(convId)
+    loadAiQuota()   // 重答也消耗额度，跑完复查一次
     if (currentId.value === convId) scrollToBottom()
   }
 }
@@ -851,6 +885,8 @@ onMounted(async () => {
   bodyRef.value?.addEventListener('click', onBodyClick)
   // 先拉可用模型，头部下拉与发送时的 modelId 都依赖它
   await loadModels()
+  // 额度/限流横幅：进页面查一次就够，之后只在提问结束时复查（不轮询）
+  loadAiQuota()
   loadCtxWindow()   // 模型拿到后才能按 id 恢复用户调过的上下文窗口
   await loadConversations()
   const saved = localStorage.getItem(convStorageKey())
@@ -1130,6 +1166,12 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
 
       <!-- 输入栏 -->
       <div class="ai-input-wrap">
+        <!-- 服务不可用横幅：额度耗尽 / 限流 / 未配置模型，常驻在输入框上方（参照 Claude、ChatGPT 的做法） -->
+        <div v-if="quotaBanner" class="ai-quota-bar" :class="quotaBanner.level" role="status">
+          <el-icon class="ai-quota-icon"><WarningFilled /></el-icon>
+          <span class="ai-quota-text">{{ quotaBanner.text }}</span>
+          <button type="button" class="ai-quota-retry" @click="loadAiQuota">重新检查</button>
+        </div>
         <div class="ai-input-card">
           <input ref="fileInput" type="file" multiple hidden
             accept="image/*,.pdf,.docx,.pptx,.xlsx,.txt,.md,.markdown,.json,.csv,.log,.xml,.yml,.yaml,.sql,.ts,.js,.py,.java,.html,.css,.vue,.ini,.conf,.properties"

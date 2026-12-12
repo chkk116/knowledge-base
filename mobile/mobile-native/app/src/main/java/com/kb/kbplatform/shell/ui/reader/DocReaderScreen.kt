@@ -305,11 +305,16 @@ private fun ReaderWebView(contentHtml: String) {
                 "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
                 "该图形需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
         }
+    // N137（文档阅读入口图片 3/3 不显示）：正文里的图全部带 loading="lazy"。
+    // Android WebView 在 loadDataWithBaseURL 的 data 文档里不会触发懒加载的可见性判定，
+    // 图片请求根本不会发出 → 页面上只剩 alt 文字和一片空白（23 显示「▲＋alt」、5119/5120 空白区）。
+    // 一篇文档的正文图通常个位数，去掉 lazy 让它立即加载，比在 data 文档里跟 IntersectionObserver 较劲可靠。
+    val eager = safeHtml.replace(Regex("\\sloading=[\"']lazy[\"']", RegexOption.IGNORE_CASE), "")
     // 相对路径补绝对前缀：共享文档里的图常写成 src="/uploads/..."，
     // 靠 loadDataWithBaseURL 的 base 解析虽然理论可行，但 WebView 在 data: 文档里
     // 对相对子资源的处理各版本不一致，直接补成绝对地址最稳。
     val absolutized = Regex("(<img[^>]*\\ssrc=)([\"'])(/(?!/)[^\"']*)\\2", RegexOption.IGNORE_CASE)
-        .replace(safeHtml) { m -> m.groupValues[1] + "\"" + base + m.groupValues[3] + "\"" }
+        .replace(eager) { m -> m.groupValues[1] + "\"" + base + m.groupValues[3] + "\"" }
 
     // 没有 src 的 <img>（图块专属文档的空壳就是 <img alt="思维导图" class="kb-diagram-snapshot">）：
     // WebView 只会画一个空框，外部测试描述成「[OBJ] 占位」（N137）。

@@ -18,6 +18,14 @@ export const aiFeedback = (qaId, rating, reason = '') =>
   api.post('/ai/feedback', { qaId, rating, reason })
 
 /**
+ * AI 服务可用性状态（对话页输入框上方的「额度耗尽」横幅用）。
+ * 返回 { available, reason, total, cooling, cooldownMs }
+ *   reason: OK | QUOTA（模型全部欠费/密钥失效，重试无用） | RATE_LIMIT（部分限流，稍等可恢复） | NO_MODEL
+ * 只读后端内存里的冷却状态，不调用模型、不消耗额度，可以放心轮询。
+ */
+export const aiStatus = () => api.get('/ai/status')
+
+/**
  * 流式问答（SSE）：逐段回调 onDelta / onReasoning，结束后返回与 aiAsk 同结构的对象。
  * 用 fetch + ReadableStream 而不是 axios：axios 浏览器端拿不到逐块 body。
  * signal 直接交给 fetch —— abort 时连接断开，后端 sink 抛错退出并保留已生成内容。

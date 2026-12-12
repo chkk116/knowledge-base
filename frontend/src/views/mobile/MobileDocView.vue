@@ -27,6 +27,7 @@ import { isBookmarked, toggleBookmark } from '../../utils/bookmarks'
 import { toWordHtml, toMarkdown, shareLink, qrDataUrl } from '../../utils/docExport'
 import { shareText, saveTextFile, safeName, copyText } from '../../utils/shareOut'
 import { recordDocOpen } from '../../utils/readStats'
+import { guardClick, releaseClick } from '../../utils/clickGuard'
 // 只读渲染用 Tiptap 实例：流程图 / 脑图 / 电子表格是 Vue 组件节点（NodeView），
 // v-html 渲染不出来（会显示成空白），必须走编辑器内核才能画出来。
 import { useEditor, EditorContent } from '@tiptap/vue-3'
@@ -401,11 +402,18 @@ async function toggleFollow() {
 const liked = ref(false)
 const likeCount = ref(0)
 async function onLike() {
+  // 连点守卫（N121）：与文章页同口径，挡「在途 + 800ms 时间窗」。
+  // key 必须先固化到局部变量：docId 会在路由复用时被重新赋值，
+  // 在途期间切文档会让 finally 释放**新** key，旧 key 永久留在 inflight → 回旧文档点赞再也点不动
+  const docIdAtClick = docId
+  const key = 'like:' + docIdAtClick
+  if (!guardClick(key)) return
   try {
-    const { data } = await toggleLikeGeneric(SDOC_TARGET, docId, doc.value?.ownerId)
+    const { data } = await toggleLikeGeneric(SDOC_TARGET, docIdAtClick, doc.value?.ownerId)
     liked.value = !!data?.liked
     likeCount.value = data?.likes ?? likeCount.value
   } catch { window.__kbMsg?.warning('操作失败，请稍后重试') }
+  finally { releaseClick(key) }
 }
 async function loadLikeState() {
   try {
@@ -429,9 +437,14 @@ function openMore() {
 }
 
 // 编辑入口按权限显示（外部审查 2026-10-12）：无权限用户点击也会被服务端拒绝，
-// 但入口本身不该暴露。当前用 ownerId 比对（保守：仅所有者可见）；
-// TODO: 后续由后端详情接口下发 canEdit（空间成员 EDITOR 角色）后替换为权限判断。
+// 但入口本身不该暴露。详情接口（getShareDoc）已下发 myPerm ——
+// 空间权限 ∪ 文档级权限、文档级优先，取值 OWNER / ADMIN / WRITE / READ ——
+// 直接用它即可。原先只比 ownerId，导致空间里被授予「可编辑」的成员在手机上看不到编辑入口。
+// 离线缓存里没有 myPerm（只存了标题和 HTML），此时回退成 ownerId 比对，保守不出错。
+const WRITABLE_PERMS = ['OWNER', 'ADMIN', 'WRITE']
 const canEditDoc = computed(() => {
+  const perm = String(doc.value?.myPerm || '').toUpperCase()
+  if (perm) return WRITABLE_PERMS.includes(perm)
   const oid = doc.value?.ownerId
   const me = Number(localStorage.getItem('kb_user_id') || 0)
   return !!oid && !!me && Number(oid) === me

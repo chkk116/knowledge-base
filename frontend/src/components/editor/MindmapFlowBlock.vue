@@ -178,7 +178,7 @@ import { VueFlow, useVueFlow, MarkerType, Handle, Position, getSmoothStepPath } 
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { NodeSelection } from '@tiptap/pm/state'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../../store/auth'
 import {
   parseXmind, parseMarkdown, parseOpml, parseIndentedText,
@@ -193,7 +193,7 @@ const uname = auth.user?.displayName || auth.user?.username || '我'
 const flowId = `mm-${Math.random().toString(36).slice(2, 10)}`
 const {
   nodes, edges, addNodes, addEdges, setNodes, setEdges,
-  removeNodes, findNode, fitView,
+  removeNodes, removeEdges, findNode, fitView,
 } = useVueFlow(flowId)
 
 const mapEl = ref(null)
@@ -800,9 +800,64 @@ function onPaneClick() {
   if (!editing.value) return
   selectedId.value = null
 }
-function onDragStop() {
-  if (editing.value) dirty.value = true
-  refreshEdgeHandles()   // 位置变了 → 重新选边，连线跟着节点走
+function onDragStop(e) {
+  if (!editing.value) return
+  dirty.value = true
+  // 载荷形状随 vue-flow 版本不同（{node} / {nodes: [...]}），漏判会让改父级静默失效
+  reparentByDrop(e?.node ?? e?.nodes?.[0])   // 拖到别的节点上 = 改父级（N46）
+  refreshEdgeHandles()      // 位置变了 → 重新选边，连线跟着节点走
+}
+
+/**
+ * 拖动落点改父级（N46）
+ *
+ * 原来拖动只改 position，父子关系只能靠 Tab/Enter 建。但通用导图工具（XMind 等）里
+ * 「把一个节点拖到另一个节点上」就是认父，用户按这个习惯操作后以为层级变了，
+ * 实际只是摆到了旁边 —— 后续 Tab 建子节点、折叠、导出大纲全都对不上。
+ *
+ * 规则（保守版，避免误操作把整棵树塞进别人下面）：
+ *   - 落点中心命中另一个节点 → 把「原父 → 本节点」这条边改成「新父 → 本节点」；
+ *   - 命中自己 / 自己的子孙 → 忽略（会造成环）；
+ *   - 拖到空白处 → 什么都不做，保持原父级（自由摆放是合法的）；
+ *   - 根节点（本来没有父）→ 不自动挂接，改父级请用右键/工具栏。
+ */
+function reparentByDrop(node) {
+  const id = node?.id
+  if (!id) return
+  // 尺寸优先取 vue-flow 量到的真实值：节点是内容自适应宽度（min-width 60），
+  // 固定 140×36 会让贴边拖放漏判、窄节点外侧误判
+  const w0 = node.dimensions?.width || node.width || NODE_W
+  const h0 = node.dimensions?.height || node.height || NODE_H
+  const cx = (node.position?.x ?? 0) + w0 / 2
+  const cy = (node.position?.y ?? 0) + h0 / 2
+  const target = nodes.value.find((n) => {
+    if (n.id === id) return false
+    if (isDescendantOf(n.id, id)) return false
+    const x = n.position?.x ?? 0
+    const y = n.position?.y ?? 0
+    const w = n.dimensions?.width || n.width || NODE_W
+    const h = n.dimensions?.height || n.height || NODE_H
+    return cx >= x && cx <= x + w && cy >= y && cy <= y + h
+  })
+  if (!target) return
+  const parentId = getParentId(id)
+  if (!parentId || parentId === target.id) return
+  const oldEdge = edges.value.find((x) => x.target === id)
+  if (oldEdge) removeEdges(oldEdge.id)
+  // 边 id 与目标节点一一对应（每个节点只有一个父），沿用本文件既有约定 'e'+节点id
+  addEdges({ id: 'e' + id, source: target.id, target: id })
+}
+
+/** candidate 是不是 id 的子孙（沿父链上溯） */
+function isDescendantOf(candidate, id) {
+  let cur = candidate
+  for (let i = 0; i < 200 && cur; i++) {
+    const p = getParentId(cur)
+    if (!p) return false
+    if (p === id) return true
+    cur = p
+  }
+  return false
 }
 /** 拖动过程中实时重算连接点（节流：每帧最多一次，避免频繁触发重渲染） */
 let dragRaf = 0
@@ -830,7 +885,33 @@ function acquire() {
   })
   fit()
 }
-function finish() {
+async function finish() {
+  // 保存前先看锁还是不是我的（N55）
+  // data 是节点属性，Yjs 按 LWW 整块覆盖。若编辑期间锁被他人接管（对方强制接管、或我方心跳
+  // 断过 2 分钟），这里直接写就会**静默**把对方刚保存的整张导图冲掉，两边都不知道。
+  // 锁是约定式的、拦不住写入，但至少能在覆盖前问一句。
+  const holder = lockInfo.value
+  // 与 isMine 同一套归一化比较：锁里的 uid 可能是数字（历史数据/其他写入方），
+  // 直接 !== 会让「保存自己的改动」也弹保存冲突
+  const holderMine = !!holder && String(holder.uid) === uid
+  if (holder && !holderMine && !lockExpired.value && dirty.value) {
+    try {
+      await ElMessageBox.confirm(
+        '「' + holder.uname + '」已接管这份导图的编辑。继续保存会用你这边的内容覆盖对方刚保存的版本。',
+        '保存冲突',
+        { confirmButtonText: '仍然保存', cancelButtonText: '放弃我的改动', type: 'warning' },
+      )
+    } catch {
+      // 放弃：不写 data，只退出编辑态并回到库里最新的内容
+      editing.value = false
+      stopHeartbeat()
+      editingId.value = null
+      selectedId.value = null
+      dirty.value = false
+      loadFromProps()
+      return
+    }
+  }
   if (dirty.value) {
     props.updateAttributes({
       data: JSON.stringify(serialize()),

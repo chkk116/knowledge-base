@@ -13,8 +13,40 @@ const api = axios.create({ baseURL: apiBase(), timeout: 15000 })
 
 // 5xx 全局提示的节流时间戳（模块级、跨请求共享）：故障期只提示一次，不刷屏
 let lastServerErrAt = 0
-// 401 节流：首次只提示，3 秒内再次 401 才认定令牌真失效并清理
-let lastUnauthorized401At = 0
+
+// 令牌存活探测（N127）
+// 带令牌却收到 401，**不等于**会话失效：可能是某个接口按权限返 401、协同/轮询请求偶发失败，
+// 或者某个后台接口在账号权限变更后短暂 401。原实现一律 push('/login')，
+// 于是用户会被莫名踢回登录页、还得重过一次滑块（外部测试记录「07:31 登录，07:38 被踢」，
+// 而 token TTL 四次实测都是 24h）。
+// 这里先用一个不带拦截器的裸实例问一次 /api/auth/me：
+//   200        → 令牌有效，这次 401 与登录态无关，只把错误抛给调用方，不跳转；
+//   401        → 令牌确实失效，清令牌 + 派发 kb-unauthorized + 跳登录页；
+//   网络错误/5xx → 无法判定，按「还活着」处理（宁可让用户多点一次重试，也别误踢）。
+const probeHttp = axios.create({ baseURL: apiBase(), timeout: 8000 })
+let aliveProbe = null
+function tokenAlive(token) {
+  if (!aliveProbe) {
+    aliveProbe = probeHttp
+      .get('/auth/me', { headers: { Authorization: 'Bearer ' + token } })
+      .then((r) => r.status === 200)
+      .catch((e) => !(e.response && e.response.status === 401))
+      .finally(() => { aliveProbe = null })
+  }
+  return aliveProbe
+}
+
+/** 跳登录页：按当前入口选路由表，公开页不踢 */
+function redirectToLogin() {
+  const mobile = !!window.__KB_MOBILE__
+  import(mobile ? '../router/mobile' : '../router').then((m) => {
+    // 用当前地址解析目标路由（首次导航未完成时 currentRoute 还停在 START_LOCATION，
+    // 直接读 meta 会误判，所以按 pathname 重新 resolve 一次）
+    const r = m.default.resolve(window.location.pathname)
+    if (r && r.meta && r.meta.public) return
+    m.default.push('/login')
+  }).catch(() => {})
+}
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem('kb_token')
@@ -24,33 +56,30 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (res) => res,
-  (err) => {
+  async (err) => {
     if (err.response && err.response.status === 401) {
-      // 401 只在「短时间内反复出现」时才清令牌：
-      // 多标签页共用一个 token，某个长连接/协同请求偶发 401 就清掉的话，
-      // 另一个标签页下一个请求立刻也 401，表现为「一端编辑器突然说未登录、保存失败」。
-      const now401 = Date.now()
-      if (now401 - lastUnauthorized401At < 3000) localStorage.removeItem('kb_token')
-      lastUnauthorized401At = now401
-      // ⚠️ 不再清离线文档缓存：读路径（getCachedDoc/listCachedDocs）已按 userId 严格过滤，
-      //   换号/令牌失效后不会读到前任的缓存，清它纯属自伤。
-      //   踩坑（2026-10-14，用户反馈「更新版本离线缓存被清」）：应用更新/热更过程中一旦
-      //   发生一次 401（如 token_version 变更、弱网误判），登出逻辑就把整个 cache 表清空，
-      //   用户下载的离线文档全部消失。IndexedDB 本身能跨版本存活，别的东西别再动它。
-      window.dispatchEvent(new Event('kb-unauthorized'))
-      // 跳转到登录页（动态导入避免与 router 形成循环依赖）。
-      // 公开页（隐私政策/免责声明/客户端下载等）不因 401 踢回登录：未登录访客本就没有令牌，
-      // 匿名调用受保护接口返 401 是常态，踢走会导致「点客户端下载又回到登录」的死循环。
-      // 按当前入口选路由表：移动端 / 原生壳注册的是 router/mobile（base /m/ 或 /），
-      // 硬编码桌面 router 会把未登录用户推到 /login（移动端是 /m/login 或原生壳的根路径）→ 空白页。
-      const mobile = !!window.__KB_MOBILE__
-      import(mobile ? '../router/mobile' : '../router').then((m) => {
-        // 用当前地址解析目标路由（首次导航未完成时 currentRoute 还停在 START_LOCATION，
-        // 直接读 meta 会误判，所以按 pathname 重新 resolve 一次）
-        const r = m.default.resolve(window.location.pathname)
-        if (r && r.meta && r.meta.public) return
-        m.default.push('/login')
-      }).catch(() => {})
+      const token = localStorage.getItem('kb_token')
+      if (!token) {
+        // 本来就没登录（匿名访问受保护接口）：直接按未登录处理
+        redirectToLogin()
+        return Promise.reject(err)
+      }
+      // 探测放后台：原实现 await 之后再 reject，调用方的 catch/finally（loading、错误提示）
+      // 会被这一个探测拖住最长 8 秒。这里先按原样把错误抛回去，探测结果只用来决定是否踢人。
+      //
+      // ⚠️ 确认踢人时也不清离线文档缓存：读路径（getCachedDoc/listCachedDocs）已按 userId
+      //   严格过滤，换号/令牌失效后不会读到前任的缓存，清它纯属自伤。
+      //   踩坑（2026-10-14）：应用更新/热更期间一次 401 就把整个 cache 表清空，
+      //   用户下载的离线文档全部消失。IndexedDB 能跨版本存活，别的东西别再动它。
+      const probed = token;
+      tokenAlive(probed).then((alive) => {
+        if (alive) return          // 令牌有效 → 接口层面的 401，不动登录态
+        // 探测期间可能已经换了令牌（本页重新登录 / 别处登录）：只在令牌没变时才清
+        if (localStorage.getItem('kb_token') !== probed) return
+        localStorage.removeItem('kb_token')
+        window.dispatchEvent(new Event('kb-unauthorized'))
+        redirectToLogin()
+      }).catch(() => { /* 探测本身失败：按未知处理，不踢人 */ })
       return Promise.reject(err)
     }
     // 演示账号写操作被拒（403 + demo:true）：给出统一、明确的「演示账户不能…」提示，

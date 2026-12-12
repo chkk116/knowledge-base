@@ -6,7 +6,7 @@ import { listRoles, createRole, updateRole, deleteRole, roleMembers } from '../.
 import PageBar from '../../components/PageBar.vue'
 
 const roles = ref([])
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const dialog = ref(false)
 const editing = ref(null)
 const saving = ref(false)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
@@ -768,30 +769,65 @@ private fun NotificationsPanel(
 ) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
+    val pageSize = 30
     var items by remember { mutableStateOf<List<ApiClient.NotiItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(false) }
+    var nextPage by remember { mutableStateOf(0) }
+    var unreadTotal by remember { mutableStateOf(0) }
     var err by remember { mutableStateOf<String?>(null) }
+    var moreMsg by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
 
-    fun report() = onUnreadChanged(items.count { !it.read })
+    fun report() = onUnreadChanged(unreadTotal)
 
+    // 首屏 / 刷新：只取第一页，未读数单独问 /api/notifications/unread。
+    // 以前是一次拉全量再用 items.count{!read} 算未读（N142），通知一多就卡在进页面上。
     LaunchedEffect(session.server, session.token, tick) {
         loading = true
         err = null
+        moreMsg = ""
         try {
-            items = api.notifications(session.token)
+            val first = api.notifications(session.token, page = 0, size = pageSize)
+            items = first
+            nextPage = 1
+            hasMore = first.size >= pageSize
+            unreadTotal = runCatching { api.unreadNotifications(session.token) }
+                .getOrElse { first.count { !it.read } }
             report()
         } catch (e: Exception) {
-            err = e.message ?: "加载失败"
+            if (!e.canceled()) err = e.message ?: "加载失败"
         } finally {
             loading = false
+        }
+    }
+
+    // 追加下一页。按 id 去重：删过条目后服务端分页会前移，下一页可能带回已显示的项，
+    // 去重比维护「已删除条数偏移」稳，也不会出现重复行。
+    fun loadMore() {
+        if (loadingMore || !hasMore) return
+        loadingMore = true
+        moreMsg = ""
+        scope.launch {
+            try {
+                val more = api.notifications(session.token, page = nextPage, size = pageSize)
+                val known = items.map { it.id }.toSet()
+                items = items + more.filter { it.id !in known }
+                nextPage += 1
+                hasMore = more.size >= pageSize
+            } catch (e: Exception) {
+                if (!e.canceled()) moreMsg = e.message ?: "加载失败"
+            } finally {
+                loadingMore = false
+            }
         }
     }
 
     Column(Modifier.fillMaxSize().padding(26.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("通知", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
-            val unreadCount = items.count { !it.read }
+            val unreadCount = unreadTotal
             if (unreadCount > 0) {
                 Spacer(Modifier.width(8.dp))
                 Text("$unreadCount 条未读", fontSize = 12.sp, color = Color(0xFFB45309))
@@ -803,6 +839,7 @@ private fun NotificationsPanel(
                     scope.launch {
                         runCatching { api.markAllNotificationsRead(session.token) }
                         items = items.map { it.copy(read = true) }
+                        unreadTotal = 0
                         report()
                     }
                 },
@@ -833,6 +870,7 @@ private fun NotificationsPanel(
                             .clickable {
                                 if (!n.read) {
                                     items = items.toMutableList().also { it[i] = n.copy(read = true) }
+                                    unreadTotal = (unreadTotal - 1).coerceAtLeast(0)
                                     report()
                                     scope.launch {
                                         runCatching { api.markNotificationRead(session.token, n.id) }
@@ -876,6 +914,7 @@ private fun NotificationsPanel(
                         TextButton(
                             onClick = {
                                 items = items.filterNot { it.id == n.id }
+                                if (!n.read) unreadTotal = (unreadTotal - 1).coerceAtLeast(0)
                                 report()
                                 scope.launch {
                                     runCatching { api.deleteNotification(session.token, n.id) }
@@ -883,6 +922,27 @@ private fun NotificationsPanel(
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp),
                         ) { Text("删除", fontSize = 11.5.sp, color = Color(0xFFDC2626)) }
+                    }
+                }
+                // 分页尾巴：还有下一页时给「加载更多」，别让用户以为通知只有这么多（N142）
+                if (hasMore || loadingMore || moreMsg.isNotEmpty()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (moreMsg.isNotEmpty()) {
+                                Text(moreMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            if (loadingMore) {
+                                Text("加载中…", fontSize = 12.sp, color = KbTextSub)
+                            } else if (hasMore) {
+                                TextButton(onClick = { loadMore() }) {
+                                    Text("加载更多（已显示 ${items.size} 条）", fontSize = 12.5.sp)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -927,7 +987,7 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                             // 失败时清掉上一次结果，避免「已发现新版本」与新报错同时显示
                             remote = null
                             checked = false
-                            error = e.message ?: "检查失败"
+                            if (!e.canceled()) error = e.message ?: "检查失败"
                         } finally {
                             checking = false
                         }
@@ -1007,7 +1067,7 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                                             } catch (ce: kotlinx.coroutines.CancellationException) {
                                                 throw ce   // 取消不是错误，别吞掉写成「更新失败」
                                             } catch (e: Exception) {
-                                                updateMsg = "更新失败：" + (e.message ?: "未知错误")
+                                                if (!e.canceled()) updateMsg = "更新失败：" + (e.message ?: "未知错误")
                                             } finally {
                                                 downloading = false
                                             }
@@ -1136,6 +1196,10 @@ private fun DocsPanel(
     // 列表侧：搜索（输入即搜，350ms 防抖）与排序切换
     var q by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("latest") }
+    // 分类筛选（N83）：桌面端此前完全没有分类维度，只能靠搜索词碰运气。
+    // 数据源与 Web 端一致：/api/docs/categories（已发布文档聚合出的实际分类）。
+    var category by remember { mutableStateOf("") }
+    var catList by remember { mutableStateOf<List<String>>(emptyList()) }
     var results by remember { mutableStateOf<List<DocSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     // 列表模式：全部文章 / 我的订阅（订阅列表来自 GET /api/docs/subscriptions）
@@ -1155,7 +1219,7 @@ private fun DocsPanel(
             try {
                 subs = api.mySubscriptions(session.token)
             } catch (e: Exception) {
-                subErr = e.message ?: "加载失败"
+                if (!e.canceled()) subErr = e.message ?: "加载失败"
             } finally {
                 subLoading = false
             }
@@ -1167,7 +1231,7 @@ private fun DocsPanel(
             try {
                 mineItems = api.myOwnDocs(session.token)
             } catch (e: Exception) {
-                mineErr = e.message ?: "加载失败"
+                if (!e.canceled()) mineErr = e.message ?: "加载失败"
             } finally {
                 mineLoading = false
             }
@@ -1206,7 +1270,7 @@ private fun DocsPanel(
         scope.launch {
             try {
                 val next = page + 1
-                val p = api.docs(session.token, page = next, sort = sort)
+                val p = api.docs(session.token, page = next, sort = sort, category = category)
                 if (gen != listGen) return@launch
                 // 去重兜底：即使服务端在两次请求间插入/删除了文章，也不会出现重复 key
                 docs = (docs + p.items).distinctBy { it.id }
@@ -1216,7 +1280,7 @@ private fun DocsPanel(
                 throw e
             } catch (e: Exception) {
                 // 列表非空时 error 分支不渲染，失败就成了「点了没反应」；单独给一条可见提示
-                if (gen == listGen) moreError = e.message ?: "加载更多失败"
+                if (gen == listGen && !e.canceled()) moreError = e.message ?: "加载更多失败"
                 if (gen == listGen && docs.isEmpty()) error = moreError
             } finally {
                 if (gen == listGen) loadingMore = false
@@ -1231,7 +1295,7 @@ private fun DocsPanel(
         results = emptyList()
     }
 
-    LaunchedEffect(session.server, session.token, refresh, sort) {
+    LaunchedEffect(session.server, session.token, refresh, sort, category) {
         loading = true
         error = null
         listGen++            // 作废在途的加载更多
@@ -1239,14 +1303,21 @@ private fun DocsPanel(
         moreError = null
         page = 0
         try {
-            val first = api.docs(session.token, sort = sort)
+            val first = api.docs(session.token, sort = sort, category = category)
             docs = first.items
             total = first.total
         } catch (e: Exception) {
-            error = e.message ?: "加载失败"
+            if (!e.canceled()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }
+    }
+
+    // 分类清单：随刷新重取（新发布的文章可能带出新分类）
+    LaunchedEffect(session.server, session.token, refresh) {
+        catList = runCatching { api.docCategories(session.token) }.getOrDefault(emptyList())
+        // 当前选中的分类已不存在（文档全删）→ 回到「全部」，否则列表永远是空的
+        if (category.isNotBlank() && catList.isNotEmpty() && !catList.contains(category)) category = ""
     }
 
     // 搜索：清空输入即回到服务端分页列表；失败保留上一次结果并给出小提示，不替掉整个列表
@@ -1268,7 +1339,7 @@ private fun DocsPanel(
             }
             error = null
         } catch (e: Exception) {
-            error = e.message ?: "搜索失败"
+            if (!e.canceled()) error = e.message ?: "搜索失败"
         } finally {
             searching = false
         }
@@ -1289,7 +1360,7 @@ private fun DocsPanel(
         try {
             detail = api.doc(session.token, s.id)
         } catch (e: Exception) {
-            detailError = e.message ?: "加载失败"
+            if (!e.canceled()) detailError = e.message ?: "加载失败"
         } finally {
             detailLoading = false
         }
@@ -1370,6 +1441,22 @@ private fun DocsPanel(
                     SortChip("最新", sort == "latest") { sort = "latest" }
                     Spacer(Modifier.width(6.dp))
                     SortChip("最热", sort == "hot") { sort = "hot" }
+                }
+                // 分类筛选（N83）：分类可能有十几项，横滑而不是换行，避免把列表挤下去
+                if (catList.isNotEmpty()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ModeChip("全部分类", category.isEmpty()) { category = "" }
+                        catList.forEach { c ->
+                            Spacer(Modifier.width(6.dp))
+                            ModeChip(c, category == c) { category = if (category == c) "" else c }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -1821,7 +1908,7 @@ private fun FilesPanel(session: Session) {
         try {
             files = api.myFiles(session.token)
         } catch (e: Exception) {
-            error = e.message ?: "加载失败"
+            if (!e.canceled()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -1851,7 +1938,7 @@ private fun FilesPanel(session: Session) {
                 msg = "上传成功：${f.name}"
                 refresh++
             } catch (e: Exception) {
-                msg = e.message ?: "上传失败"
+                if (!e.canceled()) msg = e.message ?: "上传失败"
             } finally {
                 uploading = false
             }
@@ -2257,9 +2344,22 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     var actErr by remember { mutableStateOf<String?>(null) }
     // 收藏多了很难找：按标题过滤（与 App「我的收藏」一致）
     var q by remember { mutableStateOf("") }
-    val shown = remember(rows, q) {
+    // 分组（N84）：Web 端早有「归入分组」，桌面端一直没有。后端 /api/favorites/groups
+    // 与 /groups/map 现成，这里补 UI：上方 chip 过滤 + 行内「归组」。
+    var groups by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var groupMap by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+    var activeGroup by remember { mutableStateOf("") }   // "" = 全部；GROUP_NONE = 未分组
+    var groupDlgFor by remember { mutableStateOf<DocSummary?>(null) }
+    var groupInput by remember { mutableStateOf("") }
+    var groupBusy by remember { mutableStateOf(false) }
+    val shown = remember(rows, q, activeGroup, groupMap) {
         val kw = q.trim()
-        if (kw.isEmpty()) rows else rows.filter { it.title.contains(kw, ignoreCase = true) }
+        var list = if (kw.isEmpty()) rows else rows.filter { it.title.contains(kw, ignoreCase = true) }
+        if (activeGroup.isNotEmpty()) {
+            list = if (activeGroup == GROUP_NONE) list.filter { groupMap[it.id].isNullOrBlank() }
+            else list.filter { groupMap[it.id] == activeGroup }
+        }
+        list
     }
 
     LaunchedEffect(session.server, session.token, tick) {
@@ -2268,8 +2368,14 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         actErr = null
         try {
             rows = api.favoriteDocs(session.token)
+            // 分组失败不影响列表本身（可能只是后端版本旧），静默降级为「没有分组」
+            groups = runCatching { api.favoriteGroups(session.token) }.getOrDefault(emptyList())
+            groupMap = runCatching { api.favoriteGroupMap(session.token) }.getOrDefault(emptyMap())
+            // 选中的分组已空（最后一条被移出）→ 回到「全部」，否则页面永远是空列表
+            if (activeGroup.isNotEmpty() && activeGroup != GROUP_NONE &&
+                groups.none { it.first == activeGroup }) activeGroup = ""
         } catch (e: Exception) {
-            err = e.message ?: "加载失败"
+            if (!e.canceled()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -2297,6 +2403,26 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                 color = AdminErrRed,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
             )
+        }
+        // 分组 chip 行（N84）：全部 / 未分组 / 各分组。分组多时横滑，不换行挤掉列表
+        if (groups.isNotEmpty() || rows.any { !groupMap[it.id].isNullOrBlank() }) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModeChip("全部", activeGroup.isEmpty()) { activeGroup = "" }
+                Spacer(Modifier.width(6.dp))
+                ModeChip("未分组", activeGroup == GROUP_NONE) { activeGroup = GROUP_NONE }
+                groups.forEach { (name, count) ->
+                    Spacer(Modifier.width(6.dp))
+                    ModeChip("$name $count", activeGroup == name) {
+                        activeGroup = if (activeGroup == name) "" else name
+                    }
+                }
+            }
         }
         KbTableHead(listOf("标题" to 3f, "分类" to 1f, "作者" to 1f, "更新时间" to 1.3f, "操作" to 1.3f))
         Box(Modifier.weight(1f)) {
@@ -2348,6 +2474,10 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                             )
                             Row(Modifier.weight(1.3f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AdminButton("打开") { onOpenDoc(d.id) }
+                                AdminButton(if (groupMap[d.id].isNullOrBlank()) "归组" else "改分组") {
+                                    groupInput = groupMap[d.id].orEmpty()
+                                    groupDlgFor = d
+                                }
                                 AdminButton("取消收藏", danger = true, enabled = busyId != d.id) {
                                     busyId = d.id
                                     scope.launch {
@@ -2356,7 +2486,7 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                             rows = rows.filterNot { it.id == d.id }
                                             actErr = null
                                         } catch (e: Exception) {
-                                            actErr = e.message ?: "取消收藏失败"
+                                            if (!e.canceled()) actErr = e.message ?: "取消收藏失败"
                                         } finally {
                                             busyId = null
                                         }
@@ -2369,7 +2499,66 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             }
         }
     }
+
+    // 归组对话框（N84）：分组名是自由文本（与 Web 端一致），空串 = 移出分组
+    val dlgDoc = groupDlgFor
+    if (dlgDoc != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { if (!groupBusy) groupDlgFor = null }) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("归入分组", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    dlgDoc.title.ifBlank { "文档 #${dlgDoc.id}" },
+                    fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = groupInput, onValueChange = { groupInput = it },
+                    placeholder = { Text("如「培训资料」，留空 = 移出分组", fontSize = 12.sp) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                // 已有分组一键复用，省得手打
+                if (groups.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        groups.forEach { (name, _) ->
+                            ModeChip(name, groupInput == name) { groupInput = name }
+                            Spacer(Modifier.width(6.dp))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { if (!groupBusy) groupDlgFor = null }) { Text("取消", fontSize = 11.sp) }
+                    Spacer(Modifier.width(6.dp))
+                    TextButton(enabled = !groupBusy, onClick = {
+                        groupBusy = true
+                        scope.launch {
+                            try {
+                                val g = groupInput.trim()
+                                api.setFavoriteGroup(session.token, dlgDoc.id, g)
+                                groupMap = if (g.isEmpty()) groupMap - dlgDoc.id else groupMap + (dlgDoc.id to g)
+                                groups = runCatching { api.favoriteGroups(session.token) }.getOrDefault(groups)
+                                actErr = null
+                                groupDlgFor = null
+                            } catch (e: Exception) {
+                                if (!e.canceled()) actErr = e.message ?: "设置分组失败"
+                            } finally {
+                                groupBusy = false
+                            }
+                        }
+                    }) { Text(if (groupBusy) "保存中…" else "保存", fontSize = 11.sp) }
+                }
+            }
+        }
+    }
 }
+
+/** 「未分组」在 chip 里的哨兵值：真实分组名不会以它开头 */
+private const val GROUP_NONE = "\u0000none"
 
 /** 积分排行榜：GET /api/points/ranking（前 20 名 + 当前用户名次） */
 @Composable
@@ -2386,7 +2575,7 @@ private fun RankingPanel(session: Session) {
         try {
             data = api.pointsRanking(session.token)
         } catch (e: Exception) {
-            err = e.message ?: "加载失败"
+            if (!e.canceled()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -2465,7 +2654,7 @@ private fun BadgesPanel(session: Session) {
         try {
             wall = api.badgeWall(session.token)
         } catch (e: Exception) {
-            err = e.message ?: "加载失败"
+            if (!e.canceled()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -2580,7 +2769,7 @@ private fun PointsPanel(session: Session) {
         try {
             logs = api.pointsLog(session.token)
         } catch (e: Exception) {
-            err = e.message ?: "加载失败"
+            if (!e.canceled()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -2719,7 +2908,7 @@ private fun DmPanel(session: Session) {
             throw ce
         } catch (e: Exception) {
             picks = emptyList()
-            note = e.message ?: "搜索用户失败"
+            if (!e.canceled()) note = e.message ?: "搜索用户失败"
         } finally { picking = false }
     }
 
@@ -2739,7 +2928,7 @@ private fun DmPanel(session: Session) {
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce   // tick 递增（发送/标已读/刷新）会取消在途请求，这不是加载失败
         } catch (e: Exception) {
-            convErr = e.message ?: "会话加载失败"
+            if (!e.canceled()) convErr = e.message ?: "会话加载失败"
         } finally {
             convLoading = false
         }
@@ -2761,7 +2950,7 @@ private fun DmPanel(session: Session) {
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce   // 切会话/离开页面时的正常取消，不能当成「加载失败」弹红字
         } catch (e: Exception) {
-            note = e.message ?: "消息加载失败"
+            if (!e.canceled()) note = e.message ?: "消息加载失败"
         } finally {
             // 先关骨架屏再谈滚动：列表要先完成组合，滚动才有布局可等
             msgLoading = false
@@ -2821,7 +3010,7 @@ private fun DmPanel(session: Session) {
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                note = e.message ?: "发送失败"
+                if (!e.canceled()) note = e.message ?: "发送失败"
             } finally {
                 sending = false
             }
@@ -2994,7 +3183,7 @@ private fun DmPanel(session: Session) {
                                                         } catch (ce: kotlinx.coroutines.CancellationException) {
                                                             throw ce
                                                         } catch (e: Exception) {
-                                                            note = e.message ?: "撤回失败"
+                                                            if (!e.canceled()) note = e.message ?: "撤回失败"
                                                         } finally {
                                                             recalling = false
                                                         }
@@ -3056,7 +3245,7 @@ private fun CardsPanel(session: Session) {
             idx = 0
             flipped = false
         } catch (e: Exception) {
-            err = e.message ?: "加载失败"
+            if (!e.canceled()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -3081,7 +3270,7 @@ private fun CardsPanel(session: Session) {
             } catch (ce: kotlinx.coroutines.CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                note = e.message ?: "评分失败"
+                if (!e.canceled()) note = e.message ?: "评分失败"
             } finally {
                 busy = false
             }

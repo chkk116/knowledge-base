@@ -80,6 +80,19 @@ fun KbTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () 
         "dark" -> true
         else -> darkTheme
     }
+    // 状态栏 / 导航栏图标颜色跟随实际生效的主题（N95）：
+    // 之前完全交给 MainActivity 的 enableEdgeToEdge()，它只看**系统**深浅，
+    // 用户在「外观」里手动选浅色、而系统是深色时，状态栏仍是白色图标压在浅色底上，
+    // 时间/电量几乎看不见。这里按 effectiveDark 覆盖一次，图标与背景永远同侧。
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (!view.isInEditMode) {
+        androidx.compose.runtime.SideEffect {
+            val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !effectiveDark
+            controller.isAppearanceLightNavigationBars = !effectiveDark
+        }
+    }
     MaterialTheme(
         colorScheme = if (effectiveDark) DarkColors else LightColors,
         shapes = KbShapes,

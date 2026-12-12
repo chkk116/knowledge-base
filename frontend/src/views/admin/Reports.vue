@@ -78,7 +78,7 @@ const STATUS_CN = { PENDING: '待处理', HANDLED: '已处理', REJECTED: '已�
 const status = ref('PENDING')
 const list = ref([])
 const pending = ref(0)
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 
 async function load() {
   loading.value = true

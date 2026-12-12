@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { search, categories } from '../api/kb'
+import { search, getCategoryTree } from '../api/kb'
 import { fromNow, fmtDateTime } from '../utils/time'
 import { escapeHtml } from '../utils/text'
 
@@ -21,8 +21,25 @@ const error = ref('')
 const hasSearched = ref(false)
 const categoryOptions = ref([])
 
+// 分类下拉必须与发帖/后台用同一套（N18）：
+// 原来这里直连 /api/docs/categories（从已发布文档聚合出来的「实际分类」），
+// 而发帖页走 getCategoryTree()（后台维护的规范表优先、空则回退聚合）。
+// 两套并存时同一个下拉在两个页面显示的 13 项几乎完全不同，用户以为分类丢了。
+// getCategoryTree 内部已经做了「规范表 → 聚合」的回退，这里只把树拍平成名字列表。
 const loadCategories = async () => {
-  try { categoryOptions.value = (await categories()).data || [] } catch (e) {}
+  try {
+    const { data } = await getCategoryTree()
+    const names = []
+    const walk = (list) => {
+      (list || []).forEach((c) => {
+        const name = typeof c === 'string' ? c : c?.name
+        if (name && !names.includes(name)) names.push(name)
+        if (c && typeof c === 'object' && Array.isArray(c.children)) walk(c.children)
+      })
+    }
+    walk(data)
+    categoryOptions.value = names
+  } catch (e) { categoryOptions.value = [] }
 }
 loadCategories()
 

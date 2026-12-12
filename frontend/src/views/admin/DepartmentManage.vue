@@ -20,7 +20,7 @@ import { errMsg } from '../../utils/errMsg'
 
 const departments = ref([])
 const users = ref([])          // 全量用户（用于成员数 / 成员列表 / 选人）；用户量大时以 1000 为上限
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const dialog = ref(false)
 const editing = ref(null)      // 正在编辑的部门 id
 const saving = ref(false)

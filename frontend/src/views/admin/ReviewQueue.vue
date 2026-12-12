@@ -11,7 +11,7 @@ const activeTab = ref('docs')
 
 /* ---------- 文章审核 ---------- */
 const items = ref([])
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 
 const fmt = (t) => (t ? String(t).replace('T', ' ').slice(0, 16) : '—')
 const loadDocs = async () => {

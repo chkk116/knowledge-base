@@ -16,6 +16,7 @@ import { getDoc, getRelatedDocs, toggleLike, myLikeIds, toggleFavorite, myFavori
 import MobileCommentSection from './MobileCommentSection.vue'
 import { enhanceVideos, bindImgLightbox, absolutizeMedia, absolutizeMediaHtml } from '../../utils/mediaEnhance'
 import { resolveUrl } from '../../utils/runtimeBase'
+import { guardClick, releaseClick } from '../../utils/clickGuard'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import TaskList from '@tiptap/extension-task-list'
@@ -133,19 +134,31 @@ function fmtDate(s) {
 function onScroll(e) { scrolled.value = e.target.scrollTop > 32 }
 
 async function onLike() {
+  // 连点守卫（N121）：接口几十毫秒返回，光靠「在途」挡不住连点，
+  // 连点 4 次会依次翻转 4 次并各发一次通知/审计
+  // key 固化：id 由 watch 在路由复用时重新赋值，在途期间跳转会释放**新**文章的 key，
+  // 旧 key 永久滞留 inflight（没有 TTL），回到旧文章后按钮就再也点不动
+  const idAtClick = id
+  const key = 'like:' + idAtClick
+  if (!guardClick(key)) return
   try {
-    const { data } = await toggleLike(id)
+    const { data } = await toggleLike(idAtClick)
     liked.value = !!data?.liked
     likeCount.value = Math.max(0, likeCount.value + (liked.value ? 1 : -1))
   } catch { window.__kbMsg?.warning('操作失败，请稍后重试') }
+  finally { releaseClick(key) }
 }
 
 async function onFav() {
+  const idAtClick = id
+  const key = 'fav:' + idAtClick
+  if (!guardClick(key)) return
   try {
-    const { data } = await toggleFavorite(id)
+    const { data } = await toggleFavorite(idAtClick)
     faved.value = !!data?.favorited
     window.__kbMsg?.success(faved.value ? '已收藏' : '已取消收藏')
   } catch { window.__kbMsg?.warning('操作失败，请稍后重试') }
+  finally { releaseClick(key) }
 }
 
 // 加载代次：快速切换文章时，旧文章的慢响应不得覆盖新文章状态（外部审查 2026-10-12）

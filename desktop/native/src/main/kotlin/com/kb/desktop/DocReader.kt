@@ -171,7 +171,7 @@ fun ArticleView(
             } catch (e: Exception) {
                 liked = was
                 likeCount = wasCount
-                toast = e.message ?: "点赞失败"
+                if (!e.canceled()) toast = e.message ?: "点赞失败"
             }
         }
     }
@@ -185,7 +185,7 @@ fun ArticleView(
                 toast = if (favorited) "已收藏" else "已取消收藏"
             } catch (e: Exception) {
                 favorited = was
-                toast = e.message ?: "收藏失败"
+                if (!e.canceled()) toast = e.message ?: "收藏失败"
             }
         }
     }
@@ -204,7 +204,7 @@ fun ArticleView(
             } catch (e: Exception) {
                 subscribed = was
                 subCount = wasCount
-                toast = e.message ?: "订阅失败"
+                if (!e.canceled()) toast = e.message ?: "订阅失败"
             }
         }
     }
@@ -236,7 +236,7 @@ fun ArticleView(
                 val opened = runCatching { java.awt.Desktop.getDesktop().open(target) }.isSuccess
                 toast = if (opened) "已导出到 ${target.absolutePath}" else "已导出到 ${target.absolutePath}"
             } catch (e: Exception) {
-                toast = e.message ?: "导出失败"
+                if (!e.canceled()) toast = e.message ?: "导出失败"
             } finally {
                 exporting = false
             }
@@ -254,7 +254,7 @@ fun ArticleView(
                 toast = if (following) "已关注 ${a.displayName}" else "已取消关注"
             } catch (e: Exception) {
                 following = was
-                toast = e.message ?: "操作失败"
+                if (!e.canceled()) toast = e.message ?: "操作失败"
             }
         }
     }
@@ -283,7 +283,7 @@ fun ArticleView(
                 }
                 listState.animateScrollToItem(idx)
             } catch (e: Exception) {
-                commentErr = e.message ?: "评论失败"
+                if (!e.canceled()) commentErr = e.message ?: "评论失败"
             } finally {
                 posting = false
             }
@@ -472,7 +472,7 @@ fun ArticleView(
                                         commentLikes = if (r.first) commentLikes + c.id else commentLikes - c.id
                                         comments = comments.map { x -> if (x.id == c.id) x.copy(likes = r.second) else x }
                                     } catch (e: Exception) {
-                                        toast = e.message ?: "操作失败"
+                                        if (!e.canceled()) toast = e.message ?: "操作失败"
                                     }
                                 }
                             },
@@ -484,7 +484,7 @@ fun ArticleView(
                                             api.deleteComment(token, c.id)
                                             comments = comments.filterNot { it.id == c.id || it.parentId == c.id }
                                         } catch (e: Exception) {
-                                            toast = e.message ?: "删除失败"
+                                            if (!e.canceled()) toast = e.message ?: "删除失败"
                                         }
                                     }
                                 } else {

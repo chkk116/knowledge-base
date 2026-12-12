@@ -14,7 +14,7 @@ const selectedId = ref(null)
 const selectedLib = ref(null)
 
 const words = ref([])
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const page = ref(0)          // 0-based，与后端对齐
 const size = ref(24)         // 标签流一页 24 个更饱满
 const total = ref(0)

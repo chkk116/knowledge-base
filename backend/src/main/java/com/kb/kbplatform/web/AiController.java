@@ -54,6 +54,15 @@ public class AiController {
         return aiModelClient.publicModels(claims.userId());
     }
 
+    /**
+     * AI 服务可用性状态：对话页输入框上方的「额度耗尽」横幅用。
+     * 只读内存里的模型冷却状态，不调用任何模型、不消耗额度，前端可放心轮询/每次提问后刷新。
+     */
+    @GetMapping("/status")
+    public Map<String, Object> status(@RequestAttribute("kbUser") TokenClaims claims) {
+        return aiModelClient.status();
+    }
+
     @PostMapping("/ask")
     public Map<String, Object> ask(@RequestAttribute("kbUser") TokenClaims claims,
                                    @RequestBody Map<String, Object> body) {

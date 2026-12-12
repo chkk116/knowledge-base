@@ -52,6 +52,18 @@ public class DocShareCreateRequest {
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime reviewedAt;
 
+    /**
+     * 审批通过时自动创建出来的空间 id（N157）。
+     * 只存在于审批响应里，不落库：加列要走 DDL，而这条是 P4 级体验问题，
+     * 不值为它动线上表结构（KB_DDL_AUTO=validate 会要求库表与实体严格一致）。
+     * 审批那一刻管理员最需要这个 id（可以直接跳过去 / 告诉申请人），历史记录仍可按名称在空间列表反查。
+     */
+    @Transient
+    private Long createdSpaceId;
+
+    public Long getCreatedSpaceId() { return createdSpaceId; }
+    public void setCreatedSpaceId(Long createdSpaceId) { this.createdSpaceId = createdSpaceId; }
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getApplicantId() { return applicantId; }

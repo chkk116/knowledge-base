@@ -124,6 +124,8 @@ public class DocShareCreateRequestService {
         r.setReviewedAt(LocalDateTime.now());
         DocShareCreateRequest saved = repo.save(r);
         saved.setRequestedName(created.getName());
+        // N157：审批响应把新建空间 id 一起带回去，管理员不用再去空间列表里反查
+        saved.setCreatedSpaceId(created.getId());
         audit.log(c.userId(), c.username(), "APPROVE_SHARE_CREATE", "SHARE_SPACE", created.getId(), created.getName(),
                 "批准「" + r.getApplicantName() + "」创建团队空间「" + created.getName() + "」");
         notificationService.notifyShareApproval(r.getApplicantId(), "SHARE_CREATE_APPROVED", c.username(),

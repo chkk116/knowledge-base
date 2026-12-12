@@ -560,16 +560,34 @@ public class RagService {
      * 拆检索关键词：按空白/标点切分，去掉疑问词与单字符噪声，保留 ≥2 字符的词。
      * 例：「找一下银河麒麟 V10 离线安装」→ [银河麒麟, V10, 离线安装]
      */
+    /** 词尾虚词：中文问句常把「是/了/有/能…」粘在实词后面（「光合作用是什么」→「光合作用是」），
+     *  这类粘住的整串 LIKE 一条都搜不到，直接把检索结果打成 0 条。只在词尾修剪。 */
+    private static final String TRAILING_PARTICLES = "是了嘛吗呢吧啊呀哦有能会要该";
+
     private List<String> splitKeywords(String q) {
         if (q == null || q.isBlank()) return List.of();
         // 常见口语/疑问词：命中即整体剔除，避免它们污染 LIKE
-        String cleaned = q.replaceAll("找一下|查找一下|搜索一下|帮我|请问|如何|怎么|怎样|什么|哪些|多少|为什么|一下|关于|知识库|文章|教程|的", " ");
+        String cleaned = q.replaceAll(
+                "找一下|查找一下|搜索一下|帮我看看|帮我|请问|如何|怎么|怎样|什么|哪些|多少|为什么|"
+                        + "一下|关于|知识库|文章|教程|介绍一下|介绍|解释|说明|告诉我|我想|我要|的", " ");
         // 中文与英文/数字的边界补空格：「验证deb包安装状态」→「验证 deb 包安装状态」，否则整串成一个词无法 LIKE
         cleaned = cleaned.replaceAll("([\\u4e00-\\u9fa5])([a-zA-Z0-9])", "$1 $2")
                          .replaceAll("([a-zA-Z0-9])([\\u4e00-\\u9fa5])", "$1 $2");
         List<String> out = new ArrayList<>();
         for (String t : cleaned.split("[\\s\\p{Punct}，。！？、；：（）【】《》「」]+")) {
-            if (t.length() >= 2 && !out.contains(t)) out.add(t);
+            if (t.length() < 2) continue;
+            // 词尾虚词修剪：「光合作用是」→「光合作用」、「键有」→「键」。
+            // 修完只剩单字（「了解」「性能」「所有」这类本身以虚词结尾的实词）就整条丢掉——
+            // 单字既搜不准也会把 prune 的 AND 条件卡死；关键词全空时上游会回退成整句检索。
+            // 只在「词够长」时剪，且只剪一次：2~3 字的常见实词本身就以这些字结尾
+            // （重要/所有/可能/了解/性能），照剪会变成单字被整条丢掉，反而搜不到
+            String trimmed = t;
+            int last = trimmed.length() - 1;
+            if (trimmed.length() >= 4 && TRAILING_PARTICLES.indexOf(trimmed.charAt(last)) >= 0) {
+                trimmed = trimmed.substring(0, last);
+            }
+            if (trimmed.length() < 2) continue;
+            if (!out.contains(trimmed)) out.add(trimmed);
         }
         return out;
     }

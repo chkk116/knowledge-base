@@ -688,10 +688,28 @@ public class DocShareService {
         return saved;
     }
 
+    /**
+     * 成员接口按 userId 寻址（N143）。但成员列表的每一行同时带自己的主键 id 和 userId，
+     * 外部调用方（含测试脚本）很容易拿 id 去请求，然后收到一个毫无线索的「成员不存在」404。
+     * 这里做一次兜底：先按 userId 找，找不到再按权限行主键找（且必须属于同一空间）。
+     * 正常的 userId 路径行为不变，只有原本会 404 的请求能命中。
+     */
+    private Long resolveMemberUserId(Long shareId, Long raw) {
+        if (raw == null) return null;
+        if (permRepo.findByShareIdAndUserId(shareId, raw).isPresent()) return raw;
+        return permRepo.findById(raw)
+                .filter(p -> shareId.equals(p.getShareId()))
+                .map(DocSharePermission::getUserId)
+                .orElse(raw);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public DocSharePermission updateMember(Long shareId, Long targetUserId, String permission, Long userId, boolean sysAdmin) {
         DocShare s = get(shareId, userId, sysAdmin);
         if (!canAdmin(s.getMyPermission())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间管理员权限");
+        // 所有者先判：所有者没有权限行，先走 PK 兜底可能被解析成别人（400 变成 404）
+        if (s.getOwnerId().equals(targetUserId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能修改所有者权限");
+        targetUserId = resolveMemberUserId(shareId, targetUserId);
         if (s.getOwnerId().equals(targetUserId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能修改所有者权限");
         DocSharePermission p = permRepo.findByShareIdAndUserId(shareId, targetUserId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "成员不存在"));
@@ -708,6 +726,8 @@ public class DocShareService {
     public void removeMember(Long shareId, Long targetUserId, Long userId, boolean sysAdmin) {
         DocShare s = get(shareId, userId, sysAdmin);
         if (!canAdmin(s.getMyPermission())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间管理员权限");
+        if (s.getOwnerId().equals(targetUserId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能移除所有者");
+        targetUserId = resolveMemberUserId(shareId, targetUserId);
         if (s.getOwnerId().equals(targetUserId)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能移除所有者");
         // 用「删除影响行数」判断是否真的移除了成员：先查再删的话，两个并发请求都读到存在，
         // 会各自回退一格名额（多退）。
@@ -1218,11 +1238,62 @@ public class DocShareService {
         docRepo.save(d);
         Map<String, Object> ret = new LinkedHashMap<>();
         ret.put("title", d.getTitle());
-        ret.put("content", com.kb.kbplatform.security.HtmlSanitizer.sanitize(d.getContent()));
+        ret.put("content", com.kb.kbplatform.security.HtmlSanitizer.sanitize(readableContent(d)));
         ret.put("noCopy", d.isShareNoCopy());
         ret.put("updatedAt", d.getUpdatedAt());
         ret.put("spaceName", d.getSpaceName());
         return ret;
+    }
+
+    /**
+     * 公开页可呈现的正文（N52）
+     *
+     * 图块文档（导图 / 流程图 / 表格）的数据在 TipTap 节点属性与 `yjs_state` 里，
+     * `content` 列只是空壳：导图/表格是种子 div、流程图是空 img。
+     * 公开链接免登录、不走协同，读的就是 content 列 —— 于是页面一片空白，
+     * 外部测试描述为「流程图文档开公开链接，content 长度为 0」。
+     *
+     * 这里只做**读取时**兜底，不动库里的 content（改了会污染编辑器回填）：
+     *   - content 有实际文字 → 原样返回；
+     *   - content 是空壳但 yjs_state 有内容 → 用 YjsTextExtractor 抽出纯文本，
+     *     再补一句「图块需在 App / Web 编辑器查看」的说明，至少读者知道这篇讲了什么。
+     */
+    private String readableContent(SharedDocument d) {
+        String content = d.getContent() == null ? "" : d.getContent();
+        if (!isShellContent(content)) return content;
+        String text = "";
+        try {
+            text = com.kb.kbplatform.util.YjsTextExtractor.extract(d.getYjsState());
+        } catch (Exception e) {
+            log.warn("公开页提取协同正文失败：doc={}", d.getId(), e);
+        }
+        if (text == null || text.isBlank()) return content;
+        StringBuilder sb = new StringBuilder();
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            sb.append("<p>").append(com.kb.kbplatform.security.HtmlSanitizer.escapeHtml(t)).append("</p>");
+        }
+        sb.append("<p style=\"color:#86909c;font-size:13px\">（本文含思维导图 / 流程图 / 表格图块，"
+                + "完整内容请在知识库 App 或 Web 编辑器中查看）</p>");
+        return sb.toString();
+    }
+
+    /** content 是否只是图块空壳（有标签但没有可读文字） */
+    private static boolean isShellContent(String content) {
+        if (content == null || content.isBlank()) return true;
+        // 只有图片的正文不是空壳：图块空壳的特征是「有标签但没有任何可读内容」，
+        // 而 <img src=…> 本身就是可读内容，按空壳处理会被 Yjs 文本顶掉整段配图
+        if (content.matches("(?is).*<img\\b[^>]*\\bsrc\\s*=\\s*[\"'][^\"']+[\"'].*")) return false;
+        // 去掉标签与常见空白实体后还剩什么
+        String text = content
+                .replaceAll("(?is)<(script|style)[^>]*>.*?</\\1>", " ")
+                .replaceAll("<[^>]*>", " ")
+                .replace("&nbsp;", " ")
+                .replace("&#160;", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        return text.isEmpty();
     }
 
     static String normalizeDocTags(List<String> tags) {

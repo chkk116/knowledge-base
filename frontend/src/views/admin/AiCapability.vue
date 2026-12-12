@@ -27,7 +27,7 @@ const PRESETS = {
   ocr: ['glm-4.6v-flash', 'glm-4.1v-thinking-flash', 'qwen-vl-max', 'qwen-vl-plus'],
 }
 
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const saving = ref(false)
 const cur = ref({})
 // 必须先有默认值：模板在 load() 返回前就会渲染，form 为空会报 reading 'enabled'

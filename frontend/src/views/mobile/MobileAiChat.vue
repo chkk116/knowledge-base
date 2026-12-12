@@ -14,7 +14,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../store/auth'
 import {
   aiAsk, listAiModels, listConversations, createConversation,
-  deleteConversation, batchDeleteConversations, listMessages, updateConversation
+  deleteConversation, batchDeleteConversations, listMessages, updateConversation, aiStatus
 } from '../../api/ai'
 import { search } from '../../api/kb'
 import { recognizeLocal } from '../../utils/localOcr'
@@ -43,6 +43,32 @@ const currentId = ref(null)
 const convMessages = ref({})
 const input = ref('')
 const loading = ref(false)
+
+/* ---------- 服务可用性横幅：额度耗尽 / 限流 / 未配置模型（与桌面端同一套 /ai/status） ----------
+ * 只在进页面和每次提问结束各查一次，不轮询：接口不耗模型额度，但定时刷没意义还容易被刷。 */
+const aiQuota = ref(null)
+const quotaBanner = computed(() => {
+  const s = aiQuota.value
+  if (!s || s.available) return null
+  if (s.reason === 'NO_MODEL') {
+    return { level: 'error', text: '尚未配置可用的 AI 模型，问答不可用。请联系管理员。' }
+  }
+  if (s.reason === 'QUOTA') {
+    return {
+      level: 'error',
+      text: '当前 AI 额度已用尽（余额不足或密钥失效），暂时无法回答。请联系管理员充值，恢复后点「重查」。'
+    }
+  }
+  return { level: 'warn', text: '模型当前访问繁忙（限流），建议 1 分钟后再试。' }
+})
+async function loadAiQuota() {
+  try {
+    const { data } = await aiStatus()
+    aiQuota.value = data || null
+  } catch {
+    aiQuota.value = null   // 查不到就不提示，别显示假的「额度耗尽」
+  }
+}
 const abortCtrl = ref(null)
 const bodyRef = ref(null)
 const historyOpen = ref(false)
@@ -762,12 +788,15 @@ async function send(text) {
     abortCtrl.value = null
     loading.value = false
     scrollToBottom()
+    loadAiQuota()   // 提问后复查：刚欠费 / 刚恢复都立刻反映到横幅
   }
 }
 
 onMounted(async () => {
   loadAiGuard()
   await loadModels()
+  // 额度/限流横幅：进页面查一次就够（提问结束会再查一次，不轮询）
+  loadAiQuota()
   await loadConversations()
   let saved = null
   try { saved = localStorage.getItem(convStorageKey()) } catch {}
@@ -887,6 +916,12 @@ onMounted(async () => {
           @click="toggleAttMode(a.id)">{{ a.mode === 'vision' ? '看图' : '识文' }}</button>
         <button class="aic-att-x" @click="removeAttachment(a.id)">×</button>
       </span>
+    </div>
+    <!-- 服务不可用横幅：额度耗尽 / 限流 / 未配置模型（与桌面端同口径） -->
+    <div v-if="quotaBanner" class="aic-quota" :class="quotaBanner.level" role="status">
+      <span class="aic-quota-ico">⚠</span>
+      <span class="aic-quota-txt">{{ quotaBanner.text }}</span>
+      <button type="button" class="aic-quota-btn" @click="loadAiQuota">重查</button>
     </div>
     <div class="aic-input">
       <input ref="fileInput" type="file" multiple hidden
@@ -1229,6 +1264,22 @@ html.dark .aic-att-mode { background: rgba(76,141,255,.2); color: #9cc6ff; }
   flex: none; display: flex; align-items: flex-end; gap: 8px;
   padding: 8px 14px;
   background: var(--m-bg); border-top: 1px solid var(--m-border);
+}
+/* 额度/限流横幅：贴在输入条上方，小屏也不挤占正文 */
+.aic-quota {
+  flex: none; display: flex; align-items: flex-start; gap: 6px;
+  margin: 0 10px 6px; padding: 8px 10px; border-radius: 10px;
+  font-size: 12.5px; line-height: 1.5; border: 1px solid transparent;
+}
+.aic-quota.error { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.aic-quota.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+html.dark .aic-quota.error { background: rgba(185,28,28,.16); border-color: rgba(248,113,113,.4); color: #fca5a5; }
+html.dark .aic-quota.warn { background: rgba(146,64,14,.18); border-color: rgba(251,191,36,.35); color: #fcd34d; }
+.aic-quota-ico { flex: none; }
+.aic-quota-txt { flex: 1; min-width: 0; }
+.aic-quota-btn {
+  flex: none; align-self: center; border: 1px solid currentColor; background: transparent;
+  color: inherit; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; cursor: pointer; opacity: .85;
 }
 .aic-ta {
   flex: 1 1 auto; min-width: 0; max-height: 96px; min-height: 40px;

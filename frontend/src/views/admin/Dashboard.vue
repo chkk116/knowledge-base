@@ -8,7 +8,7 @@ import { stats } from '../../api/admin'
 const router = useRouter()
 
 const data = ref(null)
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const error = ref('')
 const chartLoading = ref(false)
 const chartError = ref('')

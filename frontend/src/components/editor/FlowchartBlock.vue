@@ -143,6 +143,9 @@
           @edge-click="onEdgeClick"
           @pane-click="onPaneClick"
           @node-drag-stop="onDragStop"
+          @node-drag-start="onInteractStart"
+          @connect-start="onInteractStart"
+          @connect-end="onInteractEnd"
           @connect="onConnect"
         >
           <template #node-fcNode="sp">
@@ -256,7 +259,7 @@ import {
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import { NodeSelection } from '@tiptap/pm/state'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../../store/auth'
 
 const props = defineProps(nodeViewProps)
@@ -267,7 +270,7 @@ const uname = auth.user?.displayName || auth.user?.username || '我'
 const flowId = `fc-${Math.random().toString(36).slice(2, 10)}`
 const {
   nodes, edges, addNodes, addEdges, setNodes, setEdges,
-  removeNodes, removeEdges, findNode, fitView, screenToFlowCoordinate,
+  removeNodes, removeEdges, findNode, fitView, screenToFlowCoordinate, updateNodeInternals,
 } = useVueFlow(flowId)
 
 const SHAPES = [
@@ -637,10 +640,22 @@ function loadFromProps() {
   selectedEdgeId.value = null
 }
 
+// 交互期标记（N47）
+// 视图重居中会改画布变换矩阵。若此刻用户正按住鼠标拖连线或拖节点，画布会在指针底下
+// 移动，落点按新变换算、起点还是旧变换下的 handle —— 表现就是「拖到节点上也连不上，
+// 松开后什么都没有」。三档延时 fit 本来是等节点尺寸测量完成，但必须让位于交互。
+let interacting = false
+const onInteractStart = () => { interacting = true }
+const onInteractEnd = () => { interacting = false }
+
 function fit() {
   ;[0, 200, 500].forEach((delay) => {
     setTimeout(() => {
-      Promise.resolve(fitView({ padding: 0.2, duration: 0 })).catch(() => {})
+      if (interacting) return
+      Promise.resolve(fitView({ padding: 0.2, duration: 0 }))
+        // 变换变了，handle 的绝对坐标也要重算，否则命中判定还停在旧位置
+        .then(() => updateNodeInternals())
+        .catch(() => {})
     }, delay)
   })
 }
@@ -850,6 +865,7 @@ function onPaneClick() {
   selectedEdgeId.value = null
 }
 function onDragStop() {
+  interacting = false
   if (editing.value) dirty.value = true
 }
 
@@ -869,7 +885,31 @@ function acquire() {
   })
   fit()
 }
-function finish() {
+async function finish() {
+  // 保存前先看锁还是不是我的（N55）：data 是节点属性，Yjs 整块 LWW，
+  // 锁被他人接管后直接写会静默覆盖对方刚保存的流程图。
+  const holder = lockInfo.value
+  // 与 isMine 同一套归一化比较：锁里的 uid 可能是数字（历史数据/其他写入方），
+  // 直接 !== 会让「保存自己的改动」也弹保存冲突
+  const holderMine = !!holder && String(holder.uid) === uid
+  if (holder && !holderMine && !lockExpired.value && dirty.value) {
+    try {
+      await ElMessageBox.confirm(
+        '「' + holder.uname + '」已接管这份流程图的编辑。继续保存会用你这边的内容覆盖对方刚保存的版本。',
+        '保存冲突',
+        { confirmButtonText: '仍然保存', cancelButtonText: '放弃我的改动', type: 'warning' },
+      )
+    } catch {
+      editing.value = false
+      stopHeartbeat()
+      editingId.value = null
+      selectedId.value = null
+      selectedEdgeId.value = null
+      dirty.value = false
+      loadFromProps()
+      return
+    }
+  }
   if (dirty.value) {
     props.updateAttributes({
       data: JSON.stringify(serialize()),

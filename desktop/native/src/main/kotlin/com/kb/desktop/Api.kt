@@ -777,9 +777,12 @@ class ApiClient(private val base: String) {
             ?: throw ApiError(o.str("error") ?: "登录失败，请检查账号或密码", o.str("code"))
     }
 
-    /** GET /api/docs?page&size&sort → Spring Page {content[], totalElements} */
-    suspend fun docs(token: String, page: Int = 0, size: Int = 30, sort: String = "latest"): DocPage = withContext(Dispatchers.IO) {
-        val o = parse(getAuth("/api/docs?page=$page&size=$size&sort=$sort", token))
+    /** GET /api/docs?page&size&sort&category → Spring Page {content[], totalElements}
+     *  category 为空表示不筛（N83：桌面文章列表此前没有分类筛选，与 Web 端不一致）。 */
+    suspend fun docs(token: String, page: Int = 0, size: Int = 30, sort: String = "latest", category: String? = null): DocPage = withContext(Dispatchers.IO) {
+        val cat = category?.trim().orEmpty()
+        val catParam = if (cat.isEmpty()) "" else "&category=" + java.net.URLEncoder.encode(cat, "UTF-8")
+        val o = parse(getAuth("/api/docs?page=$page&size=$size&sort=$sort$catParam", token))
             ?: throw ApiError("文章列表响应异常")
         val arr = (o["content"] as? JsonArray) ?: throw ApiError("文章列表响应异常")
         val items = arr.mapNotNull { e ->
@@ -870,6 +873,34 @@ class ApiClient(private val base: String) {
                 category = j.str("category"),
                 snippet = j.str("snippet"),
             )
+        }
+    }
+
+    /** GET /api/favorites/groups → [{name, count}]（按数量倒序） */
+    suspend fun favoriteGroups(token: String): List<Pair<String, Int>> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/favorites/groups", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val name = j.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            name to (j.int("count") ?: 0)
+        }
+    }
+
+    /** GET /api/favorites/groups/map → {docId: 分组名} */
+    suspend fun favoriteGroupMap(token: String): Map<Long, String> = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/favorites/groups/map", token)) ?: return@withContext emptyMap()
+        o.entries.mapNotNull { (k, v) ->
+            val id = k.toLongOrNull() ?: return@mapNotNull null
+            val g = (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            id to g
+        }.toMap()
+    }
+
+    /** PUT /api/favorites/{docId}/group，group 传空串 = 移出分组（N84） */
+    suspend fun setFavoriteGroup(token: String, docId: Long, group: String) {
+        withContext(Dispatchers.IO) {
+            authReq("PUT", "/api/favorites/$docId/group", token, """{"group":${jsonStr(group)}}""")
         }
     }
 
@@ -1221,8 +1252,15 @@ class ApiClient(private val base: String) {
         val createdAt: String,
     )
 
-    suspend fun notifications(token: String): List<NotiItem> = withContext(Dispatchers.IO) {
-        val e = runCatching { Json.parseToJsonElement(getAuth("/api/notifications", token)) }.getOrNull()
+    /**
+     * 通知列表。`size > 0` 时按页取（N142：后端早已支持 page/size，桌面端以前不传，
+     * 每次拉全量；通知攒到几百条后进页面会明显卡顿，且未读角标要等全量下完才准）。
+     * `size = 0` 保留「一次拉全」的老行为，供需要完整列表的场景使用。
+     */
+    suspend fun notifications(token: String, page: Int = 0, size: Int = 0): List<NotiItem> =
+        withContext(Dispatchers.IO) {
+        val path = if (size > 0) "/api/notifications?page=$page&size=$size" else "/api/notifications"
+        val e = runCatching { Json.parseToJsonElement(getAuth(path, token)) }.getOrNull()
             ?: return@withContext emptyList()
         (e as? JsonArray).orEmpty().mapNotNull { item ->
             val j = item as? JsonObject ?: return@mapNotNull null
@@ -2185,6 +2223,20 @@ class ApiClient(private val base: String) {
     }
 
     /** GET /api/docs/subscriptions → 我订阅的文章（文档已删时 deleted=true） */
+    /** GET /api/docs/categories → 已发布文档聚合出的分类名列表（N83 分类筛选的数据源） */
+    suspend fun docCategories(token: String): List<String> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/docs/categories", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            // 兼容两种形态：纯字符串，或 {name:...} 对象
+            when (item) {
+                is JsonPrimitive -> item.contentOrNull?.takeIf { it.isNotBlank() }
+                is JsonObject -> item.str("name")?.takeIf { it.isNotBlank() }
+                else -> null
+            }
+        }.distinct()
+    }
+
     suspend fun mySubscriptions(token: String): List<SubscriptionItem> = withContext(Dispatchers.IO) {
         val e = runCatching {
             Json.parseToJsonElement(getAuth("/api/docs/subscriptions", token))

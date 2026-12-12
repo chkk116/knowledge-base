@@ -10,7 +10,7 @@ import { errMsg } from '../../utils/errMsg'
 
 const router = useRouter()
 const items = ref([])
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const savingKey = ref('')
 
 // 分组展示：groupKey → 中文组名

@@ -50,7 +50,7 @@ if (!auth.isAdmin && !auth.hasPerm('AI_MANAGE')) {
 
 const models = ref([])
 const platforms = ref([])
-const loading = ref(false)
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const platformMap = computed(() => {
   const m = {}
   platforms.value.forEach(p => { m[p.key] = p })
@@ -566,13 +566,16 @@ onUnmounted(() => {
 
       <div class="u-chart-wrap">
         <div class="u-chart-title">每日 Tokens 与请求次数</div>
-        <div v-if="usage && usage.summary.requests === 0" class="u-empty">
+        <!-- 全部走可选链（E4）：/usage 的响应形状一旦不是预期对象（旧版后端返回数组、
+             或网关兜底返回空数组），`usage.summary.requests` 会直接抛
+             「Cannot read properties of undefined」，整块面板渲染中断，看起来就是「统计全 0」。 -->
+        <div v-if="(usage?.summary?.requests ?? 0) === 0" class="u-empty">
           统计范围内还没有调用记录 —— 去「AI 问答」问一句，或点上方「测试」产生一条流水
         </div>
-        <div v-show="usage && usage.summary.requests > 0" ref="usageChartEl" class="u-chart"></div>
+        <div v-show="(usage?.summary?.requests ?? 0) > 0" ref="usageChartEl" class="u-chart"></div>
       </div>
 
-      <el-table v-if="usage && usage.models.length" v-stack-table :data="usage.models" border stripe size="small"
+      <el-table v-if="usage?.models?.length" v-stack-table :data="usage.models" border stripe size="small"
                 style="margin-top: 12px;">
         <el-table-column label="模型" min-width="200">
           <template #default="{ row }">

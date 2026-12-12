@@ -41,8 +41,13 @@ const doApproveCreate = async (r) => {
   if (approveCreateSaving.value) return
   approveCreateSaving.value = true
   try {
-    await approveCreateRequest(r.id)
-    ElMessage.success('已批准并创建空间：' + r.requestedName)
+    // N157：审批响应现在带 createdSpaceId，提示里直接把空间号给出来，
+    // 管理员不用再去空间列表反查刚建的是哪一个
+    const res = await approveCreateRequest(r.id)
+    const sid = res?.createdSpaceId ?? res?.data?.createdSpaceId
+    ElMessage.success(
+      '已批准并创建空间：' + (r.requestedName || '') + (sid ? '（空间 #' + sid + '）' : '')
+    )
     await loadCreateReq()
   } catch (e) {
     ElMessage.error(errMsg(e, '审批失败'))

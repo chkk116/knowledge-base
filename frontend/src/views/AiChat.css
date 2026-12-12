@@ -417,6 +417,25 @@ html.dark .ai-tobottom { background: #1b1b35; border-color: #2b2c4d; }
 /* 输入栏 */
 .ai-input-wrap { padding: 12px 24px 14px; border-top: 1px solid #eef0f4; display: flex; flex-direction: column; align-items: center; gap: 6px; background: #fff; }
 html.dark .ai-input-wrap { background: #16162e; border-top-color: #26264a; }
+
+/* 服务不可用横幅（额度耗尽 / 限流 / 未配置模型）：贴在输入框正上方，不抢输入区的焦点 */
+.ai-quota-bar {
+  width: 100%; max-width: 780px; display: flex; align-items: flex-start; gap: 8px;
+  padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.55;
+  border: 1px solid transparent;
+}
+.ai-quota-bar.error { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.ai-quota-bar.warn { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+html.dark .ai-quota-bar.error { background: rgba(185,28,28,.16); border-color: rgba(248,113,113,.4); color: #fca5a5; }
+html.dark .ai-quota-bar.warn { background: rgba(146,64,14,.18); border-color: rgba(251,191,36,.35); color: #fcd34d; }
+.ai-quota-icon { flex: none; margin-top: 1px; font-size: 15px; }
+.ai-quota-text { flex: 1; min-width: 0; }
+.ai-quota-retry {
+  flex: none; align-self: center; border: 1px solid currentColor; background: transparent;
+  color: inherit; font-size: 12px; padding: 2px 9px; border-radius: 999px; cursor: pointer;
+  opacity: .85; transition: opacity .15s;
+}
+.ai-quota-retry:hover { opacity: 1; }
 .ai-input-card {
   width: 100%; max-width: 780px; border: 1px solid #e2e8f0; border-radius: 20px;
   background: #fff; padding: 12px 14px 10px; box-shadow: 0 6px 22px rgba(15,23,42,.06);
