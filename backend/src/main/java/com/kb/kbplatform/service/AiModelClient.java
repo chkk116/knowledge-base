@@ -59,6 +59,19 @@ public class AiModelClient {
     @org.springframework.beans.factory.annotation.Value("${kb.ai.first-token-timeout-sec:90}")
     private long firstTokenTimeoutSec = 90;
 
+    /**
+     * 模型失败冷却（modelId → 冷却截止毫秒）。
+     * 线上曾出现三个候选模型全挂却每次问答都要白撞一遍：deepseek/mimo 欠费（402）、
+     * glm 免费额度限流（429）。402/401 这种「不改配置就不会好」的失败没必要每次都试，
+     * 冷却期内直接跳过，用户等待时间从「撞三次墙」降到一次直连可用模型。
+     * 429 只做一次短退避重试（限流通常是瞬时并发），不长期冷却。
+     */
+    private final Map<Long, Long> modelCooldownUntil = new ConcurrentHashMap<>();
+    /** 402 欠费 / 401 鉴权失败：10 分钟内不再尝试（充值或换 Key 后管理员「测试连接」可立即绕过） */
+    private static final long DEAD_MODEL_COOLDOWN_MS = 10 * 60_000L;
+    /** 429 限流的单次重试等待 */
+    private static final long RATE_LIMIT_RETRY_MS = 1_200L;
+
     private final java.net.http.HttpClient streamingHttp = java.net.http.HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
@@ -162,7 +175,13 @@ public class AiModelClient {
             return AiChatResult.fail("尚未配置可用的 AI 模型，请联系管理员在「AI 模型管理」中添加。");
         }
         List<String> errors = new ArrayList<>();
+        int skipped = 0;
         for (AiModel m : chain) {
+            // 与 chatChain 同一套冷却：402 欠费 / 401 鉴权的模型不再每次白撞
+            if (coolingDown(m)) {
+                skipped++;
+                continue;
+            }
             long t0 = System.currentTimeMillis();
             StringBuilder acc = new StringBuilder();
             StringBuilder think = new StringBuilder();
@@ -252,13 +271,43 @@ public class AiModelClient {
                 log.warn("AI 流式调用失败(name={}): {}", m.getName(), why);
                 errors.add(m.getName() + ": " + why);
                 recordUsage(m, "chat", false, null, ms, e.getMessage());
+                // 流式路径的状态码只在异常文案里（"HTTP 402 ..."），这里解析出来交给同一套冷却逻辑
+                java.util.regex.Matcher hm = java.util.regex.Pattern.compile("HTTP (\\d{3})").matcher(why);
+                if (hm.find()) {
+                    try { markDead(m, Integer.parseInt(hm.group(1))); } catch (NumberFormatException ignore) { }
+                }
             }
         }
         if (!errors.isEmpty()) log.warn("AI 流式全部候选模型均失败：{}", String.join("；", errors));
-        String hint = errors.isEmpty()
-                ? "AI 服务暂时不可用，请稍后重试。"
-                : "AI 服务暂时不可用：已依次尝试 " + errors.size() + " 个模型，均调用失败，请稍后重试。";
+        String hint;
+        if (!errors.isEmpty()) {
+            hint = "AI 服务暂时不可用：已依次尝试 " + errors.size() + " 个模型，均调用失败，请稍后重试。";
+        } else if (skipped > 0) {
+            hint = "AI 服务暂时不可用：当前模型因余额或密钥问题正在冷却，请联系管理员检查「AI 模型管理」。";
+        } else {
+            hint = "AI 服务暂时不可用，请稍后重试。";
+        }
         return AiChatResult.fail(hint);
+    }
+
+    /** 该模型是否在失败冷却期内（402 欠费 / 401 鉴权失败后一段时间不再尝试） */
+    private boolean coolingDown(AiModel m) {
+        Long until = modelCooldownUntil.get(m.getId());
+        if (until == null) return false;
+        if (until <= System.currentTimeMillis()) {
+            modelCooldownUntil.remove(m.getId());
+            return false;
+        }
+        return true;
+    }
+
+    /** 按 HTTP 状态码决定是否让模型进入冷却：402/401/403 属于「不改配置不会自愈」 */
+    private void markDead(AiModel m, int status) {
+        if (status == 402 || status == 401 || status == 403) {
+            modelCooldownUntil.put(m.getId(), System.currentTimeMillis() + DEAD_MODEL_COOLDOWN_MS);
+            log.warn("AI 模型 {} 进入 {} 分钟冷却（HTTP {}，需充值或更换 Key）",
+                    m.getName(), DEAD_MODEL_COOLDOWN_MS / 60_000, status);
+        }
     }
 
     /** 沿给定候选链依次尝试（对话降级链与「测试连接」的单模型验证共用）；source 用于用量流水标记 */
@@ -266,51 +315,71 @@ public class AiModelClient {
         if (chain.isEmpty()) {
             return AiChatResult.fail("尚未配置可用的 AI 模型，请联系管理员在「AI 模型管理」中添加。");
         }
+        // 管理员点「测试连接」时必须真打一次，否则充值后无法立刻验证
+        boolean bypassCooldown = "test".equals(source);
         List<String> errors = new ArrayList<>();
+        int skipped = 0;
         for (AiModel m : chain) {
-            long t0 = System.currentTimeMillis();
-            try {
-                RestClient c = clientFor(m);
-                String key = cipher.decrypt(m.getApiKey());
-                if (key == null || key.isBlank()) {
-                    errors.add(m.getName() + ": API Key 为空或解密失败（主密钥变更）");
-                    recordUsage(m, source, false, null, System.currentTimeMillis() - t0, "API Key 为空或解密失败");
-                    continue;
-                }
-                Map<String, Object> body = new LinkedHashMap<>();
-                body.put("model", m.getModel());
-                body.put("temperature", 0.3);
-                // 思考型模型（GLM-5.x、GPT-5.x、DeepSeek V4.1）会把思考过程计入 max_tokens，
-                // 实测一轮思考+回答可达 15K+ tokens，8192 会把答案截断，给足上限
-                body.put("max_tokens", 16384);
-                body.put("messages", messages);
+            if (!bypassCooldown && coolingDown(m)) {
+                skipped++;
+                continue;
+            }
+            boolean rateRetried = false;
+            while (true) {
+                long t0 = System.currentTimeMillis();
+                try {
+                    RestClient c = clientFor(m);
+                    String key = cipher.decrypt(m.getApiKey());
+                    if (key == null || key.isBlank()) {
+                        errors.add(m.getName() + ": API Key 为空或解密失败（主密钥变更）");
+                        recordUsage(m, source, false, null, System.currentTimeMillis() - t0, "API Key 为空或解密失败");
+                        break;
+                    }
+                    Map<String, Object> body = new LinkedHashMap<>();
+                    body.put("model", m.getModel());
+                    body.put("temperature", 0.3);
+                    // 思考型模型（GLM-5.x、GPT-5.x、DeepSeek V4.1）会把思考过程计入 max_tokens，
+                    // 实测一轮思考+回答可达 15K+ tokens，8192 会把答案截断，给足上限
+                    body.put("max_tokens", 16384);
+                    body.put("messages", messages);
 
-                Map<String, Object> resp = c.post()
-                        .uri("/chat/completions")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body(body)
-                        .retrieve()
-                        .body(Map.class);
-                String text = extractContent(resp);
-                long ms = System.currentTimeMillis() - t0;
-                if (text == null || text.isBlank()) {
-                    errors.add(m.getName() + ": 模型返回为空");
-                    recordUsage(m, source, false, null, ms, "模型返回为空");
-                    continue;
+                    Map<String, Object> resp = c.post()
+                            .uri("/chat/completions")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body(body)
+                            .retrieve()
+                            .body(Map.class);
+                    String text = extractContent(resp);
+                    long ms = System.currentTimeMillis() - t0;
+                    if (text == null || text.isBlank()) {
+                        errors.add(m.getName() + ": 模型返回为空");
+                        recordUsage(m, source, false, null, ms, "模型返回为空");
+                        break;
+                    }
+                    Map<String, Object> usage = usageOf(resp);
+                    recordUsage(m, source, true, usage, ms, null);
+                    return new AiChatResult(text, m.getModel(), m.getName(), ms, usage, extractReasoning(resp));
+                } catch (org.springframework.web.client.RestClientResponseException re) {
+                    int sc = re.getStatusCode().value();
+                    // 402 欠费 / 401 鉴权：进冷却，别再让后面每一次问答都白撞
+                    markDead(m, sc);
+                    if (sc == 429 && !rateRetried) {
+                        // 429 多是瞬时并发，退避后重试一次同一模型，比直接降级更容易拿到答案
+                        rateRetried = true;
+                        log.warn("AI 模型限流(name={}, http=429)，{}ms 后重试一次", m.getName(), RATE_LIMIT_RETRY_MS);
+                        sleepQuietly(RATE_LIMIT_RETRY_MS);
+                        continue;
+                    }
+                    log.warn("AI 模型调用失败(name={}, http={}): {}", m.getName(), sc, re.getMessage());
+                    errors.add(m.getName() + ": HTTP " + sc);
+                    recordUsage(m, source, false, null, System.currentTimeMillis() - t0, "HTTP " + sc);
+                    break; // 限流/服务端抖动/鉴权失败都换下一个模型再试
+                } catch (Exception e) {
+                    log.warn("AI 模型调用异常(name={}): {}", m.getName(), e.getMessage());
+                    errors.add(m.getName() + ": " + e.getMessage());
+                    recordUsage(m, source, false, null, System.currentTimeMillis() - t0, e.getMessage());
+                    break;
                 }
-                Map<String, Object> usage = usageOf(resp);
-                recordUsage(m, source, true, usage, ms, null);
-                return new AiChatResult(text, m.getModel(), m.getName(), ms, usage, extractReasoning(resp));
-            } catch (org.springframework.web.client.RestClientResponseException re) {
-                int sc = re.getStatusCode().value();
-                log.warn("AI 模型调用失败(name={}, http={}): {}", m.getName(), sc, re.getMessage());
-                errors.add(m.getName() + ": HTTP " + sc);
-                recordUsage(m, source, false, null, System.currentTimeMillis() - t0, "HTTP " + sc);
-                // 限流/服务端抖动/鉴权失败都换下一个模型再试
-            } catch (Exception e) {
-                log.warn("AI 模型调用异常(name={}): {}", m.getName(), e.getMessage());
-                errors.add(m.getName() + ": " + e.getMessage());
-                recordUsage(m, source, false, null, System.currentTimeMillis() - t0, e.getMessage());
             }
         }
         // 失败细节只进日志：这段文案会被当答案落库并展示给普通用户，
@@ -318,10 +387,24 @@ public class AiModelClient {
         if (!errors.isEmpty()) {
             log.warn("AI 全部候选模型均失败：{}", String.join("；", errors));
         }
-        String hint = errors.isEmpty()
-                ? "AI 服务暂时不可用，请稍后重试。"
-                : "AI 服务暂时不可用：已依次尝试 " + errors.size() + " 个模型，均调用失败，请稍后重试。";
+        String hint;
+        if (!errors.isEmpty()) {
+            hint = "AI 服务暂时不可用：已依次尝试 " + errors.size() + " 个模型，均调用失败，请稍后重试。";
+        } else if (skipped > 0) {
+            hint = "AI 服务暂时不可用：当前模型因余额或密钥问题正在冷却，请联系管理员检查「AI 模型管理」。";
+        } else {
+            hint = "AI 服务暂时不可用，请稍后重试。";
+        }
         return AiChatResult.fail(hint);
+    }
+
+    /** 退避等待（被打断时保留中断标记，不吞异常） */
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** 记调用流水（用量统计的数据源）：绝不因记录失败影响正常调用 */

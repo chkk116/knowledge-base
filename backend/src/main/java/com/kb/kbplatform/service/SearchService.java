@@ -23,6 +23,13 @@ public class SearchService {
     private static final Logger log = LoggerFactory.getLogger(SearchService.class);
     /** Meilisearch 连续不可用时的冷却期：冷却期内直接走 MySQL，避免每次搜索都去连一个挂掉的服务拖慢响应 */
     private static final long MEILI_COOLDOWN_MS = 60_000;
+    /**
+     * 部分匹配（只命中二元组、完整关键词一次都没出现）的最低二元组覆盖率。
+     * N159：整串零命中时 bigramFallback 会把「数据」召回《Python 字典》这类无关文档，
+     * 且它们完整词命中为 0 → 相关度显示 0.0。这里用覆盖率把噪音挡掉，
+     * 同时保留 N3 的收益（「数据库索引」对「MySQL 数据库」仍有 3/4 覆盖）。
+     */
+    private static final double PARTIAL_MIN_COVER = 0.6;
 
     private final DocumentRepository repo;
     private final MeiliSearchClient meili;
@@ -249,9 +256,22 @@ public class SearchService {
                 // 相关性：标题命中权重最高，正文按命中次数累加，标签 / 分类命中加权
                 int titleCnt = countOccur(title.toLowerCase(), kwLower);
                 int bodyCnt = countOccur(contentText.toLowerCase(), kwLower);
-                boolean tagHit = !docTags.toLowerCase().contains(kwLower);
-                boolean catHit = docCat.toLowerCase().contains(kwLower);
-                score = titleCnt * 5.0 + bodyCnt * 1.0 + (tagHit ? 0 : 3.0) + (catHit ? 2.0 : 0);
+                boolean tagHas = docTags.toLowerCase().contains(kwLower);
+                boolean catHas = docCat.toLowerCase().contains(kwLower);
+                // 完整关键词在标题/正文/标签/分类任一处出现，才算「真命中」
+                boolean fullHit = titleCnt + bodyCnt > 0 || tagHas || catHas;
+                if (!fullHit) {
+                    // N159：只命中二元组的部分匹配必须覆盖度够高，否则是噪音（0 分脏结果不进列表）
+                    double cover = bigramCover(
+                            (title + " " + contentText + " " + docTags + " " + docCat).toLowerCase(), kwLower);
+                    if (cover < PARTIAL_MIN_COVER) continue;
+                    // 部分匹配给 cover×0.9 的小分：严格小于任何一个真命中的最低分（正文命中 1 次 = 1.0），
+                    // 所以它只会排在真命中之后，但相关度不再显示成 0.0（0 分会被用户误读成「完全不相关」）
+                    score = cover * 0.9;
+                } else {
+                    score = titleCnt * 5.0 + bodyCnt * 1.0 + (tagHas ? 3.0 : 0.0) + (catHas ? 2.0 : 0.0);
+                }
+                if (score <= 0.0) continue; // 相关度为 0 的结果没有展示价值
             }
             row.put("id", doc.getId());
             row.put("score", kwEmpty ? null : score); // 纯作者筛选无关键词，不显示「相关度」
@@ -318,6 +338,21 @@ public class SearchService {
         int cnt = 0, idx = 0;
         while ((idx = haystack.indexOf(needle, idx)) != -1) { cnt++; idx += needle.length(); }
         return cnt;
+    }
+
+    /**
+     * 关键词的二元组在文本里的覆盖率（0~1）：用于衡量「部分匹配」有多接近完整词。
+     * 例：「数据库索引」的 4 个二元组里，正文命中「数据」「据库」「索引」→ 0.75。
+     * 覆盖率低说明只是碎片撞上了（N159 的生僻词 / 「数据」召回《Python 字典》），应当过滤。
+     */
+    private static double bigramCover(String hayLower, String kwLower) {
+        int n = kwLower.length();
+        if (n < 2 || hayLower.isEmpty()) return 0.0;
+        int total = n - 1, hit = 0;
+        for (int i = 0; i + 2 <= n; i++) {
+            if (hayLower.contains(kwLower.substring(i, i + 2))) hit++;
+        }
+        return total == 0 ? 0.0 : (double) hit / total;
     }
 
     /** 去除 HTML 标签并压缩空白，得到纯文本（用于统计 / 摘要 / 高亮定位） */

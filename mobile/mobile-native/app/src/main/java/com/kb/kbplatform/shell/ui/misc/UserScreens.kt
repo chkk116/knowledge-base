@@ -43,8 +43,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.TokenStore
@@ -442,61 +445,13 @@ fun PostViewScreen(
                         Text(msg, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                     }
                     Spacer(Modifier.height(12.dp))
-                    // N137(a)：这里原来用 Html.fromHtml(...).toString() —— 只取纯文本，
-                    // 图片/视频节点在 Android 的 Html 解析里被替换成 "[OBJ]"，所以正文里
-                    // 图片位置永远是一个 [OBJ]。改成带 ImageGetter 的 Spannable 渲染：
-                    // 先把图片预下载成 Bitmap（限宽、带超时），再让 Html 把 img 画出来；
-                    // 视频没法内嵌播放，统一换成一行可读提示。
-                    var articleSpanned by remember(article) { mutableStateOf<android.text.Spanned?>(null) }
-                    LaunchedEffect(article) {
-                        val raw = article?.str("content").orEmpty()
-                        if (raw.isBlank()) { articleSpanned = null; return@LaunchedEffect }
-                        articleSpanned = withContext(Dispatchers.IO) {
-                            // 渲染失败就退回纯文本路径：宁可少图，不能让正文整块消失。
-                            // 注意不能用 runCatching——它连 CancellationException 一起吞，
-                            // 用户翻页离开时会被当成「渲染失败」继续往下跑
-                            try {
-                                renderArticleHtml(ctx, raw)
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                android.util.Log.w("KbArticle", "正文渲染失败，退回纯文本：${e.javaClass.simpleName}")
-                                null
-                            }
-                        }
-                    }
-                    if (articleSpanned != null) {
-                        // Compose 的 Text 只吃 String / AnnotatedString，渲染不了 ImageSpan，
-                        // 所以图片正文必须交给原生 TextView（它能正常画 Spanned 里的图片）。
-                        // Color.value 是打包的 ULong（ARGB 在高 32 位），直接 toLong().toInt() 会截断成 0，
-                        // 结果是 setTextColor(0) → 正文完全透明（看不见字）。必须走 toArgb()
-                        val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f).toArgb()
-                        AndroidView(
-                            modifier = Modifier.fillMaxWidth(),
-                            factory = { c ->
-                                android.widget.TextView(c).apply {
-                                    setTextIsSelectable(true)
-                                    // 正文里的 <a> 是 URLSpan，不装 LinkMovementMethod 只能看不能点
-                                    movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
-                                    setLineSpacing(9f * c.resources.displayMetrics.density, 1f)
-                                }
-                            },
-                            update = { tv ->
-                                tv.text = articleSpanned
-                                tv.setTextColor(bodyColor)
-                            }
-                        )
-                    } else {
-                        Text(
-                            article?.str("content").orEmpty().let { h ->
-                                android.text.Html.fromHtml(h, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
-                            },
-                            fontSize = 14.sp,
-                            lineHeight = 23.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                        )
-                    }
+                    // N137：帖子正文图片一直显示 [OBJ]。根因是这条路径把整段 HTML 交给
+                    // TextView + Html.ImageGetter：ImageGetter 在真机上拿不到图时会静默退化成
+                    // 「拍平纯文本」，<img> 就变成 \uFFFC（界面上显示成 [OBJ]），而且无法补救。
+                    // 改成按块拆分：文字段交给 AnnotatedString.fromHtml 保留行内样式，
+                    // 图片段交给 Coil 的 AsyncImage 单独绘制——不再依赖 Html 的图片回调，
+                    // 也就不存在「拿不到图就整段拍平」的退化路径（与文档阅读页口径一致）。
+                    PostBody(article?.str("content").orEmpty())
                     Spacer(Modifier.height(20.dp))
                     // 相关阅读：同分类 + 标签重叠的文章（公开接口，失败就整块不出现）
                     if (related.isNotEmpty()) {
@@ -719,18 +674,29 @@ private fun CommentCard(
     }
 }
 
-/**
- * 把文章 HTML 渲染成带图片的 Spannable（N137(a)）。
- *
- * 为什么不用 `Html.fromHtml(...).toString()`：那只是纯文本，`<img>` / `<video>` 在
- * Android 的 Html 解析里会被替换成 "[OBJ]"，正文里图片位置就永远是一个 [OBJ]。
- * 这里先用 ImageGetter 把图片画出来；视频/iframe 无法内嵌播放，换成一行可读提示。
- *
- * 图片交给 Coil 加载（重定向、缓存、webp 解码都在它那侧），按屏宽解码；
- * 单张失败返回 null（Html 退化成 alt 文本），绝不因为一张图挂住整页。
- */
+/** 帖子正文的一段：HTML 文字段，或一张图 */
+private sealed interface BodyBlock {
+    data class Text(val html: String) : BodyBlock
+    data class Image(val src: String, val alt: String) : BodyBlock
+}
 
-private suspend fun renderArticleHtml(ctx: android.content.Context, raw: String): android.text.Spanned {
+private val BODY_IMG_RE = Regex("<img[^>]*>", RegexOption.IGNORE_CASE)
+private val BODY_SRC_RE = Regex("\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val BODY_DATA_SRC_RE = Regex("\\sdata-src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val BODY_SRCSET_RE = Regex("\\s(?:data-)?srcset=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val BODY_ALT_RE = Regex("\\salt=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
+
+/**
+ * 正文 HTML 拆成「文字段 / 图片」两类块（N137）。
+ *
+ * 为什么不再交给 `Html.fromHtml(...)` 一次性渲染：`ImageGetter` 在真机上拿不到图时
+ * 会静默把整段拍平成纯文本，`<img>` 变成 \uFFFC（界面显示 [OBJ]），失败后没有任何补救。
+ * 拆块之后图片由 Compose 的 AsyncImage 自己画，单张失败只影响那一张。
+ *
+ * 视频 / iframe 在 App 里没法内嵌，统一换成一行可读提示。
+ */
+private fun splitPostBody(raw: String): List<BodyBlock> {
+    if (raw.isBlank()) return emptyList()
     val videoNotice = "<p>▶ 视频请在网页端播放</p>"
     val iframeNotice = "<p>内嵌内容请在网页端查看</p>"
     val clean = raw
@@ -739,74 +705,70 @@ private suspend fun renderArticleHtml(ctx: android.content.Context, raw: String)
         .replace(Regex("<iframe[^>]*>.*?</iframe>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), iframeNotice)
         .replace(Regex("<iframe[^>]*/?>", RegexOption.IGNORE_CASE), iframeNotice)
 
-    val maxWidth = ctx.resources.displayMetrics.widthPixels -
-        (32 * ctx.resources.displayMetrics.density).toInt()
-    // 懒加载图常见写法：只有 data-src（没有 src）或只有 srcset。
-    // Html 只认 src，缺了就直接不画 —— 这里先把可用的地址补成 src，再统一预下载。
-    val normalized = clean
-        .replace(Regex("<img([^>]*?)\\sdata-src=[\"']([^\"']+)[\"']([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
-            val body = m.groupValues[1] + m.groupValues[3]
-            if (Regex("\\ssrc=", RegexOption.IGNORE_CASE).containsMatchIn(body)) "<img$body>"
-            else "<img$body src=\"" + m.groupValues[2] + "\">"
-        }
-        .replace(Regex("<img([^>]*?)\\sdata-srcset=[\"']([^\"']+)[\"']([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
-            val body = m.groupValues[1] + m.groupValues[3]
-            if (Regex("\\ssrc=", RegexOption.IGNORE_CASE).containsMatchIn(body)) "<img$body>"
-            else {
-                val first = m.groupValues[2].split(',').firstOrNull()?.trim()?.split(' ')?.firstOrNull().orEmpty()
-                if (first.isEmpty()) "<img$body>" else "<img$body src=\"" + first + "\">"
-            }
-        }
-        .replace(Regex("<img([^>]*?)\\ssrcset=[\"']([^\"']+)[\"']([^>]*)>", RegexOption.IGNORE_CASE)) { m ->
-            val body = m.groupValues[1] + m.groupValues[3]
-            if (Regex("\\ssrc=", RegexOption.IGNORE_CASE).containsMatchIn(body)) "<img$body>"
-            else {
-                // srcset 取第一段（"url 1x, url2 2x" 里的 url）
-                val first = m.groupValues[2].split(',').firstOrNull()?.trim()?.split(' ')?.firstOrNull().orEmpty()
-                if (first.isEmpty()) "<img$body>" else "<img$body src=\"" + first + "\">"
-            }
-        }
-
-    // 先收集去重再预取（同一张图在正文里出现多次只下一次）；张数通常个位数，串行即可
-    val srcs = Regex("<img[^>]*\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
-        .findAll(normalized).map { it.groupValues[1] }.distinct().toList()
-    val cache = HashMap<String, android.graphics.drawable.Drawable?>()
-    for (src in srcs) cache[src] = loadImageDrawable(ctx, src, maxWidth)
-    val getter = android.text.Html.ImageGetter { src -> cache[src] }
-    return android.text.Html.fromHtml(normalized, android.text.Html.FROM_HTML_MODE_LEGACY, getter, null)
+    val out = ArrayList<BodyBlock>()
+    var cursor = 0
+    for (m in BODY_IMG_RE.findAll(clean)) {
+        val before = clean.substring(cursor, m.range.first)
+        if (before.isNotBlank()) out.add(BodyBlock.Text(before))
+        val tag = m.value
+        // 懒加载图常只写 data-src / srcset：按优先级挑一个可用地址，避免「有图没 src」被判成空壳
+        val src = BODY_SRC_RE.find(tag)?.groupValues?.get(1)
+            ?: BODY_DATA_SRC_RE.find(tag)?.groupValues?.get(1)
+            ?: BODY_SRCSET_RE.find(tag)?.groupValues?.get(1)
+                ?.split(',')?.firstOrNull()?.trim()?.split(' ')?.firstOrNull()
+            ?: ""
+        val alt = BODY_ALT_RE.find(tag)?.groupValues?.get(1).orEmpty()
+        out.add(BodyBlock.Image(src.trim(), alt))
+        cursor = m.range.last + 1
+    }
+    val tail = clean.substring(cursor)
+    if (tail.isNotBlank()) out.add(BodyBlock.Text(tail))
+    return out
 }
 
-/** 下载并按屏宽缩放一张正文图；任何失败都返回 null（Html 会退化成 alt 文本），绝不因为一张图挂住整页 */
-private suspend fun loadImageDrawable(
-    ctx: android.content.Context, src: String, maxWidth: Int
-): android.graphics.drawable.Drawable? = try {
-    val abs = if (src.startsWith("http", ignoreCase = true)) src
-    else com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl + (if (src.startsWith("/")) src else "/$src")
-    // 走 Coil：和头像同一套加载器，自带重定向、磁盘/内存缓存、webp/svg 解码；
-    // 手写 HttpURLConnection 时 302 与证书链都要自己处理，正文图经常卡在这一步
-    val loader = coil.Coil.imageLoader(ctx)
-    val builder = coil.request.ImageRequest.Builder(ctx).data(abs)
-    if (maxWidth > 0) builder.size(maxWidth)   // 按屏宽解码，图再大也不会整张拉进内存
-    val req = builder.build()
-    when (val r = loader.execute(req)) {
-        is coil.request.SuccessResult -> r.drawable.apply {
-            // Html 会按 intrinsic 尺寸摆图；BitmapDrawable 的 intrinsic 可能为 -1，先兜一下
-            val w = if (intrinsicWidth > 0) intrinsicWidth else maxWidth
-            val h = if (intrinsicHeight > 0) intrinsicHeight else (maxWidth * 3 / 4)
-            if (w > 0 && h > 0) setBounds(0, 0, w, h)
-        }
-        else -> {
-            android.util.Log.w("KbArticle", "正文图加载失败：$abs（${r.javaClass.simpleName}）")
-            null
+/** 帖子正文渲染：文字段保留行内样式，图片段用 Coil 单独绘制，图块空壳给提示卡 */
+@Composable
+private fun PostBody(raw: String) {
+    val blocks = remember(raw) { splitPostBody(raw) }
+    val base = com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl
+    val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+    Column(Modifier.fillMaxWidth()) {
+        blocks.forEach { block ->
+            when (block) {
+                is BodyBlock.Text -> Text(
+                    AnnotatedString.fromHtml(block.html),
+                    fontSize = 14.sp,
+                    lineHeight = 23.sp,
+                    color = bodyColor,
+                )
+                is BodyBlock.Image -> if (block.src.isBlank()) {
+                    // 只有 alt 没有 src（思维导图 / 流程图空壳）：给提示卡，别留空白（同文档阅读页口径）
+                    Text(
+                        "📊 " + block.alt.ifBlank { "图表" } + "：该图块需要在 App 编辑页或网页端查看",
+                        fontSize = 12.sp,
+                        color = KbTextDim,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                    )
+                } else {
+                    val abs = if (block.src.startsWith("http", ignoreCase = true)) block.src
+                    else base + (if (block.src.startsWith("/")) block.src else "/" + block.src)
+                    coil.compose.AsyncImage(
+                        model = abs,
+                        contentDescription = block.alt.ifBlank { null },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                    )
+                }
+            }
         }
     }
-} catch (e: kotlinx.coroutines.CancellationException) {
-    throw e   // 页面关了就别继续拉图，也别把取消说成失败
-} catch (e: Exception) {
-    android.util.Log.w("KbArticle", "正文图异常：$src ${e.javaClass.simpleName}")
-    null
-} catch (e: OutOfMemoryError) {
-    // 单张图解码就 OOM：放弃这张，别让整篇文章连带崩掉
-    null
 }
+
 
