@@ -161,6 +161,14 @@ private fun InsightDashboardTab() {
                     )
                 }
                 item {
+                    InteractBarCard(listOf(
+                        Triple("评论", s.optInt("commentTotal"), KbBlue),
+                        Triple("点赞", s.optInt("likeTotal"), KbGreen),
+                        Triple("收藏", s.optInt("favTotal"), KbWarn),
+                        Triple("通知", s.optInt("notiTotal"), KbRed),
+                    ))
+                }
+                item {
                     TrendCard(
                         title = "近 7 天趋势",
                         labels = s.optJSONArray("trendLabels"),
@@ -326,6 +334,33 @@ private fun DocStatusCard(published: Int, pending: Int, draft: Int, blocked: Int
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun InteractBarCard(items: List<Triple<String, Int, Color>>) {
+    val max = (items.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1)
+    KbCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text("互动总量", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.Bottom) {
+                items.forEach { (name, v, c) ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("$v", fontSize = 11.sp, color = c, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(3.dp))
+                        Box(
+                            Modifier
+                                .width(26.dp)
+                                .height((10 + 66 * v / max).dp)
+                                .background(c.copy(alpha = 0.85f), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(name, fontSize = 11.sp, color = KbTextDim)
+                    }
+                }
             }
         }
     }

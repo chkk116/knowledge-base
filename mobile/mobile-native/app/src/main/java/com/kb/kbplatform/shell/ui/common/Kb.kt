@@ -63,27 +63,19 @@ fun KbCard(
 ) {
     // 可点的卡片给按压缩放：整块卡片只靠 ripple 反馈太弱，尤其宽卡片点击点常常落在文字外
     val m = if (onClick != null) modifier.kbPress(scaleDown = 0.985f, onClick = onClick) else modifier
-    if (border != null) {
-        Surface(
-            shape = shape,
-            color = colors.containerColor,
-            border = border,
-            shadowElevation = 2.dp,
-            tonalElevation = 0.dp,
-            modifier = m
-        ) {
-            Box { content() }
-        }
-    } else {
-        Surface(
-            shape = shape,
-            color = colors.containerColor,
-            shadowElevation = 2.dp,
-            tonalElevation = 0.dp,
-            modifier = m
-        ) {
-            Box { content() }
-        }
+    // 大厂观感：浅色卡片用 0.5dp 发丝描边 + 1dp 低阴影替代 2dp 软影，边界更清晰、页面不「发灰」
+    val actualBorder = border ?: androidx.compose.foundation.BorderStroke(
+        0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.22f)
+    )
+    Surface(
+        shape = shape,
+        color = colors.containerColor,
+        border = actualBorder,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        modifier = m
+    ) {
+        Box { content() }
     }
 }
 
@@ -98,7 +90,7 @@ fun KbButton(
     danger: Boolean = false,
     small: Boolean = false
 ) {
-    val shape = RoundedCornerShape(if (small) 11.dp else 14.dp)
+    val shape = RoundedCornerShape(if (small) 10.dp else 12.dp)
     val bgColor = when {
         danger -> MaterialTheme.colorScheme.error
         ghost -> MaterialTheme.colorScheme.surface
@@ -130,9 +122,9 @@ fun KbButton(
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            modifier = scaled.height(if (small) 38.dp else 48.dp)
+            modifier = scaled.height(if (small) 40.dp else 48.dp)
         ) {
-            Text(text, fontSize = if (small) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(text, fontSize = if (small) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     } else {
         Button(
@@ -141,9 +133,9 @@ fun KbButton(
             shape = shape,
             interactionSource = interaction,
             colors = ButtonDefaults.buttonColors(containerColor = bgColor, contentColor = fgColor),
-            modifier = scaled.height(if (small) 38.dp else 48.dp)
+            modifier = scaled.height(if (small) 40.dp else 48.dp)
         ) {
-            Text(text, fontSize = if (small) 14.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(text, fontSize = if (small) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -169,15 +161,16 @@ fun KbChip(
         selected || !gray -> MaterialTheme.colorScheme.primary
         else -> Color(0xFF667085)
     }
+    val shape = RoundedCornerShape(999.dp)
     Text(
         text,
-        fontSize = 11.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         color = fg,
         modifier = modifier
-            .background(bg, RoundedCornerShape(7.dp))
-            .let { m -> if (onClick != null) m.clickable(onClick = onClick) else m }
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .background(bg, shape)
+            .let { m -> if (onClick != null) m.kbPress(scaleDown = 0.96f, onClick = onClick) else m }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
     )
 }
 
@@ -196,7 +189,7 @@ fun KbPageHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
+            Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp)
             if (subtitle != null) {
                 // 套壳 .m-sub 是 12.5px
                 Text(subtitle, fontSize = 12.5.sp, color = KbTextDim)

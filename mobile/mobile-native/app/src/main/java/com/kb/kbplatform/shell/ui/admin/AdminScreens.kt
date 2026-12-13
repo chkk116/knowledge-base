@@ -4,6 +4,34 @@
  */
 package com.kb.kbplatform.shell.ui.admin
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.ToggleOn
+import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Icon
+
 import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -92,6 +120,13 @@ fun AdminHomeScreen(
     }
     val isAdmin = info?.optString("role") == "ADMIN"
     fun perm(p: String) = TokenStore.hasPerm(p)
+    // 「待我处理」角标：后台首页最该给的信息。只有能读看板时才拉，403 静默忽略。
+    var pendingReview by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isAdmin) {
+        if (isAdmin || TokenStore.hasPerm("STATS_VIEW")) {
+            runCatching { KbApi.adminStats().optInt("docPending", 0) }.onSuccess { pendingReview = it }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "后台管理", onBack = onBack)
         var enterIdx = 0
@@ -107,7 +142,7 @@ fun AdminHomeScreen(
                     fontSize = 12.sp, color = KbTextDim
                 )
             }
-            if (isAdmin || perm("STATS_VIEW") || perm("DOC_REVIEW") || perm("POST_MANAGE")) {
+            if (isAdmin || perm("STATS_VIEW") || perm("DOC_REVIEW") || perm("POST_MANAGE") || perm("AVATAR_REVIEW")) {
                 item { AdminGroupHeader("审核与运营") }
             }
             if (perm("STATS_VIEW") || isAdmin) {
@@ -118,7 +153,7 @@ fun AdminHomeScreen(
             }
             if (perm("DOC_REVIEW")) {
                 item {
-                    AdminEntry(index = enterIdx++, "文章审核", "待审文章通过与驳回", KbGreen, onClick = { onOpen("admin/review") })
+                    AdminEntry(index = enterIdx++, "文章审核", "待审文章通过与驳回", KbGreen, badge = pendingReview, onClick = { onOpen("admin/review") })
                 }
             }
             if (perm("POST_MANAGE")) {
@@ -132,12 +167,24 @@ fun AdminHomeScreen(
                     AdminEntry(index = enterIdx++, "举报处理", "用户举报核实与处置", KbRed, onClick = { onOpen("admin-reports") })
                 }
             }
+            if (isAdmin || perm("AVATAR_REVIEW")) {
+                item {
+                    AdminEntry(index = enterIdx++, "头像审核", "新头像过审 / 驳回（保留原图）", Color(0xFF14B8A6),
+                        onClick = { onOpen("admin-avatars") })
+                }
+            }
+            if (isAdmin || perm("EXAM_MANAGE")) {
+                item {
+                    AdminEntry(index = enterIdx++, "阅卷", "主观题逐题打分 / 评语", Color(0xFF8B5CF6),
+                        onClick = { onOpen("admin-grading") })
+                }
+            }
             if (isAdmin || perm("BANNED_WORDS_MANAGE") || perm("TAXONOMY_MANAGE") || perm("POST_MANAGE")) {
                 item { AdminGroupHeader("内容与空间") }
             }
             if (isAdmin) {
                 item {
-                    AdminEntry(index = enterIdx++, "空间申请", "团队空间创建 / 扩容审批", Color(0xFF0EA5E9),
+                    AdminEntry(index = enterIdx++, "空间申请", "团队空间创建 / 扩容审批", Color(0xFF14B8A6),
                         onClick = { onOpen("admin-spaces") })
                 }
             }
@@ -272,13 +319,44 @@ fun AdminHomeScreen(
 @Composable
 private fun AdminGroupHeader(label: String) {
     Text(
-        label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextDim,
-        modifier = Modifier.padding(start = 2.dp, top = 6.dp),
+        label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        letterSpacing = 0.2.sp,
+        modifier = Modifier.padding(start = 2.dp, top = 18.dp, bottom = 2.dp),
     )
 }
 
+/** 每个后台模块配独立图标（之前全是同一个圆点，像占位符，缺完成度）。 */
+private val ADMIN_ICONS: Map<String, androidx.compose.ui.graphics.vector.ImageVector> = mapOf(
+    "运营看板" to Icons.Filled.Insights,
+    "文章审核" to Icons.Filled.FactCheck,
+    "帖子管理" to Icons.Filled.Article,
+    "举报处理" to Icons.Filled.Report,
+    "空间申请" to Icons.Filled.Groups,
+    "违禁词库" to Icons.Filled.Block,
+    "文章回收站" to Icons.Filled.DeleteSweep,
+    "分类与标签" to Icons.Filled.Sell,
+    "用户管理" to Icons.Filled.People,
+    "AI 模型管理" to Icons.Filled.SmartToy,
+    "AI 能力配置" to Icons.Filled.AutoAwesome,
+    "AI 反馈工作台" to Icons.Filled.Feedback,
+    "功能开关" to Icons.Filled.ToggleOn,
+    "系统状态" to Icons.Filled.Storage,
+    "通知外发" to Icons.Filled.NotificationsActive,
+    "集成中心" to Icons.Filled.Hub,
+    "客户端下载" to Icons.Filled.Download,
+    "场景模板" to Icons.Filled.Dashboard,
+    "检索测试" to Icons.Filled.Search,
+    "邮件设置" to Icons.Filled.Email,
+    "企业登录" to Icons.Filled.VpnKey,
+    "公告管理" to Icons.Filled.Campaign,
+    "角色管理" to Icons.Filled.AdminPanelSettings,
+    "资产管理" to Icons.Filled.Inventory2,
+    "完整后台（Web）" to Icons.Filled.Public,
+)
+
 @Composable
-private fun AdminEntry(index: Int = 0, title: String, sub: String, tint: Color, onClick: () -> Unit) {
+private fun AdminEntry(index: Int = 0, title: String, sub: String, tint: Color, badge: Int = 0, onClick: () -> Unit) {
     KbCard(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -287,20 +365,35 @@ private fun AdminEntry(index: Int = 0, title: String, sub: String, tint: Color, 
             .kbItemEnter(index)
             .kbPress(onClick = onClick)
     ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(34.dp)
-                    .background(tint.copy(alpha = 0.15f), CircleShape),
+                    .size(36.dp)
+                    .background(tint.copy(alpha = 0.12f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.size(12.dp).background(tint, CircleShape))
+                val icon = ADMIN_ICONS[title]
+                if (icon != null) {
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                } else {
+                    Box(Modifier.size(12.dp).background(tint, CircleShape))
+                }
             }
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(sub, fontSize = 12.sp, color = KbTextDim)
+                Text(sub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
+            if (badge > 0) {
+                Box(
+                    Modifier.padding(start = 8.dp)
+                        .background(MaterialTheme.colorScheme.error, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                ) {
+                    Text("$badge", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                }
+            }
+            Text("›", fontSize = 18.sp, color = KbTextDim.copy(alpha = 0.65f), modifier = Modifier.padding(start = 6.dp))
         }
     }
 }

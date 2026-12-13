@@ -478,6 +478,15 @@ data class AdminDocItem(
     val pinned: Boolean = false,
 )
 
+/** 管理：待审头像项（avatar=当前生效，avatarPending=待审新图，用于左右对比） */
+data class AdminPendingAvatar(
+    val id: Long,
+    val username: String,
+    val displayName: String,
+    val avatar: String,
+    val avatarPending: String,
+)
+
 /** 管理：服务端分页结果（Spring Page 的 content/totalElements 子集，page 为 0 基） */
 data class PageBox<T>(val items: List<T>, val total: Long, val page: Int, val size: Int) {
     val pages: Int get() = if (size <= 0) 1 else (((total + size - 1) / size).toInt()).coerceAtLeast(1)
@@ -1937,6 +1946,36 @@ class ApiClient(private val base: String) {
         withContext(Dispatchers.IO) {
             authReq("POST", "/api/admin/docs/$id/reject", token, """{"reason":${jsonStr(reason)}}""")
         }
+    }
+
+    // ---------- 头像审核（AVATAR_REVIEW） ----------
+
+    /** GET /api/admin/avatars/pending → 待审头像（含当前生效 avatar） */
+    suspend fun adminPendingAvatars(token: String): List<AdminPendingAvatar> = withContext(Dispatchers.IO) {
+        // 不能把取数失败吞成空列表：401/403/5xx 会被界面显示成「没有待审核的头像」，
+        // 管理员会以为队列是空的（没有 AVATAR_REVIEW 时尤其误导）。让异常往上抛，由面板显示错误。
+        val e = Json.parseToJsonElement(getAuth("/api/admin/avatars/pending", token))
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            AdminPendingAvatar(
+                id = id,
+                username = j.str("username").orEmpty(),
+                displayName = j.str("displayName").orEmpty(),
+                avatar = j.str("avatar").orEmpty(),
+                avatarPending = j.str("avatarPending").orEmpty(),
+            )
+        }
+    }
+
+    /** POST /api/admin/avatars/{id}/approve：待审头像转正 */
+    suspend fun adminApproveAvatar(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("POST", "/api/admin/avatars/$id/approve", token) }
+    }
+
+    /** POST /api/admin/avatars/{id}/reject：丢弃待审、原头像不动 */
+    suspend fun adminRejectAvatar(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("POST", "/api/admin/avatars/$id/reject", token) }
     }
 
     /** GET /api/admin/users?keyword= → Page<User>，桌面端只取第一页（50 条） */

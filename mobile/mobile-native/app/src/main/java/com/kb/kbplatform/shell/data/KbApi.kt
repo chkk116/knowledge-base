@@ -1334,6 +1334,47 @@ object KbApi {
         ApiClient.post("/api/admin/docs/$id/reject", JSONObject().put("reason", reason))
     }
 
+    // ---------- 头像审核（AVATAR_REVIEW） ----------
+    // 用户提交的新头像先挂 avatarPending，未过审对外零暴露；这里过审/驳回。
+
+    /** GET /admin/avatars/pending → [{id,username,displayName,avatar,avatarPending,status}]，avatar=当前生效可用于左右对比 */
+    suspend fun adminPendingAvatars(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/admin/avatars/pending")
+    }
+
+    /** POST /admin/avatars/{id}/approve：待审头像转正并通知本人 */
+    suspend fun adminApproveAvatar(id: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/avatars/$id/approve")
+    }
+
+    /** POST /admin/avatars/{id}/reject：丢弃待审、原头像不动并通知本人 */
+    suspend fun adminRejectAvatar(id: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/avatars/$id/reject")
+    }
+
+    // ---------- 阅卷（EXAM_MANAGE） ----------
+    // 主观题需人工打分：pending 列表 → 打开卷面 → 逐题给分+评语 → POST 提交。
+
+    /** GET /admin/exams/grading/pending → [{recordId,user,paperTitle,score,pendingCount,submittedAt}] */
+    suspend fun adminGradingPending(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/admin/exams/grading/pending")
+    }
+
+    /** GET /admin/exams/grading/{recordId} → {recordId, items:[{questionId,type,content,userAnswer,pending,score,maxScore,comment}]} */
+    suspend fun adminGradingDetail(recordId: Long): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/exams/grading/$recordId")
+    }
+
+    /** POST /admin/exams/grading/{recordId} → {items:[{questionId,score,comment}]}，仅提交待打分题 */
+    suspend fun adminSubmitGrading(recordId: Long, marks: List<Triple<Long, Int, String>>): Unit =
+        withContext(Dispatchers.IO) {
+            val items = JSONArray()
+            for ((qid, score, comment) in marks) {
+                items.put(JSONObject().put("questionId", qid).put("score", score).put("comment", comment))
+            }
+            ApiClient.post("/api/admin/exams/grading/$recordId", JSONObject().put("items", items))
+        }
+
     // ---------- 站点设置（通用键值，CORE_MAINTAIN 权限） ----------
     //
     // 后端 `/api/admin/settings/{key}` 返回 { value: "<json 字符串>", key }，
