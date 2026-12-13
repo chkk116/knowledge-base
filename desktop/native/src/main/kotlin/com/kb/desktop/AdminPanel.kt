@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +93,22 @@ private val ADMIN_TABS = listOf(
     "ai-manage" to "AI 管理",
 )
 
+/**
+ * 管理侧栏分组（2026-12-12）。33 个页签平铺在 150dp 窄栏里很难扫读：
+ * 按「审核/内容/用户/AI/系统」归类，只加分组小标题，配色与控件一律沿用现有 KbSelectCard（PREFERENCE_1）。
+ * 新增页签务必同步登记到这里，否则侧栏不显示（ADMIN_TABS 保留给标签查找）。
+ */
+private val LABEL_OF = ADMIN_TABS.toMap()
+
+private val ADMIN_GROUPS = listOf(
+    "审核与运营" to listOf("review", "grading", "reports", "stats", "audit", "logins"),
+    "内容管理" to listOf("docs", "announce", "banned", "blacklist", "taxonomy", "recycle", "files", "spaces"),
+    "教学与资产" to listOf("search-test", "doc-share-manage", "exam-manage", "course-manage", "asset-manage"),
+    "用户与权限" to listOf("users", "roles", "user-import", "depts"),
+    "AI" to listOf("ai-manage"),
+    "系统设置" to listOf("system", "notify", "features", "scene", "integration", "download", "mail", "sso", "settings"),
+)
+
 @Composable
 fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
     var tab by remember { mutableStateOf("review") }
@@ -115,21 +132,56 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                for ((key, label) in ADMIN_TABS) {
-                    val sel = tab == key
-                    KbSelectCard(
-                        selected = sel,
-                        onClick = { tab = key },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            label,
-                            fontSize = 12.sp,
-                            color = if (sel) KbAccent else KbTextMain,
-                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            maxLines = 1,
-                        )
+                var q by remember { mutableStateOf("") }
+                OutlinedTextField(
+                    value = q,
+                    onValueChange = { q = it },
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 11.sp),
+                    placeholder = { Text("搜索页签", fontSize = 11.sp) },
+                    trailingIcon = {
+                        if (q.isNotEmpty()) {
+                            TextButton(onClick = { q = "" }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text("✕", fontSize = 11.sp)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
+                )
+                val query = q.trim()
+                var anyShown = false
+                for ((group, keys) in ADMIN_GROUPS) {
+                    val shown = keys.filter { k -> query.isEmpty() || (LABEL_OF[k] ?: k).contains(query, ignoreCase = true) }
+                    if (shown.isEmpty()) continue
+                    anyShown = true
+                    Text(
+                        group,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KbTextSub,
+                        modifier = Modifier.padding(start = 4.dp, top = 7.dp, bottom = 2.dp),
+                    )
+                    for (key in shown) {
+                        val label = LABEL_OF[key] ?: key
+                        val sel = tab == key
+                        KbSelectCard(
+                            selected = sel,
+                            onClick = { tab = key },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 12.sp,
+                                color = if (sel) KbAccent else KbTextMain,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
                     }
+                }
+                if (!anyShown && query.isNotEmpty()) {
+                    Text("没有匹配的页签", fontSize = 11.sp, color = KbTextSub,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
                 }
             }
         }

@@ -1515,4 +1515,100 @@ object KbApi {
     suspend fun adminTestNotifyWebhook(): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/notify/webhook/test")
     }
+
+    // ---------- 集成中心（TRTC）/ 客户端下载（2026-12-12，App） ----------
+    /** GET /admin/integrations/trtc-chat → {key,enabled,sdkAppId,adminId,configured,secretKey(脱敏)} */
+    suspend fun adminTrtcConfig(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/integrations/trtc-chat")
+    }
+
+    /** PUT /admin/integrations/trtc-chat；secretKey 空串 = 保留原值 */
+    suspend fun adminSaveTrtc(enabled: Boolean, sdkAppId: String, secretKey: String, adminId: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val body = JSONObject().put("enabled", enabled).put("sdkAppId", sdkAppId)
+                .put("secretKey", secretKey).put("adminId", adminId)
+            ApiClient.put("/api/admin/integrations/trtc-chat", body)
+        }
+
+    /** POST /admin/integrations/trtc-chat/test → 返回 trtcUserId（失败抛错） */
+    suspend fun adminTestTrtc(): String = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/integrations/trtc-chat/test", JSONObject()).optString("trtcUserId", "")
+    }
+
+    /** GET /public/download-config → {enabled,app,desktop,title,desc}（免登录，未配置默认全开） */
+    suspend fun downloadCenterConfig(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/public/download-config")
+    }
+
+    /** PUT /admin/settings/download_center {value:json}（SITE_SETTINGS_MANAGE | CORE_MAINTAIN） */
+    suspend fun adminSaveDownloadCenter(enabled: Boolean, app: Boolean, desktop: Boolean, title: String, desc: String): Unit =
+        withContext(Dispatchers.IO) {
+            val payload = JSONObject().put("enabled", enabled).put("app", app).put("desktop", desktop)
+                .put("title", title).put("desc", desc).toString()
+            adminPutSetting("download_center", payload)
+        }
+
+    /** GET /public/app-version?channel=<desktop|native> */
+    suspend fun appVersionOf(channel: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/public/app-version?channel=${java.net.URLEncoder.encode(channel, "UTF-8")}")
+    }
+
+    // ---------- 检索测试（内容与运营，2026-12-12，App） ----------
+    /** GET /admin/search/test?q=&category= → {engine,meiliEnabled,tookMs,total,hits:[{id,score,title,category,tags,ownerName,updatedAt,snippet}]} */
+    suspend fun adminSearchTest(q: String, category: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        val sb = StringBuilder("/api/admin/search/test?q=${java.net.URLEncoder.encode(q, "UTF-8")}")
+        if (category.isNotBlank()) sb.append("&category=${java.net.URLEncoder.encode(category, "UTF-8")}")
+        ApiClient.get(sb.toString())
+    }
+
+    /** POST /admin/search/reindex（Meili 未启用 → 400） */
+    suspend fun adminSearchReindex(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/search/reindex")
+    }
+
+    // ---------- 邮件设置（SMTP，2026-12-12，App） ----------
+    /** GET /admin/mail/config → {enabled,host,port,encryption,username,fromName,fromAddress,passwordSet,configured} */
+    suspend fun adminMailConfig(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/mail/config")
+    }
+
+    /** PUT /admin/mail/config；password 空串 = 保留原密码 */
+    suspend fun adminSaveMailConfig(
+        enabled: Boolean, host: String, port: Int, encryption: String,
+        username: String, password: String, fromName: String, fromAddress: String,
+    ): Unit = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("enabled", enabled).put("host", host).put("port", port)
+            .put("encryption", encryption).put("username", username).put("password", password)
+            .put("fromName", fromName).put("fromAddress", fromAddress)
+        ApiClient.put("/api/admin/mail/config", body)
+    }
+
+    /** POST /admin/mail/test {to} → 用当前 SMTP 配置给指定地址发一封测试邮件 */
+    suspend fun adminTestMail(to: String): Unit = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/mail/test", JSONObject().put("to", to))
+    }
+
+    // ---------- 企业登录（LDAP，2026-12-12，App） ----------
+    // OIDC / 微信 / QQ / GitHub / Gitee / WPS 依赖浏览器跳转 + 票据回跳，App 原生登录页无法完成，
+    // 这些仍只在桌面/Web 后台配置；App 只做原生可用的 LDAP（AD 域账号）配置与测试。
+    /** GET /admin/sso/ldap → {enabled,url,baseDn,userFilter,bindDn,hasBindPassword,attrMail,attrName} */
+    suspend fun adminLdapConfig(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/sso/ldap")
+    }
+
+    /** PUT /admin/sso/ldap；bindPassword 空串 = 保留原值 */
+    suspend fun adminSaveLdap(
+        enabled: Boolean, url: String, baseDn: String, userFilter: String,
+        bindDn: String, bindPassword: String, attrMail: String, attrName: String,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("enabled", enabled).put("url", url).put("baseDn", baseDn)
+            .put("userFilter", userFilter).put("bindDn", bindDn).put("bindPassword", bindPassword)
+            .put("attrMail", attrMail).put("attrName", attrName)
+        ApiClient.put("/api/admin/sso/ldap", body)
+    }
+
+    /** POST /admin/sso/ldap/test → {ok,message}（用服务账号试连一次） */
+    suspend fun adminTestLdap(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/sso/ldap/test")
+    }
 }

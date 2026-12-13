@@ -54,6 +54,12 @@ import org.json.JSONObject
  * 系统状态：GET /api/admin/system/redis、POST /redis/toggle（热开关，不重启）。
  */
 
+/** org.json 的 optString 对 JSONObject.NULL 会返回字面量 "null"（N155 同类坑），统一过滤。 */
+private fun safeStr(o: JSONObject, key: String): String {
+    if (!o.has(key) || o.isNull(key)) return ""
+    return o.optString(key, "").takeUnless { it == "null" } ?: ""
+}
+
 @Composable
 fun FeaturesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -88,23 +94,23 @@ fun FeaturesScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text(f.optString("label", key), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("${key} · ${f.optString("groupKey", "core")}", fontSize = 11.sp, color = KbTextDim)
+                                    Text(safeStr(f, "label").ifBlank { key }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("$key · ${safeStr(f, "groupKey").ifBlank { "core" }}", fontSize = 11.sp, color = KbTextDim)
                                 }
                                 Switch(checked = enabled, onCheckedChange = { on ->
                                     scope.launch {
                                         try {
                                             KbApi.adminFeatureUpdate(key, on)
-                                            msg = if (on) "已开启「${f.optString("label")}」" else "已关闭「${f.optString("label")}」"; msgErr = false
+                                            msg = if (on) "已开启「${safeStr(f, "label")}」" else "已关闭「${safeStr(f, "label")}」"; msgErr = false
                                             tick++
                                         } catch (e: Exception) { msg = "操作失败：" + (e.message ?: ""); msgErr = true }
                                     }
                                 })
                             }
-                            val desc = f.optString("description", "")
+                            val desc = safeStr(f, "description")
                             if (desc.isNotBlank()) Text(desc, fontSize = 11.5.sp, color = KbTextDim, modifier = Modifier.padding(top = 2.dp))
-                            val cm = f.optString("closeMode", "HIDDEN")
-                            val mm = f.optString("maintenanceMsg", "")
+                            val cm = safeStr(f, "closeMode").ifBlank { "HIDDEN" }
+                            val mm = safeStr(f, "maintenanceMsg")
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                                 Text("关闭模式：$cm", fontSize = 11.sp, color = KbTextDim)
                                 if (mm.isNotBlank()) {
@@ -122,13 +128,13 @@ fun FeaturesScreen(onBack: () -> Unit) {
     }
 
     editTarget?.let { f ->
-        var closeMode by remember { mutableStateOf(f.optString("closeMode", "HIDDEN")) }
-        var mMsg by remember { mutableStateOf(f.optString("maintenanceMsg", "")) }
-        var restoreAt by remember { mutableStateOf(f.optString("expectedRestoreAt", "")) }
+        var closeMode by remember { mutableStateOf(safeStr(f, "closeMode").ifBlank { "HIDDEN" }) }
+        var mMsg by remember { mutableStateOf(safeStr(f, "maintenanceMsg")) }
+        var restoreAt by remember { mutableStateOf(safeStr(f, "expectedRestoreAt")) }
         var saving by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { editTarget = null },
-            title = { Text("维护信息 · ${f.optString("label")}") },
+            title = { Text("维护信息 · ${safeStr(f, "label")}") },
             text = {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

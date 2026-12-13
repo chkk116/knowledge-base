@@ -261,6 +261,24 @@ fun AppRoot() {
             composable("admin-notify") {
                 com.kb.kbplatform.shell.ui.admin.NotifyWebhookScreen(onBack = { nav.popBackStack() })
             }
+            composable("admin-integration") {
+                com.kb.kbplatform.shell.ui.admin.IntegrationScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-download") {
+                com.kb.kbplatform.shell.ui.admin.DownloadCenterScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-scene") {
+                com.kb.kbplatform.shell.ui.admin.ScenarioScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-search-test") {
+                com.kb.kbplatform.shell.ui.admin.SearchTestScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-mail") {
+                com.kb.kbplatform.shell.ui.admin.MailSettingsScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-sso") {
+                com.kb.kbplatform.shell.ui.admin.LdapSettingsScreen(onBack = { nav.popBackStack() })
+            }
             composable("admin/review") { AdminReviewScreen(onBack = { nav.popBackStack() }) }
             composable("admin/announce") { AdminAnnounceScreen(onBack = { nav.popBackStack() }) }
             // 管理端扩展屏（原生）：看板/日志、举报、违禁词、回收站、分类标签

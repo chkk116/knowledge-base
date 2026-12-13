@@ -107,6 +107,9 @@ fun AdminHomeScreen(
                     fontSize = 12.sp, color = KbTextDim
                 )
             }
+            if (isAdmin || perm("STATS_VIEW") || perm("DOC_REVIEW") || perm("POST_MANAGE")) {
+                item { AdminGroupHeader("审核与运营") }
+            }
             if (perm("STATS_VIEW") || isAdmin) {
                 item {
                     AdminEntry(index = enterIdx++, "运营看板", "数据统计 / 审计 / 登录日志", KbBlue,
@@ -128,6 +131,9 @@ fun AdminHomeScreen(
                 item {
                     AdminEntry(index = enterIdx++, "举报处理", "用户举报核实与处置", KbRed, onClick = { onOpen("admin-reports") })
                 }
+            }
+            if (isAdmin || perm("BANNED_WORDS_MANAGE") || perm("TAXONOMY_MANAGE") || perm("POST_MANAGE")) {
+                item { AdminGroupHeader("内容与空间") }
             }
             if (isAdmin) {
                 item {
@@ -152,10 +158,16 @@ fun AdminHomeScreen(
                         onClick = { onOpen("admin-taxonomy") })
                 }
             }
+            if (isAdmin || perm("USER_MANAGE")) {
+                item { AdminGroupHeader("用户与权限") }
+            }
             if (perm("USER_MANAGE")) {
                 item {
                     AdminEntry(index = enterIdx++, "用户管理", "账号 / 角色 / 启停", KbBlue, onClick = { onOpen("admin/users") })
                 }
+            }
+            if (isAdmin || perm("AI_MANAGE")) {
+                item { AdminGroupHeader("AI") }
             }
             if (perm("AI_MANAGE")) {
                 item {
@@ -172,6 +184,9 @@ fun AdminHomeScreen(
                     AdminEntry(index = enterIdx++, "AI 反馈工作台", "命中率 / 高频未命中处置", Color(0xFF8B5CF6),
                         onClick = { onOpen("admin-ai-feedback") })
                 }
+            }
+            if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE") || perm("ADMIN_VIEW")) {
+                item { AdminGroupHeader("系统与集成") }
             }
             if (isAdmin || perm("CORE_MAINTAIN")) {
                 item {
@@ -190,6 +205,45 @@ fun AdminHomeScreen(
                     AdminEntry(index = enterIdx++, "通知外发", "Webhook 通知外发配置", Color(0xFF64748B),
                         onClick = { onOpen("admin-notify") })
                 }
+            }
+            if (isAdmin) {
+                item {
+                    AdminEntry(index = enterIdx++, "集成中心", "TRTC Chat 离线推送（可选）", Color(0xFF64748B),
+                        onClick = { onOpen("admin-integration") })
+                }
+            }
+            if (isAdmin || perm("CORE_MAINTAIN")) {
+                item {
+                    AdminEntry(index = enterIdx++, "客户端下载", "下载页开关 / 文案 / 版本", Color(0xFF64748B),
+                        onClick = { onOpen("admin-download") })
+                }
+            }
+            if (isAdmin || perm("CORE_MAINTAIN")) {
+                item {
+                    AdminEntry(index = enterIdx++, "场景模板", "按行业切换菜单叫法", Color(0xFF64748B),
+                        onClick = { onOpen("admin-scene") })
+                }
+            }
+            if (isAdmin || perm("ADMIN_VIEW")) {
+                item {
+                    AdminEntry(index = enterIdx++, "检索测试", "引擎 / 耗时 / 命中明细", Color(0xFF64748B),
+                        onClick = { onOpen("admin-search-test") })
+                }
+            }
+            if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) {
+                item {
+                    AdminEntry(index = enterIdx++, "邮件设置", "SMTP 发信 / 测试邮件", Color(0xFF64748B),
+                        onClick = { onOpen("admin-mail") })
+                }
+            }
+            if (isAdmin) {
+                item {
+                    AdminEntry(index = enterIdx++, "企业登录", "LDAP / AD 域账号登录", Color(0xFF64748B),
+                        onClick = { onOpen("admin-sso") })
+                }
+            }
+            if (isAdmin || perm("ANNOUNCEMENT_MANAGE") || perm("USER_MANAGE") || perm("ASSET_MANAGE")) {
+                item { AdminGroupHeader("更多管理") }
             }
             if (perm("ANNOUNCEMENT_MANAGE")) {
                 item {
@@ -213,6 +267,14 @@ fun AdminHomeScreen(
             }
         }
     }
+}
+
+@Composable
+private fun AdminGroupHeader(label: String) {
+    Text(
+        label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextDim,
+        modifier = Modifier.padding(start = 2.dp, top = 6.dp),
+    )
 }
 
 @Composable

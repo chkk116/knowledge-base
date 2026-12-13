@@ -153,6 +153,14 @@ private fun InsightDashboardTab() {
                     "昨日评论" to s.optInt("commentYesterday"),
                 )) }
                 item {
+                    DocStatusCard(
+                        published = s.optInt("docPublished"),
+                        pending = s.optInt("docPending"),
+                        draft = s.optInt("docDraft"),
+                        blocked = s.optInt("docBlocked"),
+                    )
+                }
+                item {
                     TrendCard(
                         title = "近 7 天趋势",
                         labels = s.optJSONArray("trendLabels"),
@@ -276,6 +284,48 @@ private fun TrendCard(title: String, labels: JSONArray?, series: List<Pair<Strin
                     (0 until labels.length()).joinToString("  ") { labels.optString(it) },
                     fontSize = 10.sp, color = KbTextDim
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocStatusCard(published: Int, pending: Int, draft: Int, blocked: Int) {
+    val segs = listOf(
+        Triple("已发布", published, KbGreen),
+        Triple("待审核", pending, KbWarn),
+        Triple("草稿", draft, KbBlue),
+        Triple("已封禁", blocked, KbRed),
+    )
+    val total = segs.sumOf { it.second }
+    KbCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Text("文档状态分布", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (total <= 0) {
+                    Box(Modifier.fillMaxWidth().height(12.dp).background(KbTextDim.copy(alpha = 0.25f)))
+                } else {
+                    segs.forEach { (_, v, c) ->
+                        if (v > 0) Box(Modifier.weight(v.toFloat()).height(12.dp).background(c))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            segs.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { (name, v, c) ->
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).background(c))
+                            Spacer(Modifier.width(6.dp))
+                            Text("$name $v", fontSize = 11.5.sp, color = KbTextDim)
+                            // 四舍五入：整数除法会把 1/3 显示成 33%，四项加起来只有 99%
+                            Text(if (total > 0) "  ${Math.round(v * 100f / total)}%" else "  -", fontSize = 11.sp, color = c)
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(4.dp))
             }
         }
     }

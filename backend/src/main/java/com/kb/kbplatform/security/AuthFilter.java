@@ -292,6 +292,9 @@ public class AuthFilter implements Filter {
         // 反馈工作台的处理状态写接口：只写 done/ignored + 备注，不涉及模型凭证或任意 URL，
         // 无 SSRF 面，按 AI_MANAGE 放行写。必须精确匹配整个路径（不能放宽 /api/admin/ai 前缀）。
         if (path.equals("/api/admin/ai/feedback/actions")) return "AI_MANAGE";
+        // 邮件设置：AdminMailController 内按 isAdmin / SITE_SETTINGS_MANAGE / CORE_MAINTAIN 放行，
+        // 但过滤器原来没有映射 → 落到「仅 ADMIN」，Web 与 App 给这些账号开了入口却只换来 403
+        if (path.startsWith("/api/admin/mail")) return "SITE_SETTINGS_MANAGE|CORE_MAINTAIN";
         if (path.startsWith("/api/admin/ai")) {
             return "GET".equalsIgnoreCase(method) ? "AI_MANAGE" : null;
         }
