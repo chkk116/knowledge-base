@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 
 // 管理模块（2026-11-16）：看板 / 审核 / 用户 / 部门 / 公告 / 审计 / 登录日志
@@ -108,9 +111,34 @@ private val ADMIN_GROUPS = listOf(
     "系统设置" to listOf("system", "notify", "features", "scene", "integration", "download", "mail", "sso", "settings"),
 )
 
+/** 取一个待办数量：没有权限（403）当 0；协程取消照常抛，不当作「数量为 0」 */
+private suspend fun nOf(block: suspend () -> Int): Int = try {
+    block()
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    0
+}
+
 @Composable
 fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
     var tab by remember { mutableStateOf("review") }
+
+    // 侧栏待办角标：打开管理台时拉一次，失败/无权限静默忽略（不影响导航）
+    var pendingBadges by remember(session) { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    LaunchedEffect(session) {
+        val api = ApiClient(session.server)
+        // 三个角标互不依赖：并发取，侧栏总延迟 = 最慢那个而不是三者相加。
+        // 每个都单独兜异常（没权限的接口会 403），但 CancellationException 必须往外抛，
+        // 否则 runCatching 会把「已离开页面」吞掉、接着再发下一个请求。
+        val (a1, a2, a3) = coroutineScope {
+            val d = async { nOf { api.adminPendingDocs(session.token).size } }
+            val v = async { nOf { api.adminPendingAvatars(session.token).size } }
+            val g = async { nOf { api.gradingPending(session.token).size } }
+            Triple(d.await(), v.await(), g.await())
+        }
+        pendingBadges = mapOf("review" to a1, "avatar-review" to a2, "grading" to a3)
+    }
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(150.dp).fillMaxHeight().background(AdminRailBg)) {
@@ -159,13 +187,34 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                             onClick = { tab = key },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
                         ) {
-                            Text(
-                                label,
-                                fontSize = 12.sp,
-                                color = if (sel) KbAccent else KbTextMain,
-                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                            )
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    label,
+                                    fontSize = 12.sp,
+                                    color = if (sel) KbAccent else KbTextMain,
+                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                val badge = pendingBadges[key] ?: 0
+                                if (badge > 0) {
+                                    Box(
+                                        Modifier
+                                            .padding(start = 4.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(AdminErrRed)
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            "$badge",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

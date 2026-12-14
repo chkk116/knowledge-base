@@ -286,6 +286,12 @@ fun AppRoot() {
             composable("admin-grading") {
                 com.kb.kbplatform.shell.ui.admin.AdminGradingScreen(onBack = { nav.popBackStack() })
             }
+            composable("admin-depts") {
+                com.kb.kbplatform.shell.ui.admin.AdminDepartmentScreen(onBack = { nav.popBackStack() })
+            }
+            composable("admin-files") {
+                com.kb.kbplatform.shell.ui.admin.AdminOrphanFilesScreen(onBack = { nav.popBackStack() })
+            }
             composable("admin/announce") { AdminAnnounceScreen(onBack = { nav.popBackStack() }) }
             // 管理端扩展屏（原生）：看板/日志、举报、违禁词、回收站、分类标签
             composable("admin-insight") {

@@ -1375,6 +1375,58 @@ object KbApi {
             ApiClient.post("/api/admin/exams/grading/$recordId", JSONObject().put("items", items))
         }
 
+    // ---------- 部门 / 组织架构（USER_MANAGE） ----------
+    // 后端 AdminDepartmentController：列表返回扁平数组（含 parentId/sortOrder/directCount/totalCount），前端自组装树。
+
+    /** GET /admin/departments → [{id,name,parentId,leaderId,sortOrder,code,status,description,directCount,totalCount,path}] */
+    suspend fun adminDepartments(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/admin/departments")
+    }
+
+    /** POST /admin/departments {name,parentId}：parentId=null 为顶级部门 */
+    suspend fun adminCreateDepartment(name: String, parentId: Long?): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("name", name)
+        if (parentId != null) body.put("parentId", parentId)
+        ApiClient.post("/api/admin/departments", body)
+    }
+
+    /** PUT /admin/departments/{id} {name}：改名（其余字段留空即不改） */
+    suspend fun adminRenameDepartment(id: Long, name: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.put("/api/admin/departments/$id", JSONObject().put("name", name))
+    }
+
+    /** DELETE /admin/departments/{id}：有子部门或仍有成员时后端会拒绝 */
+    suspend fun adminDeleteDepartment(id: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/admin/departments/$id")
+    }
+
+    /** POST /admin/departments/{id}/members {userIds:[..]}：批量加入（原属其它部门的会被移动过来） */
+    suspend fun adminAddDeptMembers(id: Long, userIds: List<Long>): Unit = withContext(Dispatchers.IO) {
+        val arr = JSONArray()
+        userIds.forEach { arr.put(it) }
+        ApiClient.post("/api/admin/departments/$id/members", JSONObject().put("userIds", arr))
+    }
+
+    // ---------- 孤儿附件（ADMIN_VIEW 读 / 仅 ADMIN 删） ----------
+    // 后端 AdminFileController：全量扫描上传目录，减去文档正文引用/头像/「我的文件」在册，返回未被引用的文件。
+
+    /** GET /admin/files/orphans?page&size&kind&q → {content:[{url,size}], total, page, size, imageCount, audioCount, otherCount} */
+    suspend fun adminOrphanFiles(page: Int = 1, size: Int = 20, kind: String = "all", q: String = ""): JSONObject =
+        withContext(Dispatchers.IO) {
+            val qq = if (q.isBlank()) "" else "&q=" + java.net.URLEncoder.encode(q, "UTF-8")
+            ApiClient.get("/api/admin/files/orphans?page=$page&size=$size&kind=$kind$qq")
+        }
+
+    /** DELETE /admin/files/orphan?url=：删除单个孤儿文件（**仅完全管理员**，ADMIN_VIEW 只读） */
+    suspend fun adminDeleteOrphanFile(url: String): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/admin/files/orphan?url=" + java.net.URLEncoder.encode(url, "UTF-8"))
+    }
+
+    /** POST /admin/users/{id}/points {delta,reason}：调积分（可正可负，后端写一条 ADJUST 明细） */
+    suspend fun adminAdjustPoints(id: Long, delta: Int, reason: String): Unit = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/users/$id/points", JSONObject().put("delta", delta).put("reason", reason))
+    }
+
     // ---------- 站点设置（通用键值，CORE_MAINTAIN 权限） ----------
     //
     // 后端 `/api/admin/settings/{key}` 返回 { value: "<json 字符串>", key }，

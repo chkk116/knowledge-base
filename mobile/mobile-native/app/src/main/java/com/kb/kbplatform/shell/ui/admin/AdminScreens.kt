@@ -122,9 +122,17 @@ fun AdminHomeScreen(
     fun perm(p: String) = TokenStore.hasPerm(p)
     // 「待我处理」角标：后台首页最该给的信息。只有能读看板时才拉，403 静默忽略。
     var pendingReview by remember { mutableIntStateOf(0) }
+    var pendingAvatar by remember { mutableIntStateOf(0) }
+    var pendingGrading by remember { mutableIntStateOf(0) }
     LaunchedEffect(isAdmin) {
         if (isAdmin || TokenStore.hasPerm("STATS_VIEW")) {
             runCatching { KbApi.adminStats().optInt("docPending", 0) }.onSuccess { pendingReview = it }
+        }
+        if (isAdmin || TokenStore.hasPerm("AVATAR_REVIEW")) {
+            runCatching { KbApi.adminPendingAvatars().length() }.onSuccess { pendingAvatar = it }
+        }
+        if (isAdmin || TokenStore.hasPerm("EXAM_MANAGE")) {
+            runCatching { KbApi.adminGradingPending().length() }.onSuccess { pendingGrading = it }
         }
     }
     Column(Modifier.fillMaxSize()) {
@@ -170,13 +178,13 @@ fun AdminHomeScreen(
             if (isAdmin || perm("AVATAR_REVIEW")) {
                 item {
                     AdminEntry(index = enterIdx++, "头像审核", "新头像过审 / 驳回（保留原图）", Color(0xFF14B8A6),
-                        onClick = { onOpen("admin-avatars") })
+                        badge = pendingAvatar, onClick = { onOpen("admin-avatars") })
                 }
             }
             if (isAdmin || perm("EXAM_MANAGE")) {
                 item {
                     AdminEntry(index = enterIdx++, "阅卷", "主观题逐题打分 / 评语", Color(0xFF8B5CF6),
-                        onClick = { onOpen("admin-grading") })
+                        badge = pendingGrading, onClick = { onOpen("admin-grading") })
                 }
             }
             if (isAdmin || perm("BANNED_WORDS_MANAGE") || perm("TAXONOMY_MANAGE") || perm("POST_MANAGE")) {
@@ -211,6 +219,10 @@ fun AdminHomeScreen(
             if (perm("USER_MANAGE")) {
                 item {
                     AdminEntry(index = enterIdx++, "用户管理", "账号 / 角色 / 启停", KbBlue, onClick = { onOpen("admin/users") })
+                }
+                item {
+                    AdminEntry(index = enterIdx++, "部门管理", "组织架构 / 建部门 / 加成员", Color(0xFF0EA5E9),
+                        onClick = { onOpen("admin-depts") })
                 }
             }
             if (isAdmin || perm("AI_MANAGE")) {
@@ -275,6 +287,10 @@ fun AdminHomeScreen(
                 item {
                     AdminEntry(index = enterIdx++, "检索测试", "引擎 / 耗时 / 命中明细", Color(0xFF64748B),
                         onClick = { onOpen("admin-search-test") })
+                }
+                item {
+                    AdminEntry(index = enterIdx++, "孤儿附件", "清理未被引用的上传文件", Color(0xFF64748B),
+                        onClick = { onOpen("admin-files") })
                 }
             }
             if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) {
@@ -403,6 +419,9 @@ private fun AdminEntry(index: Int = 0, title: String, sub: String, tint: Color, 
 @Composable
 fun AdminUsersScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    // 后端禁止调整自己/更高权限账号的积分，这里提前按 id 隐藏自己的入口，少一次无谓点错
+    val myInfo by TokenStore.info.collectAsState()
+    val myId = myInfo?.optLong("id", -1L) ?: -1L
     var users by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var total by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(0) }
@@ -415,6 +434,10 @@ fun AdminUsersScreen(onBack: () -> Unit) {
     var showCreate by remember { mutableStateOf(false) }
     var resetTarget by remember { mutableStateOf<JSONObject?>(null) }
     var resetResult by remember { mutableStateOf("") }
+    var pointsTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var pointsDelta by remember { mutableStateOf("") }
+    var pointsReason by remember { mutableStateOf("") }
+    var pointsTip by remember { mutableStateOf("") }
 
     fun load(p: Int) {
         loading = true
@@ -519,6 +542,14 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { roleTarget = u }, enabled = enabled) {
                                     Text("改角色", fontSize = 12.sp)
+                                }
+                                OutlinedButton(onClick = {
+                                    pointsTarget = u
+                                    pointsDelta = ""
+                                    pointsReason = ""
+                                    pointsTip = ""
+                                }, enabled = id != myId) {
+                                    Text("调积分", fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { resetTarget = u }) {
                                     Text("重置密码", fontSize = 12.sp)
@@ -758,6 +789,71 @@ fun AdminUsersScreen(onBack: () -> Unit) {
             dismissButton = if (resetResult.isEmpty()) {
                 { TextButton(onClick = { resetTarget = null }) { Text("取消") } }
             } else null
+        )
+    }
+
+    // 调积分：可正可负，必须填事由（后端会写一条 ADJUST 明细 + 审计）
+    pointsTarget?.let { u ->
+        val name = u.optString("displayName").ifBlank { u.optString("username") }
+        AlertDialog(
+            onDismissRequest = { pointsTarget = null },
+            title = { Text("调整积分") },
+            text = {
+                Column {
+                    Text("「$name」当前积分 ${u.optInt("points", 0)}", fontSize = 12.sp, color = KbTextDim)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pointsDelta,
+                        onValueChange = { raw ->
+                            // 只允许「可选的一个前导负号 + 数字」：'12-3'、'--5' 过得了过滤却解析不了，
+                            // 最后报「请填写非 0 的整数」看起来像值的问题，其实是格式没挡住
+                            val neg = raw.startsWith("-")
+                            val digits = raw.filter { c -> c.isDigit() }
+                            pointsDelta = (if (neg) "-" else "") + digits
+                        },
+                        singleLine = true,
+                        label = { Text("变动值（正数加 / 负数减）", fontSize = 11.sp) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = pointsReason,
+                        onValueChange = { pointsReason = it },
+                        singleLine = true,
+                        label = { Text("事由（必填，会记录到积分明细）", fontSize = 11.sp) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pointsTip.isNotEmpty()) {
+                        Text(pointsTip, fontSize = 12.sp, color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val delta = pointsDelta.trim().toIntOrNull()
+                    if (delta == null || delta == 0) { pointsTip = "请填写非 0 的整数"; return@Button }
+                    if (pointsReason.trim().isEmpty()) { pointsTip = "请填写事由"; return@Button }
+                    val uid = u.optLong("id", 0)
+                    // id 缺失时拿 0 去请求只会换回「调整失败，请重试」，掩盖了数据问题
+                    if (uid <= 0L) { pointsTip = "这条用户数据缺少 id，请刷新后重试"; return@Button }
+                    val reason = pointsReason.trim()
+                    scope.launch {
+                        val ok = runCatching { KbApi.adminAdjustPoints(uid, delta, reason) }.isSuccess
+                        if (ok) {
+                            actionMsg = ""
+                            pointsTarget = null
+                            load(page) // 重新拉当前页，拿到新积分
+                        } else {
+                            pointsTip = "调整失败，请重试"
+                        }
+                    }
+                }) { Text("确认调整") }
+            },
+            dismissButton = { TextButton(onClick = { pointsTarget = null }) { Text("取消") } }
         )
     }
 }
