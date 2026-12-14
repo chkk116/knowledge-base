@@ -194,5 +194,16 @@ onMounted(start)
 .pre { white-space: pre-wrap; word-break: break-word; }
 
 .no-opts { margin-top: 8px; font-size: 12.5px; color: #b45309; background: #fffbeb; border-radius: 8px; padding: 8px 12px; }
+html.dark .hd h1, html.dark .q-body, html.dark .sum-n { color: #e5e7f0; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .opt { border-color: #2f314a; color: #d8dce8; }
+html.dark .opt:hover { border-color: #464970; }
+html.dark .opt.on { border-color: var(--el-color-primary); background: rgba(99, 102, 241, .16); }
+html.dark .opt.ok { border-color: #22c55e; background: rgba(34, 197, 94, .14); }
+html.dark .opt.bad { border-color: #ef4444; background: rgba(239, 68, 68, .14); }
+html.dark .lab { color: #cbd5e1; }
+html.dark .res.good { background: rgba(34, 197, 94, .14); color: #86efac; }
+html.dark .res.bad { background: rgba(239, 68, 68, .14); color: #fca5a5; }
+html.dark .res-a { color: #cbd5e1; }
 html.dark .no-opts { background: #33270f; color: #fbbf24; }
 </style>

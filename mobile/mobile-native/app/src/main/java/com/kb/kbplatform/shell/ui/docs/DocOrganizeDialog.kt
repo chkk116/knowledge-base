@@ -72,6 +72,7 @@ fun DocOrganizeDialog(
                 note = if (list.isEmpty()) "已清空标签" else "已保存 " + list.size + " 个标签"
                 onDone(note)
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 note = e.message ?: "保存标签失败"
             } finally {
                 busy = false
@@ -190,6 +191,7 @@ fun DocOrganizeDialog(
                             onDone(note)
                             onClose()
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             note = e.message ?: "移动失败"
                         } finally {
                             movingTo = null

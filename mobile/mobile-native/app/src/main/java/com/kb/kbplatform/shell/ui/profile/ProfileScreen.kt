@@ -22,12 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
+import com.kb.kbplatform.shell.str
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -153,11 +154,11 @@ fun ProfileScreen(
         runCatching { KbApi.myShares().objects().size.toLong() }.onSuccess { spaceCount = it }
     }
 
-    val name = me?.optString("displayName").orEmpty().ifBlank {
-        me?.optString("username").orEmpty().ifBlank { "…" }
+    val name = me?.str("displayName").orEmpty().ifBlank {
+        me?.str("username").orEmpty().ifBlank { "…" }
     }
-    val username = me?.optString("username").orEmpty()
-    val roleText = roleLabel(me?.optString("role"))
+    val username = me?.str("username").orEmpty()
+    val roleText = roleLabel(me?.str("role"))
 
     Column(
         Modifier
@@ -181,7 +182,7 @@ fun ProfileScreen(
         ) {
             // 有头像就加载图片（GitHub/微信登录会带回来），没有才退回名字首字母。
             // 用 Coil 的 AsyncImage：自带内存+磁盘缓存，圆形裁剪靠 clip(CircleShape)。
-            val avatarUrl = me?.optString("avatar").orEmpty()
+            val avatarUrl = me?.str("avatar").orEmpty()
             Box(
                 Modifier
                     .size(58.dp)
@@ -243,7 +244,7 @@ fun ProfileScreen(
         // 之前 14 条塞在同一张卡里，一路排到「退出登录」，就是「一堆东西全推到一起」。
         val contentItems = listOfNotNull(
             MenuItem(Icons.Filled.FolderOpen, "我的文件", "上传的图片与附件") { openRoute("files") },
-            MenuItem(Icons.Filled.List, "我的帖子", "草稿 / 待审 / 已发布") { openRoute("my-posts") },
+            MenuItem(Icons.AutoMirrored.Filled.List, "我的帖子", "草稿 / 待审 / 已发布") { openRoute("my-posts") },
             // 离线草稿箱：数量来自 DraftStore（首页横幅之外的第二入口，免得草稿藏起来找不到）
             run {
                 val draftCount = com.kb.kbplatform.shell.data.DraftStore.list(ctx).size
@@ -274,7 +275,7 @@ fun ProfileScreen(
             MenuItem(Icons.Filled.Insights, "我的数据", "阅读与创作统计") { openRoute("stats") },
             // 同理：积分明细 / 排行榜 / 练习 三个路由此前没有入口
             MenuItem(Icons.Filled.Star, "积分明细", "获得与消耗记录") { openRoute("points") },
-            MenuItem(Icons.Filled.List, "排行榜", "积分榜前 20") { openRoute("ranking") },
+            MenuItem(Icons.AutoMirrored.Filled.List, "排行榜", "积分榜前 20") { openRoute("ranking") },
             MenuItem(Icons.Filled.PlayArrow, "刷题练习", "按题库随机练习") { openRoute("practice") },
             // 回收站：软删的文章要能找回，但此前只有路由、没有入口
             MenuItem(Icons.Filled.Delete, "回收站", "删除的文章可恢复") { openRoute("recycle") },

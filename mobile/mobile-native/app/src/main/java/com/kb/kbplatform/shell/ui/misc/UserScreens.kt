@@ -103,8 +103,8 @@ fun UserProfileScreen(
         KbReportDialog(
             targetType = "USER",
             targetId = userId,
-            preview = card?.optString("displayName").orEmpty()
-                .ifBlank { card?.optString("username").orEmpty() },
+            preview = card?.str("displayName").orEmpty()
+                .ifBlank { card?.str("username").orEmpty() },
             onDismiss = { reportUser = false },
             onResult = { profileMsg = it },
         )
@@ -135,13 +135,13 @@ fun UserProfileScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            (card?.optString("displayName") ?: "").ifBlank { "?" }.take(1),
+                            (card?.str("displayName") ?: "").ifBlank { "?" }.take(1),
                             color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold
                         )
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        card?.optString("displayName").orEmpty().ifBlank { "用户" },
+                        card?.str("displayName").orEmpty().ifBlank { "用户" },
                         color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
                     )
                     card?.str("bio")?.takeIf { it.isNotEmpty() }?.let {

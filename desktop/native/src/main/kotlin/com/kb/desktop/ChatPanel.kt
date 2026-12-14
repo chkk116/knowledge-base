@@ -56,6 +56,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.text.AnnotatedString
@@ -663,6 +665,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                             TextButton(
                                 onClick = pickImages,
                                 enabled = !streaming,
+                                modifier = if (!streaming) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier,
                                 contentPadding = PaddingValues(0.dp),
                             ) { Text("📎", fontSize = 15.sp) }
                         },
@@ -672,21 +675,24 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = KbPrimary,
                             unfocusedBorderColor = KbBorder,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color(0xFFF9FAFB),
                         ),
                     )
                     if (streaming) {
                         Button(
                             onClick = { streamHandle.value?.abort(); agentCancelled = true },
-                            modifier = Modifier.height(38.dp),
-                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.height(48.dp).pointerHoverIcon(PointerIcon.Hand),
+                            shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64748B), contentColor = Color.White),
                         ) { Text("停止", fontSize = 12.5.sp) }
                     } else {
+                        val sendOk = input.isNotBlank() || atts.isNotEmpty()
                         Button(
                             onClick = send,
-                            enabled = input.isNotBlank() || atts.isNotEmpty(),
-                            modifier = Modifier.height(38.dp),
-                            shape = RoundedCornerShape(10.dp),
+                            enabled = sendOk,
+                            modifier = Modifier.height(48.dp).then(if (sendOk) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier),
+                            shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = KbPrimary,
                                 contentColor = Color.White,
@@ -788,7 +794,7 @@ private fun StepsBox(steps: List<String>, streaming: Boolean) {
     var open by remember(streaming, steps.size) { mutableStateOf(streaming) }
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(
-            Modifier.clickable { open = !open }.padding(vertical = 2.dp),
+            Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { open = !open }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (open) "▾" else "▸", fontSize = 10.sp, color = KbTextSub)
@@ -821,7 +827,7 @@ private fun ReasoningBox(reasoning: String) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         Row(
-            Modifier.clickable { open = !open }.padding(vertical = 2.dp),
+            Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { open = !open }.padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(if (open) "▾" else "▸", fontSize = 10.sp, color = KbTextSub)
@@ -860,6 +866,7 @@ private fun SourcesRow(sources: List<AiSource>, onOpenDoc: (Long) -> Unit) {
                         .clip(RoundedCornerShape(6.dp))
                         .background(ChatChipBg)
                         .border(1.dp, Color(0xFFE2E6EE), RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
                         .clickable { onOpenDoc(s.id) }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
@@ -908,6 +915,7 @@ private fun FbButton(label: String, sel: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(if (sel) ChatChipBg else Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 3.dp),
     )
@@ -935,7 +943,7 @@ private fun ConvRail(
         Box(Modifier.fillMaxWidth().padding(10.dp)) {
             Button(
                 onClick = onNew,
-                modifier = Modifier.fillMaxWidth().height(32.dp),
+                modifier = Modifier.fillMaxWidth().height(32.dp).pointerHoverIcon(PointerIcon.Hand),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = KbPrimary, contentColor = Color.White),

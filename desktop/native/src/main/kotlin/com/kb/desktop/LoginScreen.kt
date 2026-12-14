@@ -43,6 +43,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -114,7 +119,9 @@ private val LinkColor = Accent
  */
 @Composable
 private fun Modifier.kbClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier =
-    this.clickable(enabled = enabled, onClick = onClick)
+    this
+        .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+        .clickable(enabled = enabled, onClick = onClick)
 
 @Composable
 fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
@@ -134,6 +141,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     val trace = remember { mutableStateListOf<Pair<Int, Long>>() }
     val scope = rememberCoroutineScope()
     val userFocus = remember { FocusRequester() }
+    val pwdFocus = remember { FocusRequester() }
 
     // App 扫一扫登录（2026-11-29）：桌面申请一次性票据 → App 扫码/输码确认 → 这里轮询换 token。
     // 桌面端不引入二维码库：二维码交给系统浏览器里的登录页渲染（浏览器只当"显示器"，不做登录），
@@ -321,9 +329,16 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             .fillMaxSize()
             .background(PageBg)
             .onPreviewKeyEvent { e ->
-                // 登录页任意处按 Enter 即提交（验证码浮层开着时不抢）
+                // 账号已填但密码为空时按回车先跳密码框；都填好按回车直接提交（验证码浮层开着时不抢）
                 if (e.type == KeyEventType.KeyDown && (e.key == Key.Enter || e.key == Key.NumPadEnter) && captcha == null && !busy) {
-                    tryLogin()
+                    if (username.isNotBlank() && password.isEmpty()) {
+                        // 已经在密码框里按回车时再 requestFocus 是空操作：改成明确提示，
+                        // 否则这一次回车被吞掉、用户看不到任何反馈（原来回车总会走 tryLogin 弹校验）
+                        runCatching { pwdFocus.requestFocus() }
+                        if (error.isBlank()) error = "请输入密码"
+                    } else {
+                        tryLogin()
+                    }
                     true
                 } else false
             },
@@ -367,7 +382,16 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     },
                     hint = "请输入用户名",
                     focusRequester = userFocus,
-                    leading = { FieldGlyph(FieldIconKind.USER, Placeholder, Modifier.size(17.dp)) },
+                    leading = { focused -> FieldGlyph(FieldIconKind.USER, if (focused) Accent else Placeholder, Modifier.size(17.dp)) },
+                    trailing = if (username.isNotEmpty()) {
+                        {
+                            Box(
+                                Modifier.size(24.dp).clip(CircleShape)
+                                    .kbClickable { username = ""; error = ""; runCatching { userFocus.requestFocus() } },
+                                contentAlignment = Alignment.Center,
+                            ) { CloseGlyph(Placeholder, Modifier.size(9.dp)) }
+                        }
+                    } else null,
                 )
                 Spacer(Modifier.height(14.dp))
                 LoginField(
@@ -383,7 +407,8 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     },
                     hint = "请输入密码",
                     obscure = !showPwd,
-                    leading = { FieldGlyph(FieldIconKind.LOCK, Placeholder, Modifier.size(17.dp)) },
+                    focusRequester = pwdFocus,
+                    leading = { focused -> FieldGlyph(FieldIconKind.LOCK, if (focused) Accent else Placeholder, Modifier.size(17.dp)) },
                     trailing = {
                         Box(
                             Modifier.size(28.dp).clip(CircleShape)
@@ -411,6 +436,19 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                         "忘记密码？", fontSize = 12.sp, color = LinkColor,
                         modifier = Modifier.kbClickable { openWeb(server, "/reset-password") },
                     )
+                }
+                if (error.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(ErrRed.copy(alpha = 0.07f))
+                            .border(1.dp, ErrRed.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(error, color = ErrRed, fontSize = 12.sp)
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
 
@@ -475,11 +513,6 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                             modifier = Modifier.kbClickable { startQr() },
                         )
                     }
-                }
-
-                if (error.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(error, color = ErrRed, fontSize = 12.sp)
                 }
 
                 Spacer(Modifier.height(22.dp))
@@ -711,39 +744,66 @@ private fun LoginField(
     hint: String,
     obscure: Boolean = false,
     focusRequester: FocusRequester? = null,
-    leading: (@Composable () -> Unit)? = null,
+    leading: (@Composable (Boolean) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = TextStyle(fontSize = 14.sp, color = KbTextMain),
-        visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
-        cursorBrush = SolidColor(Accent),
-        modifier = Modifier
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val outerShape = RoundedCornerShape(12.dp)
+    val innerShape = RoundedCornerShape(10.dp)
+    // 外层留 2.5dp 柔和聚焦光环槽位（不抖动布局），聚焦时白底 + 1.5dp 主色描边 + 淡光晕
+    Box(
+        Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .let { m -> if (focusRequester != null) m.focusRequester(focusRequester) else m }
-            .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(11.dp))
-            .background(FieldFill)
-            .border(1.dp, if (focused) Accent else FieldBorder, RoundedCornerShape(11.dp)),
-        decorationBox = { inner ->
-            Row(
-                Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) Text(hint, fontSize = 13.5.sp, color = Placeholder)
-                    inner()
+            .background(if (focused) Accent.copy(alpha = 0.11f) else Color.Transparent, outerShape)
+            .padding(2.5.dp),
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = onChange,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 14.sp, color = KbTextMain),
+            visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
+            cursorBrush = SolidColor(Accent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .hoverable(hoverSource)
+                .let { m -> if (focusRequester != null) m.focusRequester(focusRequester) else m }
+                .onFocusChanged { focused = it.isFocused }
+                .clip(innerShape)
+                .background(
+                    when {
+                        focused -> Color.White
+                        hovered -> Color(0xFFFCFBF8)
+                        else -> FieldFill
+                    }
+                )
+                .border(
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = when {
+                        focused -> Accent
+                        hovered -> Color(0xFFD2CEC0)
+                        else -> FieldBorder
+                    },
+                    shape = innerShape,
+                ),
+            decorationBox = { inner ->
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (leading != null) { leading(focused); Spacer(Modifier.width(10.dp)) }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) Text(hint, fontSize = 13.5.sp, color = Placeholder)
+                        inner()
+                    }
+                    if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
                 }
-                if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 @Composable

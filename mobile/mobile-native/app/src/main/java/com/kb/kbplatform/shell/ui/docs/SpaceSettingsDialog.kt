@@ -131,6 +131,7 @@ fun SpaceSettingsDialog(
                                 note = "已保存"
                                 onSaved()
                             } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
                                 note = e.message ?: "保存失败"
                             } finally {
                                 busy = false
@@ -162,6 +163,7 @@ fun SpaceSettingsDialog(
                             KbApi.deleteShareSpace(shareId)
                             onDeleted()
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             note = e.message ?: "删除失败"
                         } finally {
                             busy = false

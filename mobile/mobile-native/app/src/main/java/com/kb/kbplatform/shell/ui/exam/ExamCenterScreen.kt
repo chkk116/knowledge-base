@@ -61,6 +61,7 @@ fun ExamCenterScreen(openExam: (Long, String) -> Unit, openWeb: (String, String)
             papers = KbApi.exams().objects()
             records = runCatching { KbApi.myExams().objects() }.getOrDefault(emptyList())
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             error = e.message ?: "加载失败"
         } finally {
             loading = false

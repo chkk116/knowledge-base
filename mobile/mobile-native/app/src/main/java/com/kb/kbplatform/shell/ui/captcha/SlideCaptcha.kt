@@ -115,6 +115,7 @@ fun SlideCaptcha(
             pieceY = c.pieceY
             loadError = ""
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             loadError = e.message ?: "验证码加载失败"
         } finally {
             loading = false
@@ -159,6 +160,7 @@ fun SlideCaptcha(
                     verified = true
                     onVerified(captchaToken)
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     val msg = e.message ?: "滑动验证未通过，请重新拖动拼图"
                     doShake()
                     refreshCaptcha()   // 失败后旧票据已作废，必须换新图

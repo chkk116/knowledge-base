@@ -152,4 +152,10 @@ onMounted(load)
 .act-target { margin: 0 0 10px; font-size: 13px; color: #4b5563; }
 .act-radios { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
 .act-tip { margin: 8px 0 0; font-size: 12px; color: #9ca3af; line-height: 1.6; }
+
+html.dark .hd h1 { color: #e5e7f0; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .who { color: #cbd5e1; }
+html.dark .c-reason { color: #e5e7f0; }
+html.dark .c-detail, html.dark .act-target { color: #b4b9cb; }
 </style>

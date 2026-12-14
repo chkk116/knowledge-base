@@ -301,6 +301,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 )
                 msg = "已保存到我的文档"
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "保存失败"
             } finally {
                 busy = false

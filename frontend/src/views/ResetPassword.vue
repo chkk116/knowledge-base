@@ -16,6 +16,8 @@ const valid = ref(false)
 const username = ref('')
 const pwd = ref('')
 const pwd2 = ref('')
+const pwd2El = ref(null)
+const showPwd = ref(false)
 const err = ref('')
 const submitting = ref(false)
 const done = ref(false)
@@ -70,8 +72,18 @@ async function submit() {
 
       <template v-else>
         <p class="hint">正在为 <b>{{ username }}</b> 设置新密码</p>
-        <input v-model="pwd" class="ipt" type="password" placeholder="新密码（至少 6 位）" autocomplete="new-password" />
-        <input v-model="pwd2" class="ipt" type="password" placeholder="确认新密码" autocomplete="new-password" @keyup.enter="submit" />
+        <div class="ipt-wrap">
+          <input v-model="pwd" class="ipt" :type="showPwd ? 'text' : 'password'"
+                 placeholder="新密码（至少 6 位）" autocomplete="new-password"
+                 @keyup.enter="pwd2El?.focus()" />
+          <button type="button" class="pwd-toggle" @click="showPwd = !showPwd">
+            {{ showPwd ? '隐藏' : '显示' }}
+          </button>
+        </div>
+        <div class="ipt-wrap">
+          <input ref="pwd2El" v-model="pwd2" class="ipt" :type="showPwd ? 'text' : 'password'"
+                 placeholder="确认新密码" autocomplete="new-password" @keyup.enter="submit" />
+        </div>
         <p v-if="err" class="err">{{ err }}</p>
         <button class="btn" type="button" :disabled="submitting" @click="submit">
           {{ submitting ? '提交中…' : '确认重置' }}
@@ -104,29 +116,45 @@ async function submit() {
 .hint { font-size: 13.5px; color: #64748b; line-height: 1.7; margin: 0 0 12px; }
 .hint.small { font-size: 12px; color: #94a3b8; margin-top: 10px; }
 .hint b { color: #1e293b; }
+.ipt-wrap { position: relative; margin-bottom: 12px; }
 .ipt {
   width: 100%;
+  height: 44px;
   box-sizing: border-box;
-  padding: 11px 13px;
-  margin-bottom: 10px;
-  border: 1px solid #d5ddea;
-  border-radius: 10px;
-  font-size: 14.5px;
+  padding: 0 54px 0 14px;
+  border: 1px solid #dce3ef;
+  border-radius: 8px;
+  font-size: 14px;
   outline: none;
-  background: #fff;
+  background: #f6f8fc;
   color: #1e293b;
+  transition: background-color .2s, border-color .2s, box-shadow .2s;
 }
-.ipt:focus { border-color: var(--el-color-primary); }
+.ipt:hover { border-color: #c5d0e3; background: #f9fbff; }
+.ipt:focus {
+  background: #fff;
+  border-color: var(--el-color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 12%, transparent);
+}
+.pwd-toggle {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  border: none; background: transparent; padding: 4px 6px; border-radius: 5px;
+  font-size: 12px; color: #64748b; cursor: pointer;
+}
+.pwd-toggle:hover { color: var(--el-color-primary); background: rgba(79, 70, 229, .06); }
 .btn {
   width: 100%;
-  padding: 11px 0;
+  height: 44px;
+  padding: 0;
   margin-top: 4px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--el-color-primary);
   color: #fff;
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 500;
   cursor: pointer;
+  transition: filter .15s;
 }
 .btn:hover { filter: brightness(1.06); }
 .btn:disabled { opacity: .6; cursor: default; }
@@ -137,6 +165,10 @@ html.dark .rp-page { background: #141426; }
 html.dark .rp-card { background: #1b1b2e; border-color: #2c2c44; box-shadow: none; }
 html.dark .rp-card h1 { color: #e5e7f0; }
 html.dark .ipt { background: #23233a; border-color: #34345a; color: #e5e7f0; }
+html.dark .ipt:hover { border-color: #464675; }
+html.dark .ipt:focus { background: #1e1e34; border-color: var(--el-color-primary); }
+html.dark .pwd-toggle { color: #a5a7bd; }
+html.dark .pwd-toggle:hover { color: #c7d2fe; background: rgba(129, 140, 248, .14); }
 html.dark .hint { color: #a5a7bd; }
 html.dark .hint b { color: #e5e7f0; }
 </style>

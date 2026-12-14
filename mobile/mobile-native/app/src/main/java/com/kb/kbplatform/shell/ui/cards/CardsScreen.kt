@@ -91,6 +91,7 @@ fun CardsScreen() {
         try {
             queue = KbApi.dueCards().objects()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             error = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -107,6 +108,7 @@ fun CardsScreen() {
                 revealed = false
                 if (pos + 1 >= queue.size) done = true else pos += 1
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "提交失败"
             } finally {
                 grading = false

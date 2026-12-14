@@ -97,6 +97,7 @@ fun MailScreen(onBack: () -> Unit) {
             items = r.optJSONArray("items")?.objects() ?: emptyList()
             total = r.optInt("total", items.size)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             items = emptyList()
         } finally {
@@ -174,6 +175,7 @@ fun MailScreen(onBack: () -> Unit) {
                             msg = "同步完成，新增 ${r.optInt("added", 0)} 封"
                             tick++
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             msg = e.message ?: "同步失败"
                         } finally {
                             syncing = false
@@ -313,6 +315,7 @@ fun MailScreen(onBack: () -> Unit) {
                                         items = items + more.filter { it.optLong("id", -1L) !in known }
                                         page = next
                                     } catch (e: Exception) {
+                                        if (e is kotlinx.coroutines.CancellationException) throw e
                                         msg = e.message ?: "加载更多失败"
                                     } finally {
                                         loadingMore = false
@@ -377,6 +380,7 @@ private fun MailDetail(
         try {
             d = KbApi.mailMessage(mail.optLong("id", 0))
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "正文加载失败"
         } finally {
             loading = false
@@ -529,6 +533,7 @@ private fun MailBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
                         KbApi.mailBindCode(provider, email.trim(), code.trim())
                         onBound()
                     } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
                         err = e.message ?: "绑定失败"
                     } finally {
                         busy = false
@@ -580,6 +585,7 @@ private fun MailSignatureDialog(
                         KbApi.mailSaveSignature(accountId, text)
                         onSaved()
                     } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
                         err = e.message ?: "保存失败"
                     } finally {
                         busy = false
@@ -652,6 +658,7 @@ private fun MailCompose(
                                 )
                                 onDone("已发送")
                             } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
                                 val m = e.message ?: "发送失败"
                                 err = if (m.startsWith("请求失败(404)") || m.startsWith("请求失败(405)"))
                                     "$m（服务端邮箱发信接口可能尚未升级）" else m
@@ -731,6 +738,7 @@ private fun MailCompose(
                             KbApi.mailSaveDraft(accId, to, subject, bodyWithSignature())
                             onDone("已保存草稿（网页版邮箱可继续编辑）")
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             val m = e.message ?: "保存失败"
                             err = if (m.startsWith("请求失败(404)") || m.startsWith("请求失败(405)"))
                                 "$m（服务端草稿接口可能尚未升级）" else m

@@ -90,6 +90,7 @@ fun InboxScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRoute
                 items = KbApi.inboxList().objects()
                 state = if (items.isEmpty()) Load.Empty else Load.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 state = Load.Error
                 msg = e.message ?: "加载失败"
             }
@@ -291,6 +292,7 @@ fun ExamMineScreen(onBack: () -> Unit) {
             records = KbApi.myExams().objects()
             state = if (records.isEmpty()) Load.Empty else Load.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = Load.Error
         }
@@ -354,6 +356,7 @@ fun PointsScreen(onBack: () -> Unit) {
                 page = p
                 state = if (items.isEmpty()) Load.Empty else Load.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 err = e.message ?: "加载失败"
                 state = Load.Error
             }
@@ -426,6 +429,7 @@ fun RankingScreen(onBack: () -> Unit) {
             me = r.optJSONObject("me")
             state = if (items.isEmpty()) Load.Empty else Load.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = Load.Error
         }
@@ -494,6 +498,7 @@ fun SubscriptionsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit = {
                 items = KbApi.subscriptions().objects()
                 state = if (items.isEmpty()) Load.Empty else Load.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 err = e.message ?: "加载失败"
                 state = Load.Error
             }
@@ -564,6 +569,7 @@ fun RecycleScreen(onBack: () -> Unit) {
                 items = KbApi.recycleList().objects()
                 state = if (items.isEmpty()) Load.Empty else Load.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 err = e.message ?: "加载失败"
                 state = Load.Error
             }
@@ -648,6 +654,7 @@ fun NotesScreen(onBack: () -> Unit) {
             items = KbApi.myAnnotations().objects()
             state = if (items.isEmpty()) Load.Empty else Load.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = Load.Error
         }
@@ -730,6 +737,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
                 dir.listFiles()?.forEach { old -> runCatching { old.delete() } }
                 exportFile = KbApi.exportShareDocs(java.io.File(dir, "kb-export-$stamp.zip"))
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 exportErr = e.message ?: "导出失败"
             } finally {
                 exporting = false
@@ -743,6 +751,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
             items = KbApi.allShareDocs().objects()
             state = if (items.isEmpty()) Load.Empty else Load.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = Load.Error
         }
@@ -1118,6 +1127,7 @@ private fun AllDocsBatchTagsDialog(
                 }
                 note = done
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 note = e.message ?: "批量更新失败"
             } finally {
                 busy = false

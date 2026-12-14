@@ -75,6 +75,7 @@ fun ShareImportScreen(onDone: () -> Unit) {
         try {
             spaces = KbApi.myShares().objects()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             error = e.message ?: "加载空间失败"
         } finally {
             loading = false
@@ -111,6 +112,7 @@ fun ShareImportScreen(onDone: () -> Unit) {
                         KbApi.createShareDoc(sid, titleOf(f.file.name), buildContent(f.mime, url), inbox)
                         doneCount++
                     } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
                         failCount++
                     }
                 }
@@ -125,6 +127,7 @@ fun ShareImportScreen(onDone: () -> Unit) {
                 ShareInbox.clear()
                 finishedMsg = "已导入 $doneCount 个" + (if (failCount > 0) "，$failCount 个失败" else "")
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "导入失败"
             } finally {
                 importing = false

@@ -39,7 +39,7 @@ import '@vue-flow/core/dist/theme-default.css'
 import api from '../api/request'
 
 const router = useRouter()
-const loading = ref(false)
+const loading = ref(true)
 const nodes = ref([])
 const edges = ref([])
 const kw = ref('')
@@ -155,7 +155,7 @@ const flowNodes = computed(() => {
       label: n.title || '(无标题)',
       data: { docId: n.docId, shareId: n.shareId, spaceName: n.spaceName },
       style: {
-        background: n.degree ? '#4f46e5' : '#94a3b8',
+        background: n.degree ? 'var(--el-color-primary)' : '#94a3b8',
         color: '#fff',
         border: '1px solid rgba(0,0,0,.08)',
         borderRadius: '10px',
@@ -185,10 +185,15 @@ onMounted(load)
 
 <style scoped>
 .graph-page { padding: 16px 20px 0; }
-.gp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 10px; }
+.gp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 10px; }
 .gp-head h3 { margin: 0 0 4px; font-size: 17px; }
 .gp-sub { margin: 0; color: #8a8f9c; font-size: 12px; line-height: 1.6; }
 .gp-sub code { background: #f1f2f6; padding: 1px 4px; border-radius: 4px; }
-.gp-actions { display: flex; align-items: center; gap: 10px; }
+.gp-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .gp-canvas { height: calc(100vh - 210px); min-height: 420px; border: 1px solid #e6e8ef; border-radius: 10px; background: #fbfbfd; overflow: hidden; }
+
+html.dark .gp-head h3 { color: #e5e7f0; }
+html.dark .gp-sub code { background: #26273b; color: #c7d2fe; }
+html.dark .gp-canvas { background: #161724; border-color: #2c2d42; }
+html.dark .gp-canvas :deep(.vue-flow__edge-path) { stroke: #4c5182 !important; }
 </style>

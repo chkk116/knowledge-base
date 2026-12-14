@@ -59,6 +59,7 @@ fun QuickNoteScreen(onDone: () -> Unit) {
                 KbApi.createShareDoc(sid, title, body, inbox = true)
                 doneMsg = "已收进待整理箱"
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "保存失败（已存为离线草稿）"
                 val sidFallback = runCatching { KbApi.personalShare().optLong("id", 0) }.getOrDefault(0L)
                 val draftTitle = t.lineSequence().firstOrNull()?.take(12) ?: "速记"

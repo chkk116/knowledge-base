@@ -108,6 +108,7 @@ fun CreateSpaceDialog(onClose: () -> Unit, onCreated: () -> Unit, onRequested: (
                                     onCreated()
                                 }
                             } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
                                 val msg = e.message ?: (if (needRequest) "提交申请失败" else "创建失败")
                                 note = msg
                                 // 只有「已达数量上限」才切到申请流程：申请接口同样要 SHARE_CREATE，

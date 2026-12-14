@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -150,16 +151,18 @@ fun KbChip(
     tint: Color? = null,
     onClick: (() -> Unit)? = null
 ) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val softPrimaryBg = if (dark) Color(0xFF16233A) else KbBlueSoft
     val bg = when {
-        tint != null -> tint.copy(alpha = 0.12f)
-        selected -> KbBlueSoft
+        tint != null -> tint.copy(alpha = if (dark) 0.18f else 0.12f)
+        selected -> softPrimaryBg
         gray -> MaterialTheme.colorScheme.surfaceVariant
-        else -> KbBlueSoft
+        else -> softPrimaryBg
     }
     val fg = when {
         tint != null -> tint
         selected || !gray -> MaterialTheme.colorScheme.primary
-        else -> Color(0xFF667085)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val shape = RoundedCornerShape(999.dp)
     Text(

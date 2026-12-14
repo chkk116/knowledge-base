@@ -201,15 +201,31 @@ html.dark .top-menu.el-menu--horizontal > .el-sub-menu .el-sub-menu__title { col
   transition: background-color .15s, border-color .15s, box-shadow .15s;
 }
 .head-search:focus-within { background: #fff; border-color: var(--el-color-primary-light-5); box-shadow: var(--kb-ring); }
-.hs-ico { color: #9aa3b2; flex: none; }
+.hs-ico { color: #9aa3b2; flex: none; transition: color .15s; }
+.head-search:focus-within .hs-ico { color: var(--el-color-primary); }
 .hs-input {
   flex: 1 1 auto; min-width: 0; border: none; outline: none; background: transparent;
   font-size: 13.5px; color: var(--kb-txt); font-family: inherit;
 }
 .hs-input::placeholder { color: #a2aab8; }
-@media (max-width: 1000px) { .head-search { display: none; } }
+.hs-clear {
+  flex: none; width: 18px; height: 18px; padding: 0; border: none; border-radius: 50%;
+  background: #dfe4ee; color: #64748b; font-size: 13px; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; transition: background-color .15s, color .15s;
+}
+.hs-clear:hover { background: #cbd5e1; color: #1e293b; }
+.mobile-search-btn { display: none; padding: 7px; color: var(--el-color-primary); }
+.mobile-search-btn:hover { background: #eef2ff; }
+@media (max-width: 1000px) {
+  .head-search { display: none; }
+  .mobile-search-btn { display: inline-flex; }
+}
 html.dark .head-search { background: #23232e; }
 html.dark .head-search:focus-within { background: #1b1b24; border-color: #3a3a6b; }
+html.dark .hs-clear { background: #323244; color: #b4b8c2; }
+html.dark .hs-clear:hover { background: #43435c; color: #f1f5f9; }
+html.dark .mobile-search-btn { color: #c7c8d4; }
+html.dark .mobile-search-btn:hover { background: #232347; }
 html.dark .fold-btn { color: #b4b8c2; }
 /* 头像 + 佩戴徽章组成的 inline-flex 单元，与其它按钮同一基线；
    没佩戴时 cluster 内只剩头像一个子节点，结构稳定 */
@@ -332,6 +348,8 @@ html.dark .demo-banner strong { color: #fbbf24; }
 /* 通知铃铛 */
 .bell { padding: 7px; color: var(--el-color-primary); }
 .bell:hover { background: #eef2ff; }
+html.dark .bell { color: #c7c8d4; }
+html.dark .bell:hover { background: #232347; }
 /* 夜间模式切换按钮 */
 .theme-toggle { padding: 7px; color: var(--el-color-primary); }
 .theme-toggle:hover { background: #eef2ff; }
@@ -424,7 +442,7 @@ html.dark .help-content code { background: #23234a; }
     white-space: nowrap;
   }
   .avatar { width: 30px; height: 30px; }
-  .bell, .theme-toggle, .help-btn { padding: 5px; }
+  .bell, .theme-toggle, .help-btn, .mobile-search-btn { padding: 5px; }
   /* 帮助中心：左侧导航改横向滚动条，正文在下 */
   .help-wrap { flex-direction: column; gap: 10px; height: 56vh; }
   .help-nav {

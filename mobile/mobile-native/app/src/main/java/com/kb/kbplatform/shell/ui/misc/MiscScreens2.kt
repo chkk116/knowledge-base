@@ -84,6 +84,7 @@ fun CoursesScreen(onBack: () -> Unit, openCourse: (Long, String) -> Unit) {
             items = simpleList(KbApi.courses())
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = L2.Empty
         }
@@ -147,6 +148,7 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
             chapters = detail?.optJSONArray("chapters")?.objects() ?: emptyList()
             state = L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = L2.Empty
         }
@@ -242,7 +244,7 @@ fun WrongBookScreen(onBack: () -> Unit) {
         try {
             items = simpleList(KbApi.wrongBook())
             state = if (items.isEmpty()) L2.Empty else L2.Ok
-        } catch (e: Exception) { state = L2.Empty }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "错题本", onBack = onBack)
@@ -296,6 +298,7 @@ fun BadgesScreen(onBack: () -> Unit) {
             total = r.optInt("total", items.size)
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = L2.Empty
         }
@@ -378,6 +381,7 @@ fun FilesScreen(onBack: () -> Unit) {
             items = simpleList(KbApi.myFiles())
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = L2.Empty
         }
@@ -407,6 +411,7 @@ fun FilesScreen(onBack: () -> Unit) {
                 msg = "上传成功：$name"
                 tick++
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "上传失败"
             } finally {
                 tmp?.let { runCatching { it.delete() } }
@@ -520,6 +525,7 @@ fun VersionsScreen(shareId: Long, docId: Long, onBack: () -> Unit) {
             items = simpleList(KbApi.docVersions(shareId, docId))
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
             state = L2.Empty
         }
@@ -570,7 +576,7 @@ fun AdminRolesScreen(onBack: () -> Unit) {
         try {
             items = simpleList(KbApi.adminRoles())
             state = if (items.isEmpty()) L2.Empty else L2.Ok
-        } catch (e: Exception) { state = L2.Empty }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "角色管理", onBack = onBack)
@@ -616,7 +622,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
             try {
                 items = KbApi.adminDocs(keyword = keyword).objects()
                 state = if (items.isEmpty()) L2.Empty else L2.Ok
-            } catch (e: Exception) { state = L2.Empty }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
         }
     }
     LaunchedEffect(Unit) { load() }
@@ -727,7 +733,7 @@ fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
         try {
             items = simpleList(KbApi.articles())
             state = if (items.isEmpty()) L2.Empty else L2.Ok
-        } catch (e: Exception) { state = L2.Empty }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "发现文章", onBack = onBack)
@@ -774,7 +780,7 @@ fun StatsScreen(onBack: () -> Unit) {
                 quotaBytes = s.optLong("quota", s.optLong("quotaBytes", 0))
             }
             state = L2.Ok
-        } catch (e: Exception) { state = L2.Empty }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "我的数据", onBack = onBack)

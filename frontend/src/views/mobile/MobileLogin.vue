@@ -15,7 +15,10 @@
  */
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { View, Hide, CircleCloseFilled } from '@element-plus/icons-vue'
 import { useAuthStore } from '../../store/auth'
+import { ssoOptions, ssoLdapLogin } from '../../api/auth'
+import { resolveUrl } from '../../utils/runtimeBase'
 import SlideCaptcha from '../../components/SlideCaptcha.vue'
 import SiteFooter from '../../components/SiteFooter.vue'
 
@@ -25,17 +28,63 @@ const auth = useAuthStore()
 
 const username = ref('')
 const password = ref('')
+const pwdEl = ref(null)
 const captchaToken = ref('')
 const showCaptcha = ref(false)
 const busy = ref(false)
 const errMsg = ref('')
 const showPwd = ref(false)
 
+const ldapEnabled = ref(false)
+const ldapMode = ref(false)
+const oidcEnabled = ref(false)
+const oidcLabel = ref('企业单点登录')
+const wechatEnabled = ref(false)
+const qqEnabled = ref(false)
+const githubEnabled = ref(false)
+const giteeEnabled = ref(false)
+const wpsEnabled = ref(false)
+
+async function loadSsoOptions() {
+  try {
+    const { data } = await ssoOptions()
+    ldapEnabled.value = !!(data && data.ldap)
+    oidcEnabled.value = !!(data && data.oidc)
+    wechatEnabled.value = !!(data && data.wechat)
+    qqEnabled.value = !!(data && data.qq)
+    githubEnabled.value = !!(data && data.github)
+    giteeEnabled.value = !!(data && data.gitee)
+    wpsEnabled.value = !!(data && data.wps)
+    if (data && data.oidcLabel) oidcLabel.value = data.oidcLabel
+  } catch { /* 身份源未配置时保持普通账密登录 */ }
+}
+
+function goAfterLogin() {
+  // 扫码等外部入口带 redirect：可能是带 /m/ 前缀的老链接，也可能是不含 base 的 fullPath。
+  // 统一去掉 base 再 replace，否则 createWebHistory('/m/') 会拼成 /m/m/xxx；同时拒掉 // 外链。
+  let to = String(route.query.redirect || '')
+  if (to.startsWith('/m/')) to = to.slice(3)
+  if (!to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) to = '/home'
+  router.replace(to)
+}
+
+function startOidc() {
+  window.location.href = resolveUrl('/api/auth/sso/oidc/start?origin=' + encodeURIComponent(window.location.origin))
+}
+
+function startSocial(provider) {
+  window.location.href = resolveUrl(`/api/auth/sso/${provider}/start?origin=` + encodeURIComponent(window.location.origin))
+}
+
+function onUserEnter() {
+  if (username.value.trim() && !password.value) pwdEl.value?.focus()
+  else startLogin()
+}
+
 function startLogin() {
   errMsg.value = ''
   if (!username.value.trim()) { errMsg.value = '请输入用户名'; return }
   if (!password.value) { errMsg.value = '请输入密码'; return }
-  if (!captchaToken.value) { showCaptcha.value = true; return }
   doLogin()
 }
 
@@ -43,17 +92,28 @@ async function doLogin() {
   busy.value = true
   errMsg.value = ''
   try {
-    await auth.login(username.value.trim(), password.value, captchaToken.value)
-    // 扫码等外部入口带 redirect：可能是带 /m/ 前缀的老链接，也可能是不含 base 的 fullPath。
-    // 统一去掉 base 再 replace，否则 createWebHistory('/m/') 会拼成 /m/m/xxx；同时拒掉 // 外链。
-    let to = String(route.query.redirect || '')
-    if (to.startsWith('/m/')) to = to.slice(3)
-    if (!to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) to = '/home'
-    router.replace(to)
-  } catch (e) {
-    errMsg.value = (e && (e.biz ? e.message : (e.response?.data?.error || e.message))) || '登录失败'
-    captchaToken.value = ''
+    if (ldapMode.value) {
+      const { data } = await ssoLdapLogin(username.value.trim(), password.value)
+      auth.applySession(data)
+    } else {
+      // 按风险触发验证码：正常账密直登，仅当服务端返回 CAPTCHA_REQUIRED 时唤出底部滑块
+      await auth.login(username.value.trim(), password.value, captchaToken.value)
+    }
     showCaptcha.value = false
+    goAfterLogin()
+  } catch (e) {
+    const data = e?.response?.data || {}
+    const msg = (e && (e.biz ? e.message : (data.error || data.message || e.message))) || '登录失败'
+    const code = data.code || e?.code || ''
+    const isCredential = msg.includes('用户名或密码') || msg.includes('密码错误') || msg.includes('禁用')
+    const needCaptcha = !ldapMode.value && (code ? code === 'CAPTCHA_REQUIRED' : (!isCredential && !msg.includes('频繁')))
+    captchaToken.value = ''
+    if (needCaptcha) {
+      showCaptcha.value = true
+    } else {
+      errMsg.value = msg
+      showCaptcha.value = false
+    }
   } finally {
     busy.value = false
   }
@@ -156,7 +216,7 @@ function startParticles() {
     particleRaf = 0
   }
 }
-onMounted(() => { startParticles() })
+onMounted(() => { startParticles(); loadSsoOptions() })
 onUnmounted(() => { if (particleCleanup) particleCleanup() })
 </script>
 
@@ -239,15 +299,18 @@ onUnmounted(() => { if (particleCleanup) particleCleanup() })
 
       <label class="pill">
         <el-icon class="p-ico"><User /></el-icon>
-        <input v-model="username" type="text" placeholder="请输入账号" autocomplete="username"
-               @keyup.enter="startLogin" />
+        <input v-model="username" type="text" :placeholder="ldapMode ? '请输入域账号' : '请输入账号'"
+               autocomplete="username" @keyup.enter="onUserEnter" />
+        <button v-if="username" class="p-eye" type="button" aria-label="清空账号" @click="username = ''; errMsg = ''">
+          <el-icon><CircleCloseFilled /></el-icon>
+        </button>
       </label>
       <label class="pill">
         <el-icon class="p-ico"><Lock /></el-icon>
-        <input v-model="password" :type="showPwd ? 'text' : 'password'" placeholder="请输入密码"
+        <input ref="pwdEl" v-model="password" :type="showPwd ? 'text' : 'password'" placeholder="请输入密码"
                autocomplete="current-password" @keyup.enter="startLogin" />
-        <button class="p-eye" type="button" @click="showPwd = !showPwd">
-          <el-icon><component :is="showPwd ? 'View' : 'Close'" /></el-icon>
+        <button class="p-eye" type="button" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
+          <el-icon><component :is="showPwd ? View : Hide" /></el-icon>
         </button>
       </label>
 
@@ -257,17 +320,31 @@ onUnmounted(() => { if (particleCleanup) particleCleanup() })
 
       <button class="cta" :disabled="busy" @click="startLogin">
         <el-icon v-if="busy" class="rot"><Loading /></el-icon>
-        <span>{{ busy ? '登录中…' : '登  录' }}</span>
+        <span>{{ busy ? '登录中…' : (ldapMode ? '域账号登录' : '登  录') }}</span>
       </button>
 
-      <div class="divider"><span>其他登录方式</span></div>
-      <div class="socials">
-        <a class="so so-wechat" title="微信登录"><el-icon><ChatDotRound /></el-icon></a>
-        <a class="so so-qq" title="QQ 登录"><el-icon><ChatLineRound /></el-icon></a>
-        <a class="so so-wecom" title="企业微信登录">
-          <svg viewBox="0 0 24 24" width="19" height="19"><path fill="#fff" d="M5 7h14a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-5l-3 3-3-3H5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1zm2 2v2h4V9H7zm6 0v2h4V9h-4zM7 13v2h4v-2H7zm6 0v2h4v-2h-4z"/></svg>
-        </a>
+      <div v-if="ldapEnabled" class="sso-switch">
+        <span @click="ldapMode = !ldapMode; errMsg = ''">{{ ldapMode ? '← 返回普通登录' : '使用域账号（AD/LDAP）登录' }}</span>
       </div>
+      <div v-if="oidcEnabled && !ldapMode" class="sso-switch">
+        <span @click="startOidc">{{ oidcLabel }}</span>
+      </div>
+
+      <!-- 第三方登录：与桌面 Web 对齐，仅在后台配置启用后展示，杜绝无响应死按钮 -->
+      <template v-if="wechatEnabled || qqEnabled || giteeEnabled || wpsEnabled || githubEnabled">
+        <div class="divider"><span>其他登录方式</span></div>
+        <div class="socials">
+          <a v-if="wechatEnabled" class="so so-wechat" title="微信登录" @click="startSocial('wechat')"><el-icon><ChatDotRound /></el-icon></a>
+          <a v-if="qqEnabled" class="so so-qq" title="QQ 登录" @click="startSocial('qq')"><el-icon><ChatLineRound /></el-icon></a>
+          <a v-if="giteeEnabled" class="so so-gitee" title="Gitee 登录" @click="startSocial('gitee')"><span class="so-txt">G</span></a>
+          <a v-if="wpsEnabled" class="so so-wps" title="WPS 登录" @click="startSocial('wps')"><span class="so-txt">W</span></a>
+          <a v-if="githubEnabled" class="so so-github" title="GitHub 登录" @click="startSocial('github')">
+            <svg viewBox="0 0 16 16" width="19" height="19" aria-hidden="true">
+              <path fill="#fff" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+          </a>
+        </div>
+      </template>
       <div class="forgot"><span @click="onForgot">忘记密码？</span></div>
     </div>
 
@@ -311,29 +388,38 @@ onUnmounted(() => { if (particleCleanup) particleCleanup() })
 }
 
 /* 表单区：左对齐标题 + 玻璃胶囊，构图与 Web 白卡明显区分 */
-.zone { position: relative; z-index: 2; flex: 1 1 auto; padding: clamp(10px, 3vh, 26px) 26px 0; }
+.zone {
+  position: relative; z-index: 2; flex: 1 1 auto;
+  width: 100%; max-width: 440px; margin: 0 auto; box-sizing: border-box;
+  padding: clamp(10px, 3vh, 26px) 26px 0;
+}
 .hi { margin: 0; font-size: 25px; font-weight: 700; color: #1e2a3f; letter-spacing: 1px; }
 .sub { margin: 6px 0 22px; font-size: 13.5px; color: #8b95ac; }
 
 .pill {
   display: flex; align-items: center; gap: 11px;
-  height: 52px; padding: 0 18px; margin-bottom: 14px;
-  background: rgba(255, 255, 255, .72);
+  height: 50px; padding: 0 18px; margin-bottom: 14px;
+  background: rgba(255, 255, 255, .86);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  border-radius: 999px;
-  box-shadow: 0 0 0 1px rgba(59, 111, 224, .1) inset, 0 8px 22px -12px rgba(28, 52, 108, .25);
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(59, 111, 224, .12) inset, 0 8px 20px -14px rgba(28, 52, 108, .22);
   transition: box-shadow .2s, background-color .2s;
 }
 .pill:focus-within {
-  background: rgba(255, 255, 255, .92);
-  box-shadow: 0 0 0 1.5px #3b6fe0 inset, 0 0 0 4px rgba(59, 111, 224, .12);
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #3b6fe0 inset, 0 0 0 3.5px rgba(59, 111, 224, .12);
 }
-.p-ico { color: #8b95ac; flex: none; font-size: 17px; }
+.p-ico { color: #8b95ac; flex: none; font-size: 17px; transition: color .2s; }
+.pill:focus-within .p-ico { color: #3b6fe0; }
 .pill input {
   flex: 1 1 auto; min-width: 0; height: 100%;
   border: none; outline: none; background: transparent;
   /* 16px 起：低于该值 iOS 聚焦会强制放大页面 */
   font-size: 16px; color: #1e2a3f; font-family: inherit;
+}
+.pill input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #fff inset !important;
+  -webkit-text-fill-color: #1e2a3f !important;
 }
 .pill input::placeholder { color: #9aa5bd; }
 .p-eye { border: none; background: transparent; color: #8b95ac; padding: 6px; display: inline-flex; }
@@ -366,7 +452,12 @@ onUnmounted(() => { if (particleCleanup) particleCleanup() })
 .so:active { transform: scale(.93); }
 .so-wechat { background: #07c160; box-shadow: 0 8px 16px -6px rgba(7, 193, 96, .5); }
 .so-qq     { background: #12B7F5; box-shadow: 0 8px 16px -6px rgba(18, 183, 245, .5); }
-.so-wecom  { background: #2f87f5; box-shadow: 0 8px 16px -6px rgba(47, 135, 245, .5); }
+.so-gitee  { background: #c71d23; box-shadow: 0 8px 16px -6px rgba(199, 29, 35, .5); }
+.so-wps    { background: #2b6cf6; box-shadow: 0 8px 16px -6px rgba(43, 108, 246, .5); }
+.so-github { background: #24292f; box-shadow: 0 8px 16px -6px rgba(36, 41, 47, .5); }
+.so-txt    { font-size: 17px; font-weight: 700; line-height: 1; }
+.sso-switch { margin-top: 12px; text-align: center; font-size: 13px; color: #3b6fe0; }
+.sso-switch span { cursor: pointer; }
 
 .forgot { margin-top: 18px; text-align: center; font-size: 12.5px; }
 .forgot span { color: #6b7a99; cursor: pointer; }
@@ -389,7 +480,13 @@ html.dark .pill:focus-within {
 }
 html.dark .pill input { color: #e6ecf7; }
 html.dark .pill input::placeholder { color: #5d6985; }
+html.dark .pill input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px #162442 inset !important;
+  -webkit-text-fill-color: #e6ecf7 !important;
+}
 html.dark .p-ico, html.dark .p-eye { color: #6e7a96; }
+html.dark .pill:focus-within .p-ico { color: #6ea0ff; }
+html.dark .sso-switch { color: #6ea0ff; }
 html.dark .divider::before, html.dark .divider::after { background: #1f2d4d; }
 html.dark .divider { color: #6e7a96; }
 html.dark .forgot span { color: #8ea0c5; }

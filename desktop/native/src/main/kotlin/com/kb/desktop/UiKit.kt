@@ -43,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,11 +69,14 @@ val KbAccent = Color(0xFF4F46E5)
 val KbAccentSoft = Color(0xFFEEF2FF)
 val KbRadius = 12.dp
 
+/** 主色的悬停/按下态（比 KbAccent 深一档）：品牌色一改只需同步这一处，不再散落硬编码 */
+val KbAccentHover = Color(0xFF4338CA)
+
 /** 三档色调：主色 / 成功 / 警告 / 危险 / 中性 */
 enum class KbTone { Primary, Success, Warning, Danger, Neutral }
 
 private fun toneColors(tone: KbTone): Pair<Color, Color> = when (tone) {
-    KbTone.Primary -> Color(0xFFEEF2FF) to Color(0xFF4338CA)
+    KbTone.Primary -> Color(0xFFEEF2FF) to KbAccentHover
     KbTone.Success -> Color(0xFFECFDF5) to Color(0xFF047857)
     KbTone.Warning -> Color(0xFFFFFBEB) to Color(0xFFB45309)
     KbTone.Danger -> Color(0xFFFEF2F2) to Color(0xFFB91C1C)
@@ -125,6 +130,7 @@ fun KbSelectCard(
                 }
             )
             .then(if (hovered && !selected) Modifier.border(1.dp, KbCardBorderHover, shape) else Modifier)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(contentPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -183,11 +189,19 @@ fun KbTag(text: String, tone: KbTone = KbTone.Neutral, maxWidth: Int = 160) {
 /** 主操作按钮（实心主色，用于对话框确认） */
 @Composable
 fun KbPrimaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val bg = if (enabled) KbAccent else Color(0xFFC7CBD4)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        !enabled -> Color(0xFFC7CBD4)
+        hovered -> KbAccentHover
+        else -> KbAccent
+    }
     Box(
         Modifier
+            .hoverable(interaction)
             .clip(RoundedCornerShape(8.dp))
             .background(bg)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
@@ -205,8 +219,9 @@ fun KbGhostAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
         Modifier
             .hoverable(interaction)
             .clip(shape)
-            .background(if (hovered) KbHoverBg else Color.Transparent)
-            .border(1.dp, KbCardBorder, shape)
+            .background(if (hovered && enabled) KbHoverBg else Color.Transparent)
+            .border(1.dp, if (hovered && enabled) KbCardBorderHover else KbCardBorder, shape)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -229,6 +244,7 @@ fun KbMiniIconButton(label: String, hint: String, onClick: () -> Unit) {
             .hoverable(interaction)
             .clip(CircleShape)
             .background(if (hovered) KbAccentSoft else Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             // 调用处传进来的「刷新 / 新建团队空间」提示不能丢：图标钮要有无障碍标签
             .semantics { contentDescription = hint },
@@ -457,7 +473,7 @@ fun KbTableRow(
             .fillMaxWidth()
             .hoverable(interaction)
             .background(if (selected) KbSelectedBg else if (hovered) KbHoverBg else Color.Transparent)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier)
             .padding(horizontal = horizontal.dp, vertical = vertical.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -537,6 +553,7 @@ private fun KbPagerCell(label: String, active: Boolean = false, enabled: Boolean
             .hoverable(interaction)
             .clip(shape)
             .background(if (active) KbAccent else if (hovered && enabled) KbHoverBg else Color.Transparent)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

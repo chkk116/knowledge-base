@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +48,17 @@ fun LockScreen() {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var attempts by remember { mutableStateOf(0) }
+
+    fun submitUnlock() {
+        if (pin.length < 4) return
+        if (AppLock.unlock(pin)) {
+            pin = ""
+        } else {
+            attempts++
+            error = "PIN 码不正确（第 $attempts 次尝试）"
+            pin = ""
+        }
+    }
 
     Column(
         Modifier
@@ -89,13 +102,16 @@ fun LockScreen() {
                 error = ""
             },
             placeholder = { Text("PIN 码") },
+            singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.NumberPassword,
                 imeAction = ImeAction.Done
             ),
+            keyboardActions = KeyboardActions(onDone = { submitUnlock() }),
             isError = error.isNotEmpty(),
             modifier = Modifier
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 40.dp)
         )
@@ -106,17 +122,10 @@ fun LockScreen() {
 
         Spacer(Modifier.height(18.dp))
         Button(
-            onClick = {
-                if (AppLock.unlock(pin)) {
-                    pin = ""
-                } else {
-                    attempts++
-                    error = "PIN 码不正确（第 $attempts 次尝试）"
-                    pin = ""
-                }
-            },
+            onClick = { submitUnlock() },
             enabled = pin.length >= 4,
             modifier = Modifier
+                .widthIn(max = 380.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 40.dp)
                 .height(46.dp)

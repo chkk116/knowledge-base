@@ -12,7 +12,7 @@
       <h2>{{ meta.title || '受保护的文档' }}</h2>
       <p>该文档需要访问密码</p>
       <el-input v-model="pwd" type="password" show-password placeholder="请输入访问密码"
-                style="width: 260px" @keyup.enter="open" />
+                style="width: 260px; max-width: 100%" @keyup.enter="open" />
       <div class="pwd-actions">
         <el-button type="primary" :loading="opening" @click="open">打开文档</el-button>
       </div>
@@ -147,4 +147,16 @@ onUnmounted(() => BLOCKED_EVENTS.forEach((ev) => document.removeEventListener(ev
 .doc-html :deep(blockquote) { margin: .8em 0; padding: 6px 14px; border-left: 3px solid #d7dae5; color: #5b616e; background: #fafbfd; }
 .doc-html :deep(table) { border-collapse: collapse; width: 100%; }
 .doc-html :deep(td), .doc-html :deep(th) { border: 1px solid #e6e8ef; padding: 6px 10px; }
+
+html.dark .pub-wrap { background: #12131c; }
+html.dark .pub-card { background: #1b1b2e; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
+html.dark .pub-card h2 { color: #e5e7f0; }
+html.dark .pub-head h1 { color: #eef0f7; }
+html.dark .ph-space, html.dark .ph-meta, html.dark .pub-foot { color: #8c92a4; }
+html.dark .pub-body { background: #1b1b2e; color: #d8dce8; box-shadow: 0 8px 26px rgba(0, 0, 0, .35); }
+html.dark .wm { color: rgba(200, 208, 235, .07); }
+html.dark .doc-html :deep(pre) { background: #141522; }
+html.dark .doc-html :deep(code) { background: #25263c; color: #e2e8f0; }
+html.dark .doc-html :deep(blockquote) { background: #202136; border-left-color: #434668; color: #b4b9cb; }
+html.dark .doc-html :deep(td), html.dark .doc-html :deep(th) { border-color: #2f314a; }
 </style>

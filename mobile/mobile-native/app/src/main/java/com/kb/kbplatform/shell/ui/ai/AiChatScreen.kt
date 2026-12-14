@@ -177,7 +177,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                     )
                 }
             }
-        } catch (e: Exception) { /* 模型列表失败不阻塞聊天，默认模型兜底 */ }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; /* 模型列表失败不阻塞聊天，默认模型兜底 */ }
         modelsLoaded = true
         initialLoading = false
     }
@@ -196,7 +196,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                     val id = o.optLong("id")
                     if (id <= 0) null else AiConv(id, o.optString("title", "未命名"), o.optString("updatedAt"))
                 }
-            } catch (e: Exception) { /* 列表失败保持空 */ }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; /* 列表失败保持空 */ }
             convsLoading = false
         }
     }
@@ -220,6 +220,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                 convId = id
                 error = ""
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "会话加载失败"
             } finally { sending = false }
         }
@@ -660,7 +661,7 @@ fun AiChatScreen(onBack: () -> Unit) {
                                             KbApi.aiDeleteConversation(c.id)
                                             convs = convs.filterNot { it.id == c.id }
                                             if (convId == c.id) newChat()
-                                        } catch (e: Exception) { /* 删除失败保持原状 */ }
+                                        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; /* 删除失败保持原状 */ }
                                     }
                                 }) {
                                     Icon(

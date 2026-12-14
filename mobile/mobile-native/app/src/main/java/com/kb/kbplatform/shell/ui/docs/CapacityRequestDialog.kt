@@ -69,6 +69,7 @@ fun CapacityRequestDialog(
             val arr = KbApi.shareCapacityRequests(shareId)
             rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "申请记录加载失败"
         } finally {
             loading = false
@@ -203,6 +204,7 @@ fun CapacityRequestDialog(
                                 tick++
                                 onSubmitted()
                             } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
                                 note = e.message ?: "提交失败"
                             } finally {
                                 busy = false

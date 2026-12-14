@@ -229,7 +229,7 @@ async function doImport() {
     imp.value.saving = false
   }
 }
-const loading = ref(false)
+const loading = ref(true)
 const list = ref([])
 const stats = ref({})
 
@@ -307,4 +307,12 @@ onMounted(load)
 .gen-tip { margin-top: 10px; font-size: 12.5px; color: #6b7280; }
 
 .pre { white-space: pre-wrap; word-break: break-word; }
+
+html.dark .hd h1, html.dark .st b, html.dark .empty-t { color: #e5e7f0; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .c-q, html.dark .imp-q { color: #e5e7f0; }
+html.dark .imp-list { border-top-color: #2c2c44; }
+html.dark .imp-item { border-bottom-color: #2c2c44; }
+html.dark .imp-item.bad { background: rgba(217, 119, 6, .14); }
+html.dark .imp-opts .right { color: #4ade80; }
 </style>

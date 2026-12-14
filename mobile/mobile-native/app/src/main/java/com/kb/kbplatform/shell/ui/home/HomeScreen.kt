@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.kb.kbplatform.shell.str
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -168,6 +169,7 @@ fun HomeScreen(
                 spaces = sp.await()
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             error = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -328,13 +330,13 @@ fun HomeScreen(
                             Spacer(Modifier.size(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    a.optString("title").ifBlank { "公告" },
+                                    a.str("title").ifBlank { "公告" },
                                     fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    a.optString("content"),
+                                    a.str("content"),
                                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis
                                 )
@@ -362,14 +364,14 @@ fun HomeScreen(
                                         .clickable {
                                             openRoute(
                                                 "reader/${d.optLong("shareId", 0)}/$docId?title=" +
-                                                    android.net.Uri.encode(d.optString("title"))
+                                                    android.net.Uri.encode(d.str("title"))
                                             )
                                         }
                                 ) {
                                     Column(Modifier.padding(13.dp)) {
                                         val tagTone = kbTone(KbToneKind.Primary)
                                         Text(
-                                            d.optString("spaceName").ifBlank { "空间" },
+                                            d.str("spaceName").ifBlank { "空间" },
                                             fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold,
                                             color = tagTone.fg,
                                             modifier = Modifier
@@ -379,12 +381,12 @@ fun HomeScreen(
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(
-                                            d.optString("title").ifBlank { "未命名文档" },
+                                            d.str("title").ifBlank { "未命名文档" },
                                             fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2
                                         )
                                         Spacer(Modifier.height(4.dp))
                                         Text(
-                                            formatDateTime(d.optString("updatedAt")),
+                                            formatDateTime(d.str("updatedAt")),
                                             fontSize = 10.sp, color = KbTextDim
                                         )
                                     }
@@ -428,7 +430,7 @@ fun HomeScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
-                                                s.optString("name").ifBlank { "空" }.take(1),
+                                                s.str("name").ifBlank { "空" }.take(1),
                                                 color = MaterialTheme.colorScheme.primary,
                                                 fontWeight = FontWeight.Bold, fontSize = 14.sp
                                             )
@@ -436,13 +438,19 @@ fun HomeScreen(
                                         Spacer(Modifier.size(12.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(
-                                                s.optString("name").ifBlank { "未命名空间" },
+                                                s.str("name").ifBlank { "未命名空间" },
                                                 fontSize = 14.sp,
                                                 maxLines = 1,
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                             )
+                                            val typeCn = when (s.str("type").uppercase()) {
+                                                "PUBLIC" -> "公开空间"
+                                                "TEAM" -> "团队空间"
+                                                "PERSONAL" -> "个人空间"
+                                                else -> s.str("type").ifBlank { "共享空间" }
+                                            }
                                             Text(
-                                                s.optString("type") + " · " + s.optLong("memberCount", 0) + " 名成员",
+                                                "$typeCn · ${s.optLong("memberCount", 0)} 名成员",
                                                 fontSize = 11.sp, color = KbTextDim,
                                                 maxLines = 1,
                                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
@@ -509,16 +517,19 @@ private fun Hero(onAvatar: () -> Unit, onSearch: () -> Unit, onAi: () -> Unit, o
             .kbItemEnter(index = 0, fromBottom = -10)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val heroName = me?.str("displayName").orEmpty().ifBlank {
+                me?.str("username").orEmpty().ifBlank { "…" }
+            }
             Column(Modifier.weight(1f)) {
                 Text(greet(), fontSize = 13.sp, color = Color.White.copy(alpha = 0.82f))
                 Text(
-                    me?.optString("displayName").orEmpty().ifBlank { "…" },
+                    heroName,
                     fontSize = 22.sp, fontWeight = FontWeight.Bold,
                     color = Color.White, letterSpacing = (-0.3).sp
                 )
             }
             // 头像：44dp + 2dp 半透明白描边（套壳 .hero-avatar）
-            val avatarUrl = me?.optString("avatar").orEmpty()
+            val avatarUrl = me?.str("avatar").orEmpty()
             Box(
                 Modifier
                     .size(44.dp)
@@ -530,7 +541,7 @@ private fun Hero(onAvatar: () -> Unit, onSearch: () -> Unit, onAi: () -> Unit, o
             ) {
                 KbAvatarContent(
                     url = avatarUrl,
-                    fallbackText = me?.optString("displayName").orEmpty(),
+                    fallbackText = heroName,
                     fontSize = 18.sp,
                     tint = Color.White,
                     modifier = Modifier.fillMaxSize()

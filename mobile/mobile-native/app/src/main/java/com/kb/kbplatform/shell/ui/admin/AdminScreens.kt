@@ -5,8 +5,9 @@
 package com.kb.kbplatform.shell.ui.admin
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Campaign
@@ -14,7 +15,6 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
@@ -329,8 +329,8 @@ private fun AdminGroupHeader(label: String) {
 /** 每个后台模块配独立图标（之前全是同一个圆点，像占位符，缺完成度）。 */
 private val ADMIN_ICONS: Map<String, androidx.compose.ui.graphics.vector.ImageVector> = mapOf(
     "运营看板" to Icons.Filled.Insights,
-    "文章审核" to Icons.Filled.FactCheck,
-    "帖子管理" to Icons.Filled.Article,
+    "文章审核" to Icons.AutoMirrored.Filled.FactCheck,
+    "帖子管理" to Icons.AutoMirrored.Filled.Article,
     "举报处理" to Icons.Filled.Report,
     "空间申请" to Icons.Filled.Groups,
     "违禁词库" to Icons.Filled.Block,

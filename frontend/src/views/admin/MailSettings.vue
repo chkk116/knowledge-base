@@ -378,4 +378,5 @@ onMounted(() => {
   .mail-page { padding: 16px 10px 32px; }
   .hint { display: block; margin: 6px 0 0; }
 }
+html.dark .head-icon { background: rgba(99, 102, 241, .16); }
 </style>

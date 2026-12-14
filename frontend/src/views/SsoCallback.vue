@@ -65,4 +65,7 @@ onMounted(async () => {
 .ico { font-size: 34px; margin-bottom: 8px; }
 .sso-card h2 { margin: 0 0 8px; font-size: 18px; }
 .sso-card p { color: #8a8f9c; font-size: 13px; line-height: 1.7; margin: 0 0 16px; word-break: break-word; }
+
+html.dark .sso-wrap { background: #12131c; }
+html.dark .sso-card { background: #1b1b2e; color: #e5e7f0; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); }
 </style>

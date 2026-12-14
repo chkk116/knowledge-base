@@ -94,6 +94,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
                 }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "成员列表加载失败"
         } finally {
             loading = false
@@ -115,6 +116,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
                 note = "已把权限改为「" + permLabel(perm) + "」"
                 tick++
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 note = e.message ?: "改权限失败"
             } finally {
                 busyId = null
@@ -130,6 +132,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
                 note = "已移除该成员"
                 tick++
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 note = e.message ?: "移除失败"
             } finally {
                 busyId = null
@@ -261,6 +264,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
                                                         members = runCatching { KbApi.shareMembers(shareId).objects() }
                                                             .getOrDefault(members)
                                                     } catch (e: Exception) {
+                                                        if (e is kotlinx.coroutines.CancellationException) throw e
                                                         note = e.message ?: "邀请失败"
                                                     } finally {
                                                         busyId = null

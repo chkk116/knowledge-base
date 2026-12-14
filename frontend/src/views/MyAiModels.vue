@@ -8,13 +8,14 @@
       <el-button type="primary" round @click="openCreate">添加模型</el-button>
     </header>
 
-    <div v-if="!loading && !list.length" class="empty">
-      <div class="empty-mark">＋</div>
-      <p class="empty-t">还没有自定义模型</p>
-      <el-button text type="primary" @click="openCreate">添加第一个</el-button>
-    </div>
+    <div v-loading="loading" class="myai-body">
+      <div v-if="!loading && !list.length" class="empty">
+        <div class="empty-mark">＋</div>
+        <p class="empty-t">还没有自定义模型</p>
+        <el-button text type="primary" @click="openCreate">添加第一个</el-button>
+      </div>
 
-    <div v-else class="cards">
+      <div v-else class="cards">
       <div v-for="m in list" :key="m.id" class="card" :class="{ off: !m.enabled }">
         <ProviderLogo :provider="m.provider" :size="34" />
         <div class="meta">
@@ -32,6 +33,7 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
+      </div>
       </div>
     </div>
 
@@ -152,7 +154,11 @@ async function remove(m) {
     await deleteMyAiModel(m.id)
     ElMessage.success('已删除')
     await load()
-  } catch (e) { /* 取消 */ }
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') {
+      ElMessage.error(e?.response?.data?.message || e?.response?.data?.error || '删除失败')
+    }
+  }
 }
 
 onMounted(load)
@@ -164,6 +170,7 @@ onMounted(load)
 .hd h2 { margin: 0; font-size: 20px; font-weight: 600; color: #1d2129; }
 .sub { margin: 4px 0 0; font-size: 13px; color: #86909c; }
 
+.myai-body { min-height: 160px; }
 .empty { display: flex; flex-direction: column; align-items: center; padding: 64px 0 72px; }
 .empty-mark { width: 56px; height: 56px; border-radius: 16px; background: #f2f3f5;
   display: flex; align-items: center; justify-content: center; font-size: 26px; color: #c9cdd4; margin-bottom: 14px; }
@@ -178,4 +185,10 @@ onMounted(load)
 .name { font-size: 14px; font-weight: 600; color: #1d2129; }
 .model { font-size: 12px; color: #86909c; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .more { color: #86909c; }
+
+html.dark .hd h2 { color: #e5e7f0; }
+html.dark .empty-mark { background: #232338; color: #6e728a; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .card:hover { border-color: #3d3d5c; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+html.dark .name { color: #e5e7f0; }
 </style>

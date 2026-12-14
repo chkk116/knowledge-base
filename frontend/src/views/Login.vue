@@ -839,25 +839,50 @@ function startParticles() {
 html.dark .qr-login-box { background: #fff; box-shadow: 0 0 0 1px #25344f inset; }
 html.dark .qr-login-code { color: #dce6f7; }
 .login-input :deep(.el-input__wrapper) {
-  border-radius: 6px !important; background: #f5f7fb !important;
-  box-shadow: 0 0 0 1px #e1e6f0 inset !important;
-  padding: 4px 12px;
-  transition: all .2s;
+  min-height: 44px;
+  border-radius: 8px !important; background: #f6f8fc !important;
+  box-shadow: 0 0 0 1px #e2e7f1 inset !important;
+  padding: 0 14px;
+  transition: background-color .2s, box-shadow .2s;
 }
-.login-input :deep(.el-input__wrapper:hover) { box-shadow: 0 0 0 1px #c7d0e3 inset !important; }
+.login-input :deep(.el-input__wrapper:hover) {
+  background: #f9fbff !important;
+  box-shadow: 0 0 0 1px #c7d1e5 inset !important;
+}
 .login-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 1px #3b6fe0 inset, 0 0 0 3px rgba(59,111,224,.12) !important;
+  box-shadow: 0 0 0 1.5px #3b6fe0 inset, 0 0 0 3.5px rgba(59,111,224,.11) !important;
   background: #fff !important;
 }
-.login-input :deep(.el-input__inner) { color: #1e2a3f; }
+.login-input :deep(.el-input__prefix-inner) {
+  color: #94a3b8; font-size: 16px; margin-right: 4px;
+  transition: color .2s;
+}
+.login-input :deep(.el-input__wrapper.is-focus .el-input__prefix-inner) {
+  color: #3b6fe0;
+}
+.login-input :deep(.el-input__inner) {
+  height: 42px; color: #1e2a3f; font-size: 14px;
+  outline: none !important;
+}
+.login-input :deep(.el-input__inner::placeholder) { color: #9aa5bd; }
+/* 消除浏览器自动填充在内部 input 上涂出的异色矩形块 */
+.login-input :deep(.el-input__inner:-webkit-autofill),
+.login-input :deep(.el-input__inner:-webkit-autofill:hover) {
+  -webkit-box-shadow: 0 0 0 1000px #f6f8fc inset !important;
+  -webkit-text-fill-color: #1e2a3f !important;
+  caret-color: #1e2a3f;
+}
+.login-input :deep(.el-input__wrapper.is-focus .el-input__inner:-webkit-autofill) {
+  -webkit-box-shadow: 0 0 0 1000px #fff inset !important;
+}
 
 .captcha-state { font-size: 12px; color: #94a3b8; text-align: left; }
 .captcha-state.passed { color: #22c55e; font-weight: 600; }
 
 .login-submit {
-  margin-top: 4px; height: 42px; font-size: 14px; letter-spacing: 2px;
+  margin-top: 6px; height: 44px; font-size: 14px; font-weight: 500; letter-spacing: 2px;
   background: #3b6fe0 !important; border-color: #3b6fe0 !important;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 .login-submit:hover { background: #2e5fc8 !important; border-color: #2e5fc8 !important; }
 
@@ -940,10 +965,21 @@ html.dark .login-input :deep(.el-input__wrapper) {
 }
 html.dark .login-input :deep(.el-input__wrapper:hover) { box-shadow: 0 0 0 1px #324367 inset !important; }
 html.dark .login-input :deep(.el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 1px #4a78c8 inset, 0 0 0 3px rgba(74,120,200,.18) !important;
+  box-shadow: 0 0 0 1.5px #5588df inset, 0 0 0 3.5px rgba(85,136,223,.18) !important;
   background: #12203c !important;
 }
+html.dark .login-input :deep(.el-input__prefix-inner) { color: #6e7e9e; }
+html.dark .login-input :deep(.el-input__wrapper.is-focus .el-input__prefix-inner) { color: #6ea0ff; }
 html.dark .login-input :deep(.el-input__inner) { color: #e6ecf7; }
+html.dark .login-input :deep(.el-input__inner:-webkit-autofill),
+html.dark .login-input :deep(.el-input__inner:-webkit-autofill:hover) {
+  -webkit-box-shadow: 0 0 0 1000px #0e1830 inset !important;
+  -webkit-text-fill-color: #e6ecf7 !important;
+  caret-color: #e6ecf7;
+}
+html.dark .login-input :deep(.el-input__wrapper.is-focus .el-input__inner:-webkit-autofill) {
+  -webkit-box-shadow: 0 0 0 1000px #12203c inset !important;
+}
 html.dark .login-submit { background: #2f6fd6 !important; border-color: #2f6fd6 !important; }
 html.dark .login-submit:hover { background: #4a85e6 !important; border-color: #4a85e6 !important; }
 html.dark .divider { color: #6e7a96; }

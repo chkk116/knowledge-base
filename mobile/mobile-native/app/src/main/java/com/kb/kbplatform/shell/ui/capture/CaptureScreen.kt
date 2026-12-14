@@ -170,6 +170,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 ocrText = LocalOcr.recognize(ctx, bmp)
                 stage = "review"
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 ocrError = e.message ?: "识别失败"
             } finally {
                 ocrLoading = false
@@ -205,6 +206,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 ocrText = text
                 stage = "review"
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 ocrError = (e.message ?: "在线识别失败") + "（可改用离线识别）"
             } finally {
                 ocrLoading = false
@@ -228,6 +230,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 KbApi.createShareDoc(target, title, paragraphs.ifBlank { "<p></p>" })
                 doneMsg = "已保存到「${spaces.getOrNull(chosen)?.optString("name").orEmpty().ifBlank { "我的文档" }}」"
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "保存失败（已存为离线草稿）"
                 com.kb.kbplatform.shell.data.DraftStore.enqueue(
                     ctx, if (chosen >= 0) spaces.getOrNull(chosen)?.optLong("id", 0) else null,

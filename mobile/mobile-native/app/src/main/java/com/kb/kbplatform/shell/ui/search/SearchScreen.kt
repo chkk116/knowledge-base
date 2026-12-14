@@ -127,6 +127,7 @@ fun SearchScreen(openWeb: (String, String) -> Unit, openRoute: (String) -> Unit 
                         .thenByDescending { it.updatedAt }
                 )
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "搜索失败"
             } finally {
                 searching = false

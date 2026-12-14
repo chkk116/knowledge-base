@@ -33,8 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -1664,25 +1667,39 @@ internal fun SearchBox(
     modifier: Modifier = Modifier,
     placeholder: String = "搜索标题或正文",
 ) {
+    var focused by remember { mutableStateOf(false) }
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val shape = RoundedCornerShape(8.dp)
+    val icoColor = if (focused) KbPrimary else KbTextSub
     Row(
         modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White)
-            .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+            .hoverable(hoverSource)
+            .clip(shape)
+            .background(if (focused) Color.White else Color(0xFFF9FAFB))
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = when {
+                    focused -> KbPrimary
+                    hovered -> KbCardBorderHover
+                    else -> KbBorder
+                },
+                shape = shape,
+            )
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Canvas(Modifier.size(12.dp)) {
             val r = size.minDimension * 0.30f
             drawCircle(
-                color = KbTextSub,
+                color = icoColor,
                 radius = r,
                 center = Offset(size.width * 0.44f, size.height * 0.44f),
                 style = Stroke(width = 1.4f),
             )
             drawLine(
-                KbTextSub,
+                icoColor,
                 Offset(size.width * 0.66f, size.height * 0.66f),
                 Offset(size.width * 0.94f, size.height * 0.94f),
                 strokeWidth = 1.4f,
@@ -1691,25 +1708,26 @@ internal fun SearchBox(
         }
         Spacer(Modifier.width(7.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) Text(placeholder, fontSize = 11.5.sp, color = KbTextSub)
+            if (value.isEmpty()) Text(placeholder, fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             BasicTextField(
                 value = value,
                 onValueChange = onValue,
                 singleLine = true,
                 textStyle = TextStyle(fontSize = 11.5.sp, color = KbTextMain),
                 cursorBrush = SolidColor(KbPrimary),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
             )
         }
         if (value.isNotEmpty()) {
             Text(
                 "×",
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 color = KbTextSub,
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
+                    .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { onValue("") }
-                    .padding(start = 6.dp),
+                    .padding(start = 5.dp, end = 1.dp),
             )
         }
     }

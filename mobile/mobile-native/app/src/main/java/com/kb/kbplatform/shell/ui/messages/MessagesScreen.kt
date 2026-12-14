@@ -92,6 +92,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
             SseClient.setUnread(KbApi.unreadCount())
             dmUnread = runCatching { KbApi.dmUnread() }.getOrDefault(0)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             error = e.message ?: "加载失败"
         } finally {
             loading = false

@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,19 +132,10 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 var q by remember { mutableStateOf("") }
-                OutlinedTextField(
+                SearchBox(
                     value = q,
-                    onValueChange = { q = it },
-                    singleLine = true,
-                    textStyle = TextStyle(fontSize = 11.sp),
-                    placeholder = { Text("搜索页签", fontSize = 11.sp) },
-                    trailingIcon = {
-                        if (q.isNotEmpty()) {
-                            TextButton(onClick = { q = "" }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                                Text("✕", fontSize = 11.sp)
-                            }
-                        }
-                    },
+                    onValue = { q = it },
+                    placeholder = "搜索页签",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
                 )
                 val query = q.trim()

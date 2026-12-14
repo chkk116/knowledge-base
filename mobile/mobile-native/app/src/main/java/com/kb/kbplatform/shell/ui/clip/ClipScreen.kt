@@ -69,6 +69,7 @@ fun ClipScreen(onDone: () -> Unit) {
                 preview = KbApi.clipPreview(u)
                 runCatching { spaces = KbApi.myShares().objects() }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "抓取失败"
             } finally {
                 loading = false
@@ -93,6 +94,7 @@ fun ClipScreen(onDone: () -> Unit) {
                 )
                 doneMsg = "已剪藏到空间"
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "保存失败"
             } finally {
                 saving = false

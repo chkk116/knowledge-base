@@ -325,6 +325,12 @@ watch(() => route.fullPath, () => { addTab(route) }, { immediate: true })
 
 // 顶栏全局搜索
 const globalQ = ref('')
+const globalSearchEl = ref(null)
+/** 清空搜索词并把焦点交还输入框：清空按钮点击/回车后会被 v-if 卸载，焦点掉到 body 后 Tab 会从页首重新开始 */
+function clearGlobalSearch() {
+  globalQ.value = ''
+  nextTick(() => globalSearchEl.value?.focus?.())
+}
 function doGlobalSearch() {
   const q = (globalQ.value || '').trim()
   if (!q) return
@@ -1091,10 +1097,16 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
         <!-- 顶栏全局搜索：回车跳「搜索结果」页 -->
         <div class="head-search">
           <el-icon class="hs-ico" :size="16"><Search /></el-icon>
-          <input v-model="globalQ" class="hs-input" placeholder="搜索知识库 / 作者名…"
-                 @keyup.enter="doGlobalSearch" />
+          <input ref="globalSearchEl" v-model="globalQ" class="hs-input" placeholder="搜索知识库 / 作者名…"
+                 @keyup.enter="doGlobalSearch" @keydown.esc="$event.target.blur()" />
+          <button v-if="globalQ" type="button" class="hs-clear" title="清空" aria-label="清空搜索词"
+                  @click="clearGlobalSearch">×</button>
         </div>
         <div class="right">
+          <!-- 窄屏（≤1000px）顶栏搜索框收起后保留图标入口，直达全文搜索页 -->
+          <el-button class="mobile-search-btn" text circle title="搜索知识库" @click="router.push('/search')">
+            <el-icon size="18"><Search /></el-icon>
+          </el-button>
           <!-- 偏好设置已从顶栏移除：侧边栏一级入口 + 头像菜单里都有，
                顶栏再放一个只会挤占空间（UI 评审 2026-12-07 第 5 条） -->
           <el-button class="help-btn" text circle title="帮助中心" @click="openHelp">

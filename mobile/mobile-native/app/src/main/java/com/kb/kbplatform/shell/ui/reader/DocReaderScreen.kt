@@ -410,6 +410,7 @@ private fun ShareLinkDialog(shareId: Long, docId: Long, docTitle: String, onClos
             info = v
             noCopy = v.optBoolean("noCopy", false)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "分享状态加载失败"
         } finally {
             loading = false
@@ -517,6 +518,7 @@ private fun ShareLinkDialog(shareId: Long, docId: Long, docTitle: String, onClos
                                             pwd = ""
                                             tick++
                                         } catch (e: Exception) {
+                                            if (e is kotlinx.coroutines.CancellationException) throw e
                                             note = e.message ?: "生成失败"
                                         } finally {
                                             busy = false
@@ -536,6 +538,7 @@ private fun ShareLinkDialog(shareId: Long, docId: Long, docTitle: String, onClos
                                                 note = "已撤销，历史链接立即失效"
                                                 tick++
                                             } catch (e: Exception) {
+                                                if (e is kotlinx.coroutines.CancellationException) throw e
                                                 note = e.message ?: "撤销失败"
                                             } finally {
                                                 busy = false
@@ -583,6 +586,7 @@ private fun DocPermDialog(shareId: Long, docId: Long, docTitle: String, onClose:
                 (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "文档权限加载失败"
         } finally {
             loading = false
@@ -599,6 +603,7 @@ private fun DocPermDialog(shareId: Long, docId: Long, docTitle: String, onClose:
                 else "已把这篇文档的权限设为「" + permLabelOf(perm) + "」"
                 tick++
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 note = e.message ?: "改权限失败"
             } finally {
                 busyId = null
@@ -614,6 +619,7 @@ private fun DocPermDialog(shareId: Long, docId: Long, docTitle: String, onClose:
                 note = "已恢复继承空间权限"
                 tick++
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 note = e.message ?: "恢复继承失败"
             } finally {
                 busyId = null
