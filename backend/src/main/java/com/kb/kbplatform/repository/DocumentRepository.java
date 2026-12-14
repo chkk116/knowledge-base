@@ -275,6 +275,11 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
            "ORDER BY d.views DESC")
     List<Object[]> findPopularExcept(@Param("id") Long id, @Param("excluded") List<Long> excluded, Pageable pageable);
 
+    /** 命令面板轻量文章投影：仅取元数据列，不拉 content 大字段，避免 Ctrl+K 首开传输数 MB 正文 */
+    @Query("SELECT d.id, d.title, d.category, d.tags, d.ownerId, d.updatedAt FROM Document d " +
+           "WHERE d.status = 'PUBLISHED' ORDER BY d.pinned DESC, d.createdAt DESC")
+    List<Object[]> findPublicBrief(Pageable pageable);
+
     /** 回收站自动清理：取删除时间早于截止点（已超保留期）的软删除文档，只回必要列（不拉 content 大字段）。
      *  返回每行 [id, title, owner_id]。同样用 native 查询绕过 @SQLRestriction。 */
     @Query(value = "SELECT id, title, owner_id FROM kb_document WHERE deleted = true AND deleted_at < ?1", nativeQuery = true)

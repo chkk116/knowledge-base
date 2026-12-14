@@ -96,7 +96,7 @@ h2 { font-size: 17px; margin: 8px 0 14px; }
 .q.no { border-left-color: #dc2626; }
 .q.wait { border-left-color: #f59e0b; }
 .cmt { font-size: 13px; margin: 6px 0; color: #b45309; background: #fffbeb; border-radius: 8px; padding: 6px 10px; }
-:deep(html.dark) .cmt { background: #3a2f1a; color: #fbbf24; }
+html.dark .cmt { background: #3a2f1a; color: #fbbf24; }
 .qt { font-size: 15px; line-height: 1.6; margin-bottom: 10px; }
 .qt-html { display: inline; }
 .qt-html :deep(p) { margin: 2px 0; }
@@ -112,7 +112,10 @@ h2 { font-size: 17px; margin: 8px 0 14px; }
 .bad { color: #dc2626; }
 .ana { color: #64748b; font-size: 13px; margin-top: 6px; display: flex; gap: 4px; line-height: 1.6; }
 .tip { text-align: center; color: #94a3b8; padding: 60px 0; }
-:deep(html.dark) .q { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .q { background: #1b1b2e; border-color: #2c2c44; border-left-color: #475569; }
+html.dark .q.ok { border-left-color: #16a34a; }
+html.dark .q.no { border-left-color: #dc2626; }
+html.dark .q.wait { border-left-color: #f59e0b; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

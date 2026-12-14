@@ -28,7 +28,7 @@ import {
   notificationDelete, notificationDeleteBatch, notificationDeleteAll
 } from '../api/kb'
 import { useNotificationStore } from '../store/notification'
-import { fromNow, fmtDateTime } from '../utils/time'
+import { fromNow, fmtDateTime, toDate } from '../utils/time'
 import PageBar from '../components/PageBar.vue'
 import { errMsg } from '../utils/errMsg'
 
@@ -99,7 +99,7 @@ const unreadCount = computed(() => list.value.filter(n => !n.read).length)
 const filtered = computed(() => {
   const types = TAB_TYPES[tab.value]
   const arr = types ? list.value.filter(n => types.includes(n.type)) : list.value
-  return [...arr].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+  return [...arr].sort((a, b) => toDate(b.createdAt) - toDate(a.createdAt))
 })
 
 // 删除导致条目减少后，若当前页已越界则回退，避免停在空页。
@@ -118,7 +118,7 @@ const pagedFiltered = computed(() => {
 // 时间分组：今天 / 昨天 / 本周更早 / 更早（知乎范式：按天分段小标题）
 const ORDER = ['今天', '昨天', '本周更早', '更早']
 function bucketOf(iso) {
-  const d = new Date(iso), now = new Date()
+  const d = toDate(iso), now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const yest = new Date(today); yest.setDate(yest.getDate() - 1)
   const week = new Date(today); week.setDate(week.getDate() - 6)
@@ -336,17 +336,18 @@ onMounted(load)
 .mc-switch span { font-size: 13px; font-weight: 500; color: #64748b; padding: 5px 13px; border-radius: 6px; cursor: pointer; line-height: 1; }
 .mc-switch span:hover { color: var(--el-color-primary); }
 .mc-switch span.on { background: #fff; color: var(--el-color-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
-:deep(html.dark) .mc-switch { background: #23233a; }
-:deep(html.dark) .mc-switch span { color: #a5a7bd; }
-:deep(html.dark) .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
+html.dark .mc-switch { background: #23233a; }
+html.dark .mc-switch span { color: #a5a7bd; }
+html.dark .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
 .actions { display: flex; align-items: center; gap: 10px; }
 .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
 .tabs button {
-  border: 0.5px solid var(--color-border-tertiary, #d3d1c7);
-  background: transparent; color: #5f5e5a; font-size: 13px;
-  padding: 5px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--kb-line-2, #e2e8f0);
+  background: transparent; color: #475569; font-size: 13px;
+  padding: 5px 14px; border-radius: 999px; cursor: pointer; transition: .15s;
 }
-.tabs button.active { background: #185FA5; color: #fff; border-color: #185FA5; }
+.tabs button:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.tabs button.active { background: var(--el-color-primary); color: #fff; border-color: var(--el-color-primary); }
 .selall { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #64748b; margin: 4px 0 10px; cursor: pointer; }
 .group-title { font-size: 12px; color: #94a3b8; font-weight: 500; margin: 14px 0 6px; }
 .list { list-style: none; padding: 0; margin: 0; }

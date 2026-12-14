@@ -103,6 +103,7 @@ import { ArrowLeft, Clock } from '@element-plus/icons-vue'
 import { getPaper, startExam, submitExam, abandonExam } from '../api/training'
 import { errMsg } from '../utils/errMsg'
 import { useUnsavedGuard } from '../composables/useUnsavedGuard'
+import { toDate } from '../utils/time'
 
 const route = useRoute()
 const router = useRouter()
@@ -188,7 +189,9 @@ const begin = () => startExam(route.params.id)
     const rec = r.data || r
     recordId.value = rec.id
     // 复用进行中的记录时，服务端会回传该记录真实的 deadlineAt
-    deadlineTs.value = rec.deadlineAt ? new Date(rec.deadlineAt).getTime() : 0
+    // 用 toDate 解析：后端 6 位微秒 LocalDateTime 在旧 Safari/WebView 里 new Date() 会得 NaN，倒计时直接失效
+    const dl = rec.deadlineAt ? toDate(rec.deadlineAt).getTime() : 0
+    deadlineTs.value = Number.isNaN(dl) ? 0 : dl
     load()
   })
   .catch(e => {

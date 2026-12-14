@@ -130,7 +130,7 @@ fun ScenarioScreen(onBack: () -> Unit) {
                 defaultSpaceId = if (obj.isNull("defaultSpaceId")) null
                 else obj.optLong("defaultSpaceId", 0).takeIf { it > 0 }
             }
-        } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     fun save() {
@@ -154,7 +154,7 @@ fun ScenarioScreen(onBack: () -> Unit) {
                     .put("defaultSpaceId", defaultSpaceId ?: JSONObject.NULL)
                 KbApi.adminPutSetting("scenario_pack", pack.toString())
                 msg = "已保存，网页与移动端立即生效"; tick++
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
 

@@ -247,11 +247,11 @@ onMounted(() => load({
   .sheet { position: static; order: -1; }
   .grid { grid-template-columns: repeat(8, 1fr); }
 }
-:deep(html.dark) .q-card, :deep(html.dark) .sheet { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .q-con, :deep(html.dark) .ot { color: #e5e7eb; }
-:deep(html.dark) .opt, :deep(html.dark) .cell, :deep(html.dark) .review-item { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .res { background: #20203a; }
-:deep(html.dark) .sheet-hd, :deep(html.dark) .done-num, :deep(html.dark) .review-hd { color: #e5e7eb; }
+html.dark .q-card, html.dark .sheet { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .q-con, html.dark .ot, html.dark .ri-txt { color: #e5e7eb; }
+html.dark .opt, html.dark .cell, html.dark .review-item { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .res { background: #20203a; }
+html.dark .sheet-hd, html.dark .done-num, html.dark .review-hd { color: #e5e7eb; }
 
 .pre { white-space: pre-wrap; word-break: break-word; }
 </style>

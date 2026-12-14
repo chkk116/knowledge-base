@@ -10,17 +10,27 @@ const router = useRouter()
 const history = useHistoryStore()
 
 const items = computed(() => history.items)
+const keyword = ref('')
+const filteredItems = computed(() => {
+  const q = keyword.value.trim().toLowerCase()
+  if (!q) return items.value
+  return items.value.filter((h) =>
+    String(h.title || '').toLowerCase().includes(q)
+    || String(h.category || '').toLowerCase().includes(q)
+    || String(h.author || '').toLowerCase().includes(q))
+})
 
 // 前端分页：浏览历史多了分页浏览
 const currentPage = ref(1)
 const pageSize = ref(12)
-const total = computed(() => items.value.length)
+const total = computed(() => filteredItems.value.length)
 const pagedItems = computed(() =>
-  items.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value)
+  filteredItems.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value)
 )
-// 删除单条后当前页可能越界，回退到最后一页
-watch(items, () => {
-  const maxPage = Math.max(1, Math.ceil(items.value.length / pageSize.value))
+watch(keyword, () => { currentPage.value = 1 })
+// 删除单条或搜索变化后当前页可能越界，回退到最后一页
+watch(() => filteredItems.value.length, (len) => {
+  const maxPage = Math.max(1, Math.ceil(len / pageSize.value))
   if (currentPage.value > maxPage) currentPage.value = maxPage
 })
 
@@ -42,10 +52,16 @@ const rm = (id) => history.remove(id)
   <div class="hist">
     <div class="top">
       <h2>浏览历史</h2>
-      <el-button v-if="items.length" size="small" text type="danger" @click="clearAll">清空</el-button>
+      <div class="top-right" v-if="items.length">
+        <el-input v-model="keyword" clearable placeholder="搜索标题、分类或作者…" class="hist-search" size="small" />
+        <el-button size="small" text type="danger" @click="clearAll">清空</el-button>
+      </div>
     </div>
 
     <el-empty v-if="!items.length" description="还没有浏览记录，去看看文章吧" />
+    <el-empty v-else-if="!filteredItems.length" description="没有匹配的浏览记录">
+      <el-button size="small" @click="keyword = ''">清空搜索</el-button>
+    </el-empty>
 
     <ul v-else class="hlist">
       <li v-for="h in pagedItems" :key="h.id" class="hi" @click="goPost(h.id)">
@@ -67,15 +83,17 @@ const rm = (id) => history.remove(id)
       </li>
     </ul>
 
-    <PageBar v-if="items.length" v-model="currentPage" :total="total" :page-size="pageSize" />
+    <PageBar v-if="filteredItems.length" v-model="currentPage" :total="total" :page-size="pageSize" />
   </div>
 </template>
 
 <style scoped>
 .hist { max-width: 860px; margin: 0 auto; color: #0f172a; }
 /* 分页样式由 PageBar 组件提供 */
-.top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .top h2 { font-size: 20px; margin: 0; }
+.top-right { display: flex; align-items: center; gap: 8px; }
+.hist-search { width: 220px; }
 .hlist { list-style: none; padding: 0; margin: 0; }
 .hi {
   padding: 12px 14px; border: 1px solid #eef2f7; border-radius: 10px;

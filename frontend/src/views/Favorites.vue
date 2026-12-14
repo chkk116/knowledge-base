@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myFavorites, toggleFavorite, setFavoriteGroup, favoriteGroups, favoriteGroupMap } from '../api/kb'
@@ -12,17 +12,28 @@ const posts = ref([])
 const groups = ref([])                 // [{name, count}]
 const groupMap = ref({})               // { docId: groupName }
 const activeGroup = ref('all')         // all | none | 具体分组名
+const keyword = ref('')
 const shown = computed(() => {
-  const list = posts.value
-  if (activeGroup.value === 'all') return list
-  if (activeGroup.value === 'none') return list.filter((d) => !groupMap.value[d.id])
-  return list.filter((d) => groupMap.value[d.id] === activeGroup.value)
+  let list = posts.value
+  if (activeGroup.value === 'none') list = list.filter((d) => !groupMap.value[d.id])
+  else if (activeGroup.value !== 'all') list = list.filter((d) => groupMap.value[d.id] === activeGroup.value)
+  const q = keyword.value.trim().toLowerCase()
+  if (!q) return list
+  return list.filter((d) =>
+    String(d.title || '').toLowerCase().includes(q)
+    || String(d.category || '').toLowerCase().includes(q)
+    || String(d.tags || '').toLowerCase().includes(q))
 })
-const loading = ref(false)
+const loading = ref(true)
 
 // 前端分页：收藏变多时分页浏览
 const currentPage = ref(1)
 const pageSize = ref(12)
+watch([activeGroup, keyword], () => { currentPage.value = 1 })
+watch(() => shown.value.length, (len) => {
+  const maxPage = Math.max(1, Math.ceil(len / pageSize.value))
+  if (currentPage.value > maxPage) currentPage.value = maxPage
+})
 const total = computed(() => shown.value.length)
 const pagedPosts = computed(() =>
   shown.value.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value)
@@ -98,7 +109,16 @@ onMounted(load)
 
 <template>
   <div class="page">
-    <h2 class="h">我的收藏 <span class="count">共 {{ posts.length }} 篇</span></h2>
+    <div class="fav-head">
+      <h2 class="h">我的收藏 <span class="count">共 {{ posts.length }} 篇</span></h2>
+      <el-input
+        v-if="posts.length"
+        v-model="keyword"
+        clearable
+        placeholder="搜索收藏标题、分类或标签…"
+        class="fav-search"
+      />
+    </div>
 
     <div v-if="groups.length || activeGroup !== 'all'" class="gtabs">
       <button class="gtab" :class="{ on: activeGroup === 'all' }" @click="activeGroup = 'all'">全部 {{ posts.length }}</button>
@@ -108,7 +128,7 @@ onMounted(load)
     </div>
 
     <p v-if="loading" class="state">加载中…</p>
-    <ul class="grid" v-else-if="posts.length">
+    <ul class="grid" v-else-if="shown.length">
       <li v-for="d in pagedPosts" :key="d.id" class="card" @click="openPost(d.id)">
         <div class="row">
           <span class="title">{{ d.title }}</span>
@@ -126,15 +146,20 @@ onMounted(load)
         <p class="snippet">{{ snippetOf(d.content) }}</p>
       </li>
     </ul>
+    <el-empty v-else-if="posts.length" description="没有匹配的收藏">
+      <el-button size="small" @click="keyword = ''; activeGroup = 'all'">清空筛选</el-button>
+    </el-empty>
     <el-empty v-else description="还没有收藏，去首页给喜欢的帖子点个★吧" />
 
-    <PageBar v-if="posts.length" v-model="currentPage" :total="total" :page-size="pageSize" />
+    <PageBar v-if="shown.length" v-model="currentPage" :total="total" :page-size="pageSize" />
   </div>
 </template>
 
 <style scoped>
 .page { max-width: 880px; margin: 0 auto; padding: 24px; color: #0f172a; }
-.h { font-size: 20px; margin: 0 0 14px; }
+.fav-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.h { font-size: 20px; margin: 0; }
+.fav-search { width: 240px; max-width: 100%; }
 .count { font-size: 13px; color: #64748b; font-weight: normal; margin-left: 8px; }
 .state { color: #64748b; padding: 12px 0; }
 .grid { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
@@ -161,6 +186,10 @@ onMounted(load)
 /* 暗色模式适配：本页 .page / .card / .tag / .snippet / .state 已由全局 theme.css 覆盖，
    .hot 徽标与 .fav 星标色在暗底对比度达标，此处只补计数文字 */
 html.dark .count { color: var(--el-text-color-secondary); }
+html.dark .gtab { background: #1c1d28; border-color: #2e3042; color: #a8b0bd; }
+html.dark .gtab:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+html.dark .gtab.on { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
+html.dark .tag.folder { background: rgb(99 102 241 / .2); color: #c7d2fe; }
 
 /* ---------- 响应式布局（断点统一 1024 / 640）---------- */
 @media (max-width: 1024px) {

@@ -802,6 +802,7 @@ async function regenerate(msg, idx) {
   const convId = currentId.value
 
   loadingSet.value.add(convId)
+  let regeneratedAtEnd = false
   await nextTick()
   try {
     abortCtrl.value = new AbortController()
@@ -817,6 +818,7 @@ async function regenerate(msg, idx) {
     const target = (Number.isInteger(idx) && newArr[idx] && newArr[idx].role === 'ai') ? idx : ui + 1
     if (newArr[target] && newArr[target].role === 'ai') newArr[target] = aiMsg
     else newArr.splice(ui + 1, 0, aiMsg)
+    regeneratedAtEnd = target >= newArr.length - 1
     convMessages.value[convId] = newArr
   } catch (e) {
     const stopped = e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED')
@@ -825,7 +827,8 @@ async function regenerate(msg, idx) {
     abortCtrl.value = null
     loadingSet.value.delete(convId)
     loadAiQuota()   // 重答也消耗额度，跑完复查一次
-    if (currentId.value === convId) scrollToBottom()
+    // 仅在重答最后一条且用户未主动上滚查看历史时才滚到底部，避免重答中间消息时强抢视口
+    if (currentId.value === convId && regeneratedAtEnd && !showScrollBtn.value) scrollToBottom()
   }
 }
 
@@ -1070,7 +1073,9 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                     </div>
                   </div>
                 </div>
-                <div class="ai-flat" v-html="renderMarkdown(m.content)"></div>
+                <!-- 流式首字到达前（检索与模型 TTFB 等待期）显示打字动效，避免空气泡像卡死 -->
+                <div v-if="m.streaming && !m.content && !m.reasoning" class="ai-typing"><span></span><span></span><span></span></div>
+                <div v-if="m.content || !m.streaming" class="ai-flat" v-html="renderMarkdown(m.content)"></div>
 
                 <div v-if="m.sources && m.sources.length" class="ai-sources">
                   <div class="ai-sources-head">

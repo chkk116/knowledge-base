@@ -35,6 +35,7 @@
 </template>
 
 <script setup>
+import { toDate } from '../utils/time'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { fetchPublicDoc, fetchPublicMeta } from '../api/docShare'
@@ -56,7 +57,7 @@ const wmText = computed(() => '仅供查阅 · ' + (doc.value?.title || meta.val
 
 function fmt(v) {
   if (!v) return ''
-  const d = new Date(v)
+  const d = toDate(v)
   if (Number.isNaN(d.getTime())) return String(v)
   return d.toLocaleString('zh-CN', { hour12: false })
 }

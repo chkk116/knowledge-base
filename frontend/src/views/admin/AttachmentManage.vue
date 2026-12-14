@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Loading, Picture, Headset, Paperclip } from '@element-plus/icons-vue'
@@ -49,7 +50,7 @@ const fmtSize = (b) => {
 }
 const relTime = (ts) => {
   if (!ts) return '-'
-  const t = new Date(ts)
+  const t = toDate(ts)
   if (isNaN(t.getTime())) return '-'
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')

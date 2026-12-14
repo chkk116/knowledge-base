@@ -7,6 +7,7 @@ import { dmConversations, dmMessages, dmSend, dmRead, dmQuota, dmRecall, uploadD
 import { refreshDmUnread } from '../../store/dm'
 import DmContent from '../../components/DmContent.vue'
 import EmojiPanel from '../../components/EmojiPanel.vue'
+import { toDate } from '../../utils/time'
 
 /**
  * 移动端私信聊天页（全屏，隐藏底部 Tab）。
@@ -124,10 +125,10 @@ function onPickImage(e) {
 
 const clock = (t) => {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
-const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
+const sameDay = (a, b) => toDate(a).toDateString() === toDate(b).toDateString()
 function showDay(i) {
   if (i === 0) return true
   const p = msgs.value[i - 1]?.createdAt
@@ -136,7 +137,7 @@ function showDay(i) {
 }
 function dayLabel(t) {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   const today = new Date()
   const y = new Date(); y.setDate(today.getDate() - 1)
   if (d.toDateString() === today.toDateString()) return '今天'
@@ -144,7 +145,7 @@ function dayLabel(t) {
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
 function canRecall(m) {
-  return m.kind !== 'RECALL' && Date.now() - new Date(m.createdAt).getTime() < 2 * 60 * 1000
+  return m.kind !== 'RECALL' && Date.now() - toDate(m.createdAt).getTime() < 2 * 60 * 1000
 }
 
 function scrollBottom() {

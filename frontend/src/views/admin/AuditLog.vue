@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -63,7 +64,7 @@ const subGroup = (action) => {
 
 const relTime = (iso) => {
   if (!iso) return '-'
-  const t = new Date(iso)
+  const t = toDate(iso)
   if (isNaN(t.getTime())) return iso
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')

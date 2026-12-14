@@ -99,6 +99,7 @@ fun AssetAdminScreen(onBack: () -> Unit) {
             total = page.optInt("totalElements", rows.size)
             stats = runCatching { KbApi.adminAssetStats() }.getOrNull()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -180,14 +181,14 @@ fun AssetAdminScreen(onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { delTarget = null },
             title = { Text("删除资产") },
-            text = { Text("确定删除「${a.optString("name")}」（${a.optString("code")}）？删除会写变更日志，不可撤销。") },
+            text = { Text("确定删除「${a.str("name")}」（${a.str("code")}）？删除会写变更日志，不可撤销。") },
             confirmButton = {
                 TextButton(onClick = {
                     val id = a.optLong("id", 0)
                     delTarget = null
                     scope.launch {
                         try { KbApi.adminDeleteAsset(id); msg = "已删除"; msgErr = false; tick++ }
-                        catch (e: Exception) { msg = e.message ?: "删除失败"; msgErr = true }
+                        catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = e.message ?: "删除失败"; msgErr = true }
                     }
                 }) { Text("确认删除", color = KbRed) }
             },
@@ -216,10 +217,10 @@ private fun AssetRowCard(a: JSONObject, onOpen: () -> Unit, onEdit: () -> Unit, 
     KbCard(Modifier.fillMaxWidth(), onClick = onOpen) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(a.optString("name").ifBlank { "（未命名）" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(a.str("name").ifBlank { "（未命名）" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(assetStatusLabel(status), fontSize = 12.sp, color = assetStatusColor(status), fontWeight = FontWeight.Medium)
             }
-            Text(a.optString("code"), fontSize = 11.5.sp, color = KbTextDim)
+            Text(a.str("code"), fontSize = 11.5.sp, color = KbTextDim)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val cat = a.str("categoryName"); if (cat.isNotBlank()) Text(cat, fontSize = 11.5.sp, color = KbTextDim)
                 val owner = a.str("ownerName"); if (owner.isNotBlank()) Text("责任人 $owner", fontSize = 11.5.sp, color = KbTextDim)
@@ -257,27 +258,27 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("${asset.optString("name")} · ${asset.optString("code")}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+        title = { Text("${asset.str("name")} · ${asset.str("code")}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                DLine("分类", asset.optString("categoryName"))
-                DLine("状态", assetStatusLabel(asset.optString("status")))
-                DLine("品牌", asset.optString("brand"))
-                DLine("型号", asset.optString("model"))
-                DLine("序列号", asset.optString("sn"))
+                DLine("分类", asset.str("categoryName"))
+                DLine("状态", assetStatusLabel(asset.str("status")))
+                DLine("品牌", asset.str("brand"))
+                DLine("型号", asset.str("model"))
+                DLine("序列号", asset.str("sn"))
                 DLine("责任人", asset.str("ownerName"))
-                DLine("部门", asset.optString("department"))
-                DLine("位置", asset.optString("location"))
+                DLine("部门", asset.str("department"))
+                DLine("位置", asset.str("location"))
                 DLine("价格", jdouble(asset, "price")?.let { "¥${money(it)}" } ?: "")
                 DLine("借出状态", if (asset.optString("borrowStatus") == "BORROWED") "借出中" else "可借")
-                val remark = asset.optString("remark"); if (remark.isNotBlank()) DLine("备注", remark)
+                val remark = asset.str("remark"); if (remark.isNotBlank()) DLine("备注", remark)
                 if (msg.isNotEmpty()) Text(msg, fontSize = 11.5.sp, color = if (msgErr) KbRed else KbGreen)
                 Spacer(Modifier.height(8.dp))
                 Text("借还记录", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 if (borrows.isEmpty()) Text("暂无借还记录", fontSize = 11.5.sp, color = KbTextDim)
                 borrows.forEach { b ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(b.optString("borrower"), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(b.str("borrower"), fontSize = 12.sp, modifier = Modifier.weight(1f))
                         Text(if (b.optString("status") == "BORROWED") "借出中" else "已归还", fontSize = 11.sp,
                             color = if (b.optString("status") == "BORROWED") KbWarn else KbTextDim)
                         if (b.optString("status") == "BORROWED") {
@@ -291,7 +292,7 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
                 Text("变更日志", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 if (logs.isEmpty()) Text("暂无变更日志", fontSize = 11.5.sp, color = KbTextDim)
                 logs.take(30).forEach { l ->
-                    Text("${formatDateTime(l.optString("createdAt"))}  ${l.optString("detail")}", fontSize = 11.sp, color = KbTextDim)
+                    Text("${formatDateTime(l.str("createdAt"))}  ${l.str("detail")}", fontSize = 11.sp, color = KbTextDim)
                 }
             }
         },
@@ -335,7 +336,7 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
                     borrowForm = false
                     scope.launch {
                         try { KbApi.adminBorrowAsset(id, body); msg = "已借出"; msgErr = false; tick++; onChanged() }
-                        catch (e: Exception) { msg = e.message ?: "借出失败"; msgErr = true }
+                        catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = e.message ?: "借出失败"; msgErr = true }
                     }
                 }) { Text("确认借出") }
             },
@@ -353,7 +354,7 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
                     pendingReturn = null
                     scope.launch {
                         try { KbApi.adminReturnAsset(id, bid, JSONObject().put("returnRemark", JSONObject.NULL)); msg = "已归还"; msgErr = false; tick++; onChanged() }
-                        catch (e: Exception) { msg = e.message ?: "归还失败"; msgErr = true }
+                        catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = e.message ?: "归还失败"; msgErr = true }
                     }
                 }) { Text("确认归还") }
             },
@@ -366,17 +367,17 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
 private fun AssetEditorDialog(seed: JSONObject?, onClose: () -> Unit, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
     val editing = seed != null
-    var name by remember { mutableStateOf(seed?.optString("name").orEmpty()) }
-    var code by remember { mutableStateOf(seed?.optString("code").orEmpty()) }
-    var brand by remember { mutableStateOf(seed?.optString("brand").orEmpty()) }
-    var model by remember { mutableStateOf(seed?.optString("model").orEmpty()) }
-    var sn by remember { mutableStateOf(seed?.optString("sn").orEmpty()) }
+    var name by remember { mutableStateOf(seed?.str("name").orEmpty()) }
+    var code by remember { mutableStateOf(seed?.str("code").orEmpty()) }
+    var brand by remember { mutableStateOf(seed?.str("brand").orEmpty()) }
+    var model by remember { mutableStateOf(seed?.str("model").orEmpty()) }
+    var sn by remember { mutableStateOf(seed?.str("sn").orEmpty()) }
     var owner by remember { mutableStateOf(seed?.str("ownerName").orEmpty()) }
-    var dept by remember { mutableStateOf(seed?.optString("department").orEmpty()) }
-    var location by remember { mutableStateOf(seed?.optString("location").orEmpty()) }
+    var dept by remember { mutableStateOf(seed?.str("department").orEmpty()) }
+    var location by remember { mutableStateOf(seed?.str("location").orEmpty()) }
     var price by remember { mutableStateOf(seed?.let { jdouble(it, "price")?.toString() }.orEmpty()) }
-    var remark by remember { mutableStateOf(seed?.optString("remark").orEmpty()) }
-    var status by remember { mutableStateOf(seed?.optString("status")?.ifBlank { "IN_USE" } ?: "IN_USE") }
+    var remark by remember { mutableStateOf(seed?.str("remark").orEmpty()) }
+    var status by remember { mutableStateOf(seed?.str("status")?.ifBlank { "IN_USE" } ?: "IN_USE") }
     var saving by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
 
@@ -431,7 +432,7 @@ private fun AssetEditorDialog(seed: JSONObject?, onClose: () -> Unit, onSaved: (
                     // 新建必须传 null：传 0 会被当成「更新 0 号资产」直接 404
                     val sid = seed?.optLong("id", 0)?.takeIf { it > 0 }
                     try { KbApi.adminSaveAsset(body, sid); onSaved() }
-                    catch (e: Exception) { err = e.message ?: "保存失败" } finally { saving = false }
+                    catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "保存失败" } finally { saving = false }
                 }
             }) { Text(if (saving) "保存中…" else "保存") }
         },
@@ -469,7 +470,7 @@ private fun AssetCategoryDialog(onClose: () -> Unit, onChanged: () -> Unit) {
                             try {
                                 KbApi.adminSaveAssetCategory(id, name.trim(), sort.toIntOrNull() ?: 0)
                                 name = ""; sort = "0"; editId = null; tick++; onChanged()
-                            } catch (e: Exception) { err2 = e.message ?: "保存失败" }
+                            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err2 = e.message ?: "保存失败" }
                         }
                     }) { Text(if (editId == null) "新增" else "保存") }
                     if (editId != null) TextButton(onClick = { editId = null; name = ""; sort = "0" }) { Text("取消") }
@@ -486,7 +487,7 @@ private fun AssetCategoryDialog(onClose: () -> Unit, onChanged: () -> Unit) {
                                 delId = null
                                 scope.launch {
                                     try { KbApi.adminDeleteAssetCategory(cid); tick++; onChanged() }
-                                    catch (e: Exception) { err2 = e.message ?: "删除失败" }
+                                    catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err2 = e.message ?: "删除失败" }
                                 }
                             }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("确认删除", fontSize = 11.sp, color = KbRed) }
                             TextButton(onClick = { delId = null }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("取消", fontSize = 11.sp) }

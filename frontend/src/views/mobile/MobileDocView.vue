@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端文档阅读页
  *
@@ -511,7 +512,7 @@ function doVersions() {
 
 function fmtDate(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
 }

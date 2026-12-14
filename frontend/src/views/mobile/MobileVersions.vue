@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「历史版本」
  *
@@ -27,7 +28,7 @@ function excerpt(html) {
 
 function fmt(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`

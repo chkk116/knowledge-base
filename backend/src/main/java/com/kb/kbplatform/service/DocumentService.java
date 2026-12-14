@@ -117,6 +117,39 @@ public class DocumentService {
         return page;
     }
 
+    /** 轻量公开文章摘要列表（不含 content 大字段）：供桌面全局命令面板（Ctrl+K）快速索引标题/分类/作者 */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> listPublicBrief(int size) {
+        int limit = Math.max(1, Math.min(size, 100));
+        List<Object[]> rows = repo.findPublicBrief(PageRequest.of(0, limit));
+        if (rows.isEmpty()) return List.of();
+        Set<Long> uids = new HashSet<>();
+        for (Object[] r : rows) {
+            if (r[4] instanceof Long uid) uids.add(uid);
+        }
+        Map<Long, String> names = new HashMap<>();
+        if (!uids.isEmpty()) {
+            for (User u : userRepo.findAllById(uids)) {
+                String n = (u.getDisplayName() != null && !u.getDisplayName().isBlank()) ? u.getDisplayName() : u.getUsername();
+                names.put(u.getId(), n);
+            }
+        }
+        List<Map<String, Object>> out = new ArrayList<>(rows.size());
+        for (Object[] r : rows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            Long ownerId = (r[4] instanceof Long uid) ? uid : null;
+            m.put("id", r[0]);
+            m.put("title", r[1]);
+            m.put("category", r[2]);
+            m.put("tags", r[3]);
+            m.put("ownerId", ownerId);
+            m.put("ownerName", ownerId == null ? "" : names.getOrDefault(ownerId, ""));
+            m.put("updatedAt", r[5]);
+            out.add(m);
+        }
+        return out;
+    }
+
     /** 公开列表（分页 + 排序 + 分类筛选）：分类为空时退化为无筛选版本 */
     public Page<Document> listPublic(Pageable pageable, String sort, String category) {
         return listPublicFiltered(pageable, sort, category, null, null);

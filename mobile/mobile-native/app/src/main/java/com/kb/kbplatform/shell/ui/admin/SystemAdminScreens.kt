@@ -73,7 +73,7 @@ fun FeaturesScreen(onBack: () -> Unit) {
 
     LaunchedEffect(tick) {
         loading = true; err = ""
-        try { flags = KbApi.adminFeatures().objects() } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { flags = KbApi.adminFeatures().objects() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -103,7 +103,7 @@ fun FeaturesScreen(onBack: () -> Unit) {
                                             KbApi.adminFeatureUpdate(key, on)
                                             msg = if (on) "已开启「${safeStr(f, "label")}」" else "已关闭「${safeStr(f, "label")}」"; msgErr = false
                                             tick++
-                                        } catch (e: Exception) { msg = "操作失败：" + (e.message ?: ""); msgErr = true }
+                                        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "操作失败：" + (e.message ?: ""); msgErr = true }
                                     }
                                 })
                             }
@@ -162,7 +162,7 @@ fun FeaturesScreen(onBack: () -> Unit) {
                                 expectedRestoreAt = restoreAt.ifBlank { null },
                             )
                             msg = "已保存维护信息"; msgErr = false; editTarget = null; tick++
-                        } catch (e: Exception) { msg = "保存失败：" + (e.message ?: ""); msgErr = true } finally { saving = false }
+                        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: ""); msgErr = true } finally { saving = false }
                     }
                 }) { Text(if (saving) "保存中…" else "保存") }
             },
@@ -183,7 +183,7 @@ fun SystemStatusScreen(onBack: () -> Unit) {
 
     LaunchedEffect(tick) {
         loading = true; err = ""
-        try { info = KbApi.adminSystemRedis() } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { info = KbApi.adminSystemRedis() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     fun s(o: JSONObject, k: String): String = if (!o.has(k) || o.isNull(k)) "" else o.optString(k, "")
@@ -212,7 +212,7 @@ fun SystemStatusScreen(onBack: () -> Unit) {
                         Switch(checked = enabled, onCheckedChange = { on ->
                             scope.launch {
                                 try { KbApi.adminToggleRedis(on); msg = if (on) "已启用 Redis" else "已停用 Redis"; msgErr = false; tick++ }
-                                catch (e: Exception) { msg = "切换失败：" + (e.message ?: ""); msgErr = true }
+                                catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "切换失败：" + (e.message ?: ""); msgErr = true }
                             }
                         })
                     }
@@ -282,7 +282,7 @@ fun NotifyWebhookScreen(onBack: () -> Unit) {
             enabled = c.optBoolean("enabled", false)
             type = c.optString("type", "wecom")
             // url / secret 后端只回脱敏标记，绝不明文回填：留空 = 不改原值
-        } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     fun save() {
@@ -292,7 +292,7 @@ fun NotifyWebhookScreen(onBack: () -> Unit) {
             try {
                 KbApi.adminSaveNotifyWebhook(enabled, type.trim(), url.trim(), secret.trim())
                 msg = "已保存（地址/密钥留空则保持原值）"; url = ""; secret = ""; tick++
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: ""); msgErr = true } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: ""); msgErr = true } finally { saving = false }
         }
     }
     fun test() {
@@ -303,7 +303,7 @@ fun NotifyWebhookScreen(onBack: () -> Unit) {
                 val r = KbApi.adminTestNotifyWebhook()
                 msg = if (r.optBoolean("ok", false)) "测试消息已发送"
                 else "测试失败：" + r.optString("error", r.optString("message", "未知原因"))
-            } catch (e: Exception) { msg = "测试失败：" + (e.message ?: "") } finally { testing = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "测试失败：" + (e.message ?: "") } finally { testing = false }
         }
     }
 

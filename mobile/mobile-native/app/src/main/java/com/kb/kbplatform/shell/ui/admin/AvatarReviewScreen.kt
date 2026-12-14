@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbAvatarContent
 import com.kb.kbplatform.shell.ui.common.KbCard
@@ -81,6 +82,7 @@ fun AdminAvatarReviewScreen(onBack: () -> Unit) {
             try {
                 list = KbApi.adminPendingAvatars().objects()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "加载失败"
             } finally {
                 loading = false
@@ -126,27 +128,27 @@ fun AdminAvatarReviewScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 AvatarSlot(
-                                    url = u.optString("avatar"),
+                                    url = u.str("avatar"),
                                     label = "当前",
-                                    name = u.optString("displayName"),
+                                    name = u.str("displayName").ifBlank { u.str("username") },
                                     strong = false
                                 )
                                 Text("›", fontSize = 20.sp, color = KbTextDim,
                                     modifier = Modifier.padding(horizontal = 10.dp))
                                 AvatarSlot(
-                                    url = u.optString("avatarPending"),
+                                    url = u.str("avatarPending"),
                                     label = "待审",
-                                    name = u.optString("displayName"),
+                                    name = u.str("displayName").ifBlank { u.str("username") },
                                     strong = true
                                 )
                                 Spacer(Modifier.weight(1f))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        u.optString("displayName").ifBlank { u.optString("username") },
+                                        u.str("displayName").ifBlank { u.str("username") },
                                         fontSize = 13.sp, fontWeight = FontWeight.Medium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis
                                     )
-                                    Text("@" + u.optString("username"), fontSize = 11.sp, color = KbTextDim)
+                                    Text("@" + u.str("username"), fontSize = 11.sp, color = KbTextDim)
                                 }
                             }
                             Row(
@@ -187,7 +189,7 @@ fun AdminAvatarReviewScreen(onBack: () -> Unit) {
     }
 
     rejectTarget?.let { u ->
-        val name = u.optString("displayName").ifBlank { u.optString("username") }
+        val name = u.str("displayName").ifBlank { u.str("username") }
         AlertDialog(
             onDismissRequest = { rejectTarget = null },
             title = { Text("驳回该头像？") },

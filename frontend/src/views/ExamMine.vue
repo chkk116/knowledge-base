@@ -80,7 +80,7 @@ import ExamTabs from '../components/ExamTabs.vue'
 
 const router = useRouter()
 const rows = ref([])
-const loading = ref(false)
+const loading = ref(true)
 const paperMap = ref({})      // paperId -> title
 const published = ref(new Set()) // 已发布可重考的试卷
 
@@ -158,11 +158,11 @@ const retake = (row) => router.push('/exams/' + row.paperId + '/take')
 .score.no { color: #dc2626; }
 .score.wait { color: #b45309; }
 
-:deep(html.dark) .stat { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .stat .v { color: #818cf8; }
-:deep(html.dark) .stat .v .u { color: #64748b; }
-:deep(html.dark) .pt { color: #e2e8f0; }
-:deep(html.dark) .tbl { background: #1b1b2e; }
+html.dark .stat { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .stat .v { color: #818cf8; }
+html.dark .stat .v .u { color: #64748b; }
+html.dark .pt { color: #e2e8f0; }
+html.dark .tbl { background: #1b1b2e; }
 
 /* ===================== 响应式布局 ===================== */
 @media (max-width: 1024px) {

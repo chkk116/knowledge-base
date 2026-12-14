@@ -146,6 +146,7 @@ internal fun AssetManageTab(session: Session) {
             }
             pb = r
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally { loading = false }
     }
@@ -183,7 +184,7 @@ internal fun AssetManageTab(session: Session) {
                     aBrand.trim(), aModel.trim(), aSn.trim(), aOwner.trim(), aDept.trim(), aLocation.trim(),
                     aPurchase.trim(), aPrice.trim(), aWarranty.trim(), aSupplier.trim(), aRemark, aImage.trim())
                 note = "已保存资产"; aOpen = false; reload++; listVer++
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun openDetail(a: ApiClient.AdminAssetItem) {
@@ -204,7 +205,7 @@ internal fun AssetManageTab(session: Session) {
     fun deleteAsset(a: ApiClient.AdminAssetItem) {
         scope.launch {
             try { api.adminDeleteAsset(session.token, a.id); note = "已删除资产"; reload++; listVer++ }
-            catch (e: Exception) { note = "删除失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") }
         }
     }
     fun batchDelete() {
@@ -216,7 +217,7 @@ internal fun AssetManageTab(session: Session) {
                 val skip = res["skipped"]?.toString() ?: "0"
                 note = "批量删除：成功 $del 条，跳过 $skip 条"
                 selected = emptySet(); reload++; listVer++
-            } catch (e: Exception) { note = "批量删除失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "批量删除失败：" + (e.message ?: "") }
         }
     }
     fun doBorrow() {
@@ -226,7 +227,7 @@ internal fun AssetManageTab(session: Session) {
             try {
                 api.adminBorrowAsset(session.token, a.id, bBorrower.trim(), bReason.trim(), bExpected.trim())
                 note = "已借出"; bOpen = false; reload++; listVer++; refreshDetail()
-            } catch (e: Exception) { note = "借出失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "借出失败：" + (e.message ?: "") }
         }
     }
     fun doReturn() {
@@ -236,7 +237,7 @@ internal fun AssetManageTab(session: Session) {
             try {
                 api.adminReturnAsset(session.token, a.id, bid, rRemark.trim())
                 note = "已归还"; rOpen = false; rBorrowId = null; rRemark = ""; reload++; listVer++; refreshDetail()
-            } catch (e: Exception) { note = "归还失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "归还失败：" + (e.message ?: "") }
         }
     }
     fun saveCategory() {
@@ -245,13 +246,13 @@ internal fun AssetManageTab(session: Session) {
             try {
                 api.adminSaveAssetCategory(session.token, cEditId, cName.trim(), null, cSort.trim().toIntOrNull() ?: 0)
                 note = "已保存分类"; cEditId = null; cName = ""; cSort = "0"; reload++
-            } catch (e: Exception) { note = "保存分类失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存分类失败：" + (e.message ?: "") }
         }
     }
     fun deleteCategory(id: Long) {
         scope.launch {
             try { api.adminDeleteAssetCategory(session.token, id); note = "已删除分类"; reload++ }
-            catch (e: Exception) { note = "删除分类失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "删除分类失败：" + (e.message ?: "") }
         }
     }
     fun askDeleteCategory(id: Long, name: String) {
@@ -270,7 +271,7 @@ internal fun AssetManageTab(session: Session) {
                 val dest = downloadsDir().resolve("assets-${System.currentTimeMillis()}.xlsx")
                 api.adminExportAssets(session.token, dest, keyword.trim(), fCat, fStatus, fBorrow, fOwner.trim(), fDept.trim())
                 note = "已导出到 ${dest}"
-            } catch (e: Exception) { note = "导出失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "导出失败：" + (e.message ?: "") }
         }
     }
     fun downloadTemplate() {
@@ -279,7 +280,7 @@ internal fun AssetManageTab(session: Session) {
                 val dest = downloadsDir().resolve("asset-template.xlsx")
                 api.adminAssetTemplate(session.token, dest)
                 note = "模板已保存到 ${dest}"
-            } catch (e: Exception) { note = "下载模板失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "下载模板失败：" + (e.message ?: "") }
         }
     }
     fun importExcel() {
@@ -295,7 +296,7 @@ internal fun AssetManageTab(session: Session) {
                 val su = res["success"]?.toString() ?: "?"
                 val fa = res["failedCount"]?.toString() ?: "0"
                 note = "导入完成：成功 $su 条，失败 $fa 条"; reload++; listVer++
-            } catch (e: Exception) { note = "导入失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "导入失败：" + (e.message ?: "") }
         }
     }
 

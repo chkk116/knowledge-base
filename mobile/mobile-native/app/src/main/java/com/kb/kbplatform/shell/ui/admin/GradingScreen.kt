@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbSkeletonPage
@@ -79,6 +80,7 @@ fun AdminGradingScreen(onBack: () -> Unit) {
             try {
                 rows = KbApi.adminGradingPending().objects()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "加载失败"
             } finally {
                 loading = false
@@ -99,9 +101,10 @@ fun AdminGradingScreen(onBack: () -> Unit) {
                 val d = KbApi.adminGradingDetail(recordId)
                 detail = d
                 comments = d.optJSONArray("items")?.objects().orEmpty()
-                    .filter { it.optString("comment").isNotBlank() }
-                    .associate { it.optLong("questionId") to it.optString("comment") }
+                    .filter { it.str("comment").isNotBlank() }
+                    .associate { it.optLong("questionId") to it.str("comment") }
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "加载失败"
             } finally {
                 detailLoading = false
@@ -132,6 +135,7 @@ fun AdminGradingScreen(onBack: () -> Unit) {
                 msg = "已提交阅卷"; msgOk = true
                 load(silent = true)   // 静默刷新：刚打完的列表不该被骨架屏闪一下
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "提交失败"; msgOk = false
             } finally {
                 busy = false
@@ -167,13 +171,13 @@ fun AdminGradingScreen(onBack: () -> Unit) {
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(r.optString("paperTitle").ifBlank { "试卷" },
+                                Text(r.str("paperTitle").ifBlank { "试卷" },
                                     fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 Text(
                                     listOfNotNull(
-                                        r.optString("user").takeIf { it.isNotBlank() }?.let { "考生 " + it },
+                                        r.str("user").takeIf { it.isNotBlank() }?.let { "考生 " + it },
                                         "得分 ${r.optInt("score", 0)}",
-                                        formatDateTime(r.optString("submittedAt"))
+                                        formatDateTime(r.str("submittedAt"))
                                     ).joinToString(" · "),
                                     fontSize = 11.sp, color = KbTextDim,
                                     modifier = Modifier.padding(top = 2.dp)
@@ -253,12 +257,12 @@ private fun QuestionCard(
                     Text("已评 ${q.optInt("score", 0)}", fontSize = 10.5.sp, color = KbGreen)
                 }
             }
-            Text(stripHtml(q.optString("content")), fontSize = 12.5.sp,
+            Text(stripHtml(q.str("content")), fontSize = 12.5.sp,
                 modifier = Modifier.padding(top = 6.dp))
             Text("学生答案", fontSize = 10.5.sp, color = KbTextDim,
                 modifier = Modifier.padding(top = 8.dp))
             Text(
-                stripHtml(q.optString("userAnswer")).ifBlank { "（未作答）" },
+                stripHtml(q.str("userAnswer")).ifBlank { "（未作答）" },
                 fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp)
             )
             if (pending) {
@@ -283,8 +287,8 @@ private fun QuestionCard(
                         modifier = Modifier.weight(1f)
                     )
                 }
-            } else if (q.optString("comment").isNotBlank()) {
-                Text("评语：" + q.optString("comment"), fontSize = 11.5.sp, color = KbTextDim,
+            } else if (q.str("comment").isNotBlank()) {
+                Text("评语：" + q.str("comment"), fontSize = 11.5.sp, color = KbTextDim,
                     modifier = Modifier.padding(top = 8.dp))
             }
         }

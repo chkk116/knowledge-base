@@ -52,7 +52,7 @@ import ExamTabs from '../components/ExamTabs.vue'
 
 const router = useRouter()
 const papers = ref([])
-const loading = ref(false)
+const loading = ref(true)
 const mock = ref({ paperId: null, title: '', questionCount: 0 })
 
 onMounted(() => {
@@ -99,7 +99,10 @@ const goMock = () => router.push({ path: '/exams/practice', query: { paperId: mo
 .mock-info { display: flex; flex-direction: column; gap: 4px; }
 .mock-info b { font-size: 15px; color: #312e81; }
 .mock-info span { font-size: 12px; color: var(--el-color-primary); }
-:deep(html.dark) .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .mock { background: rgb(99 102 241 / .15); border-color: rgb(165 180 252 / .25); }
+html.dark .mock-info b { color: #e0e7ff; }
+html.dark .mock-info span { color: #a5b4fc; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

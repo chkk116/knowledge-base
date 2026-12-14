@@ -208,6 +208,7 @@ fun SharesPanel(session: Session) {
             // 首屏默认落到第一个空间；空间被删/换账号时回落到第一个
             if (spaceId == null || (spaceId != ALL_SPACES && spaces.none { it.id == spaceId })) spaceId = spaces.firstOrNull()?.id
         } catch (e: Exception) {
+            e.rethrowCancel()
             spacesErr = e.message ?: "加载失败"
         } finally {
             spacesLoading = false
@@ -1470,6 +1471,7 @@ private fun SpaceMembersDialog(
                 tick++
                 onChanged()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "改权限失败"
             } finally {
                 busyId = null
@@ -1486,6 +1488,7 @@ private fun SpaceMembersDialog(
                 tick++
                 onChanged()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "移除失败"
             } finally {
                 busyId = null
@@ -1502,6 +1505,7 @@ private fun SpaceMembersDialog(
                 tick++
                 onChanged()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "邀请失败"
             } finally {
                 busyId = null
@@ -1761,6 +1765,7 @@ private fun ShareLinkDialog(
                 pwd = ""
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "生成失败"
             } finally {
                 busy = false
@@ -1866,6 +1871,7 @@ private fun ShareLinkDialog(
                                                 note = "已撤销，历史链接立即失效"
                                                 tick++
                                             } catch (e: Exception) {
+                                                e.rethrowCancel()
                                                 note = e.message ?: "撤销失败"
                                             } finally {
                                                 busy = false
@@ -1938,6 +1944,7 @@ private fun DocPermDialog(
                 tick++
                 onChanged()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "改权限失败"
             } finally {
                 busyId = null
@@ -1954,6 +1961,7 @@ private fun DocPermDialog(
                 tick++
                 onChanged()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "恢复继承失败"
             } finally {
                 busyId = null
@@ -2073,6 +2081,7 @@ private fun DocOrganizeDialog(
                 note = if (list.isEmpty()) "已清空标签" else "已保存 " + list.size + " 个标签"
                 onChanged()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "保存标签失败"
             } finally {
                 busy = false
@@ -2176,6 +2185,7 @@ private fun DocOrganizeDialog(
                             note = "已移动到「" + t.name.ifBlank { "空间 " + t.id } + "」"
                             onMoved()
                         } catch (e: Exception) {
+                            e.rethrowCancel()
                             note = e.message ?: "移动失败"
                         } finally {
                             movingTo = null
@@ -2428,6 +2438,7 @@ private fun SpaceSettingsDialog(
                 noteIsError = false
                 onSaved()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "保存失败"
                 noteIsError = true
             } finally {
@@ -2522,6 +2533,7 @@ private fun SpaceSettingsDialog(
                             api.deleteShareSpace(session.token, space.id)
                             onDeleted()
                         } catch (e: Exception) {
+                            e.rethrowCancel()
                             note = e.message ?: "删除失败"
                         } finally {
                             busy = false
@@ -2573,6 +2585,7 @@ private fun CreateSpaceDialog(
                 val s = api.createShareSpace(session.token, name.trim(), desc.trim())
                 onCreated(s.id)
             } catch (e: Exception) {
+                e.rethrowCancel()
                 val msg = e.message ?: "创建失败"
                 note = msg
                 // 「已达上限」和「没有创建权限」都给申请入口：申请接口本身不再校验 SHARE_CREATE，
@@ -2595,6 +2608,7 @@ private fun CreateSpaceDialog(
                 api.submitShareCreateRequest(session.token, name.trim(), desc.trim(), emptyList(), reason.trim())
                 onRequested()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "提交申请失败"
             } finally {
                 busy = false
@@ -2739,6 +2753,7 @@ private fun CapacityRequestDialog(
                 tick++
                 onSubmitted()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "提交失败"
                 noteIsError = true
             } finally {

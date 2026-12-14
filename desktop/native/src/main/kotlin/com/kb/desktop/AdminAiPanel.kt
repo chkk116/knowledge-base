@@ -130,7 +130,7 @@ private fun AiModelsSub(session: Session, refreshKey: Int) {
                 api.adminAiSaveModel(session.token, editId, fProvider.trim(), fName.trim(), fBase.trim(), fModel.trim(),
                     fKind, fCtx.trim().toIntOrNull(), fKey.trim(), fEnabled, fVision, fDefault)
                 note = "已保存模型"; open = false; reload++
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
 
@@ -169,6 +169,7 @@ private fun AiModelsSub(session: Session, refreshKey: Int) {
                                     val r = api.adminAiTestModel(session.token, m.id)
                                     note = "${m.name}：" + r.message
                                 } catch (e: Exception) {
+                                    e.rethrowCancel()
                                     note = "${m.name} 测试失败：" + (e.message ?: "请检查网络")
                                 }
                             }
@@ -283,7 +284,7 @@ private fun AiCapsSub(session: Session, refreshKey: Int) {
                     v.provider, v.baseUrl, v.model, v.apiKey, v.enabled, v.clearKey,
                     o.provider, o.baseUrl, o.model, o.apiKey, o.enabled, o.clearKey)
                 apply(res); note = "已保存能力配置"
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
 
@@ -354,7 +355,7 @@ private fun AiFeedbackSub(session: Session, refreshKey: Int) {
                 api.adminAiSaveFeedbackAction(session.token, key, status, keepNote)
                 note = if (status.isEmpty()) "已重开" else "已标记"
                 reload++
-            } catch (e: Exception) { note = "操作失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "操作失败：" + (e.message ?: "") }
         }
     }
 

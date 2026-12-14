@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「他人主页」：作者卡片 + 关注/取关 + 徽章 + 已发布文章
  * 复用 api/kb.js 的 getUserCard / followUser / unfollowUser / getUserArticles / userBadges
@@ -26,7 +27,7 @@ const av = computed(() => (card.value?.avatar ? resolveUrl(card.value.avatar) : 
 
 function fmtDate(s) {
   if (!s) return ''
-  const d = new Date(s); if (isNaN(d)) return ''
+  const d = toDate(s); if (isNaN(d)) return ''
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 

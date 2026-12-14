@@ -103,13 +103,13 @@ internal fun CourseTab(session: Session) {
                 note = "已刷新（" + java.time.LocalTime.now()
                     .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) + "）"
             }
-        } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     fun loadChapters(c: ApiClient.AdminCourseItem) {
         scope.launch {
             try { chapters = api.adminChapters(session.token, c.id) }
-            catch (e: Exception) { note = "加载章节失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "加载章节失败：" + (e.message ?: "") }
         }
     }
 
@@ -137,7 +137,7 @@ internal fun CourseTab(session: Session) {
                     cLevel,
                     cSort.trim().toIntOrNull() ?: 0, cMode, cFree, cProgress, cTags.trim(), cStatus, cContent, cExamPaperId)
                 note = "已保存课程"; cOpen = false; reload++
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun delCourse(row: ApiClient.AdminCourseItem) {
@@ -148,7 +148,7 @@ internal fun CourseTab(session: Session) {
                 // 「新建/编辑章节」会往已删除的课程 id 上发请求
                 if (selCourse?.id == row.id) { selCourse = null; chapters = emptyList(); subtab = "courses" }
                 note = "已删除课程"; reload++
-            } catch (e: Exception) { note = "删除失败：" + (e.message ?: "") }
+            } catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") }
         }
     }
 
@@ -169,13 +169,13 @@ internal fun CourseTab(session: Session) {
                 api.adminSaveChapter(session.token, chEditId, c.id, chTitle.trim(), chContent,
                     chArticle.trim().toLongOrNull(), chSort.trim().toIntOrNull() ?: 0, chDuration.trim().toIntOrNull() ?: 0)
                 note = "已保存章节"; chOpen = false; loadChapters(c); reload++
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun delChapter(row: ApiClient.AdminChapterItem) {
         scope.launch {
             try { api.adminDeleteChapter(session.token, row.id); note = "已删除章节"; selCourse?.let { loadChapters(it) } }
-            catch (e: Exception) { note = "删除失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") }
         }
     }
 

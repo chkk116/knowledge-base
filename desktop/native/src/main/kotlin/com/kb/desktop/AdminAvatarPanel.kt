@@ -85,6 +85,7 @@ internal fun AvatarReviewTab(session: Session) {
         try {
             list = api.adminPendingAvatars(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -100,6 +101,7 @@ internal fun AvatarReviewTab(session: Session) {
                 note = "已通过一位用户的新头像"
                 reload++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "通过失败：" + (e.message ?: "")
             } finally {
                 busyId = null
@@ -116,6 +118,7 @@ internal fun AvatarReviewTab(session: Session) {
                 note = "已驳回一位用户的新头像"
                 reload++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "驳回失败：" + (e.message ?: "")
             } finally {
                 busyId = null

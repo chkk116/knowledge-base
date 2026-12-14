@@ -83,6 +83,7 @@ internal fun TaxonomyTab(session: Session) {
             tags = api.tagList(session.token)
             if (sel != null && findCat(tree, sel!!) == null) sel = null
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -117,6 +118,7 @@ internal fun TaxonomyTab(session: Session) {
                 toast = ok ?: "已保存"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "操作失败"
             } finally {
                 busy = false
@@ -140,6 +142,7 @@ internal fun TaxonomyTab(session: Session) {
                 toast = if (delta < 0) "已上移" else "已下移"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "排序调整失败"
             } finally {
                 busy = false

@@ -26,3 +26,13 @@ fun Throwable.canceled(): Boolean {
         m.contains("was canceled", ignoreCase = true) ||
         m.contains("JobCancellationException", ignoreCase = true)
 }
+
+/**
+ * 在 `catch (e: Exception)` 首行调用：真正的协程取消原样抛回，交给协程框架处理，
+ * 不落到「err = e.message」把「StandaloneCoroutine was cancelled」写上界面。
+ * 只认 CancellationException 本身（kotlinx 的是 java.util.concurrent 的别名），
+ * 普通异常不受影响，同步代码里也不会误抛。
+ */
+fun Throwable.rethrowCancel() {
+    if (this is java.util.concurrent.CancellationException) throw this
+}

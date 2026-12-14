@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「空间」页：展示某个共享空间下的文档列表
  *
@@ -38,7 +39,7 @@ const draftsHere = computed(() =>
 
 function fmtTime(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   const diff = Date.now() - d.getTime()
   if (diff < 3600000) return Math.max(1, Math.floor(diff / 60000)) + ' 分钟前'

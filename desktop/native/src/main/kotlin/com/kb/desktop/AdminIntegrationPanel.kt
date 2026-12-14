@@ -75,6 +75,7 @@ internal fun IntegrationTab(session: Session) {
             maskedKey = c.secretKey
             secretKey = ""
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载集成配置失败"
         } finally {
             loading = false
@@ -98,6 +99,7 @@ internal fun IntegrationTab(session: Session) {
                 note = "已保存"
                 reload++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "保存失败：" + (e.message ?: "请检查网络")
             } finally {
                 saving = false
@@ -114,6 +116,7 @@ internal fun IntegrationTab(session: Session) {
                 val uid = api.adminTestTrtc(session.token)
                 note = "测试消息已发送，TRTC 账号 $uid"
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "测试失败：" + (e.message ?: "详见后端日志")
             } finally {
                 testing = false

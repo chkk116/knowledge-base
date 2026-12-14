@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
 import { pointsLogPaged } from '../api/auth'
 import { getLevel } from '../utils/level'
+import { parseLocalTime } from '../utils/time'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -23,6 +24,8 @@ const typeOptions = [
   { value: 'LOGIN', label: '每日登录' },
   { value: 'PUBLISH', label: '发布文章' },
   { value: 'HOT', label: '热帖奖励' },
+  { value: 'COURSE', label: '课程学习' },
+  { value: 'EXAM', label: '考试奖励' },
   { value: 'ADJUST', label: '管理员调整' },
   { value: 'SYSTEM', label: '系统调整' },
 ]
@@ -32,6 +35,8 @@ const typeMeta = {
   LOGIN:   { label: '每日登录',   color: '#6366f1' },
   PUBLISH: { label: '发布文章',   color: '#0f7b3d' },
   HOT:     { label: '热帖奖励',   color: '#a16207' },
+  COURSE:  { label: '课程学习',   color: '#0284c7' },
+  EXAM:    { label: '考试奖励',   color: '#7c3aed' },
   ADJUST:  { label: '管理员调整', color: '#475569' },
   SYSTEM:  { label: '系统调整',   color: '#6b7280' },
 }
@@ -70,9 +75,7 @@ onMounted(load)
 
 /* ---------- 日期处理：列表按天分组，行内只显示时刻 ---------- */
 function parseDate(s) {
-  if (!s) return null
-  const d = new Date(String(s).replace('T', ' ').replace(/Z$/, ''))
-  return isNaN(d.getTime()) ? null : d
+  return parseLocalTime(s)
 }
 const pad = n => String(n).padStart(2, '0')
 
@@ -177,7 +180,7 @@ function goBack() { router.push('/profile') }
       <div v-if="loading" class="pl-state">加载中…</div>
       <div v-else-if="list.length === 0" class="pl-state">
         <div class="pl-empty-t">暂无积分变动记录</div>
-        <div class="pl-empty-s">发布文章、每日登录都会产生积分记录</div>
+        <div class="pl-empty-s">每日登录、发布文章、课程学习与通过考试都会产生积分记录</div>
       </div>
 
       <template v-else>

@@ -90,6 +90,7 @@ internal fun AnnouncementsTab(session: Session) {
                 page = ((box.total - 1) / size).toInt().coerceAtLeast(0)
             }
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -147,6 +148,7 @@ internal fun AnnouncementsTab(session: Session) {
                                 toast = "已发布"
                                 tick++
                             } catch (e: Exception) {
+                                e.rethrowCancel()
                                 toast = e.message ?: "发布失败"
                             } finally {
                                 busy = false
@@ -258,6 +260,7 @@ internal fun BannedWordsTab(session: Session) {
             libs = api.bannedLibraries(session.token)
             if (libId == null || libs.none { it.id == libId }) libId = libs.firstOrNull()?.id
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -314,6 +317,7 @@ internal fun BannedWordsTab(session: Session) {
                             toast = "已新建词库"
                             tick++
                         } catch (e: Exception) {
+                            e.rethrowCancel()
                             toast = e.message ?: "新建失败"
                         } finally { busy = false }
                     }
@@ -386,6 +390,7 @@ internal fun BannedWordsTab(session: Session) {
                             toast = if (!l.enabled) "已启用 ${l.name}" else "已停用 ${l.name}"
                             tick++
                         } catch (e: Exception) {
+                            e.rethrowCancel()
                             toast = e.message ?: "操作失败"
                         } finally { busy = false }
                     }
@@ -417,6 +422,7 @@ internal fun BannedWordsTab(session: Session) {
                             toast = "已添加 ${list.size} 个词条"
                             tick++
                         } catch (e: Exception) {
+                            e.rethrowCancel()
                             toast = e.message ?: "添加失败"
                         } finally { busy = false }
                     }
@@ -454,6 +460,7 @@ internal fun BannedWordsTab(session: Session) {
                                                     toast = "已删除"
                                                     tick++
                                                 } catch (e: Exception) {
+                                                    e.rethrowCancel()
                                                     toast = e.message ?: "删除失败"
                                                 } finally { busy = false }
                                             }
@@ -556,6 +563,7 @@ internal fun OrphanFilesTab(session: Session) {
                                                 confirming = null
                                                 toast = "已删除"
                                             } catch (e: Exception) {
+                                                e.rethrowCancel()
                                                 toast = e.message ?: "删除失败"
                                             } finally { busy = false }
                                         }

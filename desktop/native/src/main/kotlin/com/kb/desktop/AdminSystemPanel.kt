@@ -68,6 +68,7 @@ internal fun SystemStatusTab(session: Session) {
         try {
             st = api.adminRedisStatus(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -84,6 +85,7 @@ internal fun SystemStatusTab(session: Session) {
                 note = if (enabled) "已启用 Redis（热生效）" else "已关闭 Redis，降级为内存存储（热生效）"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "切换失败：" + (e.message ?: "未知错误")
             } finally {
                 toggling = false
@@ -191,6 +193,7 @@ internal fun NotifyWebhookTab(session: Session) {
             url = ""
             secret = ""
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -207,6 +210,7 @@ internal fun NotifyWebhookTab(session: Session) {
                 note = "已保存"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "保存失败：" + (e.message ?: "未知错误")
             } finally {
                 saving = false
@@ -223,6 +227,7 @@ internal fun NotifyWebhookTab(session: Session) {
                 val r = api.adminTestWebhook(session.token)
                 note = (if (r.ok) "测试成功：" else "测试失败：") + r.message
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "测试失败：" + (e.message ?: "未知错误")
             } finally {
                 testing = false

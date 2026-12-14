@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「发现」—— 公开文章流
  *
@@ -35,7 +36,7 @@ function excerpt(html) {
 
 function fmtTime(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   const diff = Date.now() - d.getTime()
   const dd = 86400000

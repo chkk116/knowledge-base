@@ -16,7 +16,8 @@ import org.json.JSONObject
  * 统一用 [str] 读这类**展示用**字段：null → 空串，调用方再决定兜底文案。
  * 注意：判空/比较逻辑（status、type 这类枚举）仍用 optString，行为不受影响。
  */
-fun JSONObject.str(name: String): String {
-    val v = optString(name)
-    return if (v == "null") "" else v
+fun JSONObject.str(name: String, fallback: String = ""): String {
+    if (isNull(name)) return fallback
+    val v = optString(name, fallback)
+    return if (v == "null" || v.isEmpty()) fallback else v
 }

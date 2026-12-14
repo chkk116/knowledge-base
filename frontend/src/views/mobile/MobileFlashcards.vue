@@ -15,6 +15,7 @@ import {
   listFlashcards, flashcardSummary, dueFlashcards,
   createFlashcard, updateFlashcard, removeFlashcard, reviewFlashcard,
 } from '../../api/flashcard'
+import { toDate } from '../../utils/time'
 
 const router = useRouter()
 
@@ -59,9 +60,10 @@ async function load() {
 
 function fmtDue(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   const now = new Date()
   const diff = d.getTime() - now.getTime()
+  if (Number.isNaN(diff)) return ''
   if (diff <= 0) return '现在可复习'
   const days = Math.ceil(diff / 86400000)
   if (days <= 1) return '明天复习'
@@ -243,7 +245,7 @@ onMounted(load)
           <div class="card-main" @click="openEdit(c)">
             <div class="card-front">{{ c.front }}</div>
             <div class="card-meta">
-              <span :class="{ due: new Date(c.dueAt) <= new Date() }">{{ fmtDue(c.dueAt) }}</span>
+              <span :class="{ due: toDate(c.dueAt) <= new Date() }">{{ fmtDue(c.dueAt) }}</span>
               <span v-if="c.reps">· 已复习 {{ c.reps }} 次</span>
             </div>
           </div>

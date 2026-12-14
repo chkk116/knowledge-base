@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「消息」Tab
  *
@@ -32,7 +33,7 @@ const shown = computed(() =>
 
 function fmtTime(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   const diff = Date.now() - d.getTime()
   if (diff < 60000) return '刚刚'

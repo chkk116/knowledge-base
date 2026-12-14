@@ -75,6 +75,7 @@ internal fun SpacesTab(session: Session) {
             if (kind == "create") creates = api.spaceCreateRequests(session.token)
             else capacities = api.spaceCapacityRequests(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -89,6 +90,7 @@ internal fun SpacesTab(session: Session) {
                 msg = if (k == "create") "已通过，空间已创建" else "已通过，容量已调整"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 msg = e.message ?: "操作失败"
             }
         }
@@ -263,6 +265,7 @@ internal fun SpacesTab(session: Session) {
                         msg = "已驳回"
                         tick++
                     } catch (e: Exception) {
+                        e.rethrowCancel()
                         msg = e.message ?: "驳回失败"
                     }
                 }

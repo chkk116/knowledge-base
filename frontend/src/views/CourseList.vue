@@ -40,7 +40,7 @@ const router = useRouter()
 const courses = ref([])
 const categories = ref([])
 const activeCat = ref('')
-const loading = ref(false)
+const loading = ref(true)
 
 const load = () => {
   loading.value = true
@@ -77,9 +77,9 @@ const coverStyle = (c) => c.cover
 .body h3 { margin: 0 0 8px; font-size: 16px; }
 .sum { margin: 0; color: #64748b; font-size: 13px; line-height: 1.6; height: 42px; overflow: hidden; }
 .meta { margin-top: 12px; color: #94a3b8; font-size: 12px; }
-:deep(.dark) .page, .page { }
-:deep(html.dark) .card { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .chip { background: #23234a; color: #a5b4fc; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .chip { background: #23234a; color: #a5b4fc; }
+html.dark .chip.on { background: var(--el-color-primary); color: #fff; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

@@ -243,6 +243,7 @@ private fun SettingEditScreen(entry: SettingEntry, onBack: () -> Unit) {
             }
             if (fields.isEmpty()) error = "这个配置还没有内容，去网页端后台初始化一次即可"
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             error = e.message ?: "读取失败"
         } finally {
             loading = false
@@ -297,6 +298,7 @@ private fun SettingEditScreen(entry: SettingEntry, onBack: () -> Unit) {
                             KbApi.adminPutSetting(entry.key, out.toString())
                             savedHint = "已保存，全站生效"
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             savedHint = "保存失败：${e.message}"
                         } finally {
                             saving = false

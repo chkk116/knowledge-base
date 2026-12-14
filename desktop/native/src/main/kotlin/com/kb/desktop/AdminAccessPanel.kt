@@ -121,6 +121,7 @@ internal fun RolesTab(session: Session) {
             if (selectedId != null && roles.none { it.id == selectedId }) selectedId = null
             if (selectedId == null && !creating) selectedId = roles.firstOrNull()?.id
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -174,6 +175,7 @@ internal fun RolesTab(session: Session) {
                 creating = false
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "保存失败"
             } finally {
                 busy = false
@@ -196,6 +198,7 @@ internal fun RolesTab(session: Session) {
                 selectedId = null
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "删除失败"
             } finally {
                 busy = false
@@ -387,6 +390,7 @@ internal fun BlacklistTab(session: Session) {
             rows = box.items
             total = box.total
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -404,6 +408,7 @@ internal fun BlacklistTab(session: Session) {
                 // 末页最后一条解封后会停在空页，回退一页再拉
                 if (rows.size == 1 && page > 0) page-- else tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = e.message ?: "解封失败"
             } finally {
                 busyId = null
@@ -588,6 +593,7 @@ internal fun UserImportTab(session: Session) {
             f.toFile().writeText(csv, Charsets.UTF_8)
             note = "模板已保存：$f"
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = "保存模板失败：" + (e.message ?: "未知错误")
         }
     }
@@ -606,6 +612,7 @@ internal fun UserImportTab(session: Session) {
                 else "导入完成：成功 ${s.created}，跳过 ${s.skipped}，失败 ${s.failed}"
                 if (!dryRun && s.created > 0) { rows = emptyList(); fileName = "" }
             } catch (e: Exception) {
+                e.rethrowCancel()
                 err = e.message ?: "导入失败"
             } finally {
                 busy = false

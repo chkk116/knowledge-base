@@ -66,17 +66,17 @@ function go(t) {
   white-space: nowrap;
   transition: background .16s, color .16s, box-shadow .16s;
 }
-.et-item:hover { color: #1d4ed8; }
+.et-item:hover { color: var(--el-color-primary); }
 .et-item.active {
   background: #fff;
   color: var(--el-color-primary);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(15, 23, 42, .12);
 }
-:deep(html.dark) .exam-tabs { background: #23233a; }
-:deep(html.dark) .et-item { color: #a5a7bd; }
-:deep(html.dark) .et-item:hover { color: #93b4ff; }
-:deep(html.dark) .et-item.active { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
+html.dark .exam-tabs { background: #23233a; }
+html.dark .et-item { color: #a5a7bd; }
+html.dark .et-item:hover { color: #93b4ff; }
+html.dark .et-item.active { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
 
 @media (max-width: 640px) {
   .exam-tabs { margin-bottom: 14px; }

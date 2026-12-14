@@ -7,7 +7,7 @@ import { BADGE_ICONS, DEFAULT_BADGE_ICON, LOCK_ICON, tierGradient, withAlpha } f
 import { errMsg } from '../utils/errMsg'
 
 const auth = useAuthStore()
-const loading = ref(false)
+const loading = ref(true)
 const data = ref({ badges: [], earned: 0, total: 0 })
 const onlyEarned = ref(false)
 const wornIds = ref([...(auth.user?.wornBadges || [])])   // 当前佩戴的徽章 id 列表（最多 3 枚）

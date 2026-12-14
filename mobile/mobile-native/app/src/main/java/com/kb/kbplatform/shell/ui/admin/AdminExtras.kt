@@ -115,6 +115,7 @@ private fun InsightDashboardTab() {
             stats = KbApi.adminStats()
             state = L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             state = L2.Empty
         }
     }
@@ -375,6 +376,7 @@ private fun InsightAuditTab() {
             items = KbApi.adminAudit().objects()
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             state = L2.Empty
         }
     }
@@ -397,7 +399,7 @@ private fun InsightAuditTab() {
                             formatDateTime(a.optString("createdAt")).takeIf { it.isNotBlank() },
                         ).joinToString(" · ")
                         if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)
-                        val detail = a.optString("detail")
+                        val detail = a.str("detail")
                         if (detail.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
                             Text(detail, fontSize = 11.sp, color = KbTextDim, maxLines = 2)
@@ -418,6 +420,7 @@ private fun InsightLoginTab() {
             items = KbApi.adminLoginLogs().objects()
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             state = L2.Empty
         }
     }
@@ -436,7 +439,7 @@ private fun InsightLoginTab() {
                                 formatDateTime(g.optString("createdAt")).takeIf { it.isNotBlank() },
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)
-                            val reason = g.optString("reason")
+                            val reason = g.str("reason")
                             if (!ok && reason.isNotBlank()) Text(reason, fontSize = 11.sp, color = KbRed, maxLines = 1)
                         }
                         Text(
@@ -472,6 +475,7 @@ fun AdminReportScreen(onBack: () -> Unit) {
                 pending = o.optInt("pending")
                 state = if (items.isEmpty()) L2.Empty else L2.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 state = L2.Empty
             }
         }
@@ -518,12 +522,12 @@ fun AdminReportScreen(onBack: () -> Unit) {
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(r.optString("reason").ifBlank { "未填写原因" }, fontSize = 12.sp)
-                            val detail = r.optString("detail")
+                            Text(r.str("reason").ifBlank { "未填写原因" }, fontSize = 12.sp)
+                            val detail = r.str("detail")
                             if (detail.isNotBlank()) {
                                 Text(detail, fontSize = 11.sp, color = KbTextDim, maxLines = 2)
                             }
-                            val t = formatDateTime(r.optString("createdAt"))
+                            val t = formatDateTime(r.str("createdAt"))
                             if (t.isNotBlank()) Text(t, fontSize = 11.sp, color = KbTextDim)
                             if (isPending) {
                                 Spacer(Modifier.height(8.dp))
@@ -622,6 +626,7 @@ fun AdminWordScreen(onBack: () -> Unit) {
                 words = loaded
                 state = if (words.isEmpty()) L2.Empty else L2.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 if (libraryId == curLib) state = L2.Empty
             }
         }
@@ -633,6 +638,7 @@ fun AdminWordScreen(onBack: () -> Unit) {
                 if (curLib == null) curLib = libs.firstOrNull()?.optLong("id")?.takeIf { it > 0 }
                 // 词表由下方 LaunchedEffect(curLib) 负责加载，避免首屏重复请求
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 state = L2.Empty
             }
         }
@@ -815,6 +821,7 @@ fun AdminRecycleScreen(onBack: () -> Unit) {
                 items = KbApi.adminRecycleDocs().objects()
                 state = if (items.isEmpty()) L2.Empty else L2.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 state = L2.Empty
             }
         }
@@ -911,6 +918,7 @@ private fun CategoryTab() {
                 items = flat
                 state = if (flat.isEmpty()) L2.Empty else L2.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 state = L2.Empty
             }
         }
@@ -1013,6 +1021,7 @@ private fun TagTab() {
                 items = KbApi.tags().objects()
                 state = if (items.isEmpty()) L2.Empty else L2.Ok
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 state = L2.Empty
             }
         }

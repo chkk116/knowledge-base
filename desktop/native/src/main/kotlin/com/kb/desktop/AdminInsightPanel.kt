@@ -91,6 +91,7 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
         try {
             raw = api.adminStatsJson(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -350,7 +351,7 @@ internal fun AuditTab(session: Session) {
             if (rows.isEmpty() && page > 0 && box.total > 0) {
                 page = ((box.total - 1) / size).toInt().coerceAtLeast(0)
             }
-        } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -435,7 +436,7 @@ internal fun LoginLogsTab(session: Session) {
             if (rows.isEmpty() && page > 0 && box.total > 0) {
                 page = ((box.total - 1) / size).toInt().coerceAtLeast(0)
             }
-        } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     Column(Modifier.fillMaxSize()) {

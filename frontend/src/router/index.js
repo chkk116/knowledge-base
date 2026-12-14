@@ -98,7 +98,7 @@ const routes = [
   // 批量导入用户：CSV/XLSX → 前端解析 → 逐行创建（先校验后导入）
   { path: '/admin/user-import', component: () => import('../views/admin/UserImport.vue'), meta: { admin: true, perm: 'USER_MANAGE', title: '批量导入用户' } },
   { path: '/admin/docs', component: () => import('../views/admin/DocManage.vue'), meta: { admin: true, perm: 'POST_MANAGE', title: '帖子管理' } },
-  { path: '/admin/review', component: () => import('../views/admin/ReviewQueue.vue'), meta: { admin: true, perm: 'DOC_REVIEW', title: '文章审核' } },
+  { path: '/admin/review', component: () => import('../views/admin/ReviewQueue.vue'), meta: { admin: true, perm: 'DOC_REVIEW|AVATAR_REVIEW', title: '审核中心' } },
   { path: '/admin/stats', component: () => import('../views/admin/Dashboard.vue'), meta: { admin: true, perm: 'STATS_VIEW', title: '数据看板' } },
   { path: '/admin/taxonomy', component: () => import('../views/admin/TaxonomyManage.vue'), meta: { admin: true, perm: 'TAXONOMY_MANAGE', title: '分类标签' } },
   { path: '/admin/announcements', component: () => import('../views/admin/AnnouncementManage.vue'), meta: { admin: true, perm: 'ANNOUNCEMENT_MANAGE', title: '公告管理' } },
@@ -130,7 +130,7 @@ const routes = [
   { path: '/admin/banned-words', component: () => import('../views/admin/BannedWordsManage.vue'), meta: { admin: true, perm: 'BANNED_WORDS_MANAGE', title: '违禁词管理' } },
   // AI 模型管理：细粒度权限 AI_MANAGE（可在角色管理里授予；演示号勾上后是「能看改不了」）
   { path: '/admin/ai-models', component: () => import('../views/admin/AiModelManage.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: 'AI 模型管理' } },
-  { path: '/admin/integrations', component: () => import('../views/admin/Integrations.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: '集成中心' } },
+  { path: '/admin/integrations', component: () => import('../views/admin/Integrations.vue'), meta: { fullAdminOnly: true, title: '集成中心' } },
   // 能力配置：文生图/文生视频/OCR 各用哪个模型（与模型池分开，避免"每条都能设用途"）
   { path: '/admin/ai-capabilities', component: () => import('../views/admin/AiCapability.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: 'AI 能力配置' } },
   { path: '/admin/mail', component: () => import('../views/admin/MailSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '邮件设置' } },
@@ -206,6 +206,11 @@ router.beforeEach(async (to) => {
     if (!localStorage.getItem('kb_token')) return { path: '/login', query: { redirect: to.fullPath } }
   }
   // 后台页：要求对应权限码（hasPerm 已包含 ADMIN / 通配 * 的判断）
+  // 演示账号（DEMO_MODE）在前端 isAdmin 为 true，但后端 isAdmin() 明确返回 false：
+  // 「仅完全管理员」的页面要连演示号一起挡掉，否则进去只会满屏 403
+  if (to.meta.fullAdminOnly && (!auth.isAdmin || auth.isDemo)) {
+    return { path: '/' }
+  }
   if (to.meta.admin && to.meta.perm && !auth.hasPerm(to.meta.perm)) {
     return { path: '/' }
   }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbEmpty
 import com.kb.kbplatform.shell.ui.common.KbError
@@ -61,7 +63,7 @@ fun SearchTestScreen(onBack: () -> Unit) {
         searching = true; err = ""; msg = ""
         scope.launch {
             try { result = KbApi.adminSearchTest(q.trim(), category.trim()) }
-            catch (e: Exception) { err = e.message ?: "检索失败" } finally { searching = false }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "检索失败" } finally { searching = false }
         }
     }
     fun reindex() {
@@ -71,8 +73,8 @@ fun SearchTestScreen(onBack: () -> Unit) {
             try {
                 val r = KbApi.adminSearchReindex()
                 // 后端只回 {ok, message}（异步任务），没有篇数；原来写死读 indexed 会永远显示 0 篇
-                msg = r.optString("message").ifBlank { "已提交重建索引任务" }
-            } catch (e: Exception) { msg = "重建失败：" + (e.message ?: "") } finally { reindexing = false }
+                msg = r.str("message").ifBlank { "已提交重建索引任务" }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "重建失败：" + (e.message ?: "") } finally { reindexing = false }
         }
     }
 
@@ -86,7 +88,7 @@ fun SearchTestScreen(onBack: () -> Unit) {
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(horizontal = 16.dp)) {
             OutlinedTextField(value = q, onValueChange = { q = it }, singleLine = true,
                 label = { Text("检索关键词", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(6.dp))
@@ -105,33 +107,33 @@ fun SearchTestScreen(onBack: () -> Unit) {
             if (r == null) {
                 KbEmpty("🔍", "输入关键词后点「检索」，可查看引擎、耗时与命中明细")
             } else {
-                val engine = r.optString("engine", "mysql")
+                val engine = r.str("engine", "mysql")
                 val meili = r.optBoolean("meiliEnabled", false)
                 val total = r.optInt("total", 0)
                 val took = r.optLong("tookMs", 0)
                 Text("引擎 ${engine.uppercase()}${if (meili) "" else "（未启用 Meili）"} · 命中 $total · 耗时 ${took}ms",
-                    fontSize = 11.5.sp, color = KbTextDim, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    fontSize = 11.5.sp, color = KbTextDim, modifier = Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
                 val hits = r.optJSONArray("hits")
                 if (hits == null || hits.length() == 0) {
                     KbEmpty("🫙", "没有命中结果")
                 } else {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                    Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                         for (i in 0 until hits.length()) {
                             val h = hits.optJSONObject(i) ?: continue
                             KbCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                 Column(Modifier.padding(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("#${i + 1}", fontSize = 11.sp, color = KbTextDim, modifier = Modifier.width(34.dp))
-                                        Text(h.optString("title", "（无标题）"), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
+                                        Text(h.str("title", "（无标题）"), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
                                         Text(String.format("%.2f", h.optDouble("score", 0.0)), fontSize = 11.sp, color = KbTextDim)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        val c = h.optString("category", ""); if (c.isNotBlank()) Text(c, fontSize = 11.sp, color = KbGreen)
-                                        val tags = h.optString("tags", ""); if (tags.isNotBlank()) Text(tags, fontSize = 11.sp, color = KbTextDim, maxLines = 1)
-                                        val owner = h.optString("ownerName", ""); if (owner.isNotBlank()) Text(owner, fontSize = 11.sp, color = KbTextDim)
-                                        Text(formatDateTime(h.optString("updatedAt", "")), fontSize = 11.sp, color = KbTextDim)
+                                        val c = h.str("category"); if (c.isNotBlank()) Text(c, fontSize = 11.sp, color = KbGreen)
+                                        val tags = h.str("tags"); if (tags.isNotBlank()) Text(tags, fontSize = 11.sp, color = KbTextDim, maxLines = 1)
+                                        val owner = h.str("ownerName"); if (owner.isNotBlank()) Text(owner, fontSize = 11.sp, color = KbTextDim)
+                                        Text(formatDateTime(h.str("updatedAt")), fontSize = 11.sp, color = KbTextDim)
                                     }
-                                    val sn = h.optString("snippet", "")
+                                    val sn = h.str("snippet")
                                     if (sn.isNotBlank()) Text(sn, fontSize = 11.5.sp, color = KbTextDim, modifier = Modifier.padding(top = 2.dp), maxLines = 3)
                                 }
                             }

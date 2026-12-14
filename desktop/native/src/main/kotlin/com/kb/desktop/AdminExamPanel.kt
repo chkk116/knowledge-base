@@ -118,7 +118,7 @@ internal fun ExamManageTab(session: Session) {
             // 「删除所选(N)」就会对着看不见的题目提交
             qSel = qSel.intersect(qs.map { it.id }.toSet())
             pSel = pSel.intersect(papers.map { it.id }.toSet())
-        } catch (e: Exception) { err = e.message ?: "加载失败" }
+        } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
         finally { loading = false }
     }
 
@@ -169,14 +169,14 @@ internal fun ExamManageTab(session: Session) {
             try {
                 api.adminSaveQuestion(session.token, qEditId, fType, content, fAnalysis, fDiff.trim().toIntOrNull() ?: 1, fCat.trim(), if (hasOptionsType(fType)) opts else emptyList())
                 note = "已保存题目"; qOpen = false; reload++
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
 
     fun delQuestion(row: ApiClient.ExamQuestion) {
         scope.launch {
             try { api.adminDeleteQuestion(session.token, row.id); note = "已删除题目"; reload++ }
-            catch (e: Exception) { note = "删除失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") }
         }
     }
 
@@ -184,7 +184,7 @@ internal fun ExamManageTab(session: Session) {
         if (qSel.isEmpty()) return
         scope.launch {
             try { api.adminBatchDeleteQuestions(session.token, qSel.toList()); note = "已删除 ${qSel.size} 道题目"; qSel = emptySet(); reload++ }
-            catch (e: Exception) { note = "批量删除失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "批量删除失败：" + (e.message ?: "") }
         }
     }
 
@@ -206,26 +206,26 @@ internal fun ExamManageTab(session: Session) {
                 api.adminSavePaper(session.token, pEditId, pTitle.trim(), pDesc, pPass.trim().toIntOrNull() ?: 60,
                     pDuration.trim().toIntOrNull() ?: 0, pStatus, pPractice, pMock, null)
                 note = "已保存试卷"; pOpen = false; reload++
-            } catch (e: Exception) { note = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun delPaper(row: ApiClient.AdminPaperItem) {
         scope.launch {
             try { api.adminDeletePaper(session.token, row.id); note = "已删除试卷"; reload++ }
-            catch (e: Exception) { note = "删除失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") }
         }
     }
     fun delPapersBatch() {
         if (pSel.isEmpty()) return
         scope.launch {
             try { api.adminBatchDeletePapers(session.token, pSel.toList()); note = "已删除 ${pSel.size} 份试卷"; pSel = emptySet(); reload++ }
-            catch (e: Exception) { note = "批量删除失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "批量删除失败：" + (e.message ?: "") }
         }
     }
     fun toggleMock(row: ApiClient.AdminPaperItem, v: Boolean) {
         scope.launch {
             try { api.adminSetPaperMock(session.token, row.id, v); note = if (v) "已设为模拟卷" else "已取消模拟卷"; reload++ }
-            catch (e: Exception) { note = "保存失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "保存失败：" + (e.message ?: "") }
         }
     }
 
@@ -269,7 +269,7 @@ internal fun ExamManageTab(session: Session) {
                 // 回写失败时不能再盖一句「组卷成功」，否则管理员以为及格分也存上了
                 if (passWritten) note = "组卷成功"
                 aOpen = false; reload++
-            } catch (e: Exception) { note = "组卷失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "组卷失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
 

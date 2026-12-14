@@ -75,6 +75,7 @@ internal fun FeaturesTab(session: Session) {
         try {
             items = api.adminFeatures(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -94,6 +95,7 @@ internal fun FeaturesTab(session: Session) {
                 note = "已${if (enabled) "开启" else "关闭"}「${f.label.ifBlank { f.featureKey }}」"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "操作失败：" + (e.message ?: "未知错误")
             } finally {
                 busyKey = null
@@ -215,6 +217,7 @@ private fun FeatureEditDialog(
                 api.adminUpdateFeature(session.token, flag.featureKey, enabled, closeMode, msg.trim(), restoreAt.trim(), adminPage.trim())
                 onSaved()
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "保存失败：" + (e.message ?: "未知错误")
             } finally {
                 saving = false

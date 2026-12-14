@@ -128,6 +128,7 @@ internal fun MailTab(session: Session) {
                 tplNoteOk = false
             }
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载邮件配置失败"
         } finally {
             loading = false
@@ -150,6 +151,7 @@ internal fun MailTab(session: Session) {
                 password = ""
                 smtpNote = "邮件配置已保存"; smtpNoteOk = true
             } catch (e: Exception) {
+                e.rethrowCancel()
                 smtpNote = "保存失败：" + (e.message ?: "请检查网络"); smtpNoteOk = false
             } finally { saving = false }
         }
@@ -165,6 +167,7 @@ internal fun MailTab(session: Session) {
                 api.adminTestMail(session.token, to)
                 smtpNote = "测试邮件已发送，请检查收件箱（含垃圾邮件）"; smtpNoteOk = true
             } catch (e: Exception) {
+                e.rethrowCancel()
                 smtpNote = "测试发送失败：" + (e.message ?: ""); smtpNoteOk = false
             } finally { testing = false }
         }
@@ -182,6 +185,7 @@ internal fun MailTab(session: Session) {
                 api.adminSendMail(session.token, to, subj, sendBody)
                 sendNote = "邮件已发送"; sendNoteOk = true
             } catch (e: Exception) {
+                e.rethrowCancel()
                 sendNote = "发送失败：" + (e.message ?: ""); sendNoteOk = false
             } finally { sending = false }
         }
@@ -200,6 +204,7 @@ internal fun MailTab(session: Session) {
                 api.adminSaveMailTemplates(session.token, tpls)
                 tplNote = "模板已保存"; tplNoteOk = true
             } catch (e: Exception) {
+                e.rethrowCancel()
                 tplNote = "保存失败：" + (e.message ?: ""); tplNoteOk = false
             } finally { savingTpl = false }
         }
@@ -222,6 +227,7 @@ internal fun MailTab(session: Session) {
                     resetNoteOk = true
                 }
             } catch (e: Exception) {
+                e.rethrowCancel()
                 resetNote = "发送失败：" + (e.message ?: ""); resetNoteOk = false
             } finally { resetting = false }
         }

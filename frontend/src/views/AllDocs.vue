@@ -14,6 +14,7 @@ import { contentMatches, snippetOf, clearDocSearchCache } from '../utils/docSear
 import { listAllShareDocs, listMyShares, setShareDocTags, exportAllShareDocs, batchSetDocTags } from '../api/docShare'
 import { errMsg } from '../utils/errMsg'
 import { saveBinaryFile } from '../utils/shareOut'
+import { fmtDateTime, parseLocalTime } from '../utils/time'
 
 const router = useRouter()
 const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
@@ -45,11 +46,7 @@ function tagsOf(d) {
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label || '文字'
 
 function fmtTime(s) {
-  if (!s) return '—'
-  const d = new Date(s)
-  if (Number.isNaN(d.getTime())) return '—'
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  return fmtDateTime(s) || '—'
 }
 
 const allTags = computed(() => {
@@ -76,7 +73,8 @@ const shown = computed(() => {
     if (spaceFilter.value && Number(d.shareId) !== Number(spaceFilter.value)) return false
     if (typeFilter.value && d.contentType !== typeFilter.value) return false
     if (from) {
-      const t = new Date(d.updatedAt || d.createdAt || 0).getTime()
+      const dt = parseLocalTime(d.updatedAt || d.createdAt)
+      const t = dt ? dt.getTime() : 0
       if (!t || t < from) return false
     }
     return true
@@ -424,10 +422,10 @@ html.dark .title { color: #e2e8f0; }
 html.dark .summary { color: #94a3b8; }
 
 /* 多选后出现的批量操作条 */
-.batch-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: #eff6ff; border: 1px solid #bfdbfe; }
-.batch-bar .bb-count { font-size: 13px; color: #1d4ed8; font-weight: 500; }
-html.dark .batch-bar { background: #1e293b; border-color: #334155; }
-html.dark .batch-bar .bb-count { color: #93c5fd; }
+.batch-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: var(--el-color-primary-light-9, #eef2ff); border: 1px solid var(--el-color-primary-light-7, #c7d2fe); }
+.batch-bar .bb-count { font-size: 13px; color: var(--el-color-primary); font-weight: 500; }
+html.dark .batch-bar { background: rgb(99 102 241 / .15); border-color: rgb(165 180 252 / .25); }
+html.dark .batch-bar .bb-count { color: #a5b4fc; }
 .dlg-label { font-size: 12.5px; color: #64748b; margin-bottom: 6px; }
 html.dark .dlg-label { color: #94a3b8; }
 

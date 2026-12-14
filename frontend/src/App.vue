@@ -431,7 +431,7 @@ const menus = computed(() => {
   // 原「数据中心」单独成组已并入此处，避免「仅一项」的空壳分组；内容资源 + 内容数据聚同一域
   // 整站配置（功能开关 / 水印 / 登录二维码 / 外观）已移至下方「系统设置」组
   const contentMgmt = []
-  if (auth.hasPerm('DOC_REVIEW')) contentMgmt.push({ index: '/admin/review', title: '文章审核', icon: 'Finished' })
+  if (auth.hasPerm('DOC_REVIEW|AVATAR_REVIEW')) contentMgmt.push({ index: '/admin/review', title: '审核中心', icon: 'Finished' })
   if (auth.hasPerm('POST_MANAGE')) contentMgmt.push({ index: '/admin/docs', title: '帖子管理', icon: 'Memo' })
   if (auth.hasPerm('TAXONOMY_MANAGE')) contentMgmt.push({ index: '/admin/taxonomy', title: '分类标签', icon: 'PriceTag' })
   if (auth.hasPerm('ANNOUNCEMENT_MANAGE')) contentMgmt.push({ index: '/admin/announcements', title: '公告管理', icon: 'Notification' })
@@ -461,8 +461,8 @@ const menus = computed(() => {
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/notify-webhook', title: '通知外发', icon: 'Promotion' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/mail', title: '邮件设置', icon: 'Message' })
   if (auth.hasPerm('SSO_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/sso-ldap', title: '企业登录', icon: 'Connection' })
-  // 集成中心：TRTC Chat 离线推送等可选第三方能力，和「企业登录」一样属于整站对接，未配置时对主流程零影响
-  if (auth.isAdmin || auth.hasPerm('AI_MANAGE')) siteConfig.push({ index: '/admin/integrations', title: '集成中心', icon: 'Promotion' })
+  // 集成中心：TRTC Chat 离线推送等可选第三方能力，后端 AdminIntegrationController 严格要求 isAdmin
+  if (auth.isAdmin) siteConfig.push({ index: '/admin/integrations', title: '集成中心', icon: 'Promotion' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/login-qr', title: '登录页二维码', icon: 'Grid' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/appearance', title: '外观设置', icon: 'Brush' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/site-footer', title: '页脚设置', icon: 'Postcard' })

@@ -178,6 +178,7 @@ internal fun ScenePackTab(session: Session) {
             }
             spaceOptions = a.adminTeamSpaces(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -218,6 +219,7 @@ internal fun ScenePackTab(session: Session) {
                 note = "已保存，全站术语即刻生效"
                 reload++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "保存失败：" + (e.message ?: "请检查网络")
             } finally {
                 saving = false

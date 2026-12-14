@@ -38,7 +38,7 @@ import { errMsg } from '../utils/errMsg'
 
 const router = useRouter()
 const list = ref([])
-const loading = ref(false)
+const loading = ref(true)
 
 // 前端分页：订阅数变多时分页浏览，避免一次性渲染整张表
 const currentPage = ref(1)

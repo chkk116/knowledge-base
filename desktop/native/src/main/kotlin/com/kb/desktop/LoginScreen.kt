@@ -172,6 +172,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
         try {
             captcha = api.captcha()
         } catch (e: Exception) {
+            e.rethrowCancel()
             captcha = null
             error = e.message ?: "验证码加载失败"
         }
@@ -190,6 +191,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             closeCaptcha()
             onLogin(Session(server, token, pendingU))
         } catch (e: Exception) {
+            e.rethrowCancel()
             capMsg = e.message ?: "验证失败"
             capErr = true
             capBusy = false
@@ -214,6 +216,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     ConfigStore.write(server, u)
                     onLogin(Session(server, token, u))
                 } catch (e: Exception) {
+                    e.rethrowCancel()
                     error = e.message ?: "域账号登录失败"
                 } finally {
                     busy = false
@@ -226,6 +229,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             val api = try {
                 ApiClient(server)
             } catch (e: Exception) {
+                e.rethrowCancel()
                 error = "服务器地址无效"
                 busy = false
                 return@launch
@@ -239,6 +243,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 ConfigStore.write(server, u)
                 onLogin(Session(server, token, u))
             } catch (e: Exception) {
+                e.rethrowCancel()
                 val msg = e.message ?: "登录失败"
                 // 优先认服务端错误码，文案匹配只作兜底：改一次提示语就弹不出滑块太脆
                 val needCaptcha = (e as? ApiError)?.code == "CAPTCHA_REQUIRED" || msg.contains("滑动验证")
@@ -274,6 +279,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 qrImage = img
                 if (img == null) qrHint = "二维码生成失败，请把下面的登录码输进 App"
             } catch (e: Exception) {
+                e.rethrowCancel()
                 qrHint = e.message ?: "获取登录码失败，请稍后重试"
                 qrTicket = null
             } finally {

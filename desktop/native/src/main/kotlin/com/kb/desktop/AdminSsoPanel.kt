@@ -206,6 +206,7 @@ internal fun SsoTab(session: Session) {
             cfgs = map
             applyForm(selected)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载企业登录配置失败"
         } finally {
             loading = false
@@ -234,6 +235,7 @@ internal fun SsoTab(session: Session) {
                 secret = ""
                 note = "已保存"; noteOk = true
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "保存失败：" + (e.message ?: "请检查网络"); noteOk = false
             } finally {
                 saving = false
@@ -251,6 +253,7 @@ internal fun SsoTab(session: Session) {
                 testMsg = r.message.ifBlank { if (r.ok) "连接成功" else "连接失败" }
                 testOk = r.ok
             } catch (e: Exception) {
+                e.rethrowCancel()
                 testMsg = "测试失败：" + (e.message ?: ""); testOk = false
             } finally { testing = false }
         }

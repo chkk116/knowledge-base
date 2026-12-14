@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端首页
  *
@@ -80,7 +81,7 @@ const name = computed(() => auth.user?.displayName || auth.user?.username || '�
 
 function fmtTime(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   const diff = Date.now() - d.getTime()
   const m = 60000, hh = 3600000, dd = 86400000

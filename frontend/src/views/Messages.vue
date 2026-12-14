@@ -200,6 +200,7 @@ import ReportDialog from '../components/ReportDialog.vue'
 import EmojiPanel from '../components/EmojiPanel.vue'
 import DmContent from '../components/DmContent.vue'
 import { followUser, unfollowUser } from '../api/kb'
+import { toDate } from '../utils/time'
 
 const route = useRoute()
 const router = useRouter()
@@ -295,7 +296,7 @@ const canSend = computed(() => (!!draft.value.trim() || pendingImages.value.leng
   && quota.peerAllowDm && !(quota.limited && quota.sent >= 3))
 
 /* ---------- 消息分组 / 日期分隔（飞书式） ---------- */
-const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
+const sameDay = (a, b) => toDate(a).toDateString() === toDate(b).toDateString()
 
 function showDay(i) {
   if (i === 0) return true
@@ -306,7 +307,7 @@ function showDay(i) {
 
 function dayLabel(t) {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   const today = new Date()
   const y = new Date(); y.setDate(today.getDate() - 1)
   if (d.toDateString() === today.toDateString()) return '今天'
@@ -321,7 +322,7 @@ function showName(i) {
   if (i === 0) return true
   const prev = msgs.value[i - 1]
   if (!prev || prev.fromId !== m.fromId) return true
-  return new Date(m.createdAt) - new Date(prev.createdAt) > 5 * 60 * 1000
+  return toDate(m.createdAt) - toDate(prev.createdAt) > 5 * 60 * 1000
 }
 
 /* ---------- 表情 ---------- */
@@ -353,12 +354,12 @@ const plainPreview = (s) => String(s || '').replace(/\[\[(e|t):[A-Za-z0-9_-]+\]\
 
 const clock = (t) => {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 const shortTime = (t) => {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   const today = new Date()
   return d.toDateString() === today.toDateString() ? clock(t) : `${d.getMonth() + 1}/${d.getDate()}`
 }
@@ -540,7 +541,7 @@ function quote(m) {
 /** 撤回窗口 2 分钟（与后端一致，前端只是隐藏按钮，最终由后端校验） */
 function canRecall(m) {
   if (m.kind === 'RECALL') return false
-  return Date.now() - new Date(m.createdAt).getTime() < 2 * 60 * 1000
+  return Date.now() - toDate(m.createdAt).getTime() < 2 * 60 * 1000
 }
 
 async function recall(m) {
@@ -737,9 +738,9 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 .mc-switch span { font-size: 13px; font-weight: 500; color: #64748b; padding: 4px 11px; border-radius: 6px; cursor: pointer; line-height: 1; }
 .mc-switch span:hover { color: var(--el-color-primary); }
 .mc-switch span.on { background: #fff; color: var(--el-color-primary); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
-:deep(html.dark) .mc-switch { background: #23233a; }
-:deep(html.dark) .mc-switch span { color: #a5a7bd; }
-:deep(html.dark) .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
+html.dark .mc-switch { background: #23233a; }
+html.dark .mc-switch span { color: #a5a7bd; }
+html.dark .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
 .dm-search { padding: 0 12px 8px; }
 .dm-convs { flex: 1; overflow-y: auto; }
 .dm-archived-entry { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-size: 13px; color: #1f2937; }

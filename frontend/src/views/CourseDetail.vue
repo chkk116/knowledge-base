@@ -202,25 +202,25 @@ onMounted(load)
 .exam-body { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .exam-score { color: #0f172a; font-size: 13px; font-weight: 600; }
 .exam-tip { color: #94a3b8; font-size: 13px; }
-:deep(html.dark) .ch { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .ch.done { background: #16241c; border-color: #2f5a3f; }
-:deep(html.dark) .body { border-top-color: #2c2c44; color: #c7c9d9; }
-:deep(html.dark) .body :deep(code) { background: #2a2a40; }
-:deep(html.dark) .body :deep(blockquote) { background: #20203a; border-left-color: var(--el-color-primary); color: #a5a7bd; }
+html.dark .ch { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .ch.done { background: #16241c; border-color: #2f5a3f; }
+html.dark .body { border-top-color: #2c2c44; color: #c7c9d9; }
+html.dark .body :deep(code) { background: #2a2a40; }
+html.dark .body :deep(blockquote) { background: #20203a; border-left-color: var(--el-color-primary); color: #a5a7bd; }
 
 /* 课程详情页其余区块暗色适配：章节标题/副标题、页头简介、进度条、结业卡片 */
-:deep(html.dark) .chapter-wrap h2 { color: var(--el-text-color-primary); }
-:deep(html.dark) .hd .sub,
-:deep(html.dark) .hd .meta { color: var(--el-text-color-secondary); }
-:deep(html.dark) .empty { color: var(--el-text-color-secondary); }
-:deep(html.dark) .ct { color: var(--el-text-color-primary); }
-:deep(html.dark) .cm { color: var(--el-text-color-secondary); }
-:deep(html.dark) .bar { color: var(--el-text-color-secondary); }
-:deep(html.dark) .idx { background: var(--el-color-primary); color: #fff; }
-:deep(html.dark) .exam-card { background: var(--el-bg-color-overlay); border-color: #3a2f5e; }
-:deep(html.dark) .exam-sub { color: var(--el-text-color-secondary); }
-:deep(html.dark) .exam-score { color: var(--el-text-color-primary); }
-:deep(html.dark) .exam-tip { color: var(--el-text-color-secondary); }
+html.dark .chapter-wrap h2 { color: var(--el-text-color-primary); }
+html.dark .hd .sub,
+html.dark .hd .meta { color: var(--el-text-color-secondary); }
+html.dark .empty { color: var(--el-text-color-secondary); }
+html.dark .ct { color: var(--el-text-color-primary); }
+html.dark .cm { color: var(--el-text-color-secondary); }
+html.dark .bar { color: var(--el-text-color-secondary); }
+html.dark .idx { background: var(--el-color-primary); color: #fff; }
+html.dark .exam-card { background: var(--el-bg-color-overlay); border-color: #3a2f5e; }
+html.dark .exam-sub { color: var(--el-text-color-secondary); }
+html.dark .exam-score { color: var(--el-text-color-primary); }
+html.dark .exam-tip { color: var(--el-text-color-secondary); }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

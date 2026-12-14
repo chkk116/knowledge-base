@@ -81,7 +81,7 @@ internal fun DocShareTab(session: Session) {
     LaunchedEffect(session.server, session.token, spaceType, reload) {
         loading = true; err = null
         try { shares = api.adminListShares(session.token, spaceType) }
-        catch (e: Exception) { err = e.message ?: "加载失败" }
+        catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
         finally { loading = false }
     }
 
@@ -93,6 +93,7 @@ internal fun DocShareTab(session: Session) {
                 capReq = api.spaceCapacityRequests(session.token)
                 createReq = api.spaceCreateRequests(session.token)
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "加载审批列表失败：" + (e.message ?: "")
             } finally { reqLoading = false }
         }
@@ -123,7 +124,7 @@ internal fun DocShareTab(session: Session) {
                 api.adminSetShareCapacity(session.token, t.id, Math.round(gb * GB))
                 note = if (gb > 0) "已设置空间容量" else "已取消空间容量上限"
                 capTarget = null; reload++
-            } catch (e: Exception) { note = "设置失败：" + (e.message ?: "") } finally { capSaving = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "设置失败：" + (e.message ?: "") } finally { capSaving = false }
         }
     }
 
@@ -135,20 +136,20 @@ internal fun DocShareTab(session: Session) {
             try {
                 api.adminDeleteShare(session.token, t.id)
                 note = "已删除「${t.name}」"; delTarget = null; reload++
-            } catch (e: Exception) { note = "删除失败：" + (e.message ?: "") } finally { deleting = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") } finally { deleting = false }
         }
     }
 
     fun approveCap(id: Long) {
         scope.launch {
             try { api.approveSpaceCapacityRequest(session.token, id); note = "已批准并生效"; loadReqs() }
-            catch (e: Exception) { note = "审批失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "审批失败：" + (e.message ?: "") }
         }
     }
     fun approveCreate(id: Long) {
         scope.launch {
             try { api.approveSpaceCreateRequest(session.token, id); note = "已批准并创建"; loadReqs() }
-            catch (e: Exception) { note = "审批失败：" + (e.message ?: "") }
+            catch (e: Exception) { e.rethrowCancel(); note = "审批失败：" + (e.message ?: "") }
         }
     }
     fun doReject() {
@@ -162,7 +163,7 @@ internal fun DocShareTab(session: Session) {
                 note = "已驳回"
                 rejectCapId = null; rejectCreateId = null; rejectComment = ""
                 loadReqs()
-            } catch (e: Exception) { note = "驳回失败：" + (e.message ?: "") } finally { rejecting = false }
+            } catch (e: Exception) { e.rethrowCancel(); note = "驳回失败：" + (e.message ?: "") } finally { rejecting = false }
         }
     }
 

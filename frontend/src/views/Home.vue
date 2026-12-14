@@ -7,7 +7,7 @@ import { listDocs, getCategoryTree, allTags, toggleFavorite, myFavoriteIds, togg
 import AnnouncementBar from '../components/AnnouncementBar.vue'
 import { useAuthStore } from '../store/auth'
 import { useUiStore } from '../store/ui'
-import { fromNow, fmtDateTime } from '../utils/time'
+import { fromNow, fmtDateTime, toDate } from '../utils/time'
 import { splitTags, cleanSnippetMarkdown } from '../utils/text'
 import { errMsg } from '../utils/errMsg'
 import { guardClick, releaseClick } from '../utils/clickGuard'
@@ -24,7 +24,7 @@ const tag = ref('')           // 当前选中的标签筛选
 const tagOptions = ref([])   // 标签云（{tag,count}）
 const posts = ref([])        // 当前页（服务端返回的一页）
 const results = ref([])      // 搜索结果（本地分页）
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')        // 列表/搜索加载失败提示
 const mode = ref('list')     // 'list' = 全部帖子（服务端分页） | 'search' = 搜索结果
 
@@ -38,7 +38,7 @@ function parseLocal(iso) {
   const s = String(iso)
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(s)
   if (m) return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6])
-  const d = new Date(s)
+  const d = toDate(s)
   return Number.isNaN(d.getTime()) ? null : d
 }
 
@@ -139,6 +139,7 @@ const onTagClick = (t) => {
   // 不再清空分类：后端 listPublicFiltered 本来就支持 分类+标签+作者 组合下推，
   // 前端这里清空会让用户以为「选了标签，分类就没了」（UI 评审 2026-12-08）
   authorId.value = null
+  authorName.value = ''
   currentPage.value = 1
   loadPosts()
 }
@@ -186,9 +187,24 @@ const writeQuery = () => {
   router.replace({ query: next }).finally(() => { nextTick(() => { applyingQuery = false }) })
 }
 
-watch(() => route.query, () => {
+watch(() => route.query, async () => {
   if (applyingQuery) return          // 自己写的，不要反过来再触发一次加载
+  const prevAuthor = authorId.value
   readQuery()
+  mode.value = 'list'
+  if (!authorId.value) {
+    authorName.value = ''
+  } else if (authorId.value !== prevAuthor) {
+    authorName.value = ''
+    const targetAuthor = authorId.value
+    getUserCard(targetAuthor)
+      .then((r) => {
+        if (authorId.value === targetAuthor && r?.data) {
+          authorName.value = r.data.displayName || r.data.username || ''
+        }
+      })
+      .catch(() => {})
+  }
   loadPosts()
 })
 
@@ -197,6 +213,8 @@ const clearFilters = () => {
   tag.value = ''
   category.value = ''
   authorId.value = null
+  authorName.value = ''
+  mode.value = 'list'
   q.value = ''
   currentPage.value = 1
   loadPosts()
@@ -226,6 +244,7 @@ const onCategoryChange = () => {
   q.value = ''
   // 同上：保留已选标签，两者可以叠加
   authorId.value = null
+  authorName.value = ''
   currentPage.value = 1
   loadPosts()
 }
@@ -532,6 +551,9 @@ html.dark .tagcloud .chip.more { border-color: #3a3b45; color: #7b8190; }
 .author-banner { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; padding: 8px 14px; background: #eef2ff; border: 1px solid #e0e7ff; border-radius: 10px; color: #4338ca; font-size: 13px; }
 .author-banner .clear { margin-left: auto; border: none; background: none; color: var(--el-color-primary); font-size: 16px; cursor: pointer; line-height: 1; }
 .author-banner .clear:hover { color: #4338ca; }
+html.dark .author-banner { background: rgb(99 102 241 / .16); border-color: rgb(165 180 252 / .24); color: #c7d2fe; }
+html.dark .author-banner .clear { color: #a5b4fc; }
+html.dark .author-banner .clear:hover { color: #e0e7ff; }
 .tag.grey { cursor: pointer; }
 .tag.grey:hover { background: #e2e8f0; color: #334155; }
 .hint { color: #64748b; font-size: 13px; }

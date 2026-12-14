@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 // 注册 wangEditor audio 自定义元素（副作用，须先于编辑器创建执行）
 import '../../utils/wangeditorAudio'
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
@@ -164,7 +165,7 @@ const restoreDraft = () => {
 }
 const discardDraft = () => { clearDraft() }
 const fmtDraftTime = (ts) =>
-  ts ? new Date(ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
+  ts ? toDate(ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''
 // 防抖写入：输入后 800ms 落地
 watch(form, () => {
   if (!ready.value) return

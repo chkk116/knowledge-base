@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 import { docIdFromParam } from '../../utils/docCode'
 /**
  * 移动端「文章详情」——公开文章（Document）阅读页
@@ -126,7 +127,7 @@ async function toggleFollow() {
 
 function fmtDate(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (Number.isNaN(d.getTime())) return ''
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
 }

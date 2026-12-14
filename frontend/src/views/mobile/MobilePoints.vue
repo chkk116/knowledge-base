@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「积分明细」：汇总卡（累计获得/支出）+ 类型筛选 + 分页明细
  * 复用 api/auth.js 的 pointsLogPaged
@@ -29,7 +30,7 @@ const TYPES = [
 
 function fmtTime(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (isNaN(d)) return ''
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`

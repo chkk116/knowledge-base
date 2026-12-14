@@ -316,8 +316,8 @@ onBeforeUnmount(() => {
 .auto-next { display: flex; align-items: center; gap: 10px; margin: 18px 0 0;
   padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
 .auto-next .an-text { flex: 1; font-size: 13.5px; color: #475569; }
-:deep(html.dark) .auto-next { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .auto-next .an-text { color: #a5a7bd; }
+html.dark .auto-next { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .auto-next .an-text { color: #a5a7bd; }
 .nav-btn { border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 9px 18px; cursor: pointer; color: #475569; font-size: 14px; transition: .15s; }
 .nav-btn:hover:not(:disabled) { border-color: #c7d2fe; color: var(--el-color-primary); }
 .nav-btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -327,13 +327,14 @@ onBeforeUnmount(() => {
 .note-hd h3 { margin: 0; font-size: 16px; color: #1e293b; }
 .note-state { color: #94a3b8; font-size: 12px; }
 .tip { color: #94a3b8; padding: 40px 0; text-align: center; }
-:deep(html.dark) .title { color: #e6e7f2; }
-:deep(html.dark) .content { color: #c7c9d9; }
-:deep(html.dark) .content :deep(code) { background: #2a2a40; }
-:deep(html.dark) .content :deep(blockquote) { background: #20203a; border-left-color: var(--el-color-primary); color: #a5a7bd; }
-:deep(html.dark) .nav-btn { background: #1b1b2e; border-color: #2c2c44; color: #a5a7bd; }
-:deep(html.dark) .note-hd h3 { color: #e6e7f2; }
-:deep(html.dark) .crumb .cur { color: #a5a7bd; }
+html.dark .title { color: #e6e7f2; }
+html.dark .content { color: #c7c9d9; }
+html.dark .content :deep(code) { background: #2a2a40; }
+html.dark .content :deep(blockquote) { background: #20203a; border-left-color: var(--el-color-primary); color: #a5a7bd; }
+html.dark .nav-btn { background: #1b1b2e; border-color: #2c2c44; color: #a5a7bd; }
+html.dark .nav-btn.primary { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
+html.dark .note-hd h3 { color: #e6e7f2; }
+html.dark .crumb .cur { color: #a5a7bd; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

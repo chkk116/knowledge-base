@@ -14,6 +14,7 @@ import {
   resyncPlanNotifications, cancelAll, resyncPlanNotificationsSoon,
 } from '../../utils/planNotify'
 import { isNative } from '../../utils/runtimeBase'
+import { toDate } from '../../utils/time'
 
 const router = useRouter()
 const loading = ref(true)
@@ -39,14 +40,14 @@ function percent(p) {
 }
 function isDue(p) {
   if (isDone(p) || !p.remindAt) return false
-  const t = new Date(p.remindAt).getTime()
+  const t = toDate(p.remindAt).getTime()
   if (Number.isNaN(t)) return false
   const endOfToday = new Date(); endOfToday.setHours(23, 59, 59, 999)
   return t <= endOfToday.getTime()
 }
 function remindText(p) {
   if (!p.remindAt) return ''
-  const d = new Date(p.remindAt)
+  const d = toDate(p.remindAt)
   if (Number.isNaN(d.getTime())) return ''
   const today = new Date(); today.setHours(0, 0, 0, 0)
   const day = new Date(d); day.setHours(0, 0, 0, 0)

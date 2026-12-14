@@ -165,6 +165,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                 convs = api.aiConversations(session.token)
                 convError = null
             } catch (e: Exception) {
+                e.rethrowCancel()
                 convError = e.message ?: "加载失败"
             }
             convLoading = false
@@ -197,6 +198,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                         ChatMsg(role = m.role, content = m.content, mode = m.mode, sources = m.sources)
                     }
                 } catch (e: Exception) {
+                    e.rethrowCancel()
                     msgs = listOf(ChatMsg(role = "ai", content = "历史消息加载失败：${e.message ?: "网络错误"}"))
                 }
                 historyLoading = false
@@ -212,6 +214,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     if (currentConv?.id == c.id) { currentConv = null; msgs = emptyList() }
                     convs = convs.filterNot { it.id == c.id }
                 } catch (e: Exception) {
+                    e.rethrowCancel()
                     convError = e.message ?: "删除失败"
                 }
             }
@@ -226,6 +229,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     convs = api.aiConversations(session.token)
                     msgs = emptyList()
                 } catch (e: Exception) {
+                    e.rethrowCancel()
                     convError = e.message ?: "创建失败"
                 }
             }
@@ -249,6 +253,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                         convs = convs.map { if (it.id == id) c else it }
                         if (currentConv?.id == id) currentConv = c
                     } catch (e: Exception) {
+                        e.rethrowCancel()
                         convError = e.message ?: "重命名失败"
                     }
                 }

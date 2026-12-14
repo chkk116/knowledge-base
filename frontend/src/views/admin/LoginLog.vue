@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search, CircleCheck, CircleClose, Key } from '@element-plus/icons-vue'
@@ -18,7 +19,7 @@ const dateRange = ref([])           // [开始Date, 结束Date]
 
 const relTime = (iso) => {
   if (!iso) return '-'
-  const t = new Date(iso)
+  const t = toDate(iso)
   if (isNaN(t.getTime())) return iso
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')

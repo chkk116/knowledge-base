@@ -128,15 +128,15 @@ async function submit() {
   font-size: 15px;
   cursor: pointer;
 }
-.btn:hover { background: #1d4ed8; }
+.btn:hover { filter: brightness(1.06); }
 .btn:disabled { opacity: .6; cursor: default; }
 .err { color: #dc2626; font-size: 13px; margin: 4px 0 10px; }
 .ok { color: #16a34a; font-size: 14px; margin: 4px 0 14px; }
 
-:deep(html.dark) .rp-page { background: #141426; }
-:deep(html.dark) .rp-card { background: #1b1b2e; border-color: #2c2c44; box-shadow: none; }
-:deep(html.dark) .rp-card h1 { color: #e5e7f0; }
-:deep(html.dark) .ipt { background: #23233a; border-color: #34345a; color: #e5e7f0; }
-:deep(html.dark) .hint { color: #a5a7bd; }
-:deep(html.dark) .hint b { color: #e5e7f0; }
+html.dark .rp-page { background: #141426; }
+html.dark .rp-card { background: #1b1b2e; border-color: #2c2c44; box-shadow: none; }
+html.dark .rp-card h1 { color: #e5e7f0; }
+html.dark .ipt { background: #23233a; border-color: #34345a; color: #e5e7f0; }
+html.dark .hint { color: #a5a7bd; }
+html.dark .hint b { color: #e5e7f0; }
 </style>

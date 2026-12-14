@@ -20,6 +20,10 @@ export const listDocs = (page = 0, size = 15, sort, tag, category, ownerId) => {
   return api.get('/docs', { params })
 }
 
+// 轻量文章摘要（不含 content HTML，供全局命令面板 Ctrl+K 快速匹配）
+export const listDocsBrief = (size = 50) =>
+  api.get('/docs/brief', { params: { size } })
+
 // 标签聚合（去重 + 计数），用于标签云/筛选
 export const allTags = () =>
   api.get('/docs/tags')

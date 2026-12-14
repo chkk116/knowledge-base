@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
@@ -70,6 +72,7 @@ fun SpacesAdminScreen(onBack: () -> Unit) {
             if (kind == "create") creates = KbApi.adminSpaceCreateRequests().objects()
             else capacities = KbApi.adminSpaceCapacityRequests().objects()
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -83,6 +86,7 @@ fun SpacesAdminScreen(onBack: () -> Unit) {
                 msg = if (k == "create") "已通过，空间已创建" else "已通过，容量已调整"
                 tick++
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "操作失败"
             }
         }
@@ -96,7 +100,7 @@ fun SpacesAdminScreen(onBack: () -> Unit) {
             Text(msg, fontSize = 11.5.sp, color = KbGreen, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             KbChip("创建申请 ${creates.size}", selected = kind == "create", onClick = { kind = "create" })
@@ -109,6 +113,7 @@ fun SpacesAdminScreen(onBack: () -> Unit) {
             kind == "create" && creates.isEmpty() -> KbEmpty("🏗️", "没有待审批的创建申请")
             kind == "capacity" && capacities.isEmpty() -> KbEmpty("💾", "没有待审批的扩容申请")
             else -> LazyColumn(
+                modifier = Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -119,29 +124,29 @@ fun SpacesAdminScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(14.dp)) {
                             if (kind == "create") {
                                 Text(
-                                    "「" + r.optString("requestedName").ifBlank { "未命名空间" } + "」",
+                                    "「" + r.str("requestedName").ifBlank { "未命名空间" } + "」",
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                                 )
-                                Text("申请人：" + r.optString("applicantName").ifBlank { "?" }, fontSize = 12.sp, color = KbTextDim)
-                                val desc = r.optString("requestedDescription")
+                                Text("申请人：" + r.str("applicantName").ifBlank { "?" }, fontSize = 12.sp, color = KbTextDim)
+                                val desc = r.str("requestedDescription")
                                 if (desc.isNotBlank()) Text("描述：$desc", fontSize = 12.sp, color = KbTextDim)
-                                val members = r.optString("requestedMembers")
+                                val members = r.str("requestedMembers")
                                 if (members.isNotBlank()) Text("成员：$members", fontSize = 12.sp, color = KbTextDim)
                             } else {
                                 Text(
-                                    "「" + r.optString("shareName").ifBlank { "空间 " + r.optLong("shareId", 0) } + "」",
+                                    "「" + r.str("shareName").ifBlank { "空间 " + r.optLong("shareId", 0) } + "」",
                                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold
                                 )
-                                Text("申请人：" + r.optString("applicantName").ifBlank { "?" }, fontSize = 12.sp, color = KbTextDim)
+                                Text("申请人：" + r.str("applicantName").ifBlank { "?" }, fontSize = 12.sp, color = KbTextDim)
                                 Text(
                                     "容量：" + formatBytes(r.optLong("currentCapacity", 0)) + " → " +
                                         formatBytes(r.optLong("requestedCapacity", 0)),
                                     fontSize = 12.sp, color = KbTextDim
                                 )
                             }
-                            val reason = r.optString("reason")
+                            val reason = r.str("reason")
                             if (reason.isNotBlank()) Text("理由：$reason", fontSize = 12.sp, color = KbTextDim)
-                            Text(formatDateTime(r.optString("createdAt")), fontSize = 11.sp, color = KbTextDim)
+                            Text(formatDateTime(r.str("createdAt")), fontSize = 11.sp, color = KbTextDim)
                             Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { rejectTarget = kind to id }) {
                                     Text("驳回", fontSize = 12.sp, color = KbRed)
@@ -204,6 +209,7 @@ fun SpacesAdminScreen(onBack: () -> Unit) {
                             msg = "已驳回"
                             tick++
                         } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
                             msg = e.message ?: "驳回失败"
                         }
                     }

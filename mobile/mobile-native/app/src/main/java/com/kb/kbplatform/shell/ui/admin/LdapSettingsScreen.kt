@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbError
 import com.kb.kbplatform.shell.ui.common.KbLoading
@@ -69,15 +71,15 @@ fun LdapSettingsScreen(onBack: () -> Unit) {
         try {
             val c = KbApi.adminLdapConfig()
             enabled = c.optBoolean("enabled", false)
-            url = c.optString("url", "")
-            baseDn = c.optString("baseDn", "")
-            userFilter = c.optString("userFilter", "").ifBlank { "(sAMAccountName={0})" }
-            bindDn = c.optString("bindDn", "")
+            url = c.str("url")
+            baseDn = c.str("baseDn")
+            userFilter = c.str("userFilter").ifBlank { "(sAMAccountName={0})" }
+            bindDn = c.str("bindDn")
             hasBindPassword = c.optBoolean("hasBindPassword", false)
-            attrMail = c.optString("attrMail", "").ifBlank { "mail" }
-            attrName = c.optString("attrName", "").ifBlank { "displayName" }
+            attrMail = c.str("attrMail").ifBlank { "mail" }
+            attrName = c.str("attrName").ifBlank { "displayName" }
             bindPassword = ""
-        } catch (e: Exception) { err = e.message ?: "加载 LDAP 配置失败" } finally { loading = false }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载 LDAP 配置失败" } finally { loading = false }
     }
 
     fun save() {
@@ -88,7 +90,7 @@ fun LdapSettingsScreen(onBack: () -> Unit) {
                 KbApi.adminSaveLdap(enabled, url.trim(), baseDn.trim(), userFilter.trim(), bindDn.trim(),
                     bindPassword, attrMail.trim(), attrName.trim())
                 msg = "已保存（绑定密码留空则保持原值）"; bindPassword = ""; tick++
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun test() {
@@ -97,9 +99,9 @@ fun LdapSettingsScreen(onBack: () -> Unit) {
         scope.launch {
             try {
                 val r = KbApi.adminTestLdap()
-                msg = if (r.optBoolean("ok", false)) "连接成功：" + r.optString("message", "")
-                else "连接失败：" + r.optString("message", "未知原因")
-            } catch (e: Exception) { msg = "测试失败：" + (e.message ?: "") } finally { testing = false }
+                msg = if (r.optBoolean("ok", false)) "连接成功：" + r.str("message")
+                else "连接失败：" + r.str("message", "未知原因")
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "测试失败：" + (e.message ?: "") } finally { testing = false }
         }
     }
 
@@ -110,7 +112,7 @@ fun LdapSettingsScreen(onBack: () -> Unit) {
         when {
             loading -> KbLoading()
             err.isNotEmpty() -> KbError("LDAP 配置加载失败：$err", onRetry = { tick++ })
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("LDAP / AD 域账号登录（App 原生登录页可用）。OIDC 与微信/QQ/GitHub/Gitee/WPS 走浏览器跳转，请在桌面或 Web 后台配置。", fontSize = 11.5.sp, color = KbTextDim)
                 KbCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

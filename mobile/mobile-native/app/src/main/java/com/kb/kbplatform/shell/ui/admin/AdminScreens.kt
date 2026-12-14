@@ -426,6 +426,7 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                 total = r.optInt("totalElements", users.size)
                 page = p
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "加载失败"
             } finally {
                 loading = false
@@ -790,6 +791,7 @@ fun AdminAiScreen(onBack: () -> Unit) {
             try {
                 models = KbApi.adminAiModels().objects()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "加载失败"
             } finally {
                 loading = false
@@ -1147,6 +1149,7 @@ fun AdminReviewScreen(onBack: () -> Unit) {
             try {
                 docs = KbApi.adminPendingDocs().objects()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "加载失败"
             } finally {
                 loading = false
@@ -1269,6 +1272,7 @@ fun AdminAnnounceScreen(onBack: () -> Unit) {
             try {
                 list = KbApi.adminAnnouncements().objects()
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "加载失败"
             } finally {
                 loading = false

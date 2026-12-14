@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { View, Hide, Top, Bell } from '@element-plus/icons-vue'
@@ -25,7 +26,7 @@ const statusTab = ref('all')   // all | enabled | disabled
 
 const relTime = (iso) => {
   if (!iso) return '-'
-  const t = new Date(iso)
+  const t = toDate(iso)
   if (isNaN(t.getTime())) return iso
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')

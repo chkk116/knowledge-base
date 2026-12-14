@@ -180,8 +180,13 @@ onMounted(reload)
 @media (max-width: 640px) {
   .stats { flex-wrap: wrap; gap: 14px; }
 }
-:deep(html.dark) .stats, :deep(html.dark) .card { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .c-q, :deep(html.dark) .st b, :deep(html.dark) .empty-t { color: #e5e7eb; }
+html.dark .stats, html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .c-q, html.dark .st b, html.dark .empty-t { color: #e5e7eb; }
+html.dark .c-docs { background: rgb(99 102 241 / .12); border-color: rgb(165 180 252 / .22); }
+html.dark .c-docs-t { color: #a5b4fc; }
+html.dark .c-doc { background: #222238; border-color: #30304d; }
+html.dark .c-doc-t { color: #e5e7f3; }
+html.dark .c-doc-s { color: #9ca3b8; }
 
 .c-docs { margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f7f8ff; border: 1px solid #e4e7ff; }
 .c-docs-t { font-size: 12px; color: var(--el-color-primary); margin-bottom: 6px; }

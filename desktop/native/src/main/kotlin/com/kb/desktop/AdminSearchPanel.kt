@@ -72,6 +72,7 @@ internal fun SearchTestTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                 lastQuery = kw
                 ran = true
             } catch (e: Exception) {
+                e.rethrowCancel()
                 err = "检索测试失败：" + (e.message ?: "网络异常")
             } finally { loading = false }
         }
@@ -85,6 +86,7 @@ internal fun SearchTestTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                 api.adminSearchReindex(session.token)
                 note = "已提交重建索引任务（异步执行）"
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "重建索引失败：" + (e.message ?: "")
             } finally { reindexing = false }
         }

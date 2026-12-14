@@ -114,6 +114,7 @@ internal fun UsersTab(session: Session) {
                 page = ((box.total - 1) / size).toInt().coerceAtLeast(0)
             }
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -220,6 +221,7 @@ internal fun UsersTab(session: Session) {
                                             users = users.map { if (it.id == u.id) it.copy(enabled = !u.enabled) else it }
                                             toast = if (u.enabled) "已停用 ${u.username}" else "已启用 ${u.username}"
                                         } catch (e: Exception) {
+                                            e.rethrowCancel()
                                             toast = e.message ?: "操作失败"
                                         } finally {
                                             busy = false
@@ -317,6 +319,7 @@ private fun UserActionDialog(
                                     note = "已改为「${if (r == "ADMIN") "管理员" else "普通用户"}」"
                                     onChanged()
                                 } catch (e: Exception) {
+                                    e.rethrowCancel()
                                     note = e.message ?: "改角色失败"
                                 } finally {
                                     busy = false
@@ -361,6 +364,7 @@ private fun UserActionDialog(
                                 delta = ""
                                 onChanged()
                             } catch (e: Exception) {
+                                e.rethrowCancel()
                                 note = e.message ?: "调整失败"
                             } finally {
                                 busy = false
@@ -380,6 +384,7 @@ private fun UserActionDialog(
                                 val pwd = api.resetUserPassword(session.token, user.id)
                                 if (pwd.isBlank()) note = "后端未返回新密码" else newPwd = pwd
                             } catch (e: Exception) {
+                                e.rethrowCancel()
                                 note = e.message ?: "重置失败"
                             } finally {
                                 busy = false
@@ -433,6 +438,7 @@ internal fun DepartmentsTab(session: Session) {
         try {
             depts = api.adminDepartments(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -507,6 +513,7 @@ internal fun DepartmentsTab(session: Session) {
                                                 toast = "已删除「${d.name}」"
                                                 tick++
                                             } catch (e: Exception) {
+                                                e.rethrowCancel()
                                                 toast = e.message ?: "删除失败"
                                             } finally {
                                                 busy = false
@@ -641,6 +648,7 @@ private fun DeptEditDialog(
                             onSaved("已保存「${name.trim()}」")
                         }
                     } catch (e: Exception) {
+                        e.rethrowCancel()
                         note = e.message ?: "保存失败"
                     } finally {
                         busy = false
@@ -680,6 +688,7 @@ private fun DeptMemberDialog(
         try {
             users = api.adminUsersPage(session.token, q.trim(), 0, 20).items
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -729,6 +738,7 @@ private fun DeptMemberDialog(
                                                 api.addDeptMembers(session.token, dept.id, listOf(u.id))
                                                 added = u.id
                                             } catch (e: Exception) {
+                                                e.rethrowCancel()
                                                 err = e.message ?: "加入失败"
                                             } finally {
                                                 busy = false

@@ -104,7 +104,7 @@ fun AiCapabilitiesScreen(onBack: () -> Unit) {
 
     LaunchedEffect(tick) {
         loading = true; err = ""
-        try { apply(KbApi.adminAiCapabilities()) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { apply(KbApi.adminAiCapabilities()) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     fun cap(prov: String, base: String, model: String, key: String, on: Boolean, clear: Boolean): JSONObject =
@@ -126,7 +126,7 @@ fun AiCapabilitiesScreen(onBack: () -> Unit) {
                 // 明文密钥留在输入框里没意义：后端空值表示「不改」，下次保存还会把旧值再传一遍
                 iKey = ""; vKey = ""; oKey = ""
                 iClear = false; vClear = false; oClear = false
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: ""); msgErr = true } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: ""); msgErr = true } finally { saving = false }
         }
     }
 
@@ -201,7 +201,7 @@ fun AiFeedbackScreen(onBack: () -> Unit) {
 
     LaunchedEffect(tick, days) {
         loading = true; err = ""
-        try { stats = KbApi.adminAiFeedback(days) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { stats = KbApi.adminAiFeedback(days) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
     fun mark(question: String, status: String) {
@@ -213,7 +213,7 @@ fun AiFeedbackScreen(onBack: () -> Unit) {
                 KbApi.adminAiSaveFeedbackAction(key, status, "")
                 msg = if (status.isEmpty()) "已重开" else "已标记"
                 tick++
-            } catch (e: Exception) { msg = "操作失败：" + (e.message ?: "") }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "操作失败：" + (e.message ?: "") }
         }
     }
 

@@ -352,15 +352,15 @@ html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 .cbody :deep(img.kb-emoji) { height: 20px; vertical-align: middle; margin: 0 1px; }
 .cbody :deep(img) { max-width: 100%; }
 .tip { color: #94a3b8; font-size: 13px; padding: 12px 0; }
-:deep(html.dark) .cbox { background: #1b1b2e; border-color: #2c2c44; color: #c7c9d9; }
-:deep(html.dark) .cbox.empty::before { color: #6b6f8a; }
-:deep(html.dark) .emoji-btn { background: #1b1b2e; border-color: #2c2c44; color: #a5a7bd; }
-:deep(html.dark) .csort { background: #14142a; }
-:deep(html.dark) .ch { color: #e6e7f2; }
-:deep(html.dark) .citem { border-top-color: #26264a; }
-:deep(html.dark) .chead { color: #c7c9d9; }
-:deep(html.dark) .cbody { color: #a5a7bd; }
-:deep(html.dark) .clike { background: #14142a; border-color: #26264a; color: #8b8fa8; }
-:deep(html.dark) .replies { border-left-color: #26264a; }
-:deep(html.dark) .ritem { border-top-color: #26264a; }
+html.dark .cbox { background: #1b1b2e; border-color: #2c2c44; color: #c7c9d9; }
+html.dark .cbox.empty::before { color: #6b6f8a; }
+html.dark .emoji-btn { background: #1b1b2e; border-color: #2c2c44; color: #a5a7bd; }
+html.dark .csort { background: #14142a; }
+html.dark .ch { color: #e6e7f2; }
+html.dark .citem { border-top-color: #26264a; }
+html.dark .chead { color: #c7c9d9; }
+html.dark .cbody { color: #a5a7bd; }
+html.dark .clike { background: #14142a; border-color: #26264a; color: #8b8fa8; }
+html.dark .replies { border-left-color: #26264a; }
+html.dark .ritem { border-top-color: #26264a; }
 </style>

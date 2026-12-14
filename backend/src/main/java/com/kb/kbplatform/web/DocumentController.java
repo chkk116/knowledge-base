@@ -90,6 +90,13 @@ public class DocumentController {
         return svc.listPublicFiltered(PageRequest.of(page, size), sort, category, ownerId, tag);
     }
 
+    /** 登录用户：轻量文章摘要列表（不含正文 HTML，供全局命令面板 Ctrl+K 快速匹配） */
+    @GetMapping("/brief")
+    public List<Map<String, Object>> brief(@RequestParam(required = false, defaultValue = "50") int size) {
+        if (size <= 0 || size > 100) size = 50;
+        return svc.listPublicBrief(size);
+    }
+
     /** 公开：分类列表 */
     @GetMapping("/categories")
     public List<String> categories() { return discovery.categories(); }

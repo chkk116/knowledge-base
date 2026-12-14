@@ -79,6 +79,7 @@ internal fun ReviewTab(session: Session) {
         try {
             docs = api.adminPendingDocs(session.token)
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -95,6 +96,7 @@ internal fun ReviewTab(session: Session) {
                 docs = docs.filterNot { it.id == id }
                 toast = "已通过"
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "操作失败"
             } finally {
                 busy = false
@@ -115,6 +117,7 @@ internal fun ReviewTab(session: Session) {
                 reason = ""
                 toast = "已驳回并退回作者草稿"
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "操作失败"
             } finally {
                 busy = false
@@ -244,6 +247,7 @@ internal fun GradingTab(session: Session) {
                 detail = d
                 comments = d?.items.orEmpty().filter { it.comment.isNotBlank() }.associate { it.questionId to it.comment }
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "加载失败"
             } finally {
                 detailLoading = false
@@ -271,6 +275,7 @@ internal fun GradingTab(session: Session) {
                 detail = null
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "提交失败"
             } finally {
                 busy = false
@@ -448,7 +453,7 @@ internal fun ReportsTab(session: Session) {
             if (rows.isEmpty() && page > 0 && box.total > 0) {
                 page = ((box.total - 1) / size).toInt().coerceAtLeast(0)
             }
-        } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" } finally { loading = false }
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2400); toast = null } }
 
@@ -463,6 +468,7 @@ internal fun ReportsTab(session: Session) {
                 toast = if (to == "HANDLED") "已标记处理" else "已驳回举报"
                 tick++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "操作失败"
             } finally {
                 busy = false

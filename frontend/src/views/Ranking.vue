@@ -9,7 +9,7 @@ const auth = useAuthStore()
 const top = ref([])
 const me = ref({ rank: 0, points: 0, username: '' })
 const total = ref(0)
-const loading = ref(false)
+const loading = ref(true)
 
 const rankClass = (i) => (i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '')
 
@@ -46,7 +46,9 @@ const myLevel = computed(() => getLevel(myPoints.value))
           <div class="pop-title">积分规则</div>
           <ul class="pop-rules">
             <li>每日登录：<b>+5</b> 积分</li>
+            <li>完成课程章节：<b>+10</b> 积分</li>
             <li>每发布一篇：<b>+20</b> 积分</li>
+            <li>首次通过考试：<b>+30</b> 积分</li>
             <li>帖子浏览量达 50 成为热帖：<b>+50</b> 积分</li>
           </ul>
           <div class="pop-title">等级（按累计积分）</div>

@@ -86,6 +86,7 @@ async function join() {
 .join-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #94a3b8; margin-bottom: 18px; }
 .join-meta .joined { color: #15803d; }
 .join-note { font-size: 12px; color: #94a3b8; margin: 14px 0 0; line-height: 1.6; }
-:deep(html.dark) .join-card { background: #1f2133; border-color: #2f2f4a; }
-:deep(html.dark) .join-card h2 { color: #e5e7f3; }
+html.dark .join-card { background: #1f2133; border-color: #2f2f4a; }
+html.dark .join-card h2 { color: #e5e7f3; }
+html.dark .join-tag { background: rgb(99 102 241 / .18); color: #a5b4fc; }
 </style>

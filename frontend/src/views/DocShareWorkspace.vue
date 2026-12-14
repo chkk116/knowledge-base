@@ -1356,7 +1356,7 @@ html.dark .mention-row:hover { background: #26262f; }
 .il-active .el-input { width: min(340px, 100%); }
 .il-meta { font-size: 12px; color: #94a3b8; }
 .il-hint { font-size: 12px; color: #94a3b8; margin-top: 10px; }
-:deep(html.dark) .invite-link-box { border-top-color: #2f2f4a; }
-:deep(html.dark) .il-title { color: #e5e7f3; }
+html.dark .invite-link-box { border-top-color: #2f2f4a; }
+html.dark .il-title { color: #e5e7f3; }
 
 </style>

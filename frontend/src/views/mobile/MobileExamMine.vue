@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「我的考试」：历史成绩列表
  * 复用 api/training.js 的 myExams
@@ -13,7 +14,7 @@ const rows = ref([])
 
 function fmtDate(s) {
   if (!s) return ''
-  const d = new Date(s)
+  const d = toDate(s)
   if (isNaN(d)) return ''
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`

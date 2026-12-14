@@ -1,12 +1,17 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Close, Document, UserFilled } from '@element-plus/icons-vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { listPending, approveDoc, rejectDoc, listPendingAvatars, approveAvatar, rejectAvatar } from '../../api/admin'
+import { useAuthStore } from '../../store/auth'
 import { errMsg } from '../../utils/errMsg'
 
 const router = useRouter()
+const route = useRoute()
+const auth = useAuthStore()
+const canDocs = computed(() => auth.isAdmin || auth.hasPerm('DOC_REVIEW'))
+const canAvatars = computed(() => auth.isAdmin || auth.hasPerm('AVATAR_REVIEW'))
 const activeTab = ref('docs')
 
 /* ---------- 文章审核 ---------- */
@@ -92,11 +97,34 @@ const rejectAv = async (row) => {
 }
 
 const onTabChange = (tab) => {
-  if (tab === 'docs' && !items.value.length) loadDocs()
-  if (tab === 'avatars' && !avatars.value.length) loadAvatars()
+  if (tab === 'docs' && canDocs.value && !items.value.length) loadDocs()
+  if (tab === 'avatars' && canAvatars.value && !avatars.value.length) loadAvatars()
 }
 
-onMounted(loadDocs)
+const syncInitialTab = () => {
+  const wantAv = route.query.tab === 'avatars'
+  if ((wantAv && canAvatars.value) || (!canDocs.value && canAvatars.value)) {
+    activeTab.value = 'avatars'
+    loading.value = false
+    loadAvatars()
+  } else if (canDocs.value) {
+    activeTab.value = 'docs'
+    loadDocs()
+  } else {
+    loading.value = false
+  }
+}
+
+onMounted(syncInitialTab)
+watch(() => route.query.tab, (tab) => {
+  if (tab === 'avatars' && canAvatars.value && activeTab.value !== 'avatars') {
+    activeTab.value = 'avatars'
+    if (!avatars.value.length) loadAvatars()
+  } else if (tab === 'docs' && canDocs.value && activeTab.value !== 'docs') {
+    activeTab.value = 'docs'
+    if (!items.value.length) loadDocs()
+  }
+})
 </script>
 
 <template>
@@ -114,7 +142,7 @@ onMounted(loadDocs)
     <el-card shadow="never" class="panel">
       <el-tabs v-model="activeTab" @tab-change="onTabChange">
         <!-- 文章审核 -->
-        <el-tab-pane name="docs">
+        <el-tab-pane v-if="canDocs" name="docs">
           <template #label>
             <span class="tab-label"><el-icon><Document /></el-icon> 帖子审核</span>
           </template>
@@ -141,7 +169,7 @@ onMounted(loadDocs)
         </el-tab-pane>
 
         <!-- 头像审核 -->
-        <el-tab-pane name="avatars" lazy>
+        <el-tab-pane v-if="canAvatars" name="avatars" lazy>
           <template #label>
             <span class="tab-label"><el-icon><UserFilled /></el-icon> 头像审核</span>
           </template>

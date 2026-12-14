@@ -106,6 +106,7 @@ fun CoursesPanel(session: Session) {
             courses = api.courses(session.token, cat)
             if (courseId == null || courses.none { it.id == courseId }) courseId = courses.firstOrNull()?.id
         } catch (e: Exception) {
+            e.rethrowCancel()
             listErr = e.message ?: "加载失败"
         } finally {
             listLoading = false
@@ -124,6 +125,7 @@ fun CoursesPanel(session: Session) {
             progress = runCatching { api.courseProgress(session.token, cid) }.getOrDefault(emptyList())
             chapterId = detail?.chapters?.firstOrNull()?.id
         } catch (e: Exception) {
+            e.rethrowCancel()
             detailErr = e.message ?: "加载失败"
         } finally {
             detailLoading = false
@@ -153,6 +155,7 @@ fun CoursesPanel(session: Session) {
                 progress = api.courseProgress(session.token, cid)
                 toast = if (finish) "已标记完成" else "已重置本章进度"
             } catch (e: Exception) {
+                e.rethrowCancel()
                 toast = e.message ?: "操作失败"
             } finally {
                 busy = false
@@ -537,6 +540,7 @@ fun ExamsPanel(session: Session) {
             records = runCatching { api.examRecords(session.token) }.getOrDefault(emptyList())
             if (paperId == null || papers.none { it.id == paperId }) paperId = papers.firstOrNull()?.id
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
         } finally {
             loading = false

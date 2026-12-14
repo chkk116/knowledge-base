@@ -1,4 +1,5 @@
 <script setup>
+import { toDate } from '../../utils/time'
 /**
  * 移动端「回收站」：我移入回收站的文档 + 恢复 / 彻底删除
  * 复用 api/kb.js 的 listRecycle / restoreDoc / purgeDoc
@@ -13,7 +14,7 @@ const docs = ref([])
 
 function fromNow(s) {
   if (!s) return ''
-  const d = new Date(s); if (isNaN(d)) return ''
+  const d = toDate(s); if (isNaN(d)) return ''
   const diff = (Date.now() - d.getTime()) / 1000
   if (diff < 60) return '刚刚'
   if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前'

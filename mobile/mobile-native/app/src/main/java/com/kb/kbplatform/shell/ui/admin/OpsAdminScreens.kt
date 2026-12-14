@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbError
 import com.kb.kbplatform.shell.ui.common.KbLoading
@@ -71,11 +73,11 @@ fun IntegrationScreen(onBack: () -> Unit) {
             configured = c.optBoolean("configured", false)
             enabled = c.optBoolean("enabled", false)
             lastSavedEnabled = enabled
-            sdkAppId = c.optString("sdkAppId", "")
-            adminId = c.optString("adminId", "").ifBlank { "administrator" }
-            maskedKey = c.optString("secretKey", "")
+            sdkAppId = c.str("sdkAppId")
+            adminId = c.str("adminId").ifBlank { "administrator" }
+            maskedKey = c.str("secretKey")
             secretKey = ""
-        } catch (e: Exception) { err = e.message ?: "加载集成配置失败" } finally { loading = false }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载集成配置失败" } finally { loading = false }
     }
 
     fun save() {
@@ -89,7 +91,7 @@ fun IntegrationScreen(onBack: () -> Unit) {
             try {
                 KbApi.adminSaveTrtc(enabled, sid, secretKey.trim(), adminId.trim())
                 msg = "已保存"; tick++
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun test() {
@@ -99,7 +101,7 @@ fun IntegrationScreen(onBack: () -> Unit) {
             try {
                 val uid = KbApi.adminTestTrtc()
                 msg = "测试消息已发送，TRTC 账号 $uid"
-            } catch (e: Exception) { msg = "测试失败：" + (e.message ?: "") } finally { testing = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "测试失败：" + (e.message ?: "") } finally { testing = false }
         }
     }
 
@@ -110,7 +112,7 @@ fun IntegrationScreen(onBack: () -> Unit) {
         when {
             loading -> KbLoading()
             err.isNotEmpty() -> KbError("集成配置加载失败：$err", onRetry = { tick++ })
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            else -> Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text("TRTC Chat 离线推送（可选）。消息本体永远走本站后端；开启后 App 用户离线时经腾讯厂商通道收「你有新私信」。未配置不启用时完全无影响。", fontSize = 11.5.sp, color = KbTextDim)
                 Spacer(Modifier.height(8.dp))
                 KbCard(Modifier.fillMaxWidth()) {
@@ -176,11 +178,11 @@ fun DownloadCenterScreen(onBack: () -> Unit) {
             enabled = c.optBoolean("enabled", true)
             showApp = c.optBoolean("app", true)
             showDesktop = c.optBoolean("desktop", true)
-            title = c.optString("title", "客户端下载").ifBlank { "客户端下载" }
-            desc = c.optString("desc", "").ifBlank { "下载知识库客户端，随时随地使用" }
+            title = c.str("title", "客户端下载").ifBlank { "客户端下载" }
+            desc = c.str("desc").ifBlank { "下载知识库客户端，随时随地使用" }
             nativeVer = runCatching { KbApi.appVersionOf("native") }.getOrNull()
             desktopVer = runCatching { KbApi.appVersionOf("desktop") }.getOrNull()
-        } catch (e: Exception) { err = e.message ?: "加载下载配置失败" } finally { loading = false }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载下载配置失败" } finally { loading = false }
     }
 
     fun save() {
@@ -190,7 +192,7 @@ fun DownloadCenterScreen(onBack: () -> Unit) {
             try {
                 KbApi.adminSaveDownloadCenter(enabled, showApp, showDesktop, title.trim(), desc.trim())
                 msg = "已保存，全站生效"; tick++
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
 
@@ -198,7 +200,7 @@ fun DownloadCenterScreen(onBack: () -> Unit) {
         if (v == null) return "未获取"
         val code = v.optInt("versionCode", 0)
         if (code == 0) return "未发布"
-        val name = v.optString("versionName", "")
+        val name = v.str("versionName")
         return "v$name（Build $code）"
     }
 
@@ -209,7 +211,7 @@ fun DownloadCenterScreen(onBack: () -> Unit) {
         when {
             loading -> KbLoading()
             err.isNotEmpty() -> KbError("下载配置加载失败：$err", onRetry = { tick++ })
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("控制页脚「客户端下载」入口与 /download 下载页；版本与安装包由各版本通道决定，这里只读展示。", fontSize = 11.5.sp, color = KbTextDim)
                 KbCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbError
@@ -72,16 +74,16 @@ fun MailSettingsScreen(onBack: () -> Unit) {
         try {
             val c = KbApi.adminMailConfig()
             enabled = c.optBoolean("enabled", false)
-            host = c.optString("host", "")
+            host = c.str("host")
             port = c.optInt("port", 465).takeIf { it > 0 }?.toString() ?: "465"
-            encryption = c.optString("encryption", "").ifBlank { "SSL" }
-            username = c.optString("username", "")
-            fromName = c.optString("fromName", "")
-            fromAddress = c.optString("fromAddress", "")
+            encryption = c.str("encryption").ifBlank { "SSL" }
+            username = c.str("username")
+            fromName = c.str("fromName")
+            fromAddress = c.str("fromAddress")
             passwordSet = c.optBoolean("passwordSet", false)
             configured = c.optBoolean("configured", false)
             password = ""
-        } catch (e: Exception) { err = e.message ?: "加载邮件配置失败" } finally { loading = false }
+        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载邮件配置失败" } finally { loading = false }
     }
 
     fun save() {
@@ -94,7 +96,7 @@ fun MailSettingsScreen(onBack: () -> Unit) {
                 KbApi.adminSaveMailConfig(enabled, host.trim(), p, encryption, username.trim(),
                     password, fromName.trim(), fromAddress.trim())
                 msg = "已保存（密码留空则保持原值）"; password = ""; tick++
-            } catch (e: Exception) { msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
+            } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "保存失败：" + (e.message ?: "") } finally { saving = false }
         }
     }
     fun test() {
@@ -103,7 +105,7 @@ fun MailSettingsScreen(onBack: () -> Unit) {
         testing = true; msg = ""
         scope.launch {
             try { KbApi.adminTestMail(testTo.trim()); msg = "测试邮件已发送至 ${testTo.trim()}" }
-            catch (e: Exception) { msg = "发送失败：" + (e.message ?: "") } finally { testing = false }
+            catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; msg = "发送失败：" + (e.message ?: "") } finally { testing = false }
         }
     }
 
@@ -114,7 +116,7 @@ fun MailSettingsScreen(onBack: () -> Unit) {
         when {
             loading -> KbLoading()
             err.isNotEmpty() -> KbError("邮件配置加载失败：$err", onRetry = { tick++ })
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("配置系统发信 SMTP（找回密码、通知等）。密码仅服务端加密保存，不回显明文。模板与密码重置请用桌面/Web 后台。", fontSize = 11.5.sp, color = KbTextDim)
                 KbCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -82,6 +82,7 @@ internal fun DownloadTab(session: Session) {
             desktopVer = runCatching { api.appVersion("desktop") }.getOrNull()
             androidVer = runCatching { api.appVersion("native") }.getOrNull()
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载下载配置失败"
         } finally {
             loading = false
@@ -133,6 +134,7 @@ internal fun DownloadTab(session: Session) {
                 note = "已保存，全站生效"
                 reload++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 note = "保存失败：" + (e.message ?: "请检查网络")
             } finally {
                 saving = false
@@ -156,6 +158,7 @@ internal fun DownloadTab(session: Session) {
                 note = if (v) "已开启下载中心，全站生效" else "已关闭下载中心，页脚入口与下载页已隐藏"
                 reload++
             } catch (e: Exception) {
+                e.rethrowCancel()
                 enabled = !v
                 note = "保存失败：" + (e.message ?: "请检查网络")
             } finally {

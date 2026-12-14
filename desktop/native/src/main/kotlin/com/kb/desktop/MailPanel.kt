@@ -113,6 +113,7 @@ internal fun MailPanel(session: Session) {
             mails = list
             total = t
         } catch (e: Exception) {
+            e.rethrowCancel()
             err = e.message ?: "加载失败"
             mails = emptyList()
         } finally {
@@ -170,6 +171,7 @@ internal fun MailPanel(session: Session) {
                                 val added = api.mailSync(session.token, accId)
                                 "同步完成，新增 ${added} 封"
                             } catch (e: Exception) {
+                                e.rethrowCancel()
                                 e.message ?: "同步失败"
                             }
                             refresh++
@@ -262,6 +264,7 @@ internal fun MailPanel(session: Session) {
                                                 mails = mails + more.filter { it.id !in known }
                                                 page = next
                                             } catch (e: Exception) {
+                                                e.rethrowCancel()
                                                 msg = e.message ?: "加载更多失败"
                                             } finally {
                                                 loadingMore = false
@@ -580,6 +583,7 @@ private fun MailBindDialog(session: Session, onDismiss: () -> Unit, onBound: () 
                         api.mailBindCode(session.token, provider, email.trim(), code.trim())
                         onBound()
                     } catch (e: Exception) {
+                        e.rethrowCancel()
                         err = e.message ?: "绑定失败"
                     } finally {
                         busy = false
@@ -708,6 +712,7 @@ private fun MailComposeDialog(
                             )
                             onDone("已发送")
                         } catch (e: Exception) {
+                            e.rethrowCancel()
                             err = friendly(e)
                         } finally {
                             busy = false
@@ -728,6 +733,7 @@ private fun MailComposeDialog(
                                 api.mailSaveDraft(session.token, accId, to, subject, bodyWithSignature())
                                 onDone("已保存草稿（网页版邮箱可继续编辑）")
                             } catch (e: Exception) {
+                                e.rethrowCancel()
                                 err = friendly(e)
                             } finally {
                                 busy = false
@@ -793,6 +799,7 @@ private fun MailSignatureDialog(
                         api.mailSaveSignature(session.token, account.id, text)
                         onSaved()
                     } catch (e: Exception) {
+                        e.rethrowCancel()
                         err = e.message ?: "保存失败"
                     } finally {
                         busy = false
