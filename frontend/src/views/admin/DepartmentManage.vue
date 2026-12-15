@@ -396,7 +396,8 @@ onMounted(load)
             </el-table-column>
             <el-table-column label="角色" width="110">
               <template #default="{ row }">
-                <el-tag :type="row.role === 'ADMIN' ? 'danger' : 'info'" size="small">
+                <!-- 实心标签：默认 danger 是浅粉底 + 淡红字，对比度偏低 -->
+                <el-tag :type="row.role === 'ADMIN' ? 'danger' : 'info'" :effect="row.role === 'ADMIN' ? 'dark' : 'light'" size="small">
                   {{ row.role === 'ADMIN' ? '管理员' : '用户' }}
                 </el-tag>
               </template>

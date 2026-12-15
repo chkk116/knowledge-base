@@ -159,7 +159,8 @@ function onCaptchaClose() {
 function afterLogin() {
   // 只认站内相对路径：//evil.com、/\evil.com、http://… 一律回默认页，
   // 否则登录成功后会把人送到外站（pushState 对跨源 URL 还会直接抛错卡在登录页）
-  const fallback = auth.isAdmin ? '/admin/docs' : '/'
+  // 所有登录路径统一落首页：原先管理员走 /admin/docs、普通用户走 /，同一个动作两种落地页
+  const fallback = '/'
   const rawRedirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
   let redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/\\'))
     ? rawRedirect
@@ -246,12 +247,8 @@ async function doLdapLogin() {
     const { data } = await ssoLdapLogin(username.value.trim(), password.value)
     auth.applySession(data)
     ElMessage.success('登录成功')
-    let redirect = route.query.redirect || (auth.isAdmin ? '/admin/docs' : '/')
-    if (window.__KB_MOBILE__) {
-      const r = String(redirect)
-      redirect = r.startsWith('/m') ? r : '/home'
-    }
-    router.push(redirect)
+    // 走统一跳转：这里原来自己拼了一遍（且没做站内相对路径校验，可被 redirect=//evil.com 带到外站）
+    afterLogin()
   } catch (e) {
     ElMessage.error(e.response?.data?.error || (e.biz && e.message) || e.message || '域账号登录失败')
   } finally {
@@ -717,9 +714,13 @@ function startParticles() {
 }
 .hero-bg {
   position: absolute; inset: 0; pointer-events: none;
+  /* 底色给一层浅蓝渐变：原来两道都是白/近白，插画（本身是淡色）压在上面几乎融进背景 */
+  /* 注意图层顺序：CSS 多背景里先写的在上层，不透明的线性渐变必须放最后（最底层），
+     否则它会把上面两层径向柔光整片盖住 */
   background:
-    radial-gradient(60% 50% at 20% 30%, rgba(255,255,255,.85), rgba(255,255,255,0) 60%),
-    radial-gradient(50% 40% at 85% 80%, rgba(191,210,255,.55), rgba(191,210,255,0) 70%);
+    radial-gradient(60% 50% at 20% 30%, rgba(255,255,255,.55), rgba(255,255,255,0) 60%),
+    radial-gradient(50% 40% at 85% 80%, rgba(160,190,255,.55), rgba(160,190,255,0) 70%),
+    linear-gradient(135deg, #f3f7ff 0%, #e6eeff 55%, #eef3ff 100%);
 }
 /* 粒子连线画布：铺满整页，z-index:1 介于背景与内容之间——左栏 hero 刻意不设 z-index 让粒子在其上飘动（预期视觉），
    仅右侧 .login-main 抬到 z-index:2 保持正文输入区在粒子之下不被遮挡 */
