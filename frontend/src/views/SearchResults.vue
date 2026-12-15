@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { search, getCategoryTree } from '../api/kb'
 import { fromNow, fmtDateTime } from '../utils/time'
 import { escapeHtml } from '../utils/text'
+import { searchQuery } from '../utils/searchQuery'
 
 const route = useRoute()
 const router = useRouter()
 
-const q = ref(route.query.q || '')
+// 与顶栏、首页搜索框共用同一份关键词（N160）：在结果页改词，顶栏跟着变；顶栏搜完进结果页，两侧显示一致
+const q = searchQuery
 const category = ref(route.query.category || '')
 const sort = ref(route.query.sort || 'relevance')      // relevance | updated | hot
 const days = ref(route.query.days ? Number(route.query.days) : 0)

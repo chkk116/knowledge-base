@@ -49,6 +49,7 @@ import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.KbCard
+import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
 import com.kb.kbplatform.shell.ui.common.KbLoading
 import com.kb.kbplatform.shell.ui.common.TopBar
@@ -615,6 +616,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var keyword by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("") }
     var delTarget by remember { mutableStateOf<JSONObject?>(null) }
     fun load() {
         state = L2.Loading
@@ -626,6 +628,8 @@ fun AdminDocsScreen(onBack: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { load() }
+    // 状态筛选在本地做：adminDocs 一次最多回 50 条，客户端过滤足够且切筛选不必再请求
+    val shown = if (statusFilter.isEmpty()) items else items.filter { it.optString("status") == statusFilter }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "帖子管理", onBack = onBack)
         Row(
@@ -643,11 +647,26 @@ fun AdminDocsScreen(onBack: () -> Unit) {
             TextButton(onClick = { load() }) { Text("搜索", fontSize = 13.sp) }
         }
         Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(
+                "" to "全部", "PUBLISHED" to "已发布", "PENDING" to "待审核",
+                "BLOCKED" to "已封禁", "DRAFT" to "草稿"
+            ).forEach { (v, label) ->
+                KbChip(text = label, selected = statusFilter == v, onClick = { statusFilter = v })
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         when (state) {
             L2.Loading -> KbLoading()
             L2.Empty -> KbEmpty("📄", if (keyword.isBlank()) "暂无内容" else "没有匹配的文章")
             L2.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(items, key = { it.optLong("id", 0) }) { d ->
+                if (shown.isEmpty()) {
+                    item { KbEmpty("🔍", "该状态下没有文章") }
+                }
+                items(shown, key = { it.optLong("id", 0) }) { d ->
                     val status = d.optString("status")
                     val blocked = status == "BLOCKED"
                     KbCard(Modifier.fillMaxWidth()) {

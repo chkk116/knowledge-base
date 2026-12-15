@@ -8,6 +8,7 @@ import AnnouncementBar from '../components/AnnouncementBar.vue'
 import { useAuthStore } from '../store/auth'
 import { useUiStore } from '../store/ui'
 import { fromNow, fmtDateTime, toDate } from '../utils/time'
+import { searchQuery } from '../utils/searchQuery'
 import { splitTags, cleanSnippetMarkdown } from '../utils/text'
 import { errMsg } from '../utils/errMsg'
 import { guardClick, releaseClick } from '../utils/clickGuard'
@@ -16,7 +17,8 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const ui = useUiStore()
-const q = ref('')
+// 与顶栏搜索框共用同一份查询词（N160）
+const q = searchQuery
 const author = ref('')        // 按作者搜索（首页搜索框未展示作者输入时使用空值）
 const category = ref('')
 const categoryTree = ref([])

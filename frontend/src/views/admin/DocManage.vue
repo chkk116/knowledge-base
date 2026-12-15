@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Check, Close, Lock, EditPen, Top } from '@element-plus/icons-vue'
+import { fmtDateTime } from '../../utils/time'
 import {
   listDocsAdmin, deleteDoc, blockDoc, unblockDoc, pinDoc, unpinDoc, approveDoc, rejectDoc,
 } from '../../api/admin'
@@ -195,7 +196,13 @@ onMounted(load)
           </span>
         </template>
       </el-table-column>
-      <el-table-column prop="updatedAt" label="更新时间" width="190" sortable="custom" :sort-orders="['ascending','descending']" />
+      <el-table-column prop="updatedAt" label="更新时间" width="190" sortable="custom" :sort-orders="['ascending','descending']">
+        <!-- 直接渲染 updatedAt 会印出带 +00:00 的原始 ISO 并在列里折行（N160 走查记录）；
+             统一按本地时间格式化成 YYYY-MM-DD HH:mm -->
+        <template #default="{ row }">
+          <span class="dm-nowrap">{{ fmtDateTime(row.updatedAt) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" width="330">
         <template #default="{ row }">
           <el-button size="small" @click="edit(row)">编辑</el-button>
@@ -253,4 +260,6 @@ html.dark .st[style*="100, 116, 139"] { color: #94a3b8 !important; }
   .st { font-size: 12px; padding: 2px 8px; }
   .pager { margin-top: 10px; }
 }
+
+.dm-nowrap { white-space: nowrap; }
 </style>

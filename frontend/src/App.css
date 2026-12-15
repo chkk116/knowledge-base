@@ -346,6 +346,20 @@ html.dark .demo-banner { color: #f0c469; background: #2c2410; border-color: #5c4
 html.dark .demo-banner strong { color: #fbbf24; }
 
 /* 通知铃铛 */
+/* 顶栏铃铛角标：el-badge 默认 translateY(-50%) 向上冒出一半，贴着视口顶边会被裁成半截（N160 走查）。
+   改成就地贴在图标右上角内侧，不再超出头部边界 */
+/* 只作用在顶栏自己的 .right 上：.right 是通用类名（DocShareWorkspace 顶栏等也在用），
+   写成 .right > 会把别处的 el-badge 一并改掉 */
+.header .right > .el-badge { display: inline-flex; }
+.header .right > .el-badge > .el-badge__content {
+  top: 4px;
+  right: 6px;
+  transform: none;
+  height: 16px;
+  line-height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+}
 .bell { padding: 7px; color: var(--el-color-primary); }
 .bell:hover { background: #eef2ff; }
 html.dark .bell { color: #c7c8d4; }

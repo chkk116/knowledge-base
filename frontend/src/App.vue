@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { searchQuery } from './utils/searchQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore, permLabel } from './store/auth'
@@ -324,7 +325,8 @@ loadTabs()
 watch(() => route.fullPath, () => { addTab(route) }, { immediate: true })
 
 // 顶栏全局搜索
-const globalQ = ref('')
+// 与首页主区搜索框共用同一份查询词（N160）：不再各存一份导致两个框显示不一致
+const globalQ = searchQuery
 const globalSearchEl = ref(null)
 /** 清空搜索词并把焦点交还输入框：清空按钮点击/回车后会被 v-if 卸载，焦点掉到 body 后 Tab 会从页首重新开始 */
 function clearGlobalSearch() {

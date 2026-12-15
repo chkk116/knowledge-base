@@ -18,6 +18,9 @@ public interface DocShareRepository extends JpaRepository<DocShare, Long> {
     /** 我创建的空间 */
     List<DocShare> findByOwnerIdOrderByUpdatedAtDesc(Long ownerId);
 
+    /** 批量查多个用户创建的指定类型空间（审批历史回填 createdSpaceId 用，避免逐行查询） */
+    List<DocShare> findByOwnerIdInAndType(java.util.Collection<Long> ownerIds, String type);
+
     /** 我参与的共享空间（通过权限表） */
     @Query("SELECT s FROM DocShare s WHERE s.id IN (SELECT p.shareId FROM DocSharePermission p WHERE p.userId = :userId) ORDER BY s.updatedAt DESC")
     List<DocShare> findByMemberUserIdOrderByUpdatedAtDesc(@Param("userId") Long userId);

@@ -127,6 +127,12 @@ const openCreate = () => {
 // ---- 创建空间申请（已达上限时） ----
 const applyDialog = ref(false)
 const applyForm = ref({ requestedName: '', requestedDescription: '', requestedColor: 'indigo', reason: '' })
+
+/** 从「我的创建申请」直接进入批准时建好的空间 */
+function goCreatedSpace(spaceId) {
+  applyDialog.value = false
+  router.push('/doc-shares/' + spaceId)
+}
 const applySaving = ref(false)
 const applyList = ref([])
 const openApply = () => {
@@ -469,6 +475,10 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
           <el-tag size="small" :type="r.status === 'APPROVED' ? 'success' : (r.status === 'REJECTED' ? 'danger' : 'warning')">
             {{ r.status === 'APPROVED' ? '已批准' : (r.status === 'REJECTED' ? '已驳回' : '待审批') }}
           </el-tag>
+          <!-- 批准后建出来的空间直接给入口：N157 开始接口在历史记录里也带 createdSpaceId -->
+          <!-- 不用 el-link：本项目 EP 按需注册，ElLink 没进 main.js 的组件与样式清单，会退化成无样式的未知标签 -->
+          <el-button v-if="r.status === 'APPROVED' && r.createdSpaceId" link type="primary" size="small"
+                     class="ah-go" @click="goCreatedSpace(r.createdSpaceId)">进入空间 #{{ r.createdSpaceId }}</el-button>
         </div>
       </div>
       <template #footer>
@@ -541,8 +551,9 @@ html.dark .cap-chip.active { background: #2b2c4d; color: #a5b4fc; }
 .quota-hint { display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: #94a3b8; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; }
 .apply-hist { margin-top: 4px; border-top: 1px solid #eef0f4; padding-top: 10px; }
 .ah-title { font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 8px; }
-.ah-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; }
-.ah-name { font-size: 13px; color: #475569; }
+.ah-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.ah-name { font-size: 13px; color: #475569; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-go { flex: none; font-size: 12px; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

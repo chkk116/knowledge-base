@@ -28,16 +28,19 @@ import java.util.Map;
 public class DocShareCreateRequestService {
 
     private final DocShareCreateRequestRepository repo;
+    private final com.kb.kbplatform.repository.DocShareRepository shareRepo;
     private final DocShareService docShareService;
     private final UserRepository userRepo;
     private final AuditService audit;
     private final NotificationService notificationService;
 
     public DocShareCreateRequestService(DocShareCreateRequestRepository repo,
+                                         com.kb.kbplatform.repository.DocShareRepository shareRepo,
                                          DocShareService docShareService,
                                          UserRepository userRepo, AuditService audit,
                                          NotificationService notificationService) {
         this.repo = repo;
+        this.shareRepo = shareRepo;
         this.docShareService = docShareService;
         this.userRepo = userRepo;
         this.audit = audit;
@@ -89,7 +92,42 @@ public class DocShareCreateRequestService {
 
     /** 申请人查看自己的创建申请（倒序） */
     public List<DocShareCreateRequest> listMine(TokenClaims c) {
-        return repo.findByApplicantIdOrderByCreatedAtDesc(resolveUserId(c));
+        List<DocShareCreateRequest> rows = repo.findByApplicantIdOrderByCreatedAtDesc(resolveUserId(c));
+        fillCreatedSpaceId(rows);
+        return rows;
+    }
+
+    /**
+     * 历史记录补上审批时建出来的空间 id（N157）。
+     * createdSpaceId 是 @Transient，只在审批那一刻的响应里带；mine / 列表接口回的是库里的行，
+     * 那个字段永远是 null，前端「去空间」就只能靠名字反查。
+     * 这里按「申请人 + 申请时的空间名」反查他名下未被删除的 TEAM 空间（重名取最早建的那个）；
+     * 空间后来被改名或删掉就保持 null，不瞎猜。
+     */
+    private void fillCreatedSpaceId(List<DocShareCreateRequest> rows) {
+        if (rows == null || rows.isEmpty()) return;
+        java.util.List<DocShareCreateRequest> todo = new ArrayList<>();
+        java.util.Set<Long> ownerIds = new java.util.LinkedHashSet<>();
+        for (DocShareCreateRequest r : rows) {
+            if (!"APPROVED".equals(r.getStatus()) || r.getCreatedSpaceId() != null) continue;
+            if (r.getApplicantId() == null || r.getRequestedName() == null) continue;
+            todo.add(r);
+            ownerIds.add(r.getApplicantId());
+        }
+        if (todo.isEmpty()) return;
+        // 一次查完所有相关申请人名下的 TEAM 空间（原先是每行一次查询，同一申请人会被重复查 N 遍）
+        java.util.Map<Long, java.util.Map<String, Long>> latestByOwner = new java.util.HashMap<>();
+        for (DocShare s : shareRepo.findByOwnerIdInAndType(ownerIds, "TEAM")) {
+            if (s.getDeletedAt() != null || s.getName() == null) continue;
+            // 同名的取**最新**（最大 id）那个：审批通过才会建新空间，同名旧空间可能早就在申请人名下
+            latestByOwner.computeIfAbsent(s.getOwnerId(), k -> new java.util.HashMap<>())
+                    .merge(s.getName(), s.getId(), Math::max);
+        }
+        for (DocShareCreateRequest r : todo) {
+            java.util.Map<String, Long> byName = latestByOwner.get(r.getApplicantId());
+            Long id = byName == null ? null : byName.get(r.getRequestedName());
+            if (id != null) r.setCreatedSpaceId(id);
+        }
     }
 
     /** 系统完全管理员查看全部待审批创建申请 */
