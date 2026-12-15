@@ -105,6 +105,15 @@ import org.json.JSONObject
 
 // ============ 管理首页 ============
 
+/** 管理入口描述符：数据驱动便于统一搜索过滤与增删（标题+副标题参与检索） */
+private class AdminEntrySpec(
+    val title: String,
+    val sub: String,
+    val tint: Color,
+    val route: String,
+    val badge: Int = 0,
+)
+
 @Composable
 fun AdminHomeScreen(
     onOpen: (String) -> Unit,
@@ -135,9 +144,76 @@ fun AdminHomeScreen(
             runCatching { KbApi.adminGradingPending().length() }.onSuccess { pendingGrading = it }
         }
     }
+    var entryQuery by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "后台管理", onBack = onBack)
-        var enterIdx = 0
+        // 24+ 个入口平铺时靠肉眼找太慢；搜索框按「标题 + 副标题」过滤，分组标题随空组自动隐藏；与下方卡片保持 720dp 居中限宽
+        OutlinedTextField(
+            value = entryQuery,
+            onValueChange = { entryQuery = it },
+            singleLine = true,
+            placeholder = { Text("搜索模块（如：部门、邮件、审核）", fontSize = 13.sp) },
+            trailingIcon = if (entryQuery.isNotEmpty()) {
+                {
+                    TextButton(onClick = { entryQuery = "" }) { Text("清空", fontSize = 12.sp) }
+                }
+            } else null,
+            modifier = Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        val qn = entryQuery.trim()
+        fun hit(e: AdminEntrySpec) = qn.isEmpty() ||
+            e.title.contains(qn, ignoreCase = true) || e.sub.contains(qn, ignoreCase = true)
+
+        // 只依赖权限与待办数：搜索词变化引起的重组直接复用，不再每次按键重建 20+ 个入口对象
+        val groups: List<Pair<String, List<AdminEntrySpec>>> = remember(info, pendingReview, pendingAvatar, pendingGrading) {
+            listOf(
+            "审核与运营" to buildList {
+                if (isAdmin || perm("STATS_VIEW")) add(AdminEntrySpec("运营看板", "数据统计 / 审计 / 登录日志", KbBlue, "admin-insight"))
+                if (perm("DOC_REVIEW")) add(AdminEntrySpec("文章审核", "待审文章通过与驳回", KbGreen, "admin/review", pendingReview))
+                if (perm("POST_MANAGE")) add(AdminEntrySpec("帖子管理", "全站文章封禁 / 删除", Color(0xFF8B5CF6), "admin-docs"))
+                if (isAdmin) add(AdminEntrySpec("举报处理", "用户举报核实与处置", KbRed, "admin-reports"))
+                if (isAdmin || perm("AVATAR_REVIEW")) add(AdminEntrySpec("头像审核", "新头像过审 / 驳回（保留原图）", Color(0xFF14B8A6), "admin-avatars", pendingAvatar))
+                if (isAdmin || perm("EXAM_MANAGE")) add(AdminEntrySpec("阅卷", "主观题逐题打分 / 评语", Color(0xFF8B5CF6), "admin-grading", pendingGrading))
+            },
+            "内容与空间" to buildList {
+                if (isAdmin) add(AdminEntrySpec("空间申请", "团队空间创建 / 扩容审批", Color(0xFF14B8A6), "admin-spaces"))
+                if (perm("BANNED_WORDS_MANAGE")) add(AdminEntrySpec("违禁词库", "词库启停 / 批量加词", KbWarn, "admin-words"))
+                if (isAdmin || perm("POST_MANAGE")) add(AdminEntrySpec("文章回收站", "恢复 / 彻底删除", Color(0xFF64748B), "admin-recycle"))
+                if (perm("TAXONOMY_MANAGE")) add(AdminEntrySpec("分类与标签", "分类树 / 标签维护", Color(0xFF0EA5E9), "admin-taxonomy"))
+            },
+            "用户与权限" to buildList {
+                if (perm("USER_MANAGE")) add(AdminEntrySpec("用户管理", "账号 / 角色 / 启停", KbBlue, "admin/users"))
+                if (perm("USER_MANAGE")) add(AdminEntrySpec("部门管理", "组织架构 / 建部门 / 加成员", Color(0xFF0EA5E9), "admin-depts"))
+            },
+            "AI" to buildList {
+                if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 模型管理", "启停 / 默认模型 / 连通测试", Color(0xFF8B5CF6), "admin/ai"))
+                if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 能力配置", "文生图 / 视频 / OCR 独立密钥", Color(0xFF8B5CF6), "admin-ai-caps"))
+                if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 反馈工作台", "命中率 / 高频未命中处置", Color(0xFF8B5CF6), "admin-ai-feedback"))
+            },
+            "系统与集成" to buildList {
+                if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_FEATURE_MANAGE")) add(AdminEntrySpec("功能开关", "各功能对外开放 / 维护中", Color(0xFF64748B), "admin-features"))
+                if (isAdmin || perm("CORE_MAINTAIN") || perm("SYSTEM_STATUS_VIEW")) add(AdminEntrySpec("系统状态", "Redis 键值存储运行状态", Color(0xFF64748B), "admin-system"))
+                if (isAdmin) add(AdminEntrySpec("通知外发", "Webhook 通知外发配置", Color(0xFF64748B), "admin-notify"))
+                if (isAdmin) add(AdminEntrySpec("集成中心", "TRTC Chat 离线推送（可选）", Color(0xFF64748B), "admin-integration"))
+                if (isAdmin || perm("CORE_MAINTAIN")) add(AdminEntrySpec("客户端下载", "下载页开关 / 文案 / 版本", Color(0xFF64748B), "admin-download"))
+                if (isAdmin || perm("CORE_MAINTAIN")) add(AdminEntrySpec("场景模板", "按行业切换菜单叫法", Color(0xFF64748B), "admin-scene"))
+                if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("检索测试", "引擎 / 耗时 / 命中明细", Color(0xFF64748B), "admin-search-test"))
+                if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("孤儿附件", "清理未被引用的上传文件", Color(0xFF64748B), "admin-files"))
+                if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) add(AdminEntrySpec("邮件设置", "SMTP 发信 / 测试邮件", Color(0xFF64748B), "admin-mail"))
+                if (isAdmin) add(AdminEntrySpec("企业登录", "LDAP / AD 域账号登录", Color(0xFF64748B), "admin-sso"))
+            },
+            "更多管理" to buildList {
+                if (perm("ANNOUNCEMENT_MANAGE")) add(AdminEntrySpec("公告管理", "发布 / 置顶 / 启停", KbWarn, "admin/announce"))
+                if (perm("USER_MANAGE")) add(AdminEntrySpec("角色管理", "角色与权限分配", Color(0xFF0EA5E9), "admin-roles"))
+                if (perm("ASSET_MANAGE") || isAdmin) add(AdminEntrySpec("资产管理", "固定资产台账 / 借还 / 分类", Color(0xFF0EA5E9), "admin-assets"))
+            },
+            )
+        }
+
         LazyColumn(
             // 宽屏（平板/折叠屏）居中限宽，避免每张卡被拉成一条长带
             modifier = Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
@@ -150,182 +226,29 @@ fun AdminHomeScreen(
                     fontSize = 12.sp, color = KbTextDim
                 )
             }
-            if (isAdmin || perm("STATS_VIEW") || perm("DOC_REVIEW") || perm("POST_MANAGE") || perm("AVATAR_REVIEW")) {
-                item { AdminGroupHeader("审核与运营") }
-            }
-            if (perm("STATS_VIEW") || isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "运营看板", "数据统计 / 审计 / 登录日志", KbBlue,
-                        onClick = { onOpen("admin-insight") })
+            var matchedAny = false
+            for ((group, all) in groups) {
+                val shown = all.filter(::hit)
+                if (shown.isEmpty()) continue
+                matchedAny = true
+                item { AdminGroupHeader(group) }
+                itemsIndexed(shown) { i, e ->
+                    // 入场动画序号用组内下标：原来的 enterIdx++ 是闭包里自增的 var，
+                    // 搜索过滤后 LazyColumn 复用插槽会让它越加越乱
+                    AdminEntry(index = i, e.title, e.sub, e.tint, e.badge) { onOpen(e.route) }
                 }
             }
-            if (perm("DOC_REVIEW")) {
+            if (qn.isNotEmpty() && !matchedAny) {
                 item {
-                    AdminEntry(index = enterIdx++, "文章审核", "待审文章通过与驳回", KbGreen, badge = pendingReview, onClick = { onOpen("admin/review") })
-                }
-            }
-            if (perm("POST_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "帖子管理", "全站文章封禁 / 删除", Color(0xFF8B5CF6),
-                        onClick = { onOpen("admin-docs") })
-                }
-            }
-            if (isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "举报处理", "用户举报核实与处置", KbRed, onClick = { onOpen("admin-reports") })
-                }
-            }
-            if (isAdmin || perm("AVATAR_REVIEW")) {
-                item {
-                    AdminEntry(index = enterIdx++, "头像审核", "新头像过审 / 驳回（保留原图）", Color(0xFF14B8A6),
-                        badge = pendingAvatar, onClick = { onOpen("admin-avatars") })
-                }
-            }
-            if (isAdmin || perm("EXAM_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "阅卷", "主观题逐题打分 / 评语", Color(0xFF8B5CF6),
-                        badge = pendingGrading, onClick = { onOpen("admin-grading") })
-                }
-            }
-            if (isAdmin || perm("BANNED_WORDS_MANAGE") || perm("TAXONOMY_MANAGE") || perm("POST_MANAGE")) {
-                item { AdminGroupHeader("内容与空间") }
-            }
-            if (isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "空间申请", "团队空间创建 / 扩容审批", Color(0xFF14B8A6),
-                        onClick = { onOpen("admin-spaces") })
-                }
-            }
-            if (perm("BANNED_WORDS_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "违禁词库", "词库启停 / 批量加词", KbWarn, onClick = { onOpen("admin-words") })
-                }
-            }
-            if (isAdmin || perm("POST_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "文章回收站", "恢复 / 彻底删除", Color(0xFF64748B),
-                        onClick = { onOpen("admin-recycle") })
-                }
-            }
-            if (perm("TAXONOMY_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "分类与标签", "分类树 / 标签维护", Color(0xFF0EA5E9),
-                        onClick = { onOpen("admin-taxonomy") })
-                }
-            }
-            if (isAdmin || perm("USER_MANAGE")) {
-                item { AdminGroupHeader("用户与权限") }
-            }
-            if (perm("USER_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "用户管理", "账号 / 角色 / 启停", KbBlue, onClick = { onOpen("admin/users") })
-                }
-                item {
-                    AdminEntry(index = enterIdx++, "部门管理", "组织架构 / 建部门 / 加成员", Color(0xFF0EA5E9),
-                        onClick = { onOpen("admin-depts") })
-                }
-            }
-            if (isAdmin || perm("AI_MANAGE")) {
-                item { AdminGroupHeader("AI") }
-            }
-            if (perm("AI_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "AI 模型管理", "启停 / 默认模型 / 连通测试", Color(0xFF8B5CF6),
-                        onClick = { onOpen("admin/ai") })
-                }
-            }
-            if (perm("AI_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "AI 能力配置", "文生图 / 视频 / OCR 独立密钥", Color(0xFF8B5CF6),
-                        onClick = { onOpen("admin-ai-caps") })
-                }
-                item {
-                    AdminEntry(index = enterIdx++, "AI 反馈工作台", "命中率 / 高频未命中处置", Color(0xFF8B5CF6),
-                        onClick = { onOpen("admin-ai-feedback") })
-                }
-            }
-            if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE") || perm("ADMIN_VIEW")) {
-                item { AdminGroupHeader("系统与集成") }
-            }
-            if (isAdmin || perm("CORE_MAINTAIN")) {
-                item {
-                    AdminEntry(index = enterIdx++, "功能开关", "各功能对外开放 / 维护中", Color(0xFF64748B),
-                        onClick = { onOpen("admin-features") })
-                }
-            }
-            if (isAdmin || perm("CORE_MAINTAIN")) {
-                item {
-                    AdminEntry(index = enterIdx++, "系统状态", "Redis 键值存储运行状态", Color(0xFF64748B),
-                        onClick = { onOpen("admin-system") })
-                }
-            }
-            if (isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "通知外发", "Webhook 通知外发配置", Color(0xFF64748B),
-                        onClick = { onOpen("admin-notify") })
-                }
-            }
-            if (isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "集成中心", "TRTC Chat 离线推送（可选）", Color(0xFF64748B),
-                        onClick = { onOpen("admin-integration") })
-                }
-            }
-            if (isAdmin || perm("CORE_MAINTAIN")) {
-                item {
-                    AdminEntry(index = enterIdx++, "客户端下载", "下载页开关 / 文案 / 版本", Color(0xFF64748B),
-                        onClick = { onOpen("admin-download") })
-                }
-            }
-            if (isAdmin || perm("CORE_MAINTAIN")) {
-                item {
-                    AdminEntry(index = enterIdx++, "场景模板", "按行业切换菜单叫法", Color(0xFF64748B),
-                        onClick = { onOpen("admin-scene") })
-                }
-            }
-            if (isAdmin || perm("ADMIN_VIEW")) {
-                item {
-                    AdminEntry(index = enterIdx++, "检索测试", "引擎 / 耗时 / 命中明细", Color(0xFF64748B),
-                        onClick = { onOpen("admin-search-test") })
-                }
-                item {
-                    AdminEntry(index = enterIdx++, "孤儿附件", "清理未被引用的上传文件", Color(0xFF64748B),
-                        onClick = { onOpen("admin-files") })
-                }
-            }
-            if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "邮件设置", "SMTP 发信 / 测试邮件", Color(0xFF64748B),
-                        onClick = { onOpen("admin-mail") })
-                }
-            }
-            if (isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "企业登录", "LDAP / AD 域账号登录", Color(0xFF64748B),
-                        onClick = { onOpen("admin-sso") })
-                }
-            }
-            if (isAdmin || perm("ANNOUNCEMENT_MANAGE") || perm("USER_MANAGE") || perm("ASSET_MANAGE")) {
-                item { AdminGroupHeader("更多管理") }
-            }
-            if (perm("ANNOUNCEMENT_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "公告管理", "发布 / 置顶 / 启停", KbWarn, onClick = { onOpen("admin/announce") })
-                }
-            }
-            if (perm("USER_MANAGE")) {
-                item {
-                    AdminEntry(index = enterIdx++, "角色管理", "角色与权限分配", Color(0xFF0EA5E9), onClick = { onOpen("admin-roles") })
-                }
-            }
-            if (perm("ASSET_MANAGE") || isAdmin) {
-                item {
-                    AdminEntry(index = enterIdx++, "资产管理", "固定资产台账 / 借还 / 分类", Color(0xFF0EA5E9),
-                        onClick = { onOpen("admin-assets") })
+                    Text(
+                        "没有找到与「$qn」相关的管理模块",
+                        fontSize = 13.sp, color = KbTextDim,
+                        modifier = Modifier.padding(vertical = 18.dp)
+                    )
                 }
             }
             item {
-                AdminEntry(index = enterIdx++, "完整后台（Web）", "内容管理 / 检索测试 / 数据看板", Color(0xFF64748B),
+                AdminEntry(index = 99, "完整后台（Web）", "内容管理 / 检索测试 / 数据看板", Color(0xFF64748B),
                     onClick = { onOpenWeb("/m/manage/users", "后台管理") })
             }
         }

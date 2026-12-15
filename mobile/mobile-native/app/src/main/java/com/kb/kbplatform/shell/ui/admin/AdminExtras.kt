@@ -483,7 +483,13 @@ fun AdminReportScreen(onBack: () -> Unit) {
     LaunchedEffect(filter) { load() }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "举报处理", onBack = onBack)
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             KbChip("待处理${if (pending > 0) " $pending" else ""}", selected = filter == "PENDING", onClick = {
                 filter = "PENDING"
             })

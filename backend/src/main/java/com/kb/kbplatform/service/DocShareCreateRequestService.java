@@ -101,7 +101,7 @@ public class DocShareCreateRequestService {
      * 历史记录补上审批时建出来的空间 id（N157）。
      * createdSpaceId 是 @Transient，只在审批那一刻的响应里带；mine / 列表接口回的是库里的行，
      * 那个字段永远是 null，前端「去空间」就只能靠名字反查。
-     * 这里按「申请人 + 申请时的空间名」反查他名下未被删除的 TEAM 空间（重名取最早建的那个）；
+     * 这里按「申请人 + 申请时的空间名」反查他名下未被删除的 TEAM 空间（重名取最新建的那个）；
      * 空间后来被改名或删掉就保持 null，不瞎猜。
      */
     private void fillCreatedSpaceId(List<DocShareCreateRequest> rows) {

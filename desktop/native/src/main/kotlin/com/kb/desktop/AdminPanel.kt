@@ -124,9 +124,9 @@ private suspend fun nOf(block: suspend () -> Int): Int = try {
 fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
     var tab by remember { mutableStateOf("review") }
 
-    // 侧栏待办角标：打开管理台时拉一次，失败/无权限静默忽略（不影响导航）
+    // 侧栏待办角标：进管理台与切换页签时并发刷新（审核完成后切回即可立刻清零），失败/无权限静默忽略
     var pendingBadges by remember(session) { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    LaunchedEffect(session) {
+    LaunchedEffect(session, tab) {
         val api = ApiClient(session.server)
         // 三个角标互不依赖：并发取，侧栏总延迟 = 最慢那个而不是三者相加。
         // 每个都单独兜异常（没权限的接口会 403），但 CancellationException 必须往外抛，

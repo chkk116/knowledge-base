@@ -243,10 +243,10 @@ onMounted(load)
 .sheet-mask { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .35); display: flex; align-items: flex-end; }
 .sheet { width: 100%; background: var(--m-bg, #f5f6f7); border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); }
 .sheet-title { font-size: 16px; font-weight: 500; color: var(--m-text); margin-bottom: 10px; }
-.sheet-quote { padding: 10px 12px; margin-bottom: 12px; border-left: 3px solid var(--m-primary, #1677ff); border-radius: 6px; background: #fff; font-size: 12.5px; line-height: 1.6; color: var(--m-text-dim, #4e5969); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sheet-quote { padding: 10px 12px; margin-bottom: 12px; border-left: 3px solid var(--m-primary, #1677ff); border-radius: 6px; background: var(--m-card-2, #f7f8fa); font-size: 12.5px; line-height: 1.6; color: var(--m-text-dim, #4e5969); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .field { margin-bottom: 12px; }
 .field label { display: block; font-size: 12px; color: var(--m-text-dim, #86909c); margin-bottom: 6px; }
-.field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--m-border, #e5e6eb); border-radius: 10px; background: #fff; font: inherit; font-size: 14px; line-height: 1.6; color: var(--m-text); resize: none; }
+.field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--m-border, #e5e6eb); border-radius: 10px; background: var(--m-card-2, #f7f8fa); font: inherit; font-size: 14px; line-height: 1.6; color: var(--m-text); resize: none; }
 .sheet-actions { display: flex; gap: 10px; }
 .primary-btn { flex: 1; height: 44px; border: 0; border-radius: 12px; background: var(--m-primary, #1677ff); color: #fff; font-size: 15px; }
 .primary-btn:disabled { opacity: .45; }

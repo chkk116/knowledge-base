@@ -34,8 +34,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.graphics.Path
@@ -2195,149 +2200,263 @@ internal fun hasWebView2Runtime(): Boolean {
     return false
 }
 
-/** 菜单线框图标（与 Web 1.3.51 细线风格一致：1.5px 线 + 圆角端点） */
+/**
+ * 菜单双色实心圆角图标（WPS / 飞书风格：纯白主体 + 半透明次层 + 镂空负形）。
+ * 配合侧栏彩色渐变圆角瓦片，告别原先 1.8px 细线多边形在小尺寸下的生硬线条感。
+ */
 @Composable
-fun MenuGlyph(kind: MenuKind, tint: Color, modifier: Modifier, secondary: Color = tint.copy(alpha = 0.55f)) {
-    Canvas(modifier) {
+fun MenuGlyph(kind: MenuKind, tint: Color, modifier: Modifier, secondary: Color = tint.copy(alpha = 0.48f)) {
+    Canvas(modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
         val u = size.width / 24f
-        // 24 网格上的统一线宽（约 1.6px），端点/拐角圆角——与 Web 端细线图标一致
-        val stroke = Stroke(width = 1.8f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val p = Path()
-        fun line(x1: Float, y1: Float, x2: Float, y2: Float, c: Color = tint) =
-            drawLine(c, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), stroke.width, StrokeCap.Round)
-        fun subline(x1: Float, y1: Float, x2: Float, y2: Float) =
-            drawLine(secondary, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), stroke.width, StrokeCap.Round)
-        fun subpath(pp: Path) = drawPath(pp, secondary, style = stroke)
+        fun cutLine(x1: Float, y1: Float, x2: Float, y2: Float, w: Float = 1.9f) =
+            drawLine(Color.Black, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), w * u, StrokeCap.Round, blendMode = BlendMode.Clear)
+        fun cutCircle(cx: Float, cy: Float, r: Float) =
+            drawCircle(Color.Black, r * u, Offset(cx * u, cy * u), blendMode = BlendMode.Clear)
+        fun cutRoundRect(x: Float, y: Float, w: Float, h: Float, r: Float) =
+            drawRoundRect(Color.Black, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u), blendMode = BlendMode.Clear)
 
         when (kind) {
             MenuKind.HOME -> {
-                // 房子：屋顶 + 房体 + 门（Lucide 风，比例居中）
-                p.moveTo(3f, 11f); p.lineTo(12f, 4f); p.lineTo(21f, 11f)
-                p.moveTo(6f, 10f); p.lineTo(6f, 20f); p.lineTo(18f, 20f); p.lineTo(18f, 10f)
-                subline(10.5f, 20f, 10.5f, 14.5f); subline(10.5f, 14.5f, 13.5f, 14.5f); subline(13.5f, 14.5f, 13.5f, 20f)
-            }
-            MenuKind.DOCS -> {
-                // 文档：外框 + 三行文字
-                p.moveTo(6.5f, 4f); p.lineTo(17.5f, 4f); p.lineTo(17.5f, 20f); p.lineTo(6.5f, 20f); p.close()
-                subline(9.5f, 9.5f, 14.5f, 9.5f); subline(9.5f, 12.5f, 14.5f, 12.5f); subline(9.5f, 15.5f, 13.5f, 15.5f)
-            }
-            MenuKind.SHARES -> {
-                // 共享：两页重叠
-                p.moveTo(4f, 9f); p.lineTo(4f, 20f); p.lineTo(13f, 20f); p.lineTo(13f, 9f); p.close()
-                p.moveTo(9f, 4f); p.lineTo(19f, 4f); p.lineTo(19f, 15.5f); p.lineTo(15.5f, 15.5f)
-                subline(6.5f, 13f, 10.5f, 13f); subline(6.5f, 16.5f, 10.5f, 16.5f)
-            }
-            MenuKind.COURSES -> {
-                // 打开的书：中缝 + 两页
-                subline(12f, 6.5f, 12f, 19f)
-                p.moveTo(12f, 7f); p.lineTo(5f, 5.5f); p.lineTo(5f, 17.5f); p.lineTo(12f, 19f)
-                p.moveTo(12f, 7f); p.lineTo(19f, 5.5f); p.lineTo(19f, 17.5f); p.lineTo(12f, 19f)
-            }
-            MenuKind.EXAMS -> {
-                // 试卷：外框 + 勾
-                p.moveTo(6f, 3.5f); p.lineTo(18f, 3.5f); p.lineTo(18f, 20.5f); p.lineTo(6f, 20.5f); p.close()
-                subline(9f, 12f, 11f, 14.5f); subline(11f, 14.5f, 15.5f, 9f)
-            }
-            MenuKind.FAVORITES -> {
-                // 书签
-                p.moveTo(7f, 4f); p.lineTo(17f, 4f); p.lineTo(17f, 20f); p.lineTo(12f, 16f); p.lineTo(7f, 20f); p.close()
-            }
-            MenuKind.RANKING -> {
-                // 三根柱 + 底线
-                subline(5f, 19.5f, 19f, 19.5f)
-                line(7f, 19f, 7f, 13f); line(12f, 19f, 12f, 8f); line(17f, 19f, 17f, 11f)
-            }
-            MenuKind.BADGES -> {
-                // 圆章 + 两条下摆
-                drawCircle(tint, 5.5f * u, Offset(12f * u, 10.5f * u), style = stroke)
-                // 章内小星（Web 家族 Medal 同款细节）
-                val star = Path().apply {
-                    moveTo(12f * u, 7.9f * u); lineTo(12.95f * u, 9.85f * u)
-                    lineTo(15.1f * u, 10.15f * u); lineTo(13.55f * u, 11.65f * u)
-                    lineTo(13.9f * u, 13.8f * u); lineTo(12f * u, 12.75f * u)
-                    lineTo(10.1f * u, 13.8f * u); lineTo(10.45f * u, 11.65f * u)
-                    lineTo(8.9f * u, 10.15f * u); lineTo(11.05f * u, 9.85f * u)
+                // 实心圆润小屋 + 镂空拱门
+                val house = Path().apply {
+                    moveTo(11.1f * u, 3.8f * u)
+                    quadraticTo(12f * u, 3.1f * u, 12.9f * u, 3.8f * u)
+                    lineTo(20.5f * u, 10.1f * u)
+                    quadraticTo(21.2f * u, 10.8f * u, 20.6f * u, 11.7f * u)
+                    lineTo(19f * u, 11.7f * u)
+                    lineTo(19f * u, 18.6f * u)
+                    quadraticTo(19f * u, 20.2f * u, 17.4f * u, 20.2f * u)
+                    lineTo(6.6f * u, 20.2f * u)
+                    quadraticTo(5f * u, 20.2f * u, 5f * u, 18.6f * u)
+                    lineTo(5f * u, 11.7f * u)
+                    lineTo(3.4f * u, 11.7f * u)
+                    quadraticTo(2.8f * u, 10.8f * u, 3.5f * u, 10.1f * u)
                     close()
                 }
-                drawPath(star, tint, alpha = 0.92f)
-                subline(9f, 15f, 7.5f, 20.5f); subline(15f, 15f, 16.5f, 20.5f)
+                drawPath(house, tint)
+                cutRoundRect(9.8f, 13.4f, 4.4f, 7.2f, 2.2f)
+            }
+            MenuKind.DOCS -> {
+                // 实心圆角文档页 + 三条清爽镂空文字条
+                drawRoundRect(tint, Offset(5f * u, 3.2f * u), Size(14f * u, 17.6f * u), CornerRadius(3.2f * u))
+                cutLine(8.6f, 8.6f, 15.4f, 8.6f, 1.7f)
+                cutLine(8.6f, 12.2f, 15.4f, 12.2f, 1.7f)
+                cutLine(8.6f, 15.8f, 12.8f, 15.8f, 1.7f)
+            }
+            MenuKind.SHARES -> {
+                // 双层叠页（后页半透明 + 前页纯白实心）
+                drawRoundRect(secondary, Offset(8.6f * u, 3.2f * u), Size(11.6f * u, 14.2f * u), CornerRadius(2.8f * u))
+                drawRoundRect(tint, Offset(3.8f * u, 6.6f * u), Size(11.6f * u, 14.2f * u), CornerRadius(2.8f * u))
+                cutLine(6.8f, 11.6f, 12.4f, 11.6f, 1.6f)
+                cutLine(6.8f, 15.2f, 11f, 15.2f, 1.6f)
+            }
+            MenuKind.COURSES -> {
+                // 双色实心展开书本（左页纯白，右页柔和半透明）
+                val leftPage = Path().apply {
+                    moveTo(11.5f * u, 6.2f * u)
+                    cubicTo(9.2f * u, 4.9f * u, 5.8f * u, 4.8f * u, 3.8f * u, 5.6f * u)
+                    quadraticTo(3.2f * u, 5.9f * u, 3.2f * u, 6.7f * u)
+                    lineTo(3.2f * u, 17.4f * u)
+                    quadraticTo(3.2f * u, 18.2f * u, 4f * u, 18.1f * u)
+                    cubicTo(6.2f * u, 17.5f * u, 9.2f * u, 17.7f * u, 11.5f * u, 19.2f * u)
+                    close()
+                }
+                val rightPage = Path().apply {
+                    moveTo(12.5f * u, 6.2f * u)
+                    cubicTo(14.8f * u, 4.9f * u, 18.2f * u, 4.8f * u, 20.2f * u, 5.6f * u)
+                    quadraticTo(20.8f * u, 5.9f * u, 20.8f * u, 6.7f * u)
+                    lineTo(20.8f * u, 17.4f * u)
+                    quadraticTo(20.8f * u, 18.2f * u, 20f * u, 18.1f * u)
+                    cubicTo(17.8f * u, 17.5f * u, 14.8f * u, 17.7f * u, 12.5f * u, 19.2f * u)
+                    close()
+                }
+                drawPath(leftPage, tint)
+                drawPath(rightPage, tint.copy(alpha = 0.72f))
+            }
+            MenuKind.EXAMS -> {
+                // 实心考试题板 + 顶部书夹 + 镂空对勾
+                drawRoundRect(tint, Offset(4.8f * u, 4.8f * u), Size(14.4f * u, 16f * u), CornerRadius(3f * u))
+                drawRoundRect(tint.copy(alpha = 0.65f), Offset(8.6f * u, 2.8f * u), Size(6.8f * u, 3.2f * u), CornerRadius(1.6f * u))
+                val tick = Path().apply {
+                    moveTo(8.5f * u, 12.8f * u)
+                    lineTo(11f * u, 15.3f * u)
+                    lineTo(15.8f * u, 10.3f * u)
+                }
+                drawPath(tick, Color.Black, style = Stroke(2.1f * u, cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = BlendMode.Clear)
+            }
+            MenuKind.FAVORITES -> {
+                // 实心圆润五角星（比细线书签更醒目柔和）
+                val star = Path().apply {
+                    val cx = 12f * u; val cy = 12.2f * u
+                    val outer = 8.4f * u; val inner = 3.8f * u
+                    for (i in 0 until 10) {
+                        val a = Math.toRadians(-90.0 + i * 36.0)
+                        val r = if (i % 2 == 0) outer else inner
+                        val x = cx + (r * kotlin.math.cos(a)).toFloat()
+                        val y = cy + (r * kotlin.math.sin(a)).toFloat()
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
+                }
+                drawPath(star, tint)
+            }
+            MenuKind.RANKING -> {
+                // 三根实心圆角柱（错落领奖台，深浅层次分明）
+                drawRoundRect(tint.copy(alpha = 0.66f), Offset(3.8f * u, 11.4f * u), Size(4.6f * u, 8.8f * u), CornerRadius(2f * u))
+                drawRoundRect(tint, Offset(9.7f * u, 5.2f * u), Size(4.6f * u, 15f * u), CornerRadius(2f * u))
+                drawRoundRect(tint.copy(alpha = 0.82f), Offset(15.6f * u, 8.6f * u), Size(4.6f * u, 11.6f * u), CornerRadius(2f * u))
+            }
+            MenuKind.BADGES -> {
+                // 双色实心奖章（半透明飘带 + 实心圆章 + 镂空五星）
+                val leftRib = Path().apply {
+                    moveTo(7.4f * u, 13.5f * u); lineTo(5.6f * u, 20.6f * u)
+                    lineTo(8.8f * u, 19.2f * u); lineTo(11f * u, 20.6f * u); lineTo(11.4f * u, 14.2f * u); close()
+                }
+                val rightRib = Path().apply {
+                    moveTo(16.6f * u, 13.5f * u); lineTo(18.4f * u, 20.6f * u)
+                    lineTo(15.2f * u, 19.2f * u); lineTo(13f * u, 20.6f * u); lineTo(12.6f * u, 14.2f * u); close()
+                }
+                drawPath(leftRib, secondary)
+                drawPath(rightRib, secondary)
+                drawCircle(tint, 6.4f * u, Offset(12f * u, 9.8f * u))
+                val star = Path().apply {
+                    val cx = 12f * u; val cy = 9.8f * u
+                    for (i in 0 until 10) {
+                        val a = Math.toRadians(-90.0 + i * 36.0)
+                        val r = (if (i % 2 == 0) 3.4f else 1.5f) * u
+                        val x = cx + (r * kotlin.math.cos(a)).toFloat()
+                        val y = cy + (r * kotlin.math.sin(a)).toFloat()
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                    close()
+                }
+                drawPath(star, Color.Black, blendMode = BlendMode.Clear)
             }
             MenuKind.POINTS -> {
-                // 硬币：外圆 + 横线
-                drawCircle(tint, 8f * u, Offset(12f * u, 12f * u), style = stroke)
-                drawCircle(secondary, 5.2f * u, Offset(12f * u, 12f * u), style = stroke)
-                subline(9.6f, 12f, 14.4f, 12f)
+                // 实心积分金币 + 居中镂空菱形高光
+                drawCircle(tint, 8.2f * u, Offset(12f * u, 12f * u))
+                val diamond = Path().apply {
+                    moveTo(12f * u, 7.6f * u); lineTo(15.6f * u, 12f * u)
+                    lineTo(12f * u, 16.4f * u); lineTo(8.4f * u, 12f * u); close()
+                }
+                drawPath(diamond, Color.Black, blendMode = BlendMode.Clear)
             }
             MenuKind.DM -> {
-                // 两个错开的对话气泡
-                p.moveTo(3.5f, 6f); p.lineTo(14f, 6f); p.lineTo(14f, 13.5f); p.lineTo(9f, 13.5f)
-                p.lineTo(6.5f, 16.5f); p.lineTo(6.5f, 13.5f); p.lineTo(3.5f, 13.5f); p.close()
-                p.moveTo(10f, 10f); p.lineTo(20.5f, 10f); p.lineTo(20.5f, 17.5f); p.lineTo(17.5f, 17.5f)
-                p.lineTo(17.5f, 20.5f); p.lineTo(15f, 17.5f); p.lineTo(10f, 17.5f); p.close()
+                // 双层错落圆润气泡（后气泡半透明 + 前气泡纯白实心 + 两点镂空）
+                drawRoundRect(secondary, Offset(9.2f * u, 8.8f * u), Size(11.4f * u, 8.8f * u), CornerRadius(3.8f * u))
+                val backTail = Path().apply {
+                    moveTo(16.2f * u, 17f * u); lineTo(19.2f * u, 19.8f * u); lineTo(18.6f * u, 16.4f * u); close()
+                }
+                drawPath(backTail, secondary)
+                drawRoundRect(tint, Offset(3.4f * u, 4.6f * u), Size(12.2f * u, 9.4f * u), CornerRadius(4f * u))
+                val frontTail = Path().apply {
+                    moveTo(6.2f * u, 13.4f * u); lineTo(4.6f * u, 16.6f * u); lineTo(9f * u, 13.8f * u); close()
+                }
+                drawPath(frontTail, tint)
+                cutCircle(7.6f, 9.3f, 1.15f)
+                cutCircle(11.4f, 9.3f, 1.15f)
             }
             MenuKind.CARDS -> {
-                // 两张叠放的卡片
-                p.moveTo(6f, 4.5f); p.lineTo(16f, 4.5f); p.lineTo(16f, 15f); p.lineTo(6f, 15f); p.close()
-                p.moveTo(9f, 9f); p.lineTo(19f, 9f); p.lineTo(19f, 19.5f); p.lineTo(9f, 19.5f); p.close()
-                subline(12f, 13f, 16f, 13f); subline(12f, 16f, 16f, 16f)
+                // 双层闪卡（底卡半透明错位 + 主卡纯白圆角 + 镂空卡面）
+                drawRoundRect(secondary, Offset(7.8f * u, 3.8f * u), Size(12.2f * u, 13.6f * u), CornerRadius(3f * u))
+                drawRoundRect(tint, Offset(4f * u, 6.8f * u), Size(12.4f * u, 13.6f * u), CornerRadius(3f * u))
+                cutLine(7.2f, 11.4f, 13.2f, 11.4f, 1.8f)
+                cutLine(7.2f, 15.2f, 11.4f, 15.2f, 1.6f)
             }
             MenuKind.CHAT -> {
-                // 对话气泡 + 三点
-                p.moveTo(4f, 5.5f); p.lineTo(20f, 5.5f); p.lineTo(20f, 15.5f); p.lineTo(11f, 15.5f)
-                p.lineTo(7.5f, 19f); p.lineTo(7.5f, 15.5f); p.lineTo(4f, 15.5f); p.close()
-                subline(8.5f, 10.5f, 8.5f, 10.6f); subline(12f, 10.5f, 12f, 10.6f); subline(15.5f, 10.5f, 15.5f, 10.6f)
+                // 实心圆润 AI 对话气泡 + 居中镂空四角星芒
+                drawRoundRect(tint, Offset(3.4f * u, 4.2f * u), Size(17.2f * u, 13f * u), CornerRadius(4.6f * u))
+                val tail = Path().apply {
+                    moveTo(7.4f * u, 16.6f * u); lineTo(5.2f * u, 20.2f * u); lineTo(11.2f * u, 17f * u); close()
+                }
+                drawPath(tail, tint)
+                val spark = Path().apply {
+                    val cx = 12f * u; val cy = 10.7f * u
+                    moveTo(cx, cy - 4.1f * u)
+                    quadraticTo(cx + 0.7f * u, cy - 0.7f * u, cx + 4.1f * u, cy)
+                    quadraticTo(cx + 0.7f * u, cy + 0.7f * u, cx, cy + 4.1f * u)
+                    quadraticTo(cx - 0.7f * u, cy + 0.7f * u, cx - 4.1f * u, cy)
+                    quadraticTo(cx - 0.7f * u, cy - 0.7f * u, cx, cy - 4.1f * u)
+                    close()
+                }
+                drawPath(spark, Color.Black, blendMode = BlendMode.Clear)
             }
             MenuKind.FILES -> {
-                // 文件夹
-                p.moveTo(3.5f, 6.5f); p.lineTo(9.5f, 6.5f); p.lineTo(11.5f, 8.5f); p.lineTo(20.5f, 8.5f)
-                p.lineTo(20.5f, 18.5f); p.lineTo(3.5f, 18.5f); p.close()
+                // 双色实心文件夹（后耳半透明 + 主体纯白圆角）
+                val tab = Path().apply {
+                    moveTo(3.6f * u, 7.6f * u)
+                    quadraticTo(3.6f * u, 5.2f * u, 6f * u, 5.2f * u)
+                    lineTo(9.8f * u, 5.2f * u)
+                    lineTo(11.8f * u, 7.6f * u)
+                    lineTo(18.6f * u, 7.6f * u)
+                    quadraticTo(20.4f * u, 7.6f * u, 20.4f * u, 9.4f * u)
+                    lineTo(20.4f * u, 12f * u); lineTo(3.6f * u, 12f * u); close()
+                }
+                drawPath(tab, secondary)
+                drawRoundRect(tint, Offset(3.4f * u, 8.6f * u), Size(17.2f * u, 10.6f * u), CornerRadius(3f * u))
             }
             MenuKind.MAIL -> {
-                // 信封：外框 + 折角
-                p.moveTo(4f, 6.5f); p.lineTo(20f, 6.5f); p.lineTo(20f, 17.5f); p.lineTo(4f, 17.5f); p.close()
-                subline(4f, 7f, 12f, 13f); subline(12f, 13f, 20f, 7f)
+                // 实心圆角信封 + 流畅镂空 V 形折痕
+                drawRoundRect(tint, Offset(3.4f * u, 5.6f * u), Size(17.2f * u, 12.8f * u), CornerRadius(3f * u))
+                val flap = Path().apply {
+                    moveTo(5.4f * u, 8.2f * u)
+                    lineTo(12f * u, 13f * u)
+                    lineTo(18.6f * u, 8.2f * u)
+                }
+                drawPath(flap, Color.Black, style = Stroke(1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round), blendMode = BlendMode.Clear)
             }
             MenuKind.NOTIFICATIONS -> {
-                // 铃铛：提手 + 铃身 + 底座 + 铃舌（简化为四段）
-                subline(12f, 4f, 12f, 6f)
-                p.moveTo(6.5f, 15f); p.lineTo(6.5f, 9f); p.lineTo(8f, 6.5f); p.lineTo(16f, 6.5f)
-                p.lineTo(17.5f, 9f); p.lineTo(17.5f, 15f); p.close()
-                subline(5f, 17.5f, 19f, 17.5f)
-                subline(10f, 20f, 14f, 20f)
+                // 圆润实心铃铛（贝塞尔弧形钟罩 + 半透明底部铃舌）
+                drawCircle(secondary, 2.2f * u, Offset(12f * u, 18.8f * u))
+                val bell = Path().apply {
+                    moveTo(12f * u, 3.4f * u)
+                    cubicTo(8.2f * u, 3.4f * u, 6.2f * u, 6.2f * u, 6.2f * u, 10.2f * u)
+                    lineTo(6.2f * u, 13.8f * u)
+                    quadraticTo(6.2f * u, 15.2f * u, 4.6f * u, 16.2f * u)
+                    quadraticTo(4.1f * u, 17.2f * u, 5.2f * u, 17.4f * u)
+                    lineTo(18.8f * u, 17.4f * u)
+                    quadraticTo(19.9f * u, 17.2f * u, 19.4f * u, 16.2f * u)
+                    quadraticTo(17.8f * u, 15.2f * u, 17.8f * u, 13.8f * u)
+                    lineTo(17.8f * u, 10.2f * u)
+                    cubicTo(17.8f * u, 6.2f * u, 15.8f * u, 3.4f * u, 12f * u, 3.4f * u)
+                    close()
+                }
+                drawPath(bell, tint)
             }
             MenuKind.ADMIN -> {
-                // 齿轮：中心圆 + 八齿
-                drawCircle(tint, 3f * u, Offset(12f * u, 12f * u), style = stroke)
+                // 饱满实心 8 齿圆角齿轮 + 居中镂空轴孔（彻底告别断开的蜘蛛腿线）
+                val cx = 12f * u; val cy = 12f * u
                 for (i in 0 until 8) {
-                    val a = Math.PI / 4 * i
-                    val c = kotlin.math.cos(a).toFloat()
-                    val s = kotlin.math.sin(a).toFloat()
-                    subline(12f + 6.5f * c, 12f + 6.5f * s, 12f + 8.5f * c, 12f + 8.5f * s)
+                    val a = Math.toRadians(i * 45.0)
+                    val tx = cx + (7.2f * u * kotlin.math.cos(a)).toFloat()
+                    val ty = cy + (7.2f * u * kotlin.math.sin(a)).toFloat()
+                    drawCircle(tint, 2.35f * u, Offset(tx, ty))
                 }
+                drawCircle(tint, 6.2f * u, Offset(cx, cy))
+                cutCircle(12f, 12f, 2.7f)
             }
             MenuKind.SETTINGS -> {
-                // 滑块：三横线 + 三个小圆
-                subline(4f, 7f, 20f, 7f); subline(4f, 12f, 20f, 12f); subline(4f, 17f, 20f, 17f)
-                drawCircle(tint, 2.1f * u, Offset(14.5f * u, 7f * u), style = Stroke(stroke.width))
-                drawCircle(tint, 2.1f * u, Offset(8.5f * u, 12f * u), style = Stroke(stroke.width))
-                drawCircle(tint, 2.1f * u, Offset(16f * u, 17f * u), style = Stroke(stroke.width))
+                // 三道柔和滑轨 + 纯白实心滑钮（滑钮外圈镂空，轨线不再贯穿圆心）
+                val tracks = listOf(7f to 15f, 12f to 9f, 17f to 15.5f)
+                for ((y, kx) in tracks) {
+                    drawLine(secondary, Offset(4.2f * u, y * u), Offset(19.8f * u, y * u), 2.1f * u, StrokeCap.Round)
+                    cutCircle(kx, y, 3.1f)
+                    drawCircle(tint, 2.2f * u, Offset(kx * u, y * u))
+                }
             }
         }
-        if (!p.isEmpty) drawPath(p, tint, style = stroke)
     }
 }
 
-/** 侧栏品牌小图标（两笔书 + 架线） */
+/** 侧栏品牌小图标（双色叠书圆角徽标） */
 @Composable
 private fun BrandGlyphMini(tint: Color, modifier: Modifier) {
-    Canvas(modifier) {
-        val s = size.width
-        val path = Path()
-        path.moveTo(s * 0.14f, s * 0.66f); path.lineTo(s * 0.40f, s * 0.30f); path.lineTo(s * 0.48f, s * 0.38f)
-        path.moveTo(s * 0.32f, s * 0.84f); path.lineTo(s * 0.60f, s * 0.48f); path.lineTo(s * 0.70f, s * 0.58f)
-        path.moveTo(s * 0.52f, s * 0.96f); path.lineTo(s * 0.78f, s * 0.66f); path.lineTo(s * 0.90f, s * 0.78f)
-        drawPath(path, tint, style = Stroke(width = s * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawLine(tint, Offset(s * 0.08f, s * 0.98f), Offset(s * 0.94f, s * 0.98f), s * 0.08f, StrokeCap.Round)
+    Canvas(modifier.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)) {
+        val u = size.width / 24f
+        drawRoundRect(tint.copy(alpha = 0.5f), Offset(4.5f * u, 3.8f * u), Size(13f * u, 15.4f * u), CornerRadius(3f * u))
+        drawRoundRect(tint, Offset(7.2f * u, 5.4f * u), Size(12.6f * u, 15.4f * u), CornerRadius(3f * u))
+        drawLine(Color.Black, Offset(10.5f * u, 10.6f * u), Offset(16.6f * u, 10.6f * u), 1.8f * u, StrokeCap.Round, blendMode = BlendMode.Clear)
+        drawLine(Color.Black, Offset(10.5f * u, 14.4f * u), Offset(14.8f * u, 14.4f * u), 1.8f * u, StrokeCap.Round, blendMode = BlendMode.Clear)
     }
 }
 

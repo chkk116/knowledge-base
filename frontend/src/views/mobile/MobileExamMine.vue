@@ -74,6 +74,8 @@ onMounted(load)
 .r-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
   background: #fde8ef; color: var(--m-danger); }
 .r-ico.pass { background: #e8f8ef; color: var(--m-success); }
+html.dark .r-ico { background: rgba(245,63,63,.18); }
+html.dark .r-ico.pass { background: rgba(0,180,42,.18); }
 .r-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .r-title { font-size: 14.5px; color: var(--m-text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .r-desc { font-size: 11.5px; color: var(--m-text-dim); }

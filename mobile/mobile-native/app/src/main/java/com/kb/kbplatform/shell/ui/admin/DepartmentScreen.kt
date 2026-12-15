@@ -182,9 +182,10 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
     // ---- 部门操作菜单 ----
     menuDept?.let { d ->
         val id = d.optLong("id", 0)
+        val dName = d.str("name").ifBlank { "未命名部门" }
         AlertDialog(
             onDismissRequest = { menuDept = null },
-            title = { Text(d.optString("name").ifBlank { "未命名部门" }) },
+            title = { Text(dName) },
             text = {
                 Column {
                     val total = d.optInt("totalCount", 0)
@@ -195,7 +196,7 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                     DeptAction("重命名") {
                         menuDept = null
                         renameId = id
-                        renameName = d.optString("name")
+                        renameName = d.str("name")
                     }
                     DeptAction("添加成员") { menuDept = null; memberDept = d }
                     DeptAction("删除部门", danger = true) { menuDept = null; deleteTarget = d }
@@ -207,51 +208,55 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
 
     // ---- 新建部门 ----
     if (createOpen) {
+        val trimmedCreate = createName.trim()
         AlertDialog(
-            onDismissRequest = { createOpen = false },
-            title = { Text(if (createParent == null) "新建顶级部门" else "在「${createParent?.optString("name")}」下新建子部门") },
+            onDismissRequest = { if (!busy) createOpen = false },
+            title = { Text(if (createParent == null) "新建顶级部门" else "在「${createParent?.str("name")}」下新建子部门") },
             text = {
                 OutlinedTextField(
                     value = createName,
                     onValueChange = { createName = it },
                     singleLine = true,
                     label = { Text("部门名称", fontSize = 12.sp) },
+                    placeholder = { Text("请输入部门名称", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val name = createName.trim()
-                    if (name.isEmpty()) { msg = "请填写部门名称"; return@TextButton }
-                    if (busy) return@TextButton
-                    busy = true
-                    scope.launch {
-                        try {
-                            // 父部门对象缺 id 时不能兜底成 0：后端原样存 parentId，会留下一个谁也认不出的
-                            // 幽灵父级（既不是 null 顶级、也不是真实部门）。缺 id 就按顶级建，并说明原因
-                            val parent = createParent?.let { p -> p.optLong("id", 0).takeIf { it > 0L } }
-                            if (createParent != null && parent == null) msg = "上级部门数据缺少 id，已按顶级部门创建"
-                            KbApi.adminCreateDepartment(name, parent)
-                            msg = "已创建部门「$name」"
-                            createOpen = false
-                            load()
-                        } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            msg = "创建失败：" + (e.message ?: "")
-                        } finally {
-                            busy = false
+                TextButton(
+                    enabled = trimmedCreate.isNotEmpty() && !busy,
+                    onClick = {
+                        val name = trimmedCreate
+                        busy = true
+                        scope.launch {
+                            try {
+                                // 父部门对象缺 id 时不能兜底成 0：后端原样存 parentId，会留下一个谁也认不出的
+                                // 幽灵父级（既不是 null 顶级、也不是真实部门）。缺 id 就按顶级建，并说明原因
+                                val parent = createParent?.let { p -> p.optLong("id", 0).takeIf { it > 0L } }
+                                if (createParent != null && parent == null) msg = "上级部门数据缺少 id，已按顶级部门创建"
+                                KbApi.adminCreateDepartment(name, parent)
+                                msg = "已创建部门「$name」"
+                                createOpen = false
+                                load()
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                msg = "创建失败：" + (e.message ?: "")
+                            } finally {
+                                busy = false
+                            }
                         }
                     }
-                }) { Text(if (busy) "创建中…" else "创建") }
+                ) { Text(if (busy) "创建中…" else "创建") }
             },
-            dismissButton = { TextButton(onClick = { createOpen = false }) { Text("取消") } }
+            dismissButton = { TextButton(enabled = !busy, onClick = { createOpen = false }) { Text("取消") } }
         )
     }
 
     // ---- 重命名 ----
     if (renameId > 0) {
+        val trimmedRename = renameName.trim()
         AlertDialog(
-            onDismissRequest = { renameId = 0L },
+            onDismissRequest = { if (!busy) renameId = 0L },
             title = { Text("重命名部门") },
             text = {
                 OutlinedTextField(
@@ -259,66 +264,75 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                     onValueChange = { renameName = it },
                     singleLine = true,
                     label = { Text("部门名称", fontSize = 12.sp) },
+                    placeholder = { Text("请输入新名称", fontSize = 12.sp) },
                     modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val name = renameName.trim()
-                    if (name.isEmpty()) { msg = "请填写部门名称"; return@TextButton }
-                    if (busy) return@TextButton
-                    busy = true
-                    val id = renameId
-                    scope.launch {
-                        try {
-                            KbApi.adminRenameDepartment(id, name)
-                            msg = "已重命名"
-                            renameId = 0L
-                            load()
-                        } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            msg = "重命名失败：" + (e.message ?: "")
-                        } finally {
-                            busy = false
+                TextButton(
+                    enabled = trimmedRename.isNotEmpty() && !busy,
+                    onClick = {
+                        val name = trimmedRename
+                        busy = true
+                        val id = renameId
+                        scope.launch {
+                            try {
+                                KbApi.adminRenameDepartment(id, name)
+                                msg = "已重命名"
+                                renameId = 0L
+                                load()
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                msg = "重命名失败：" + (e.message ?: "")
+                            } finally {
+                                busy = false
+                            }
                         }
                     }
-                }) { Text(if (busy) "保存中…" else "保存") }
+                ) { Text(if (busy) "保存中…" else "保存") }
             },
-            dismissButton = { TextButton(onClick = { renameId = 0L }) { Text("取消") } }
+            dismissButton = { TextButton(enabled = !busy, onClick = { renameId = 0L }) { Text("取消") } }
         )
     }
 
     // ---- 删除确认 ----
     deleteTarget?.let { d ->
         AlertDialog(
-            onDismissRequest = { deleteTarget = null },
+            // 与新建/改名/加成员同一套 busy 守卫：请求在途时不允许重复提交或误关弹窗
+            onDismissRequest = { if (!busy) deleteTarget = null },
             title = { Text("删除部门？") },
-            text = { Text("将删除「${d.optString("name")}」。存在子部门或仍有成员时后端会拒绝，需先清空。", fontSize = 13.sp) },
+            text = { Text("将删除「${d.str("name")}」。存在子部门或仍有成员时后端会拒绝，需先清空。", fontSize = 13.sp) },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !busy, onClick = {
+                    if (busy) return@TextButton
                     val id = d.optLong("id", 0)
-                    deleteTarget = null
+                    busy = true
                     scope.launch {
                         try {
                             KbApi.adminDeleteDepartment(id)
                             msg = "已删除部门"
+                            deleteTarget = null
                             load()
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
                             msg = "删除失败：" + (e.message ?: "")
+                            deleteTarget = null
+                        } finally {
+                            busy = false
                         }
                     }
-                }) { Text("删除", color = KbRed) }
+                }) { Text(if (busy) "删除中…" else "删除", color = KbRed) }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } }
+            dismissButton = { TextButton(enabled = !busy, onClick = { deleteTarget = null }) { Text("取消") } }
         )
     }
 
     // ---- 添加成员 ----
     memberDept?.let { d ->
         AddMembersDialog(
-            deptName = d.optString("name"),
-            onDismiss = { memberDept = null },
+            deptName = d.str("name"),
+            submitting = busy,
+            onDismiss = { if (!busy) memberDept = null },
             onSubmit = { ids ->
                 val id = d.optLong("id", 0)
                 busy = true
@@ -355,7 +369,8 @@ private fun DeptRow(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(start = (8 + depth * 18).dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            // 嵌套过深时限制最大缩进，避免窄屏把部门名挤成一两个字
+            Modifier.fillMaxWidth().padding(start = (8 + depth.coerceAtMost(5) * 18).dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -371,7 +386,7 @@ private fun DeptRow(
             )
             Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(
-                    dept.optString("name").ifBlank { "未命名部门" },
+                    dept.str("name").ifBlank { "未命名部门" },
                     fontSize = 14.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -407,6 +422,7 @@ private fun DeptAction(label: String, danger: Boolean = false, onClick: () -> Un
 @Composable
 private fun AddMembersDialog(
     deptName: String,
+    submitting: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (List<Long>) -> Unit
 ) {
@@ -475,9 +491,9 @@ private fun AddMembersDialog(
                                     if (it) { if (uid !in selected) selected.add(uid) } else selected.remove(uid)
                                 })
                                 Column(Modifier.weight(1f)) {
-                                    Text(u.str("displayName").ifBlank { u.optString("username") },
+                                    Text(u.str("displayName").ifBlank { u.str("username") },
                                         fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("@" + u.optString("username"), fontSize = 11.sp, color = KbTextDim)
+                                    Text("@" + u.str("username"), fontSize = 11.sp, color = KbTextDim)
                                 }
                             }
                         }
@@ -486,10 +502,13 @@ private fun AddMembersDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { if (selected.isNotEmpty()) onSubmit(selected.toList()) }) {
-                Text("加入（${selected.size}）")
+            TextButton(
+                enabled = selected.isNotEmpty() && !submitting,
+                onClick = { onSubmit(selected.toList()) }
+            ) {
+                Text(if (submitting) "加入中…" else "加入（${selected.size}）")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        dismissButton = { TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") } }
     )
 }

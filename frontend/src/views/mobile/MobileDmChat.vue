@@ -397,6 +397,7 @@ onUnmounted(() => {
 .who .sub { margin-top: 2px; }
 .tag { font-size: 10.5px; color: var(--m-text-sub); background: var(--m-border); padding: 1px 6px; border-radius: 6px; }
 .tag.ok { color: #0a7d33; background: rgba(52, 199, 89, .14); }
+html.dark .tag.ok { color: #4ade80; background: rgba(52, 199, 89, .18); }
 .spacer { flex: 1; }
 
 .list { flex: 1; overflow-y: auto; padding: 10px 12px 6px; -webkit-overflow-scrolling: touch; }
@@ -427,6 +428,7 @@ onUnmounted(() => {
 .recalled { text-align: center; font-size: 11.5px; color: var(--m-text-dim); margin: 4px 0 10px; }
 
 .quota { padding: 6px 12px; background: #fff7e6; color: #b45309; font-size: 11.5px; }
+html.dark .quota { background: rgba(245,158,11,.16); color: #fbbf24; }
 .quote-bar {
   display: flex; align-items: center; gap: 8px; padding: 6px 12px;
   background: var(--m-card); border-top: 1px solid var(--m-border); font-size: 12px; color: var(--m-text-sub);

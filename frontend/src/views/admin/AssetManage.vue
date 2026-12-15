@@ -246,7 +246,11 @@
         <el-table :data="borrows" size="small" border>
           <el-table-column prop="borrower" label="借用人" width="100" />
           <el-table-column prop="borrowReason" label="用途" show-overflow-tooltip />
-          <el-table-column prop="borrowAt" label="借出时间" width="150" />
+          <el-table-column prop="borrowAt" label="借出时间" width="160">
+            <template #default="{ row }">
+              <span class="am-nowrap">{{ fmtDateTime(row.borrowAt) || '—' }}</span>
+            </template>
+          </el-table-column>
           <el-table-column label="状态" width="90">
             <template #default="{row}">
               <el-tag :type="row.status === 'BORROWED' ? 'warning' : 'success'" size="small">
@@ -264,7 +268,8 @@
         <el-divider />
         <div class="section-head"><span>变更日志</span></div>
         <el-timeline v-if="logs.length">
-          <el-timeline-item v-for="l in logs" :key="l.id" :timestamp="l.createdAt" placement="top">
+          <!-- 时间线的时间戳原来直接印 createdAt 原值（带 6 位微秒），与上面几列统一走本地格式 -->
+          <el-timeline-item v-for="l in logs" :key="l.id" :timestamp="fmtDateTime(l.createdAt) || '—'" placement="top">
             <div><b>{{ actionLabel(l.action) }}</b> · {{ l.operatorName || '系统' }}</div>
             <div class="log-detail">{{ l.detail }}</div>
           </el-timeline-item>
@@ -407,14 +412,18 @@
         <el-table-column prop="assetCode" label="编号" width="120" />
         <el-table-column prop="assetName" label="名称" min-width="160" show-overflow-tooltip />
         <el-table-column prop="borrower" label="借用人" width="110" show-overflow-tooltip />
-        <el-table-column prop="expectedReturnAt" label="应还日期" width="120" />
+        <el-table-column prop="expectedReturnAt" label="应还日期" width="130">
+          <template #default="{ row }">
+            <span class="am-nowrap">{{ fmtDate10(row.expectedReturnAt) || '—' }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="逾期" width="90">
           <template #default="{ row }">
             <el-tag size="small" type="danger" effect="plain">{{ row.daysOverdue }} 天</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="今日已提醒" width="110">
-          <template #default="{ row }">{{ row.overdueNotifiedAt || '—' }}</template>
+        <el-table-column label="今日已提醒" width="150">
+          <template #default="{ row }"><span class="am-nowrap">{{ fmtDateTime(row.overdueNotifiedAt) || '—' }}</span></template>
         </el-table-column>
       </el-table>
       <template #footer>
@@ -429,6 +438,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Files, CircleCheck, Clock, Coin, Warning } from '@element-plus/icons-vue'
 import QRCode from 'qrcode'
+import { fmtDateTime, parseLocalTime } from '../../utils/time'
 import { uploadFile } from '../../api/file'
 import { escapeHtml } from '../../utils/text'
 import { errMsg } from '../../utils/errMsg'
@@ -439,6 +449,14 @@ import {
   exportAssets, downloadAssetTemplate, importAssets, saveBlob, batchDeleteAssets, getAsset,
   assetOverdue, assetOverdueNotify
 } from '../../api/asset'
+
+/** 只取日期部分 YYYY-MM-DD：先按本地时间解析再格式化，不直接对原值 slice（时间戳/Date 也能处理） */
+function fmtDate10(v) {
+  const d = parseLocalTime(v)
+  if (!d) return ''
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
 
 const STATUS_META = {
   IN_USE: { label: '在用', type: 'success' },
@@ -972,4 +990,5 @@ html.dark .kpi-trend { color: #6b7280; }
 .cat-node-name { font-size: 14px; }
 .cat-node-actions { display: none; gap: 2px; }
 .cat-node:hover .cat-node-actions { display: inline-flex; }
+.am-nowrap { white-space: nowrap; }
 </style>

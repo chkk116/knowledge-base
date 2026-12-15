@@ -2,6 +2,7 @@ package com.kb.kbplatform.shell.ui.mail
 
 import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -196,15 +197,18 @@ fun MailScreen(onBack: () -> Unit) {
             return@Column
         }
 
-        // 账号切换：全部 / 单个
+        // 账号切换：全部 / 单个（横向可滑，不截断长邮箱与第 4 个以上账号）
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             KbChip("全部", selected = accId <= 0, onClick = { accId = 0L })
-            accounts.take(3).forEach { a ->
+            accounts.forEach { a ->
                 val id = a.optLong("id", 0)
-                KbChip(a.optString("email").ifBlank { "邮箱$id" }, selected = accId == id, onClick = { accId = id })
+                KbChip(a.str("email").ifBlank { "邮箱$id" }, selected = accId == id, onClick = { accId = id })
             }
         }
 
@@ -224,6 +228,9 @@ fun MailScreen(onBack: () -> Unit) {
             onValueChange = { q = it },
             placeholder = { Text("搜索主题 / 发件人", fontSize = 13.sp) },
             singleLine = true,
+            trailingIcon = if (q.isNotEmpty()) {
+                { TextButton(onClick = { q = "" }) { Text("清空", fontSize = 11.sp) } }
+            } else null,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
         )
 

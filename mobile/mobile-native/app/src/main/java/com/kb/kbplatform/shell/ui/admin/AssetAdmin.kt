@@ -1,6 +1,7 @@
 package com.kb.kbplatform.shell.ui.admin
 
 import com.kb.kbplatform.shell.str
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -136,7 +137,10 @@ fun AssetAdminScreen(onBack: () -> Unit) {
             TextButton(onClick = { tick++ }) { Text("查询", fontSize = 13.sp) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             KbChip("全部", selected = statusFilter == "", onClick = { statusFilter = "" })
@@ -391,7 +395,11 @@ private fun AssetEditorDialog(seed: JSONObject?, onClose: () -> Unit, onSaved: (
                 Spacer(Modifier.height(6.dp))
                 OutlinedTextField(value = code, onValueChange = { code = it }, singleLine = true, label = { Text("资产编号（留空自动生成）", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text("状态", fontSize = 12.sp, color = KbTextDim)
                     for (m in ASSET_STATUS) KbChip(m.label, selected = status == m.key, onClick = { status = m.key })
                 }

@@ -311,7 +311,7 @@ onMounted(load)
 .flash-hint { margin-top: 14px; font-size: 11.5px; color: var(--m-text-dim, #a8a8b3); }
 
 .grade-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
-.grade { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 0; border: 1px solid var(--m-border, #e5e6eb); border-radius: 12px; background: #fff; }
+.grade { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 0; border: 1px solid var(--m-border, #e5e6eb); border-radius: 12px; background: var(--m-card, #fff); }
 .grade b { font-size: 13.5px; font-weight: 500; }
 .grade span { font-size: 10.5px; color: var(--m-text-dim, #86909c); }
 .g-again { border-color: #ffd6d6; color: #c0392b; background: #fff5f5; }
@@ -344,7 +344,11 @@ onMounted(load)
 .sheet-title { font-size: 16px; font-weight: 500; color: var(--m-text); margin-bottom: 12px; }
 .field { margin-bottom: 12px; }
 .field label { display: block; font-size: 12px; color: var(--m-text-dim, #86909c); margin-bottom: 6px; }
-.field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--m-border, #e5e6eb); border-radius: 10px; background: #fff; font: inherit; font-size: 14px; line-height: 1.6; color: var(--m-text); resize: none; }
+.field textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--m-border, #e5e6eb); border-radius: 10px; background: var(--m-card-2, #f7f8fa); font: inherit; font-size: 14px; line-height: 1.6; color: var(--m-text); resize: none; }
+html.dark .g-again { border-color: rgba(248,113,113,.35); color: #f87171; background: rgba(239,68,68,.14); }
+html.dark .g-hard  { border-color: rgba(251,146,60,.35); color: #fb923c; background: rgba(245,158,11,.14); }
+html.dark .g-good  { border-color: rgba(96,165,250,.35); color: #60a5fa; background: rgba(59,130,246,.14); }
+html.dark .g-easy  { border-color: rgba(52,211,153,.35); color: #34d399; background: rgba(16,185,129,.14); }
 .sheet-actions { display: flex; gap: 10px; margin-top: 4px; }
 .sheet-actions .ghost-btn { flex: none; width: 88px; height: 44px; }
 

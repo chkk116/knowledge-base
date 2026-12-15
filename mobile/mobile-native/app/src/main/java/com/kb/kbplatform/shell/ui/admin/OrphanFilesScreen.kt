@@ -5,7 +5,12 @@
 package com.kb.kbplatform.shell.ui.admin
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -84,6 +89,7 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf("") }
     var delTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var deleting by remember { mutableStateOf(false) }
 
     fun load() {
         loading = true
@@ -110,42 +116,61 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "孤儿附件", onBack = onBack)
-        if (msg.isNotEmpty()) {
-            Text(msg, fontSize = 12.sp,
-                color = if (msg.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-        }
-        // 统计条
-        Text(
-            "图片 $imgCount · 音频 $audioCount · 其它 $otherCount · 当前筛选 $total 个",
-            fontSize = 11.5.sp, color = KbTextDim,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-        )
-        // 类型筛选
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        // 顶部筛选与搜索条与下方列表保持 720dp 居中限宽，避免平板横屏上通栏、下居中
+        Column(
+            Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .align(Alignment.CenterHorizontally)
         ) {
-            listOf("all" to "全部", "image" to "图片", "audio" to "音频", "other" to "其它").forEach { (k, label) ->
-                KbChip(text = label, selected = kind == k, onClick = { kind = k; page = 1 })
+            if (msg.isNotEmpty()) {
+                Text(msg, fontSize = 12.sp,
+                    color = if (msg.startsWith("已")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
             }
-        }
-        // 关键字 + 搜索
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = keyword,
-                onValueChange = { keyword = it },
-                singleLine = true,
-                placeholder = { Text("按路径关键字过滤", fontSize = 12.sp) },
-                modifier = Modifier.weight(1f)
+            // 统计条
+            Text(
+                "图片 $imgCount · 音频 $audioCount · 其它 $otherCount · 当前筛选 $total 个",
+                fontSize = 11.5.sp, color = KbTextDim,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
             )
-            // page 变化本身就会触发 LaunchedEffect(kind, page) → load()；
-            // 再手动 load() 会为同一页并发发两次请求（第一页时 page 不变，才需要手动触发）
-            TextButton(onClick = { if (page != 1) page = 1 else load() }) { Text("搜索", fontSize = 13.sp) }
+            // 类型筛选
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("all" to "全部", "image" to "图片", "audio" to "音频", "other" to "其它").forEach { (k, label) ->
+                    KbChip(text = label, selected = kind == k, onClick = { kind = k; page = 1 })
+                }
+            }
+            // 关键字 + 搜索（支持软键盘回车直搜与一键清空）
+            val triggerSearch = { if (page != 1) page = 1 else load() }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    singleLine = true,
+                    placeholder = { Text("按路径关键字过滤", fontSize = 12.sp) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { triggerSearch() }),
+                    trailingIcon = if (keyword.isNotEmpty()) {
+                        {
+                            TextButton(onClick = { keyword = ""; triggerSearch() }) { Text("清空", fontSize = 11.sp) }
+                        }
+                    } else null,
+                    modifier = Modifier.weight(1f)
+                )
+                // page 变化本身就会触发 LaunchedEffect(kind, page) → load()；
+                // 再手动 load() 会为同一页并发发两次请求（第一页时 page 不变，才需要手动触发）
+                TextButton(onClick = triggerSearch) { Text("搜索", fontSize = 13.sp) }
+            }
         }
         Spacer(Modifier.height(4.dp))
         when {
@@ -211,26 +236,36 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
     delTarget?.let { f ->
         val url = f.optString("url")
         AlertDialog(
-            onDismissRequest = { delTarget = null },
+            onDismissRequest = { if (!deleting) delTarget = null },
             title = { Text("删除该附件？") },
             text = {
                 Text("将永久删除磁盘文件：\n${url.substringAfterLast('/').ifBlank { url }}\n\n删除后不可恢复，且引用它的文档会裂图（正常不应被引用，请确认）。", fontSize = 13.sp)
             },
             confirmButton = {
-                TextButton(onClick = {
-                    delTarget = null
-                    scope.launch {
-                        try {
-                            KbApi.adminDeleteOrphanFile(url)
-                            msg = "已删除附件"
-                            // 当前页删空则回退一页
-                            if (items.size == 1 && page > 1) page-- else load()
-                        } catch (e: Exception) {
-                            if (e is kotlinx.coroutines.CancellationException) throw e
-                            msg = "删除失败：" + (e.message ?: "")
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        if (deleting) return@TextButton
+                        deleting = true
+                        // 先不关弹窗：关掉后「删除中…」永远没机会渲染，请求在途也看不出状态；
+                        // 成功/失败后再关
+                        scope.launch {
+                            try {
+                                KbApi.adminDeleteOrphanFile(url)
+                                msg = "已删除附件"
+                                delTarget = null
+                                // 当前页删空则回退一页
+                                if (items.size == 1 && page > 1) page-- else load()
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                msg = "删除失败：" + (e.message ?: "")
+                            } finally {
+                                deleting = false
+                                delTarget = null
+                            }
                         }
                     }
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                ) { Text(if (deleting) "删除中…" else "删除", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { delTarget = null }) { Text("取消") } }
         )
@@ -271,6 +306,6 @@ private fun kindLabel(url: String): String {
 private fun fmtSize(bytes: Long): String = when {
     bytes <= 0 -> "—"
     bytes < 1024 -> "$bytes B"
-    bytes < 1024 * 1024 -> String.format("%.1f KB", bytes / 1024.0)
-    else -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
+    bytes < 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1024.0 / 1024.0)
 }

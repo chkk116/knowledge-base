@@ -111,7 +111,10 @@ onMounted(load)
 .c-meta { display: flex; gap: 6px; margin-top: 2px; }
 .lv { font-style: normal; font-size: 10.5px; padding: 1px 7px; border-radius: 999px; }
 .lv1 { background: #e8f3ff; color: #1677ff; }
+html.dark .lv1 { background: rgba(22,119,255,.18); color: #60a5fa; }
 .lv2 { background: #fff3e8; color: #ff7d00; }
 .lv3 { background: #fde8ef; color: #f53f3f; }
+html.dark .lv2 { background: rgba(255,125,0,.18); color: #fb923c; }
+html.dark .lv3 { background: rgba(245,63,63,.18); color: #f87171; }
 .by { font-style: normal; font-size: 10.5px; color: var(--m-text-dim); }
 </style>

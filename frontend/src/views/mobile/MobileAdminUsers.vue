@@ -184,9 +184,10 @@ load()
 .ava {
   flex: none; width: 40px; height: 40px; border-radius: 50%;
   display: grid; place-items: center;
-  background: var(--m-primary-weak, #e8eefe); color: var(--m-primary); font-weight: 600;
+  background: var(--m-primary-soft, #e8eefe); color: var(--m-primary); font-weight: 600;
 }
 .ava.admin { background: #fff3e3; color: #d97706; }
+html.dark .ava.admin { background: rgba(245,158,11,.18); color: #fbbf24; }
 .ava.off { background: var(--m-card-2); color: var(--m-text-sub); }
 .uname { font-size: 12px; color: var(--m-text-sub); font-weight: 400; }
 .empty { padding: 34px 0; text-align: center; color: var(--m-text-sub); font-size: 13.5px; }

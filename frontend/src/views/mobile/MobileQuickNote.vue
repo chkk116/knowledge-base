@@ -271,12 +271,14 @@ onMounted(async () => {
 .row-select { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; text-align: right; font: inherit; font-size: 13.5px; color: var(--m-text-dim, #4e5969); }
 .hint-line { margin: 8px 4px 0; font-size: 11.5px; line-height: 1.6; color: var(--m-text-dim, #86909c); }
 .pending-line { margin: 10px 4px 0; font-size: 12px; color: #b26a00; }
+html.dark .pending-line { color: #fbbf24; }
 
 .recent-row { padding: 11px 0; border-bottom: 1px solid var(--m-border); }
 .recent-row:last-child { border-bottom: 0; }
 .recent-text { font-size: 13.5px; line-height: 1.55; color: var(--m-text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
 .recent-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11.5px; color: var(--m-text-dim, #86909c); }
 .badge-warn { padding: 1px 6px; border-radius: 999px; background: #fff4e5; color: #b26a00; }
+html.dark .badge-warn { background: rgba(245,158,11,.18); color: #fbbf24; }
 
 .bottom-space { height: 28px; }
 </style>
