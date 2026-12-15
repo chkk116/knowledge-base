@@ -8,15 +8,19 @@
           <span class="on">私信</span>
           <span @click="router.push('/notifications')">通知</span>
         </div>
-        <el-tooltip content="发起私信" placement="bottom">
-          <el-button text size="small" @click="openNewDm"><el-icon><EditPen /></el-icon></el-button>
-        </el-tooltip>
-        <el-tooltip content="私信设置" placement="bottom">
-          <el-button text size="small" @click="openSettings"><el-icon><Setting /></el-icon></el-button>
-        </el-tooltip>
+        <div class="dm-side-acts">
+          <el-tooltip content="发起私信" placement="bottom">
+            <el-button text size="small" @click="openNewDm"><el-icon><EditPen /></el-icon></el-button>
+          </el-tooltip>
+          <el-tooltip content="私信设置" placement="bottom">
+            <el-button text size="small" @click="openSettings"><el-icon><Setting /></el-icon></el-button>
+          </el-tooltip>
+        </div>
       </div>
       <div class="dm-search">
-        <el-input v-model="kw" size="small" placeholder="搜索会话" clearable />
+        <el-input v-model="kw" placeholder="搜索联系人或最近一条消息" clearable>
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
       </div>
       <div v-if="showArchived" class="dm-archived-bar">
         <el-button text size="small" @click="showArchived = false">← 已归档</el-button>
@@ -98,7 +102,7 @@
                   <div class="bubble" :class="{ img: m.kind === 'IMAGE' }">
                     <div v-if="m.replyId" class="quote">
                       <span class="q-from">{{ m.replyFrom === meId ? '我' : (peer.name || '对方') }}</span>
-                      <span class="q-txt">{{ m.replyText }}</span>
+                      <span class="q-txt">{{ plainPreview(m.replyText) }}</span>
                     </div>
                     <img v-if="m.kind === 'IMAGE'" :src="imgUrl(m) || BLANK_IMG" class="img" @click="openPreview(imgUrl(m))" />
                     <DmContent v-else :text="m.content" />
@@ -560,7 +564,9 @@ function onPickImage(e) {
 function quote(m) {
   quoteRef.value = {
     id: m.id,
-    text: String(m.content || '').replace(/\[\[(e|t):[A-Za-z0-9_-]+\]\]/g, '[表情]'),
+    // 图片消息的 content 是存储路径，直接摘出来会变成一串无意义的文件名
+    text: m.kind === 'IMAGE' ? '[图片]'
+      : String(m.content || '').replace(/\[\[(e|t):[A-Za-z0-9_-]+\]\]/g, '[表情]'),
     fromMe: m.fromId === meId.value,
   }
 }
@@ -593,7 +599,11 @@ async function send() {
   const text = draft.value.trim()
   const images = [...pendingImages.value]
   const pid = peer.value.peerId
-  const replyId = quoteRef.value?.id ?? null
+  const replySnap = quoteRef.value ? { ...quoteRef.value } : null
+  const replyId = replySnap?.id ?? null
+  const replyFields = replySnap
+    ? { replyId: replySnap.id, replyFrom: replySnap.fromMe ? meId.value : pid, replyText: replySnap.text }
+    : {}
   if (images.some((p) => p.peerId !== pid)) {
     ElMessage.warning('已切换会话，待发图片已清除，请重新选择')
     clearPendingImages()
@@ -610,6 +620,7 @@ async function send() {
       msgs.value.push({
         id: data.id, fromId: meId.value, kind: 'TEXT', content: text,
         createdAt: new Date().toISOString(), read: false,
+        ...replyFields,
       })
       if (data.quota) Object.assign(quota, data.quota)
       loadConvs()
@@ -631,13 +642,15 @@ async function send() {
           const { data: up } = await uploadDmImage(item.file)
           const imgRef = up?.ref
           if (!imgRef) throw new Error('上传返回异常')
-          const { data: r } = await dmSend(pid, imgRef, 'IMAGE', replyUsed ? null : replyId)
+          const useReply = !replyUsed && replyId != null
+          const { data: r } = await dmSend(pid, imgRef, 'IMAGE', useReply ? replyId : null)
           replyUsed = true
           quoteRef.value = null
           removePendingImage(item.id)
           msgs.value.push({
             id: r.id, fromId: meId.value, kind: 'IMAGE', content: imgRef,
             createdAt: new Date().toISOString(), read: false,
+            ...(useReply ? replyFields : {}),
           })
           if (r.quota) Object.assign(quota, r.quota)
         }
@@ -681,7 +694,12 @@ async function saveSettings() {
 }
 
 function scrollBottom() {
-  return nextTick(() => { const el = scroller.value; if (el) el.scrollTop = el.scrollHeight })
+  return nextTick(() => {
+    const el = scroller.value
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    requestAnimationFrame(() => { if (scroller.value) scroller.value.scrollTop = scroller.value.scrollHeight })
+  })
 }
 
 // 轮询：新消息 + 会话列表（页面可见时才拉，切走就停）
@@ -757,9 +775,11 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 .newdm-item:hover { background: #f1f5f9; }
 .newdm-name { font-size: 13px; color: #1e293b; }
 .newdm-sub { font-size: 11px; color: #94a3b8; }
-.dm { display: flex; height: calc(100vh - 120px); background: #fff; border: 1px solid #ebeef5; border-radius: 12px; overflow: hidden; }
-.dm-side { width: 264px; border-right: 1px solid #f0f0f0; display: flex; flex-direction: column; background: #fafbfc; }
-.dm-side-hd { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; font-weight: 600; font-size: 14px; }
+.dm { display: flex; width: 100%; box-sizing: border-box; height: calc(100vh - 152px); min-height: 520px; background: #fff; border: 1px solid #ebeef5; border-radius: 12px; overflow: hidden; }
+.dm-side { flex: 0 0 272px; width: 272px; min-width: 0; border-right: 1px solid #f0f0f0; display: flex; flex-direction: column; background: #fafbfc; overflow: hidden; }
+.dm-side-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 10px; font-weight: 600; font-size: 14px; }
+.dm-side-acts { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.dm-side-acts :deep(.el-button) { padding: 5px 6px; margin: 0; }
 /* 消息中心 Tab 切换（私信 / 通知） */
 .mc-switch { display: inline-flex; gap: 2px; background: #eef2f7; border-radius: 8px; padding: 3px; }
 .mc-switch span { font-size: 13px; font-weight: 500; color: #64748b; padding: 4px 11px; border-radius: 6px; cursor: pointer; line-height: 1; }
@@ -768,7 +788,13 @@ watch(() => route.query.peer, (v) => { if (v) openPeer(Number(v)) })
 html.dark .mc-switch { background: #23233a; }
 html.dark .mc-switch span { color: #a5a7bd; }
 html.dark .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: none; }
-.dm-search { padding: 0 12px 8px; }
+.dm-search { padding: 0 12px 10px; box-sizing: border-box; width: 100%; }
+.dm-search :deep(.el-input) { width: 100%; }
+.dm-search :deep(.el-input__wrapper) { border-radius: 9px; background: #fff; box-shadow: 0 0 0 1px #e5e7eb inset; padding: 1px 10px; }
+.dm-search :deep(.el-input__wrapper.is-focus) { box-shadow: 0 0 0 1.5px var(--el-color-primary) inset; }
+.dm-search :deep(.el-input__inner) { height: 30px; font-size: 12.5px; }
+html.dark .dm-search :deep(.el-input__wrapper) { background: #23232e; box-shadow: 0 0 0 1px #2e3040 inset; }
+html.dark .dm-search :deep(.el-input__wrapper.is-focus) { box-shadow: 0 0 0 1.5px var(--el-color-primary) inset; }
 .dm-convs { flex: 1; overflow-y: auto; }
 .dm-archived-entry { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-size: 13px; color: #1f2937; }
 .dm-archived-entry:hover { background: #f2f4f7; }

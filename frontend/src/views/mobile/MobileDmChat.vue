@@ -180,7 +180,11 @@ async function send() {
   if (!canSend.value) return
   const text = draft.value.trim()
   const images = [...pendingImages.value]
-  const replyId = quoteRef.value?.id ?? null
+  const replySnap = quoteRef.value ? { ...quoteRef.value } : null
+  const replyId = replySnap?.id ?? null
+  const replyFields = replySnap
+    ? { replyId: replySnap.id, replyFrom: replySnap.fromMe ? meId.value : peerId, replyText: replySnap.text }
+    : {}
   sending.value = true
   try {
     let replyUsed = false
@@ -189,7 +193,11 @@ async function send() {
       draft.value = ''
       quoteRef.value = null
       replyUsed = true
-      msgs.value.push({ id: data.id, fromId: meId.value, kind: 'TEXT', content: text, createdAt: new Date().toISOString(), read: false })
+      msgs.value.push({
+        id: data.id, fromId: meId.value, kind: 'TEXT', content: text,
+        createdAt: new Date().toISOString(), read: false,
+        ...replyFields,
+      })
       if (data.quota) quota.value = { ...quota.value, ...data.quota }
     }
     if (images.length) {
@@ -203,11 +211,16 @@ async function send() {
           const { data: up } = await uploadDmImage(item.file)
           const imgRef = up?.ref
           if (!imgRef) throw new Error('上传返回异常')
-          const { data: r } = await dmSend(peerId, imgRef, 'IMAGE', replyUsed ? null : replyId)
+          const useReply = !replyUsed && replyId != null
+          const { data: r } = await dmSend(peerId, imgRef, 'IMAGE', useReply ? replyId : null)
           replyUsed = true
           quoteRef.value = null
           removePendingImage(item.id)
-          msgs.value.push({ id: r.id, fromId: meId.value, kind: 'IMAGE', content: imgRef, createdAt: new Date().toISOString(), read: false })
+          msgs.value.push({
+            id: r.id, fromId: meId.value, kind: 'IMAGE', content: imgRef,
+            createdAt: new Date().toISOString(), read: false,
+            ...(useReply ? replyFields : {}),
+          })
           if (r.quota) quota.value = { ...quota.value, ...r.quota }
         }
       } finally {
@@ -223,7 +236,13 @@ async function send() {
 }
 
 function quote(m) {
-  quoteRef.value = { id: m.id, text: m.content || '', fromMe: m.fromId === meId.value }
+  quoteRef.value = {
+    id: m.id,
+    // 图片消息的 content 是存储路径，直接摘出来会变成一串无意义的文件名
+    text: m.kind === 'IMAGE' ? '[图片]'
+      : String(m.content || '').replace(/\[\[(e|t):[A-Za-z0-9_-]+\]\]/g, '[表情]'),
+    fromMe: m.fromId === meId.value,
+  }
   activeId.value = null
 }
 
@@ -322,7 +341,7 @@ onUnmounted(() => {
             <div class="bubble" :class="{ img: m.kind === 'IMAGE' }" @click.stop="m.kind === 'IMAGE' && imgUrl(m) ? openPreview(imgUrl(m)) : (activeId = activeId === m.id ? null : m.id)">
               <div v-if="m.replyId" class="quote">
                 <span class="q-from">{{ m.replyFrom === meId ? '我' : peer.name }}</span>
-                <span class="q-txt">{{ m.replyText }}</span>
+                <span class="q-txt">{{ String(m.replyText || '').replace(/\[\[(e|t):[A-Za-z0-9_-]+\]\]/g, '[表情]') }}</span>
               </div>
               <img v-if="m.kind === 'IMAGE'" :src="imgUrl(m) || BLANK_IMG" class="img" />
               <DmContent v-else :text="m.content" />

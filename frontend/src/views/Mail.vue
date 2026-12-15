@@ -77,10 +77,10 @@
     <!-- 中：邮件列表 -->
     <section class="mail-list">
       <div class="ml-head">
-        <el-button type="primary" size="small" style="width:100%;margin-bottom:8px" @click="openCompose">
-          <el-icon style="margin-right:4px"><EditPen /></el-icon>写信
+        <el-button type="primary" class="ml-compose-btn" @click="openCompose">
+          <el-icon style="margin-right:5px"><EditPen /></el-icon>写信
         </el-button>
-        <el-input v-model="keyword" size="small" placeholder="搜索主题 / 发件人" clearable
+        <el-input v-model="keyword" class="ml-search" placeholder="搜索主题 / 发件人" clearable
                   @keyup.enter="loadList" @clear="loadList">
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
@@ -96,6 +96,8 @@
             @click="openMessage(m.id)"
           >
             <div class="ml-row1">
+              <span v-if="m.unread" class="ml-unread-dot" />
+              <span class="ml-av">{{ (m.fromName || m.fromAddr || '?').slice(0, 1).toUpperCase() }}</span>
               <span class="ml-from">{{ m.fromName || m.fromAddr || '未知发件人' }}</span>
               <span class="ml-time">{{ fmtTime(m.sentAt) }}</span>
             </div>
@@ -163,8 +165,11 @@
         </div>
       </template>
       <div v-else-if="!current" class="mr-empty">
-        <div class="mr-empty-ico"><el-icon><Message /></el-icon></div>
-        <p>选择一封邮件查看</p>
+        <div class="mr-empty-ico"><el-icon :size="30"><Message /></el-icon></div>
+        <div class="mr-empty-t">选择一封邮件查看</div>
+        <div class="mr-empty-s">{{ accounts.length ? '或点击下方按钮撰写新邮件' : '先绑定邮箱即可同步收发邮件' }}</div>
+        <el-button v-if="accounts.length" type="primary" size="small" round @click="openCompose">写邮件</el-button>
+        <el-button v-else type="primary" size="small" round @click="openBind">绑定邮箱</el-button>
       </div>
       <template v-else>
         <header class="mr-head">
@@ -262,7 +267,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, MoreFilled, Message, Bell, Search, Refresh, Paperclip, Document, EditPen, Promotion, Folder } from '@element-plus/icons-vue'
-import { fromNow } from '../utils/time'
+import { fromNow, toDate } from '../utils/time'
 import { resolveUrl } from '../utils/runtimeBase'
 import {
   mailProviders, listMailAccounts, bindMailByCode, startMailOauth,
@@ -321,7 +326,7 @@ const safeHtml = computed(() => {
 
 function fmtTime(t) {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   const now = new Date()
   const sameDay = d.toDateString() === now.toDateString()
   if (sameDay) return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
@@ -331,7 +336,7 @@ function fmtTime(t) {
 
 function fmtFull(t) {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
@@ -716,8 +721,8 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 </script>
 
 <style scoped>
-.mail { display: flex; height: calc(100vh - 0px); background: #fff; }
-.mail-nav { width: 236px; flex: none; border-right: 1px solid #eef0f3; display: flex; flex-direction: column; background: #fbfcfd; }
+.mail { display: flex; width: 100%; box-sizing: border-box; height: calc(100vh - 152px); min-height: 520px; background: #fff; border: 1px solid #ebeef5; border-radius: 12px; overflow: hidden; }
+.mail-nav { width: 236px; flex: none; border-right: 1px solid #eef0f3; display: flex; flex-direction: column; background: #fafbfc; }
 .mn-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; }
 .mn-title { font-size: 15px; font-weight: 600; color: #1e293b; }
 .mn-empty { padding: 20px 16px; text-align: center; color: #94a3b8; font-size: 12.5px; }
@@ -741,25 +746,36 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 .mn-foot { margin-top: auto; padding: 8px 12px; border-top: 1px solid #eef0f3; display: flex; align-items: center; justify-content: space-between; }
 .mn-sync { font-size: 11px; color: var(--el-color-primary); }
 
-.mail-list { width: 336px; flex: none; border-right: 1px solid #eef0f3; display: flex; flex-direction: column; }
-.ml-head { padding: 10px 12px; }
+.mail-list { width: 332px; flex: none; border-right: 1px solid #eef0f3; display: flex; flex-direction: column; background: #fff; }
+.ml-head { padding: 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid #f2f4f7; box-sizing: border-box; }
+.ml-compose-btn { width: 100%; height: 34px; border-radius: 9px; font-weight: 500; }
+.ml-search { width: 100%; }
+.ml-search :deep(.el-input__wrapper) { border-radius: 9px; background: #f8fafc; box-shadow: 0 0 0 1px #e5e7eb inset; padding: 1px 10px; }
+.ml-search :deep(.el-input__wrapper.is-focus) { background: #fff; box-shadow: 0 0 0 1.5px var(--el-color-primary) inset; }
+.ml-search :deep(.el-input__inner) { height: 30px; font-size: 12.5px; }
 .ml-body { flex: 1; overflow: auto; }
 .ml-hint { padding: 24px; text-align: center; color: #94a3b8; font-size: 12.5px; }
-.ml-item { padding: 10px 14px; border-bottom: 1px solid #f4f6f8; cursor: pointer; }
+.ml-item { position: relative; padding: 11px 14px; border-bottom: 1px solid #f4f6f8; cursor: pointer; transition: background .12s; }
 .ml-item:hover { background: #f8fafc; }
-.ml-item.on { background: #eef2ff; }
-.ml-item.unread .ml-from { font-weight: 600; color: #1e293b; }
-.ml-row1 { display: flex; align-items: baseline; gap: 8px; }
-.ml-from { font-size: 12.5px; color: #475569; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-item.on { background: linear-gradient(90deg, rgba(79, 70, 229, .08), rgba(79, 70, 229, .02)); }
+.ml-item.on::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--el-color-primary); }
+.ml-item.unread .ml-from { font-weight: 600; color: #0f172a; }
+.ml-item.unread .ml-subject { font-weight: 600; color: #0f172a; }
+.ml-row1 { display: flex; align-items: center; gap: 6px; }
+.ml-unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--el-color-primary); flex: none; }
+.ml-av { width: 22px; height: 22px; border-radius: 50%; flex: none; background: rgba(79, 70, 229, .12); color: var(--el-color-primary); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.ml-from { font-size: 12.5px; color: #475569; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-time { font-size: 11px; color: #94a3b8; flex: none; }
-.ml-subject { margin-top: 2px; font-size: 13px; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-subject { margin-top: 4px; font-size: 13px; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .clip { color: #64748b; margin-right: 4px; font-size: 11px; }
 .ml-snippet { margin-top: 2px; font-size: 11.5px; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-more { padding: 6px; text-align: center; border-top: 1px solid #f1f5f9; }
 
 .mail-read { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.mr-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #cbd5e1; }
-.mr-empty-ico { font-size: 40px; margin-bottom: 8px; }
+.mr-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #f8f9fc; text-align: center; }
+.mr-empty-ico { width: 60px; height: 60px; border-radius: 18px; background: linear-gradient(135deg, rgba(79, 70, 229, .12), rgba(59, 130, 246, .06)); color: var(--el-color-primary); display: grid; place-items: center; margin-bottom: 4px; }
+.mr-empty-t { font-size: 14.5px; font-weight: 600; color: #334155; }
+.mr-empty-s { font-size: 12.5px; color: #94a3b8; margin-bottom: 4px; }
 .mr-head { padding: 18px 22px 10px; border-bottom: 1px solid #f1f5f9; }
 .mr-head h2 { margin: 0 0 10px; font-size: 17px; color: #0f172a; line-height: 1.45; }
 .mr-meta { display: flex; align-items: center; gap: 10px; }
@@ -806,10 +822,16 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 /* ===== 暗色模式 =====
    这套样式原本全写死浅色，夜间模式下只有顶栏变黑、三栏仍是白底，夜里刺眼。
    底色与文字统一走 Element Plus 的暗色变量，跟着主题走，不另造一套色板。 */
-html.dark .mail { background: var(--el-bg-color); }
+html.dark .mail { background: var(--el-bg-color); border-color: var(--el-border-color-light); }
 
 html.dark .mail-nav,
 html.dark .mail-list { background: var(--el-bg-color-page); border-right-color: var(--el-border-color-light); }
+html.dark .ml-head { border-bottom-color: var(--el-border-color-lighter); }
+html.dark .ml-search :deep(.el-input__wrapper) { background: #23232e; box-shadow: 0 0 0 1px #2e3040 inset; }
+html.dark .ml-search :deep(.el-input__wrapper.is-focus) { background: #23232e; box-shadow: 0 0 0 1.5px var(--el-color-primary) inset; }
+html.dark .mr-empty { background: #13131a; }
+html.dark .mr-empty-t { color: #d7dae2; }
+html.dark .mr-empty-s { color: #7b8190; }
 
 html.dark .mn-acc:hover,
 html.dark .mn-folder:hover,

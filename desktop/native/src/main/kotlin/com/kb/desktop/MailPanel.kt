@@ -35,7 +35,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -194,30 +198,48 @@ internal fun MailPanel(session: Session) {
         Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
 
         // ---------- 中：列表 ----------
-        Column(Modifier.width(330.dp).fillMaxHeight()) {
+        Column(Modifier.width(336.dp).fillMaxHeight().background(Color.White)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                SearchBox(value = q, onValue = { q = it; refresh++ }, placeholder = "搜索主题 / 发件人")
-                Spacer(Modifier.width(6.dp))
+                Text(
+                    when (folder) {
+                        "DRAFT" -> "草稿箱"
+                        "SENT" -> "已发送"
+                        else -> "收件箱"
+                    },
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KbTextMain,
+                )
+                if (total > 0) {
+                    KbTag("$total", KbTone.Neutral)
+                }
+                Spacer(Modifier.weight(1f))
                 if (accounts.isNotEmpty()) {
-                    TextButton(onClick = {
+                    KbPrimaryAction("写邮件") {
                         composeTo = ""
                         composeSubject = ""
                         composeReplyTo = null
                         composeBody = ""
                         composeOpen = true
-                    }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("写邮件", fontSize = 11.sp)
                     }
                 }
                 TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("刷新", fontSize = 11.sp)
+                    Text("刷新", fontSize = 11.5.sp)
                 }
             }
+            SearchBox(
+                value = q,
+                onValue = { q = it; refresh++ },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                placeholder = "搜索主题 / 发件人",
+            )
+            Spacer(Modifier.height(6.dp))
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SortChip("收件箱", sel = folder == "INBOX") { folder = "INBOX" }
@@ -225,6 +247,7 @@ internal fun MailPanel(session: Session) {
                 // 已发送：发信成功后后端在本地存 folder=SENT（uid 为负的合成记录）
                 SortChip("已发送", sel = folder == "SENT") { folder = "SENT" }
             }
+            Spacer(Modifier.height(4.dp))
             if (msg.isNotEmpty()) {
                 Text(msg, fontSize = 10.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 12.dp))
             }
@@ -288,16 +311,37 @@ internal fun MailPanel(session: Session) {
         Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
 
         // ---------- 右：阅读 ----------
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.weight(1f).fillMaxHeight().background(KbBg)) {
             val s = sel
             if (s == null) {
-                HintCenter("选择一封邮件查看正文")
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KbGlyphTile("✉️", KbTileBlue, size = 48)
+                        Text("选择一封邮件查看正文", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        Text(
+                            if (accounts.isEmpty()) "先在左侧绑定一个邮箱即可收发邮件" else "或点击下方按钮撰写新邮件",
+                            fontSize = 12.sp, color = KbTextSub,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        if (accounts.isNotEmpty()) {
+                            KbPrimaryAction("写邮件") {
+                                composeTo = ""
+                                composeSubject = ""
+                                composeReplyTo = null
+                                composeBody = ""
+                                composeOpen = true
+                            }
+                        } else {
+                            KbPrimaryAction("绑定邮箱") { bindOpen = true }
+                        }
+                    }
+                }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("邮件详情", fontSize = 11.sp, color = KbTextSub)
+                    Text("邮件详情", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
                     Spacer(Modifier.weight(1f))
                     if (folder == "DRAFT") {
                         TextButton(onClick = {
@@ -307,8 +351,22 @@ internal fun MailPanel(session: Session) {
                             composeBody = detail?.textBody ?: ""
                             composeOpen = true
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("编辑草稿", fontSize = 11.sp)
+                            Text("编辑草稿", fontSize = 11.5.sp)
                         }
+                    }
+                    // 选中未读邮件时上面的 LaunchedEffect 会自动标已读并刷新 mails，但不会更新 sel；
+                    // 所以按钮状态要以 mails 里的最新值为准，否则已读的邮件还显示「标为已读」
+                    val curUnread = mails.firstOrNull { it.id == s.id }?.unread ?: s.unread
+                    TextButton(onClick = {
+                        val nextUnread = !curUnread
+                        scope.launch {
+                            if (runCatching { api.mailMarkRead(session.token, s.id, !nextUnread) }.isSuccess) {
+                                sel = s.copy(unread = nextUnread)
+                                mails = mails.map { if (it.id == s.id) it.copy(unread = nextUnread) else it }
+                            }
+                        }
+                    }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(if (curUnread) "标为已读" else "标为未读", fontSize = 11.5.sp)
                     }
                     TextButton(onClick = {
                         composeTo = s.fromAddr
@@ -317,27 +375,38 @@ internal fun MailPanel(session: Session) {
                         composeReplyTo = detail?.messageId?.takeIf { it.isNotBlank() }
                         composeOpen = true
                     }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("回复", fontSize = 11.sp)
+                        Text("回复", fontSize = 11.5.sp)
                     }
                     TextButton(onClick = { confirmingDelete = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("删除", fontSize = 11.sp, color = KbTileRose.second)
+                        Text("删除", fontSize = 11.5.sp, color = KbTileRose.second)
                     }
                 }
                 HorizontalDivider(color = KbBorder)
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    Text(s.subject.ifBlank { "（无主题）" }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        s.fromName.ifBlank { s.fromAddr } + "  <" + s.fromAddr + ">",
-                        fontSize = 11.5.sp, color = KbTextSub,
-                    )
-                    detail?.toAddrs?.takeIf { it.isNotBlank() }?.let {
-                        Text("收件人：$it", fontSize = 11.5.sp, color = KbTextSub)
-                    }
-                    Text(s.sentAt.replace('T', ' '), fontSize = 10.5.sp, color = KbTextSub)
+                Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    Text(s.subject.ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                     Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = KbBorder)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val senderLabel = s.fromName.ifBlank { s.fromAddr }
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(senderLabel.ifBlank { "?" }.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                senderLabel + (if (s.fromAddr.isNotBlank() && s.fromAddr != senderLabel) "  <${s.fromAddr}>" else ""),
+                                fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain,
+                            )
+                            detail?.toAddrs?.takeIf { it.isNotBlank() }?.let {
+                                Text("收件人：$it", fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(s.sentAt.replace('T', ' '), fontSize = 10.5.sp, color = KbTextSub)
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = KbBorder)
+                    Spacer(Modifier.height(14.dp))
                     when {
                         detailLoading -> KbSkeletonList(rows = 4)
                         detail == null -> Text("正文加载失败（可再点一次列表）", fontSize = 12.sp, color = KbTileRose.second)
@@ -346,17 +415,19 @@ internal fun MailPanel(session: Session) {
                             val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
                             Text(
                                 body.ifBlank { "（这封邮件没有可显示的正文）" },
-                                fontSize = 12.5.sp, color = KbTextMain,
+                                fontSize = 13.sp, lineHeight = 22.sp, color = KbTextMain,
                             )
                             if (d.attachments.isNotEmpty()) {
-                                Spacer(Modifier.height(14.dp))
-                                Text("附件（${d.attachments.size}）", fontSize = 10.5.sp, color = KbTextSub)
+                                Spacer(Modifier.height(16.dp))
+                                Text("附件（${d.attachments.size}）", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                                Spacer(Modifier.height(4.dp))
                                 d.attachments.forEach { (name, url) ->
                                     Text(
                                         "📎 $name",
-                                        fontSize = 11.sp,
+                                        fontSize = 11.5.sp,
                                         color = KbPrimary,
                                         modifier = Modifier
+                                            .pointerHoverIcon(PointerIcon.Hand)
                                             .clickable { openInBrowser(session.server, url) }
                                             .padding(vertical = 3.dp),
                                     )
@@ -460,29 +531,40 @@ private fun AccountRow(label: String, sub: String, sel: Boolean, warn: Boolean =
 
 @Composable
 private fun MailRow(m: MailBrief, sel: Boolean, draft: Boolean = false, onClick: () -> Unit) {
+    val sender = m.fromName.ifBlank { m.fromAddr }.ifBlank { "未知发件人" }
     Column(
         Modifier
             .fillMaxWidth()
-            .background(if (sel) KbSidebarSelected else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (m.unread) {
-                Box(Modifier.size(5.dp).background(KbPrimary, CircleShape))
+                Box(Modifier.size(6.dp).background(KbPrimary, CircleShape))
                 Spacer(Modifier.width(6.dp))
             }
+            Box(
+                Modifier.size(22.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(sender.take(1).uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+            }
+            Spacer(Modifier.width(7.dp))
             Text(
-                m.fromName.ifBlank { m.fromAddr },
-                fontSize = 11.5.sp,
-                fontWeight = if (m.unread) FontWeight.SemiBold else FontWeight.Normal,
+                sender,
+                fontSize = 12.sp,
+                fontWeight = if (m.unread) FontWeight.SemiBold else FontWeight.Medium,
                 color = KbTextMain,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(6.dp))
             Text(m.sentAt.replace('T', ' ').take(16), fontSize = 9.5.sp, color = KbTextSub)
         }
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             (if (draft) "【草稿】" else "") + m.subject.ifBlank { "（无主题）" },
             fontSize = 12.5.sp,
@@ -492,12 +574,16 @@ private fun MailRow(m: MailBrief, sel: Boolean, draft: Boolean = false, onClick:
             overflow = TextOverflow.Ellipsis,
         )
         if (m.snippet.isNotBlank()) {
+            Spacer(Modifier.height(2.dp))
             Text(
-                m.snippet, fontSize = 10.5.sp, color = KbTextSub, maxLines = 2,
+                m.snippet, fontSize = 11.sp, color = KbTextSub, maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (m.hasAttach) Text("含附件", fontSize = 9.5.sp, color = KbTextSub)
+        if (m.hasAttach) {
+            Spacer(Modifier.height(3.dp))
+            Text("📎 含附件", fontSize = 10.sp, color = KbTextSub)
+        }
     }
     HorizontalDivider(color = KbBorder)
 }

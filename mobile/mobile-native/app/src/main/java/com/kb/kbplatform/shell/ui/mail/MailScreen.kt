@@ -1,9 +1,11 @@
 package com.kb.kbplatform.shell.ui.mail
 
 import com.kb.kbplatform.shell.str
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,9 +15,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +39,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
@@ -197,42 +205,47 @@ fun MailScreen(onBack: () -> Unit) {
             return@Column
         }
 
-        // 账号切换：全部 / 单个（横向可滑，不截断长邮箱与第 4 个以上账号）
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KbChip("全部", selected = accId <= 0, onClick = { accId = 0L })
-            accounts.forEach { a ->
-                val id = a.optLong("id", 0)
-                KbChip(a.str("email").ifBlank { "邮箱$id" }, selected = accId == id, onClick = { accId = id })
+        // 账号切换 + 文件夹 + 搜索：居中限宽（平板/大屏不拉扯）
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KbChip("全部", selected = accId <= 0, onClick = { accId = 0L })
+                    accounts.forEach { a ->
+                        val id = a.optLong("id", 0)
+                        KbChip(a.str("email").ifBlank { "邮箱$id" }, selected = accId == id, onClick = { accId = id })
+                    }
+                }
+
+                // 收件箱 / 草稿箱（草稿是本地 folder=DRAFT，不占 IMAP）
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KbChip("收件箱", selected = folder == "INBOX", onClick = { folder = "INBOX" })
+                    KbChip("草稿箱", selected = folder == "DRAFT", onClick = { folder = "DRAFT" })
+                    // 已发送：后端发信成功后在本地存 folder=SENT（uid 为负的合成记录）
+                    KbChip("已发送", selected = folder == "SENT", onClick = { folder = "SENT" })
+                }
+
+                OutlinedTextField(
+                    value = q,
+                    onValueChange = { q = it },
+                    placeholder = { Text("搜索主题 / 发件人", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    trailingIcon = if (q.isNotEmpty()) {
+                        { TextButton(onClick = { q = "" }) { Text("清空", fontSize = 11.sp) } }
+                    } else null,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                )
             }
         }
-
-        // 收件箱 / 草稿箱（草稿是本地 folder=DRAFT，不占 IMAP）
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            KbChip("收件箱", selected = folder == "INBOX", onClick = { folder = "INBOX" })
-            KbChip("草稿箱", selected = folder == "DRAFT", onClick = { folder = "DRAFT" })
-            // 已发送：后端发信成功后在本地存 folder=SENT（uid 为负的合成记录）
-            KbChip("已发送", selected = folder == "SENT", onClick = { folder = "SENT" })
-        }
-
-        OutlinedTextField(
-            value = q,
-            onValueChange = { q = it },
-            placeholder = { Text("搜索主题 / 发件人", fontSize = 13.sp) },
-            singleLine = true,
-            trailingIcon = if (q.isNotEmpty()) {
-                { TextButton(onClick = { q = "" }) { Text("清空", fontSize = 11.sp) } }
-            } else null,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-        )
 
         val accStatus = accounts.firstOrNull { it.optString("status") != "OK" }
         if (accStatus != null && accStatus.optString("lastError").isNotBlank()) {
@@ -244,96 +257,122 @@ fun MailScreen(onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(4.dp))
-        when {
-            loading -> KbSkeletonPage(count = 6)
-            err.isNotEmpty() -> KbError("邮件加载失败：$err", onRetry = { tick++ })
-            items.isEmpty() -> KbEmpty(
-                "📭",
-                when {
-                    q.isNotBlank() -> "没有匹配「$q」的邮件"
-                    folder == "DRAFT" -> "草稿箱是空的\n写邮件时点「存草稿」会存到这里"
-                    folder == "SENT" -> "还没有发出过邮件"
-                    else -> "收件箱是空的\n点右上角「同步」拉取最新邮件"
-                }
-            )
-            else -> LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { m ->
-                    val unread = m.optBoolean("unread", false)
-                    KbCard(Modifier.fillMaxWidth().clickable {
-                        detail = m
-                        if (unread) {
-                            scope.launch {
-                                runCatching { KbApi.mailMarkRead(m.optLong("id", 0), true) }
-                                items = items.map { x ->
-                                    if (x.optLong("id", -1) == m.optLong("id", -2)) JSONObject(x.toString()).put("unread", false) else x
-                                }
-                            }
-                        }
-                    }) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (unread) {
-                                    Text("●", fontSize = 10.sp, color = KbBlue, modifier = Modifier.padding(end = 6.dp))
-                                }
-                                Text(
-                                    m.optString("fromName").ifBlank { m.optString("fromAddr") },
-                                    fontSize = 13.sp,
-                                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(formatDateTime(m.optString("sentAt")), fontSize = 10.sp, color = KbTextDim)
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                (if (folder == "DRAFT") "【草稿】" else "") +
-                                    m.optString("subject").ifBlank { "（无主题）" },
-                                fontSize = 14.sp,
-                                fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1
-                            )
-                            if (m.optString("snippet").isNotEmpty()) {
-                                Text(m.optString("snippet"), fontSize = 11.sp, color = KbTextDim, maxLines = 2)
-                            }
-                            if (m.optBoolean("hasAttach", false)) {
-                                Text("📎 含附件", fontSize = 10.sp, color = KbTextDim)
-                            }
-                        }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            when {
+                loading -> Column(Modifier.fillMaxSize()) { KbSkeletonPage(count = 6) }
+                err.isNotEmpty() -> KbError("邮件加载失败：$err", onRetry = { tick++ })
+                items.isEmpty() -> KbEmpty(
+                    "📭",
+                    when {
+                        q.isNotBlank() -> "没有匹配「$q」的邮件"
+                        folder == "DRAFT" -> "草稿箱是空的\n写邮件时点「存草稿」会存到这里"
+                        folder == "SENT" -> "还没有发出过邮件"
+                        else -> "收件箱是空的\n点右上角「同步」拉取最新邮件"
                     }
-                }
-                if (items.size < total) {
-                    item {
-                        var loadingMore by remember { mutableStateOf(false) }
-                        TextButton(
-                            enabled = !loadingMore,
-                            onClick = {
-                                loadingMore = true
+                )
+                else -> LazyColumn(
+                    Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { m ->
+                        val unread = m.optBoolean("unread", false)
+                        val sender = m.optString("fromName").ifBlank { m.optString("fromAddr") }.ifBlank { "未知发件人" }
+                        KbCard(Modifier.fillMaxWidth().clickable {
+                            detail = m
+                            if (unread) {
                                 scope.launch {
-                                    try {
-                                        val next = page + 1
-                                        val r = KbApi.mailMessages(
-                                            accountId = accId.takeIf { v -> v > 0 },
-                                            folder = folder, q = q, page = next, size = 30
-                                        )
-                                        val more = r.optJSONArray("items")?.objects() ?: emptyList()
-                                        val known = items.map { it.optLong("id", -1L) }.toSet()
-                                        items = items + more.filter { it.optLong("id", -1L) !in known }
-                                        page = next
-                                    } catch (e: Exception) {
-                                        if (e is kotlinx.coroutines.CancellationException) throw e
-                                        msg = e.message ?: "加载更多失败"
-                                    } finally {
-                                        loadingMore = false
+                                    runCatching { KbApi.mailMarkRead(m.optLong("id", 0), true) }
+                                    items = items.map { x ->
+                                        if (x.optLong("id", -1) == m.optLong("id", -2)) JSONObject(x.toString()).put("unread", false) else x
                                     }
                                 }
                             }
-                        ) {
-                            Text(
-                                if (loadingMore) "加载中…" else "加载更多（还有 ${total - items.size} 封）",
-                                fontSize = 12.sp
-                            )
+                        }) {
+                            Column(Modifier.padding(12.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (unread) {
+                                        Box(Modifier.size(6.dp).background(KbBlue, CircleShape))
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Box(
+                                        Modifier.size(24.dp).clip(CircleShape).background(KbBlue.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(sender.take(1).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KbBlue)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        sender,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(formatDateTime(m.optString("sentAt")), fontSize = 10.5.sp, color = KbTextDim)
+                                }
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    (if (folder == "DRAFT") "【草稿】" else "") +
+                                        m.optString("subject").ifBlank { "（无主题）" },
+                                    fontSize = 14.sp,
+                                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (m.optString("snippet").isNotEmpty()) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        m.optString("snippet"),
+                                        fontSize = 12.sp,
+                                        color = KbTextDim,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (m.optBoolean("hasAttach", false)) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("📎 含附件", fontSize = 10.5.sp, color = KbTextDim)
+                                }
+                            }
+                        }
+                    }
+                    if (items.size < total) {
+                        item {
+                            var loadingMore by remember { mutableStateOf(false) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                                TextButton(
+                                    enabled = !loadingMore,
+                                    onClick = {
+                                        loadingMore = true
+                                        scope.launch {
+                                            try {
+                                                val next = page + 1
+                                                val r = KbApi.mailMessages(
+                                                    accountId = accId.takeIf { v -> v > 0 },
+                                                    folder = folder, q = q, page = next, size = 30
+                                                )
+                                                val more = r.optJSONArray("items")?.objects() ?: emptyList()
+                                                val known = items.map { it.optLong("id", -1L) }.toSet()
+                                                items = items + more.filter { it.optLong("id", -1L) !in known }
+                                                page = next
+                                            } catch (e: Exception) {
+                                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                                msg = e.message ?: "加载更多失败"
+                                            } finally {
+                                                loadingMore = false
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        if (loadingMore) "加载中…" else "加载更多（还有 ${total - items.size} 封）",
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -410,25 +449,39 @@ private fun MailDetail(
             TextButton(onClick = { onReply(d) }) { Text("回复", fontSize = 13.sp) }
             TextButton(onClick = { confirming = true }) { Text("删除", color = KbRed, fontSize = 13.sp) }
         })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Text(d.optString("subject").ifBlank { "（无主题）" }, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                (d.optString("fromName").ifBlank { d.optString("fromAddr") }) + "  <" + d.optString("fromAddr") + ">",
-                fontSize = 12.sp, color = KbTextDim
-            )
-            Text("收件人：" + d.optString("toAddrs"), fontSize = 12.sp, color = KbTextDim)
-            Text(formatDateTime(d.optString("sentAt")), fontSize = 11.sp, color = KbTextDim)
-            Spacer(Modifier.height(12.dp))
-            androidx.compose.material3.HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            when {
-                // 正文加载不是列表形状：这里用文字提示，别拿卡片骨架屏（加载完会整块跳变，还会多出一层横向内边距）
-                loading -> Text("正文加载中…", fontSize = 13.sp, color = KbTextDim)
-                err.isNotEmpty() -> Text("正文加载失败：$err", fontSize = 13.sp, color = KbRed)
-                body.isBlank() -> Text("（这封邮件没有可显示的正文）", fontSize = 13.sp, color = KbTextDim)
-                else -> Text(body, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-            }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Text(d.optString("subject").ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
+                Spacer(Modifier.height(10.dp))
+                val sender = d.optString("fromName").ifBlank { d.optString("fromAddr") }.ifBlank { "未知发件人" }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).background(KbBlue.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(sender.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = KbBlue)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            sender + (if (d.optString("fromAddr").isNotBlank() && d.optString("fromAddr") != sender) "  <${d.optString("fromAddr")}>" else ""),
+                            fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                        )
+                        if (d.optString("toAddrs").isNotBlank()) {
+                            Text("收件人：" + d.optString("toAddrs"), fontSize = 11.5.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(formatDateTime(d.optString("sentAt")), fontSize = 11.sp, color = KbTextDim)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.HorizontalDivider()
+                Spacer(Modifier.height(14.dp))
+                when {
+                    // 正文加载不是列表形状：这里用文字提示，别拿卡片骨架屏（加载完会整块跳变，还会多出一层横向内边距）
+                    loading -> Text("正文加载中…", fontSize = 13.sp, color = KbTextDim)
+                    err.isNotEmpty() -> Text("正文加载失败：$err", fontSize = 13.sp, color = KbRed)
+                    body.isBlank() -> Text("（这封邮件没有可显示的正文）", fontSize = 13.sp, color = KbTextDim)
+                    else -> Text(body, fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                }
             // 附件：后端把 attachments 存成 JSON 字符串，形如 [{"name":"a.pdf","size":123,"url":"/uploads/…"}]
             val atts = runCatching { JSONArray(d.optString("attachments")) }.getOrNull()
             if (atts != null && atts.length() > 0) {
@@ -444,6 +497,8 @@ private fun MailDetail(
                         fontSize = 12.5.sp,
                         color = KbBlue,
                         modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(KbBlue.copy(alpha = 0.08f))
                             .clickable {
                                 if (url.isNotBlank()) {
                                     val full = com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl.trimEnd('/') + url
@@ -457,9 +512,11 @@ private fun MailDetail(
                                     }
                                 }
                             }
-                            .padding(vertical = 4.dp)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
+                    Spacer(Modifier.height(6.dp))
                 }
+            }
             }
         }
     }
