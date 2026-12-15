@@ -399,6 +399,7 @@ const menus = computed(() => {
       { index: '/history', title: t('history', '浏览历史'), icon: 'Clock' },
       { index: '/badges', title: t('badges', '我的勋章'), icon: 'Medal' },
       { index: '/files', title: t('files', '我的文件'), icon: 'Upload' },
+      { index: '/software', title: '软件库', icon: 'Box' },
     )
     if (featureOpen('ranking')) base.push({ index: '/ranking', title: t('ranking', '积分排行榜'), icon: 'TrendCharts' })
     if (featureOpen('ai_chat')) base.push({ index: '/ai/chat', title: t('aiChat', 'AI 问答'), icon: 'AiSpark' })
@@ -451,6 +452,7 @@ const menus = computed(() => {
   if (auth.hasPerm('EXAM_MANAGE')) contentMgmt.push({ index: '/admin/exam-grading', title: '主观题阅卷', icon: 'EditPen' })
   if (auth.hasPerm('SHARE_VIEW')) contentMgmt.push({ index: '/admin/doc-shares', title: '共享文档管理', icon: 'FolderOpened' })
   if (auth.hasPerm('ASSET_MANAGE')) contentMgmt.push({ index: '/admin/assets', title: '资产管理', icon: 'Box' })
+  if (auth.hasPerm('SOFTWARE_MANAGE')) contentMgmt.push({ index: '/admin/software', title: '软件库', icon: 'Box' })
   // 检索测试：管理员诊断搜索质量（搜得到 / 搜得准）；演示账号（ADMIN_VIEW）也可只读探测
   if (auth.isAdmin || auth.hasPerm('ADMIN_VIEW')) contentMgmt.push({ index: '/admin/search-test', title: '检索测试', icon: 'Search' })
   // AI 模型管理：细粒度权限 AI_MANAGE（列表对 Key 脱敏，演示号勾上后只读）

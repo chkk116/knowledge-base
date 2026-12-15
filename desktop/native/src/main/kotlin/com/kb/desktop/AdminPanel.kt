@@ -92,6 +92,7 @@ private val ADMIN_TABS = listOf(
     "exam-manage" to "题库试卷",
     "course-manage" to "培训管理",
     "asset-manage" to "资产管理",
+    "software-manage" to "软件库",
     "ai-manage" to "AI 管理",
 )
 
@@ -104,7 +105,7 @@ private val LABEL_OF = ADMIN_TABS.toMap()
 
 private val ADMIN_GROUPS = listOf(
     "审核与运营" to listOf("review", "grading", "reports", "avatar-review", "stats", "audit", "logins"),
-    "内容管理" to listOf("docs", "announce", "banned", "blacklist", "taxonomy", "recycle", "files", "spaces"),
+    "内容管理" to listOf("docs", "announce", "banned", "blacklist", "taxonomy", "recycle", "files", "spaces", "software-manage"),
     "教学与资产" to listOf("search-test", "doc-share-manage", "exam-manage", "course-manage", "asset-manage"),
     "用户与权限" to listOf("users", "roles", "user-import", "depts"),
     "AI" to listOf("ai-manage"),
@@ -233,6 +234,7 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     "grading" -> GradingTab(session)
                     "reports" -> ReportsTab(session)
                     "avatar-review" -> AvatarReviewTab(session)
+                    "software-manage" -> SoftwareAdminTab(session)
                     "users" -> UsersTab(session)
                     "roles" -> RolesTab(session)
                     "user-import" -> UserImportTab(session)

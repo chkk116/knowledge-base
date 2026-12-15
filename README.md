@@ -101,6 +101,7 @@ Electron（`desktop/`）与 Capacitor（`mobile/android/`）两个套壳进入**
 - **文章 / 文档**：CRUD、分类标签、附件、回收站、版本历史、DOCX 导入、导出；首页可按最新发布 / 最近更新 / 最热 / 最多评论 / 最多收藏排序，卡片在改动超过一天时补一句淡色「更新于」
 - **全文搜索**：Meilisearch 毫秒级检索 + PostgreSQL LIKE 自动降级，索引与数据库可见性双向核对；`GET /api/search` 支持 `page`/`size` 分页（不传 `size` 仍返回全部，兼容「一次拉全再前端分页」的旧调用）
 - **实时协同编辑**：Tiptap + Yjs + Hocuspocus，多人同编、离线恢复；文档内嵌思维导图（mind-elixir，协同编辑锁）
+- **软件库（应用分发）**：管理员在后台「软件库」上架安装包（按平台 Android / Windows / macOS 等、分类、版本号、校验值），用户端 Web / 桌面 / App 同一份清单浏览并下载；App 内可直接调系统安装器安装。权限码 `SOFTWARE_MANAGE` 独立控制上架权
 - **共享文档**：文档级细粒度权限（可读 / 可编 / 可管理）、团队空间、扩容审批；**新人默认空间**（在场景模板里指定，新账号建成即自动以只读成员加入，不用一个个拉人）与**邀请链接**（管理员在成员管理里生成 `/join/<token>`，对方登录后自行加入，权限固定只读；可设有效期与人数上限、随时撤销、重新生成即让旧链接失效）
 - **待整理箱**：分享 / 扫描 / 速记先「收进来」，之后集中补标题、选空间归档；文档库入口带未整理数角标
 - **标签与筛选**：文档多标签（跨空间统一）、按标签 / 空间 / 类型 / 时间筛选；「全部文档」支持正文检索、批量打标签
@@ -336,7 +337,7 @@ knowledge-base/
 │   ├── android/              # Capacitor 8 Android 工程（归档兼容，sync-web.js 同步前端产物）
 │   └── mobile-native/        # Kotlin 原生壳（Compose + WebView 混合，独立 Gradle 工程，不含 node_modules）
 ├── deploy/                   # 生产/测试部署：env.prod、env.test、nginx-example.conf
-├── db/                       # init.sql + v113~v130 增量 SQL（并发约束/回收站/版本/空间邀请等）
+├── db/                       # init.sql + v113~v131 增量 SQL（并发约束/回收站/版本/空间邀请/软件库等）
 ├── docker-compose.yml        # 可选基础设施（Meilisearch 等，默认不启动）
 └── pom.xml                   # Maven 聚合工程
 ```
@@ -379,6 +380,12 @@ CREATE DATABASE kb OWNER kb;
   ```
 
   不补的话 `validate` 模式启动会直接报缺列；补了之后旧数据 `deleted_at` 为 NULL，等于「都不在回收站」，行为与之前一致。
+
+  软件库（2026-12-15）新增 `kb_software` 表，同样需要手工建表：
+
+  ```bash
+  psql -h 127.0.0.1 -U kb -d kb -f db/v131_software.pg.sql
+  ```
 `db/*.sql` 为结构约束与数据迁移增量脚本；内置测试账号与示例文档仅在**库为空时**自动插入，已有数据不受影响。
 连接信息在 [`backend/src/main/resources/application.yml`](backend/src/main/resources/application.yml) 的 `spring.datasource` 段（约第 15~18 行），改完保存重启后端即可。
 数据库为 PostgreSQL 专用：共享文档的 `bytea` 字段与协同中继（Yjs 快照）都依赖 PG 语义，**不支持切换到 MySQL**；源码里的 MySQL 历史脚本仅作迁移参考，不要在新环境启用。

@@ -13,6 +13,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.kb.kbplatform.shell.data.AppLock
 import com.kb.kbplatform.shell.data.ShareInbox
+import com.kb.kbplatform.shell.data.ShortcutNav
 import com.kb.kbplatform.shell.ui.AppRoot
 import com.kb.kbplatform.shell.ui.lock.LockScreen
 import com.kb.kbplatform.shell.ui.theme.KbTheme
@@ -26,6 +27,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // 冷启动即带分享数据（微信分享拉起 App）
         ShareInbox.accept(applicationContext, intent)
+        // 长按图标快捷方式：把目标路由暂存，AppRoot 登录后消费
+        ShortcutNav.accept(intent)
         setContent {
             KbTheme {
                 val locked by AppLock.locked.collectAsState()
@@ -53,5 +56,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // 热启动（App 已在后台）：singleTask 模式走这里
         ShareInbox.accept(applicationContext, intent)
+        ShortcutNav.accept(intent)
     }
 }

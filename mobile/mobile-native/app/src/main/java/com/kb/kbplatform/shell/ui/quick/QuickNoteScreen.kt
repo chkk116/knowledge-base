@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +48,11 @@ fun QuickNoteScreen(onDone: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var doneMsg by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+
+    // 语音速记：说一句话直接转文字填进输入框（系统识别，免第三方）
+    val speak = com.kb.kbplatform.shell.ui.common.rememberSpeechToText { said ->
+        text = if (text.isBlank()) said else text.trimEnd() + " " + said
+    }
 
     fun save() {
         val t = text.trim()
@@ -95,6 +105,11 @@ fun QuickNoteScreen(onDone: () -> Unit) {
                     onValueChange = { text = it },
                     placeholder = { Text("一句话、一个想法、一段摘抄…") },
                     minLines = 8,
+                    trailingIcon = {
+                        IconButton(onClick = speak) {
+                            Icon(Icons.Filled.Mic, contentDescription = "语音输入", modifier = Modifier.size(20.dp))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (error.isNotEmpty()) {

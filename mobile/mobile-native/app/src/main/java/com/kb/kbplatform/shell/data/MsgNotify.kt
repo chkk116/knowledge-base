@@ -43,14 +43,18 @@ object MsgNotify {
         NotifyPerm.request(ctx)
     }
 
-    fun show(ctx: Context, title: String, body: String) {
+    fun show(ctx: Context, title: String, body: String, route: String? = null) {
         if (!granted(ctx)) return
         ensureChannel(ctx)
         val intent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            // 点击通知深链：路由交给 ShortcutNav（MainActivity → AppRoot 消费）
+            if (!route.isNullOrBlank()) putExtra(ShortcutNav.EXTRA, route)
         }
         val pi = PendingIntent.getActivity(
-            ctx, 0, intent,
+            ctx,
+            (title + body).hashCode(),  // 不同通知用不同 requestCode，避免后一条覆盖前一条的跳转目标
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(ctx, CHANNEL)

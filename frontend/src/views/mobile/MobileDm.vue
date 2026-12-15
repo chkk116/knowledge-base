@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { dmConversations } from '../../api/dm'
+import { dmConversations, dmSearchUsers } from '../../api/dm'
 import { refreshDmUnread } from '../../store/dm'
+import { toDate } from '../../utils/time'
 
 /**
  * 移动端私信会话列表。
@@ -12,10 +13,42 @@ import { refreshDmUnread } from '../../store/dm'
 const router = useRouter()
 const loading = ref(true)
 const convs = ref([])
+const kw = ref('')
+const newOpen = ref(false)
+const newKw = ref('')
+const newList = ref([])
+const newLoading = ref(false)
+
+const filtered = computed(() => {
+  const k = kw.value.trim().toLowerCase()
+  if (!k) return convs.value
+  return convs.value.filter((c) => (c.name || '').toLowerCase().includes(k) || (c.lastMessage || '').toLowerCase().includes(k))
+})
+
+async function openNewDm() {
+  newOpen.value = true
+  newKw.value = ''
+  await searchNewDm()
+}
+async function searchNewDm() {
+  newLoading.value = true
+  try {
+    const { data } = await dmSearchUsers(newKw.value)
+    newList.value = data || []
+  } catch {
+    newList.value = []
+  } finally {
+    newLoading.value = false
+  }
+}
+function pickNewUser(u) {
+  newOpen.value = false
+  router.push('/dm/' + u.id)
+}
 
 function fmtTime(t) {
   if (!t) return ''
-  const d = new Date(t)
+  const d = toDate(t)
   if (Number.isNaN(d.getTime())) return ''
   const diff = Date.now() - d.getTime()
   if (diff < 60000) return '刚刚'
@@ -52,6 +85,15 @@ onMounted(async () => {
       </button>
       <div class="m-title">私信</div>
       <span class="spacer" />
+      <button class="act-btn" type="button" aria-label="发起私信" @click="openNewDm">
+        <el-icon :size="17"><EditPen /></el-icon>
+      </button>
+    </div>
+
+    <div class="search-wrap">
+      <el-input v-model="kw" size="small" placeholder="搜索会话或消息" clearable>
+        <template #prefix><el-icon><Search /></el-icon></template>
+      </el-input>
     </div>
 
     <div class="body">
@@ -65,8 +107,8 @@ onMounted(async () => {
         </div>
       </div>
 
-      <div v-else-if="convs.length" class="m-card">
-        <button v-for="c in convs" :key="c.peerId" class="m-row conv" type="button" @click="open(c)">
+      <div v-else-if="filtered.length" class="m-card">
+        <button v-for="c in filtered" :key="c.peerId" class="m-row conv" type="button" @click="open(c)">
           <el-avatar :size="42" :src="c.avatar || undefined">{{ (c.name || '?').slice(0, 1) }}</el-avatar>
           <span class="m-row-body">
             <span class="conv-top">
@@ -84,11 +126,28 @@ onMounted(async () => {
       <div v-else class="m-card">
         <div class="m-empty">
           <span class="ico"><el-icon :size="30"><ChatDotRound /></el-icon></span>
-          <div>还没有私信</div>
-          <p class="tip">在文章作者卡片上可以发起私信</p>
+          <div>{{ kw ? '没有匹配的会话' : '还没有私信' }}</div>
+          <p class="tip">{{ kw ? '换个关键词试试' : '点右上角按钮或在作者主页发起私信' }}</p>
         </div>
       </div>
     </div>
+
+    <el-dialog v-model="newOpen" title="发起私信" width="90%" align-center>
+      <el-input v-model="newKw" size="small" placeholder="搜索用户名或昵称" clearable @input="searchNewDm" @keyup.enter="searchNewDm">
+        <template #prefix><el-icon><Search /></el-icon></template>
+      </el-input>
+      <div class="new-list">
+        <div v-if="newLoading" class="new-hint">搜索中…</div>
+        <div v-else-if="!newList.length" class="new-hint">没有匹配的用户</div>
+        <button v-for="u in newList" :key="u.id" type="button" class="new-item" @click="pickNewUser(u)">
+          <el-avatar :size="32" :src="u.avatar || undefined">{{ (u.displayName || u.username || '?').slice(0, 1) }}</el-avatar>
+          <span class="new-info">
+            <span class="new-nm">{{ u.displayName || u.username }}</span>
+            <span class="new-sub">@{{ u.username }}</span>
+          </span>
+        </button>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -100,8 +159,24 @@ onMounted(async () => {
   display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; cursor: pointer;
 }
 .back:active { background: var(--m-border); }
+.act-btn {
+  width: 32px; height: 32px; border: 0; background: transparent; color: var(--m-primary);
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; cursor: pointer;
+}
+.act-btn:active { background: var(--m-border); }
 .spacer { flex: 1; }
+.search-wrap { padding: 0 16px 10px; }
 .body { padding: 0 16px 16px; }
+.new-list { margin-top: 10px; max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.new-hint { padding: 20px; text-align: center; font-size: 12.5px; color: var(--m-text-dim); }
+.new-item {
+  width: 100%; border: 0; background: transparent; padding: 8px 6px; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+}
+.new-item:active { background: var(--m-border); }
+.new-info { display: flex; flex-direction: column; min-width: 0; }
+.new-nm { font-size: 13.5px; font-weight: 500; color: var(--m-text); }
+.new-sub { font-size: 11px; color: var(--m-text-dim); }
 
 .conv { align-items: center; }
 .conv-top { display: flex; align-items: baseline; gap: 8px; }

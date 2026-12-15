@@ -54,6 +54,14 @@
               <span v-if="c.unread" class="badge">{{ c.unread > 99 ? '99+' : c.unread }}</span>
             </div>
           </div>
+          <div class="dm-conv-hover-acts" @click.stop @pointerdown.stop>
+            <button type="button" :title="showArchived ? '取消归档' : '归档'" @click="doArchiveConv(c)">
+              <el-icon><Box /></el-icon>
+            </button>
+            <button type="button" class="danger" title="删除会话" @click="doDeleteConv(c)">
+              <el-icon><Delete /></el-icon>
+            </button>
+          </div>
           </div>
         </div>
       </div>
@@ -79,7 +87,7 @@
           <div v-if="loading" class="dm-tip">加载中…</div>
           <template v-for="(m, i) in msgs" :key="m.id">
             <div v-if="showDay(i)" class="day-sep"><span>{{ dayLabel(m.createdAt) }}</span></div>
-            <div v-if="m.kind === 'RECALL'" class="recalled">对方撤回了一条消息</div>
+            <div v-if="m.kind === 'RECALL'" class="recalled">{{ m.fromId === meId ? '你撤回了一条消息' : '对方撤回了一条消息' }}</div>
             <div v-else class="dm-row" :class="{ mine: m.fromId === meId }">
               <el-avatar v-if="m.fromId !== meId" :size="32" :src="peer.avatar || undefined" class="row-av">
                 {{ (peer.name || '?').slice(0, 1) }}
@@ -92,11 +100,12 @@
                       <span class="q-from">{{ m.replyFrom === meId ? '我' : (peer.name || '对方') }}</span>
                       <span class="q-txt">{{ m.replyText }}</span>
                     </div>
-                    <img v-if="m.kind === 'IMAGE'" :src="imgUrl(m) || BLANK_IMG" class="img" />
+                    <img v-if="m.kind === 'IMAGE'" :src="imgUrl(m) || BLANK_IMG" class="img" @click="openPreview(imgUrl(m))" />
                     <DmContent v-else :text="m.content" />
                   </div>
                   <div class="row-acts">
                     <button v-if="m.kind !== 'RECALL'" type="button" @click="quote(m)">引用</button>
+                    <button v-if="m.kind !== 'RECALL' && m.kind !== 'IMAGE'" type="button" @click="copyMsg(m)">复制</button>
                     <button v-if="m.fromId === meId && canRecall(m)" type="button" @click="recall(m)">撤回</button>
                   </div>
                 </div>
@@ -150,8 +159,20 @@
           <input ref="fileInput" type="file" accept="image/*" multiple class="hidden-file" @change="onPickImage" />
         </footer>
       </template>
-      <div v-else class="dm-blank">选择左侧会话开始聊天</div>
+      <div v-else class="dm-blank">
+        <div class="dm-blank-box">
+          <div class="dm-blank-ico"><el-icon :size="32"><ChatDotRound /></el-icon></div>
+          <div class="dm-blank-t">选择左侧会话开始聊天</div>
+          <div class="dm-blank-s">或直接搜索同事发起新私信</div>
+          <el-button type="primary" size="small" round @click="openNewDm">发起私信</el-button>
+        </div>
+      </div>
     </section>
+
+    <div v-if="previewUrl" class="img-lightbox" @click="previewUrl = ''">
+      <img :src="previewUrl" alt="图片预览" @click.stop />
+      <button type="button" class="lb-close" aria-label="关闭预览" @click="previewUrl = ''">×</button>
+    </div>
 
     <ReportDialog v-model="reportOpen" target-type="USER" :target-id="peer?.peerId"
                   :target-label="'举报用户：' + (peer?.name || '')" />
@@ -244,6 +265,12 @@ const msgs = ref([])
 const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const imgUrls = ref({})
 const imgInflight = new Set()
+const previewUrl = ref('')
+function openPreview(url) { if (url) previewUrl.value = url }
+function copyMsg(m) {
+  const text = String(m.content || '').replace(/\[\[(e|t):[A-Za-z0-9_-]+\]\]/g, '[表情]')
+  navigator.clipboard?.writeText(text).then(() => ElMessage.success('已复制')).catch(() => ElMessage.warning('复制失败'))
+}
 function imgUrl(m) { return imgUrls.value[m.id] || '' }
 function releaseImages() {
   Object.values(imgUrls.value).forEach((u) => u && URL.revokeObjectURL(u))
@@ -775,10 +802,28 @@ html.dark .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: 
 .dm-conv-top .tm { font-size: 11px; color: #9ca3af; }
 .dm-conv-bot { display: flex; justify-content: space-between; gap: 8px; margin-top: 2px; }
 .dm-conv-bot .msg { font-size: 12.5px; color: #6b7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dm-conv-hover-acts { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: flex; gap: 4px;
+  opacity: 0; pointer-events: none; transition: opacity .15s; background: linear-gradient(90deg, transparent, #f2f4f7 24%); padding-left: 16px; }
+.dm-conv:hover .dm-conv-hover-acts { opacity: 1; pointer-events: auto; }
+.dm-conv.on:hover .dm-conv-hover-acts { background: linear-gradient(90deg, transparent, #eef4ff 24%); }
+.dm-conv-hover-acts button { width: 24px; height: 24px; border: 0; border-radius: 6px; background: #fff; color: #64748b;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+.dm-conv-hover-acts button:hover { color: var(--el-color-primary); }
+.dm-conv-hover-acts button.danger:hover { color: #ef4444; }
 .badge { background: linear-gradient(135deg, #ff7878, #ef4444); color: #fff; font-size: 11px; border-radius: 9px;
   padding: 0 6px; line-height: 17px; box-shadow: 0 2px 6px rgba(239, 68, 68, .3); font-weight: 600; }
 .dm-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.dm-blank { flex: 1; display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 13px; }
+.dm-blank { flex: 1; display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 13px; background: #f8f9fc; }
+.dm-blank-box { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.dm-blank-ico { width: 60px; height: 60px; border-radius: 18px; background: linear-gradient(135deg, rgba(28, 102, 229, .12), rgba(59, 130, 246, .06));
+  color: var(--el-color-primary); display: grid; place-items: center; margin-bottom: 4px; }
+.dm-blank-t { font-size: 14.5px; font-weight: 600; color: #334155; }
+.dm-blank-s { font-size: 12.5px; color: #94a3b8; margin-bottom: 4px; }
+.img-lightbox { position: fixed; inset: 0; z-index: 2000; background: rgba(15, 23, 42, .82); display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }
+.img-lightbox img { max-width: 90vw; max-height: 88vh; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .45); cursor: default; }
+.lb-close { position: fixed; top: 20px; right: 24px; width: 38px; height: 38px; border: 0; border-radius: 50%;
+  background: rgba(255, 255, 255, .16); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
+.lb-close:hover { background: rgba(255, 255, 255, .28); }
 .dm-chat-hd { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid #f0f0f0; background: #fff; }
 .dm-chat-hd .who { display: flex; align-items: center; gap: 8px; }
 .dm-chat-hd .nm { font-size: 14px; font-weight: 600; }
@@ -808,7 +853,7 @@ html.dark .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: 
 .dm-row.mine .bubble { background: linear-gradient(135deg, #2f7bef, #1c66e5); border-color: transparent;
   color: #fff; box-shadow: 0 2px 8px rgba(28, 102, 229, .25); border-bottom-left-radius: 14px; border-bottom-right-radius: 4px; }
 .bubble.img { padding: 4px; background: #fff; }
-.bubble .img { max-width: 220px; border-radius: 8px; display: block; }
+.bubble .img { max-width: 220px; border-radius: 8px; display: block; cursor: zoom-in; }
 .row-acts { display: flex; gap: 4px; opacity: 0; transition: opacity .12s; flex: 0 0 auto; }
 .dm-row:hover .row-acts { opacity: 1; }
 .row-acts button { border: 0; background: #fff; color: #64748b; font-size: 12px; padding: 3px 8px;
@@ -858,6 +903,8 @@ html.dark .pi-x { background: #4e5969; }
   display: flex; flex-direction: column; gap: 2px; }
 .quote .q-from { font-weight: 600; color: #4b6bfb; }
 .quote .q-txt { max-height: 44px; overflow: hidden; }
+.dm-row.mine .quote { background: rgba(255, 255, 255, .16); border-left-color: rgba(255, 255, 255, .7); color: rgba(255, 255, 255, .9); }
+.dm-row.mine .quote .q-from { color: #fff; }
 .quote-bar { display: flex; align-items: center; gap: 8px; padding: 6px 16px;
   background: #f5f7ff; border-top: 1px solid #e6ecff; font-size: 12.5px; color: #4b5563; }
 .quote-bar .q-body { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -866,25 +913,41 @@ html.dark .pi-x { background: #4e5969; }
 html.dark .dm { background: #17171f; border-color: #2a2a35; }
 html.dark .dm-side { background: #1b1b24; border-right-color: #2a2a35; }
 html.dark .dm-side-hd { color: #e7e7ee; }
+html.dark .dm-archived-entry { color: #d7dae2; }
+html.dark .dm-archived-entry:hover { background: #23232e; }
+html.dark .dm-archived-bar { border-bottom-color: #2a2a35; }
+html.dark .dm-conv { background: #1b1b24; }
 html.dark .dm-conv:hover { background: #23232e; }
 html.dark .dm-conv.on { background: #1f2a44; }
+html.dark .dm-conv-hover-acts { background: linear-gradient(90deg, transparent, #23232e 24%); }
+html.dark .dm-conv.on:hover .dm-conv-hover-acts { background: linear-gradient(90deg, transparent, #1f2a44 24%); }
+html.dark .dm-conv-hover-acts button { background: #2c2d3c; color: #a5a7bd; box-shadow: none; }
 html.dark .dm-conv-top .nm { color: #e7e7ee; }
 html.dark .dm-conv-bot .msg { color: #7b8190; }
 html.dark .dm-empty-s { color: #5b5f6b; }
-html.dark .dm-blank { color: #5b5f6b; }
+html.dark .dm-blank { background: #13131a; color: #5b5f6b; }
+html.dark .dm-blank-t { color: #d7dae2; }
+html.dark .dm-blank-s { color: #7b8190; }
 html.dark .dm-tip { color: #5b5f6b; }
-html.dark .dm-chat-hd { border-bottom-color: #2a2a35; }
+html.dark .dm-chat-hd { background: #17171f; border-bottom-color: #2a2a35; }
 html.dark .dm-chat-hd .nm { color: #e7e7ee; }
 html.dark .dm-msgs { background: #13131a; }
 html.dark .bubble { background: #23232e; border-color: #2a2a35; color: #d7dae2; }
-html.dark .dm-row.mine .bubble { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
+html.dark .bubble.img { background: #23232e; }
+html.dark .dm-row.mine .bubble { background: linear-gradient(135deg, #2f7bef, #1c66e5); border-color: transparent; color: #fff; }
 html.dark .meta { color: #5b5f6b; }
 html.dark .recalled { background: #23232e; color: #7b8190; }
 html.dark .quote { background: #1f2330; color: #8b90a0; }
 html.dark .quote .q-from { color: #7aa2ff; }
+html.dark .dm-row.mine .quote { background: rgba(255, 255, 255, .16); border-left-color: rgba(255, 255, 255, .7); color: rgba(255, 255, 255, .9); }
+html.dark .dm-row.mine .quote .q-from { color: #fff; }
 html.dark .quote-bar { background: #1f2330; border-top-color: #2a2a35; color: #8b90a0; }
 html.dark .dm-quota { background: #33270f; color: #fbbf24; border-top-color: #4d3a12; }
-html.dark .dm-input { border-top-color: #2a2a35; }
+html.dark .dm-input { background: #17171f; border-top-color: #2a2a35; }
+html.dark .dm-input :deep(.el-textarea__inner) { background: #1f202b; border-color: #2e3040; color: #e7e7ee; }
+html.dark .dm-input :deep(.el-textarea__inner:focus) { background: #1f202b; border-color: #3b82f6; }
+html.dark .newdm-item:hover { background: #23232e; }
+html.dark .newdm-name { color: #e7e7ee; }
 html.dark .day-sep span { background: #2a2a35; color: #7b8190; }
 html.dark .row-name { color: #7b8190; }
 html.dark .row-meta { color: #5b5f6b; }

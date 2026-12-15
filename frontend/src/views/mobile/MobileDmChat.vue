@@ -26,6 +26,8 @@ const msgs = ref([])
 const BLANK_IMG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const imgUrls = ref({})
 const imgInflight = new Set()
+const previewUrl = ref('')
+function openPreview(url) { if (url) previewUrl.value = url }
 function imgUrl(m) { return imgUrls.value[m.id] || '' }
 function releaseImages() {
   Object.values(imgUrls.value).forEach((u) => u && URL.revokeObjectURL(u))
@@ -311,13 +313,13 @@ onUnmounted(() => {
       <div v-if="loading" class="tip">加载中…</div>
       <template v-for="(m, i) in msgs" :key="m.id">
         <div v-if="showDay(i)" class="day"><span>{{ dayLabel(m.createdAt) }}</span></div>
-        <div v-if="m.kind === 'RECALL'" class="recalled">对方撤回了一条消息</div>
+        <div v-if="m.kind === 'RECALL'" class="recalled">{{ m.fromId === meId ? '你撤回了一条消息' : '对方撤回了一条消息' }}</div>
         <div v-else class="row" :class="{ mine: m.fromId === meId }">
           <el-avatar v-if="m.fromId !== meId" :size="34" :src="peer.avatar || undefined" class="av">
             {{ (peer.name || '?').slice(0, 1) }}
           </el-avatar>
           <div class="col">
-            <div class="bubble" :class="{ img: m.kind === 'IMAGE' }" @click.stop="activeId = activeId === m.id ? null : m.id">
+            <div class="bubble" :class="{ img: m.kind === 'IMAGE' }" @click.stop="m.kind === 'IMAGE' && imgUrl(m) ? openPreview(imgUrl(m)) : (activeId = activeId === m.id ? null : m.id)">
               <div v-if="m.replyId" class="quote">
                 <span class="q-from">{{ m.replyFrom === meId ? '我' : peer.name }}</span>
                 <span class="q-txt">{{ m.replyText }}</span>
@@ -372,6 +374,10 @@ onUnmounted(() => {
         <EmojiPanel sheet @insert="insertEmoji" />
       </div>
     </div>
+
+    <div v-if="previewUrl" class="img-lightbox" @click="previewUrl = ''">
+      <img :src="previewUrl" alt="图片预览" @click.stop />
+    </div>
   </div>
 </template>
 
@@ -404,18 +410,32 @@ html.dark .tag.ok { color: #4ade80; background: rgba(52, 199, 89, .18); }
 .tip { text-align: center; color: var(--m-text-dim); font-size: 12.5px; padding: 16px; }
 .day { text-align: center; margin: 8px 0 12px; }
 .day span { background: rgba(0, 0, 0, .06); color: var(--m-text-sub); font-size: 11px; padding: 2px 9px; border-radius: 999px; }
+html.dark .day span { background: rgba(255, 255, 255, .08); }
 
 .row { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; }
-.row.mine { flex-direction: row-reverse; }
+.row.mine { flex-direction: row; justify-content: flex-end; }
 .av { flex: none; margin-top: 2px; }
 .col { display: flex; flex-direction: column; align-items: flex-start; max-width: 74%; min-width: 0; }
 .row.mine .col { align-items: flex-end; }
 .bubble {
-  padding: 8px 11px; border-radius: 12px; background: var(--m-card); color: var(--m-text);
+  padding: 8px 12px; border-radius: 14px; border-bottom-left-radius: 4px; background: var(--m-card); color: var(--m-text);
   font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word;
   box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
 }
-.row.mine .bubble { background: var(--m-primary); color: #fff; }
+.row.mine .bubble {
+  background: linear-gradient(135deg, #2f7bef, #1c66e5); color: #fff;
+  border-bottom-left-radius: 14px; border-bottom-right-radius: 4px;
+}
+.quote {
+  border-left: 2px solid var(--m-primary); background: rgba(28, 102, 229, .08); color: var(--m-text-sub);
+  font-size: 12px; padding: 4px 8px; border-radius: 6px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 2px;
+}
+.quote .q-from { font-weight: 600; color: var(--m-primary); }
+.quote .q-txt { max-height: 40px; overflow: hidden; }
+.row.mine .quote { background: rgba(255, 255, 255, .16); border-left-color: rgba(255, 255, 255, .72); color: rgba(255, 255, 255, .92); }
+.row.mine .quote .q-from { color: #fff; }
+.img-lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .86); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.img-lightbox img { max-width: 94vw; max-height: 86vh; border-radius: 10px; }
 .bubble.img { padding: 4px; }
 .bubble .img { max-width: 190px; border-radius: 8px; display: block; }
 .meta { display: flex; gap: 6px; margin-top: 3px; font-size: 10.5px; color: var(--m-text-dim); }

@@ -10,6 +10,17 @@
     <!-- 首页「扫一扫」：WebView 里的 getUserMedia 需要相机运行时授权 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- 应用锁：指纹/面容解锁（系统 BiometricPrompt；老系统指纹走 USE_FINGERPRINT） -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
+
+    <!-- 语音输入（速记 / AI）：Android 11+ 需要声明可发现系统语音识别服务 -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <!-- 与 Capacitor 版一致：放行明文 HTTP，适配纯内网部署；公网部署建议 HTTPS -->
     <application
@@ -49,6 +60,10 @@
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
+            <!-- 长按桌面图标的快捷方式（速记 / AI 问答 / 拍照转文档 / 扫一扫），路由见 res/xml/shortcuts.xml -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 系统级「随手问」：任意 App 选中文字 → 菜单「问知识库」→ AI 解释/总结/翻译 -->
@@ -77,5 +92,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- 桌面小组件：今日待复习数 + 一键速记/搜索 -->
+        <receiver
+            android:name=".data.ReviewWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_review_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/review_widget_info" />
+        </receiver>
     </application>
 </manifest>

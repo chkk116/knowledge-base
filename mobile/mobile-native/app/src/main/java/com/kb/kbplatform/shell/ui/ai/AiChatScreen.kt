@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -145,6 +146,10 @@ fun AiChatScreen(onBack: () -> Unit) {
     val msgs = remember { mutableStateListOf<AiMsg>() }
     var convId by rememberSaveable { mutableStateOf<Long?>(null) }
     var input by rememberSaveable { mutableStateOf("") }
+    // 语音问 AI：说一句话直接转文字填进输入框（系统识别，免第三方）
+    val speak = com.kb.kbplatform.shell.ui.common.rememberSpeechToText { said ->
+        input = if (input.isBlank()) said else input.trimEnd() + " " + said
+    }
     var sending by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }   // 当前流式请求，支持「停止生成」
     var error by remember { mutableStateOf("") }
@@ -594,6 +599,11 @@ fun AiChatScreen(onBack: () -> Unit) {
                     lineHeight = 21.sp,
                     color = MaterialTheme.colorScheme.onSurface,
                 ),
+                trailingIcon = {
+                    IconButton(onClick = speak) {
+                        Icon(Icons.Filled.Mic, contentDescription = "语音输入", modifier = Modifier.size(20.dp))
+                    }
+                },
             )
             // 发送 / 停止：44dp 圆形键，发送态用品牌渐变（对标主流 AI 应用）
             val canSend = input.isNotBlank() && loggedIn && !sending

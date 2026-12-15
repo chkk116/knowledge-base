@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -150,9 +152,27 @@ fun DocReaderScreen(
     }
 
     val bookmarked = remember(title) { Bookmarks.isBookmarked(ctx, shareId, docId) }
+    // 离线状态：打开即自动缓存（下方 LaunchedEffect 里 saveDocContent），这里提供显式确认入口
+    var offlineSaved by remember { mutableStateOf(false) }
+    LaunchedEffect(shareId, docId) {
+        offlineSaved = OfflineCache.isDocCached(ctx, shareId, docId)
+    }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = title, onBack = onBack, actions = {
+            IconButton(onClick = {
+                val h = html
+                if (!h.isNullOrBlank()) {
+                    OfflineCache.saveDocContent(ctx, shareId, docId, title, h)
+                    offlineSaved = true
+                }
+            }) {
+                Icon(
+                    if (offlineSaved) Icons.Filled.CloudDone else Icons.Filled.Download,
+                    contentDescription = if (offlineSaved) "已离线" else "存离线",
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             TextButton(onClick = {
                 Bookmarks.toggle(ctx, shareId, docId, title)
             }) { Text(if (bookmarked) "★ 已藏" else "☆ 收藏", fontSize = 13.sp) }

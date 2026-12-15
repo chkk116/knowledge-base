@@ -487,6 +487,24 @@ data class AdminPendingAvatar(
     val avatarPending: String,
 )
 
+/** 管理：软件库条目 */
+data class SoftwareItem(
+    val id: Long,
+    val name: String,
+    val summary: String,
+    val description: String,
+    val category: String,
+    val platform: String,
+    val versionName: String,
+    val fileUrl: String,
+    val fileSize: Long,
+    val iconUrl: String,
+    val publisher: String,
+    val downloadCount: Long,
+    val enabled: Boolean,
+    val sortOrder: Int = 0,
+)
+
 /** 管理：服务端分页结果（Spring Page 的 content/totalElements 子集，page 为 0 基） */
 data class PageBox<T>(val items: List<T>, val total: Long, val page: Int, val size: Int) {
     val pages: Int get() = if (size <= 0) 1 else (((total + size - 1) / size).toInt()).coerceAtLeast(1)
@@ -4462,6 +4480,69 @@ class ApiClient(private val base: String) {
         resp.body().use { input -> java.nio.file.Files.newOutputStream(dest).use { out -> input.copyTo(out, 1 shl 16) } }
         return dest
     }
+
+    // ================= 软件库（用户 + 管理端 SOFTWARE_MANAGE） =================
+    private fun softwareFrom(j: JsonObject): SoftwareItem? {
+        val id = j.long("id") ?: return null
+        return SoftwareItem(
+            id = id,
+            name = j.str("name").orEmpty(),
+            summary = j.str("summary").orEmpty(),
+            description = j.str("description").orEmpty(),
+            category = j.str("category").orEmpty(),
+            platform = j.str("platform").orEmpty(),
+            versionName = j.str("versionName").orEmpty(),
+            fileUrl = j.str("fileUrl").orEmpty(),
+            fileSize = j.long("fileSize") ?: 0L,
+            iconUrl = j.str("iconUrl").orEmpty(),
+            publisher = j.str("publisher").orEmpty(),
+            downloadCount = j.long("downloadCount") ?: 0L,
+            enabled = j.bool("enabled") ?: true,
+            sortOrder = j.long("sortOrder")?.toInt() ?: 0,
+        )
+    }
+
+    suspend fun softwareList(token: String, platform: String? = null, keyword: String = ""): List<SoftwareItem> =
+        withContext(Dispatchers.IO) {
+            val sb = StringBuilder("/api/software?")
+            if (!platform.isNullOrBlank()) sb.append("platform=").append(java.net.URLEncoder.encode(platform, "UTF-8")).append("&")
+            if (keyword.isNotBlank()) sb.append("keyword=").append(java.net.URLEncoder.encode(keyword, "UTF-8"))
+            // 不吞异常：网络/权限失败要能冒到面板显示「加载失败 + 重试」，而不是伪装成「暂无上架软件」
+            val e = Json.parseToJsonElement(getAuth(sb.toString(), token))
+            (e as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { softwareFrom(it) }
+        }
+
+    suspend fun adminSoftwarePage(token: String, page: Int, size: Int, keyword: String = ""): PageBox<SoftwareItem> =
+        withContext(Dispatchers.IO) {
+            val kw = if (keyword.isBlank()) "" else "&keyword=" + java.net.URLEncoder.encode(keyword, "UTF-8")
+            val (arr, total) = pageParts(runCatching { getAuth("/api/admin/software?page=$page&size=$size$kw", token) }.getOrNull())
+            PageBox(arr.mapNotNull { it as? JsonObject }.mapNotNull { softwareFrom(it) }, total, page, size)
+        }
+
+    suspend fun adminSaveSoftware(token: String, id: Long?, body: JsonObject) {
+        withContext(Dispatchers.IO) {
+            if (id != null && id > 0) authReq("PUT", "/api/admin/software/$id", token, body.toString())
+            else authReq("POST", "/api/admin/software", token, body.toString())
+        }
+    }
+
+    suspend fun adminToggleSoftware(token: String, id: Long, enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/software/$id/toggle", token, """{"enabled":$enabled}""")
+        }
+    }
+
+    suspend fun adminDeleteSoftware(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/admin/software/$id", token) }
+    }
+
+    /** 下载安装包到本地（走 302 下载接口，Auth 由 sendAuth 逐跳处理） */
+    suspend fun downloadSoftware(token: String, id: Long, dest: java.nio.file.Path): java.nio.file.Path =
+        withContext(Dispatchers.IO) { downloadTo(token, "/api/software/$id/download", dest, "下载失败") }
+
+    /** 上传安装包，返回文件 url（复用 /files/mine） */
+    suspend fun uploadSoftwareFile(token: String, file: java.io.File, mime: String): String? =
+        uploadMyFile(token, file, mime)?.url
 
     // ================= AI 三件套（2026-12-03）：模型管理 / 能力配置 / 反馈工作台 =================
     data class AiAdminModel(

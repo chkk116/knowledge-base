@@ -102,4 +102,68 @@ object OfflineCache {
             null
         }
     }
+
+    // ---------- 正文缓存的「离线文档」管理（列表 / 删除 / 清空 / 占用） ----------
+
+    data class CachedDoc(val shareId: Long, val docId: Long, val title: String, val savedAt: Long, val chars: Int)
+
+    /** 全量已缓存文档，按最近保存时间倒序 */
+    fun listDocContents(ctx: Context): List<CachedDoc> = try {
+        val f = contentFile(ctx)
+        if (!f.exists()) emptyList() else {
+            val root = JSONObject(f.readText())
+            val out = ArrayList<CachedDoc>()
+            val kit = root.keys()
+            while (kit.hasNext()) {
+                val key = kit.next()
+                val parts = key.split(':')
+                if (parts.size != 2) continue
+                val sid = parts[0].toLongOrNull() ?: continue
+                val did = parts[1].toLongOrNull() ?: continue
+                val o = root.optJSONObject(key) ?: continue
+                out.add(
+                    CachedDoc(
+                        shareId = sid,
+                        docId = did,
+                        title = o.optString("title").ifBlank { "未命名文档" },
+                        savedAt = o.optLong("savedAt", 0),
+                        chars = o.optString("content").length,
+                    )
+                )
+            }
+            out.sortedByDescending { it.savedAt }
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun isDocCached(ctx: Context, shareId: Long, docId: Long): Boolean = try {
+        val f = contentFile(ctx)
+        f.exists() && JSONObject(f.readText()).has("$shareId:$docId")
+    } catch (e: Exception) {
+        false
+    }
+
+    fun deleteDocContent(ctx: Context, shareId: Long, docId: Long) {
+        try {
+            val f = contentFile(ctx)
+            if (!f.exists()) return
+            val root = JSONObject(f.readText())
+            root.remove("$shareId:$docId")
+            f.writeText(root.toString())
+        } catch (e: Exception) { /* 静默 */ }
+    }
+
+    /** 清空全部离线文档：正文缓存与列表快照一起删，界面「占用」统计的口径才是真的清干净了 */
+    fun clearDocContents(ctx: Context) {
+        try { contentFile(ctx).delete() } catch (e: Exception) { /* 静默 */ }
+        try { file(ctx).delete() } catch (e: Exception) { /* 静默 */ }
+    }
+
+    /** 离线相关文件总占用（列表快照 + 正文缓存）；用于「我的 - 离线文档」显示空间 */
+    fun totalBytes(ctx: Context): Long = try {
+        file(ctx).length() + contentFile(ctx).length()
+    } catch (e: Exception) {
+        0L
+    }
 }

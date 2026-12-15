@@ -28,6 +28,7 @@ export const PERM_LABELS = {
   BANNED_WORDS_MANAGE: '违禁词管理',
   DOC_SHARE: '共享文档管理（旧权限，已拆分）',
   ASSET_MANAGE: '资产管理',
+  SOFTWARE_MANAGE: '软件库管理',
   AVATAR_REVIEW: '头像审核',
   AI_MANAGE: 'AI 模型管理',
   AUDIT_VIEW: '操作审计',

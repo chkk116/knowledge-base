@@ -24,20 +24,25 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.AppLock
+import com.kb.kbplatform.shell.data.BiometricUnlock
+import kotlinx.coroutines.delay
 
 /**
  * 应用锁解锁屏：输入 PIN 解锁；错误抖动提示并保留输入。
@@ -48,6 +53,29 @@ fun LockScreen() {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
     var attempts by remember { mutableStateOf(0) }
+
+    // 指纹 / 面容：进屏自动拉起系统认证，失败或取消随时退回 PIN 输入
+    val ctx = LocalContext.current
+    val activity = remember(ctx) { BiometricUnlock.findActivity(ctx) }
+    val canBiometric = remember(ctx) { BiometricUnlock.isAvailable(ctx) }
+    var bioMsg by remember { mutableStateOf("") }
+
+    fun tryBiometric() {
+        val a = activity ?: return
+        bioMsg = ""
+        BiometricUnlock.authenticate(
+            a,
+            onSuccess = { AppLock.unlockWithBiometric() },
+            onError = { bioMsg = it },
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        if (canBiometric) {
+            delay(350)  // 等首帧窗口就绪，避免系统弹窗在 Activity 未 resumed 时立刻报错
+            tryBiometric()
+        }
+    }
 
     fun submitUnlock() {
         if (pin.length < 4) return
@@ -72,8 +100,11 @@ fun LockScreen() {
         Spacer(Modifier.height(14.dp))
         Text("知识库已锁定", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
-        Text("输入 PIN 码解锁", fontSize = 13.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            if (canBiometric) "使用指纹 / 面容解锁，或输入 PIN 码" else "输入 PIN 码解锁",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         Spacer(Modifier.height(26.dp))
 
@@ -130,5 +161,16 @@ fun LockScreen() {
                 .padding(horizontal = 40.dp)
                 .height(46.dp)
         ) { Text("解 锁") }
+
+        if (canBiometric) {
+            Spacer(Modifier.height(10.dp))
+            TextButton(onClick = { tryBiometric() }) {
+                Text("使用指纹 / 面容解锁", fontSize = 13.sp)
+            }
+            if (bioMsg.isNotEmpty()) {
+                Text(bioMsg, fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
@@ -255,6 +256,16 @@ fun ProfileScreen(
                 ) { openRoute("drafts") }
             },
             MenuItem(Icons.Filled.Star, "我的收藏", "收藏过的文档") { openRoute("favorites") },
+            // 离线文档：阅读页打开即自动缓存正文，这里做显式入口 + 空间管理（断网/机房可用）
+            run {
+                val offlineCount = com.kb.kbplatform.shell.data.OfflineCache.listDocContents(ctx).size
+                MenuItem(
+                    Icons.Filled.Download,
+                    "离线文档",
+                    if (offlineCount > 0) "$offlineCount 篇已缓存 · 断网可读" else "打开文档自动缓存，断网可读"
+                ) { openRoute("offline-docs") }
+            },
+            MenuItem(Icons.Filled.Info, "软件库", "下载安装常用软件") { openRoute("software") },
             MenuItem(Icons.Filled.History, "浏览历史", "最近看过的文档") { openRoute("history") },
             MenuItem(Icons.Filled.Description, "全部文档", "跨空间聚合") { openRoute("all-docs") },
             // 订阅与摘录：路由早就有（subscriptions / notes），但个人中心一直没有入口，等于死页面

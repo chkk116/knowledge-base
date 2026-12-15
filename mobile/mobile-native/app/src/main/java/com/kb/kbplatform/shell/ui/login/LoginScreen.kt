@@ -36,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,13 @@ fun LoginScreen() {
     var showCaptcha by remember { mutableStateOf(false) }
     var loggingIn by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf("") }
+    // 域账号（LDAP/AD）：后端 /auth/sso/options 开启时才显示切换入口，与 Web/桌面三端一致
+    var ldapAvailable by remember { mutableStateOf(false) }
+    var useLdap by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        runCatching { KbApi.ssoOptions() }
+            .onSuccess { ldapAvailable = it.optBoolean("ldap", false) }
+    }
     val pwdFocus = remember { FocusRequester() }
     // 跟随应用内实际生效主题（KbTheme），严禁调 isSystemInDarkTheme()，否则系统深色+应用内浅色会出现白字压白底（N94/N132）
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -95,7 +103,11 @@ fun LoginScreen() {
             loggingIn = true
             errorMsg = ""
             try {
-                val s = KbApi.login(username.trim(), password, captchaToken)
+                val s = if (useLdap) {
+                    KbApi.ldapLogin(username.trim(), password)
+                } else {
+                    KbApi.login(username.trim(), password, captchaToken)
+                }
                 TokenStore.setUsername(s.username)
                 // 身份缓存（角色/权限）：后台管理入口显隐用
                 TokenStore.setInfo(
@@ -111,7 +123,7 @@ fun LoginScreen() {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 val msg = e.message ?: "登录失败"
                 // 后端对 KbNativeShell UA 默认直登免滑块；仅在服务端明确要求滑动验证时才兜底唤出滑块面板
-                if (captchaToken.isEmpty() && msg.contains("滑动验证")) {
+                if (!useLdap && captchaToken.isEmpty() && msg.contains("滑动验证")) {
                     showCaptcha = true
                 } else {
                     errorMsg = msg
@@ -180,6 +192,34 @@ fun LoginScreen() {
             Spacer(Modifier.height(6.dp))
             Text("登录你的账号，继续沉淀知识", fontSize = 13.sp, color = KbTextDim)
             Spacer(Modifier.height(22.dp))
+
+            // 登录方式切换：仅当后端开启 LDAP/AD 时出现（企业内网部署常见）
+            if (ldapAvailable) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(false to "账号密码", true to "域账号 / AD").forEach { (v, label) ->
+                        val on = useLdap == v
+                        Text(
+                            label,
+                            fontSize = 12.5.sp,
+                            color = if (on) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier
+                                .background(
+                                    if (on) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable {
+                                    useLdap = v
+                                    errorMsg = ""
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
 
             LoginPill(
                 icon = Icons.Filled.Person,

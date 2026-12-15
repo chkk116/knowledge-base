@@ -45,6 +45,7 @@ export const PERM_GROUPS = [
       { value: 'ANNOUNCEMENT_MANAGE', label: '公告管理' },
       { value: 'DOC_EXPORT', label: '文档导出' },
       { value: 'ASSET_MANAGE', label: '资产管理' },
+      { value: 'SOFTWARE_MANAGE', label: '软件库管理' },
       { value: 'BLACKLIST_MANAGE', label: '黑名单管理' },
       { value: 'CORE_MAINTAIN', label: '站点设置（全部，含上面三项）' },
       { value: 'AI_MANAGE', label: 'AI 模型管理' },

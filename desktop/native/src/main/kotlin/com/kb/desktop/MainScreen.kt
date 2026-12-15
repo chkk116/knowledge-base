@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +42,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.graphics.Path
@@ -68,7 +75,7 @@ import java.net.URI
 enum class MenuKind(val label: String) {
     HOME("首页"), DOCS("文章"), SHARES("共享空间"), COURSES("培训"), EXAMS("考试"),
     FAVORITES("收藏"), RANKING("排行榜"), BADGES("徽章"), POINTS("积分"), DM("私信"), CARDS("复习卡片"),
-    CHAT("AI 问答"), FILES("我的文件"), MAIL("邮箱"), NOTIFICATIONS("通知"), ADMIN("管理"), SETTINGS("设置")
+    CHAT("AI 问答"), FILES("我的文件"), MAIL("邮箱"), NOTIFICATIONS("通知"), SOFTWARE("软件库"), ADMIN("管理"), SETTINGS("设置")
 }
 
 /** 侧栏收成图标栏的宽度阈值（低于它窗口放不下完整侧栏+内容） */
@@ -169,6 +176,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             MenuKind.CARDS -> CardsPanel(session)
                             MenuKind.FILES -> FilesPanel(session)
                             MenuKind.MAIL -> MailPanel(session)
+            MenuKind.SOFTWARE -> SoftwarePanel(session)
                             MenuKind.ADMIN -> AdminPanel(session, onOpenDoc = { id -> jumpDocId = id; selected = MenuKind.DOCS })
                             MenuKind.SETTINGS -> SettingsPanel(session, onLogout = onLogout)
                             MenuKind.NOTIFICATIONS -> NotificationsPanel(
@@ -293,6 +301,7 @@ private fun menuTile(kind: MenuKind): Pair<Color, Color> = when (kind) {
     MenuKind.RANKING -> KbTileSemViolet
     MenuKind.POINTS -> KbTileSemViolet
     MenuKind.BADGES -> KbTileSemViolet
+    MenuKind.SOFTWARE -> KbTileSemSlate
     MenuKind.ADMIN -> KbTileSemSlate
     MenuKind.SETTINGS -> KbTileSemSlate
 }
@@ -2423,6 +2432,16 @@ fun MenuGlyph(kind: MenuKind, tint: Color, modifier: Modifier, secondary: Color 
                 }
                 drawPath(bell, tint)
             }
+            MenuKind.SOFTWARE -> {
+                // 2×2 圆角方块：应用/软件库意象
+                val s = 6.6f * u
+                val gap = 1.6f * u
+                // 整体居中：2s+gap = 14.8u，起点应为 (24-14.8)/2 = 4.6u（原来 3.4u 会明显偏左上）
+                val o = 4.6f * u
+                for (r in 0..1) for (c in 0..1) {
+                    drawRoundRect(tint, Offset(o + c * (s + gap), o + r * (s + gap)), Size(s, s), CornerRadius(1.9f * u))
+                }
+            }
             MenuKind.ADMIN -> {
                 // 饱满实心 8 齿圆角齿轮 + 居中镂空轴孔（彻底告别断开的蜘蛛腿线）
                 val cx = 12f * u; val cy = 12f * u
@@ -2995,6 +3014,47 @@ private fun canRecall(createdAt: String): Boolean = try {
 private fun dmSig(list: List<ApiClient.DmMsg>): String =
     list.joinToString("|") { "${it.id}:${it.kind}:${it.read}:${it.content.hashCode()}" }
 
+private val DM_EMOJI_RE = Regex("""\[\[(e|t):[A-Za-z0-9_-]+]]""")
+private fun dmFoldEmoji(s: String): String = DM_EMOJI_RE.replace(s, "[表情]")
+
+private fun dmDayKey(iso: String): String = iso.take(10)
+
+private fun dmDayLabel(iso: String): String {
+    val key = iso.take(10)
+    if (key.length < 10) return ""
+    return runCatching {
+        val d = java.time.LocalDate.parse(key)
+        val today = java.time.LocalDate.now()
+        when (d) {
+            today -> "今天"
+            today.minusDays(1) -> "昨天"
+            else -> "${d.monthValue}月${d.dayOfMonth}日"
+        }
+    }.getOrDefault(key)
+}
+
+private val DM_AVATAR_COLORS = listOf(
+    Color(0xFF2563EB), Color(0xFF0891B2), Color(0xFF059669),
+    Color(0xFFD97706), Color(0xFF7C3AED), Color(0xFFDB2777),
+)
+
+@Composable
+private fun DmAvatar(name: String, id: Long, size: androidx.compose.ui.unit.Dp = 34.dp) {
+    // 用 floorMod：Long.MIN_VALUE 的 abs 仍是负数，取模后会得到负下标直接越界
+    val bg = DM_AVATAR_COLORS[Math.floorMod(id, DM_AVATAR_COLORS.size.toLong()).toInt()]
+    Box(
+        Modifier.size(size).clip(CircleShape).background(bg.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            name.ifBlank { "?" }.take(1).uppercase(),
+            fontSize = (size.value * 0.42f).sp,
+            fontWeight = FontWeight.SemiBold,
+            color = bg,
+        )
+    }
+}
+
 /** 私信：左会话列表 + 右消息流（dm 接口；当前会话 30s 轮询） */
 @Composable
 private fun DmPanel(session: Session) {
@@ -3003,8 +3063,10 @@ private fun DmPanel(session: Session) {
     var convs by remember { mutableStateOf<List<ApiClient.DmConv>>(emptyList()) }
     var convLoading by remember { mutableStateOf(true) }
     var convErr by remember { mutableStateOf<String?>(null) }
+    var convFilter by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
     var peer by remember { mutableStateOf<Long?>(null) }
+    var peerNameOverride by remember { mutableStateOf<String?>(null) }
     var msgs by remember { mutableStateOf<List<ApiClient.DmMsg>>(emptyList()) }
     // N108：发送消息后消息流自动滚到底部（原来没有 listState，新消息在下方看不见）
     val msgListState = rememberLazyListState()
@@ -3014,6 +3076,7 @@ private fun DmPanel(session: Session) {
     var draft by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var recalling by remember { mutableStateOf(false) }   // 撤回请求在途，防连点发出两次
+    var recallTarget by remember { mutableStateOf<ApiClient.DmMsg?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // 发起新会话（N86）：搜索本站用户，选中后直接切到那个会话
     var newDlg by remember { mutableStateOf(false) }
@@ -3025,6 +3088,12 @@ private fun DmPanel(session: Session) {
     // 滚动会一直等一次永远不会发生的布局，finally 里的 msgLoading=false 也跟着执行不到（N111）。
     var jumpToEnd by remember { mutableStateOf(false) }
     var msgTick by remember { mutableStateOf(0) }
+
+    val filteredConvs = remember(convs, convFilter) {
+        val q = convFilter.trim().lowercase()
+        if (q.isEmpty()) convs
+        else convs.filter { it.name.lowercase().contains(q) || it.lastMessage.lowercase().contains(q) }
+    }
 
     LaunchedEffect(jumpToEnd) {
         if (!jumpToEnd) return@LaunchedEffect
@@ -3155,84 +3224,169 @@ private fun DmPanel(session: Session) {
     }
 
     if (newDlg) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { newDlg = false }) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("发起私信", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = newQ, onValueChange = { newQ = it },
-                    placeholder = { Text("输入用户名或昵称", fontSize = 12.sp) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                if (picking) KbSkeletonList(rows = 3)
-                else LazyColumn(Modifier.heightIn(max = 260.dp)) {
-                    items(picks, key = { it.id }) { u ->
-                        KbSelectCard(selected = false, onClick = {
-                            peer = u.id; note = null; newDlg = false
-                        }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-                            Text(u.name.ifBlank { "用户 ${u.id}" }, fontSize = 12.5.sp, color = KbTextMain)
+        KbDialog(
+            onDismissRequest = { newDlg = false },
+            title = { Text("发起私信", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = {
+                Column(Modifier.widthIn(min = 340.dp).fillMaxWidth()) {
+                    SearchBox(
+                        value = newQ,
+                        onValue = { newQ = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "输入用户名或昵称搜索",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    when {
+                        picking -> KbSkeletonList(rows = 3)
+                        newQ.isBlank() -> Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                            Text("输入关键词搜索同事", fontSize = 12.sp, color = KbTextSub)
+                        }
+                        picks.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+                            Text("没有找到匹配的用户", fontSize = 12.sp, color = KbTextSub)
+                        }
+                        else -> LazyColumn(Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            items(picks, key = { it.id }) { u ->
+                                KbSelectCard(
+                                    selected = false,
+                                    onClick = {
+                                        peer = u.id
+                                        peerNameOverride = u.name
+                                        note = null
+                                        newDlg = false
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        DmAvatar(u.name.ifBlank { "U" }, u.id, size = 30.dp)
+                                        Text(u.name.ifBlank { "用户 ${u.id}" }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { newDlg = false }, modifier = Modifier.align(Alignment.End)) {
-                    Text("取消", fontSize = 11.sp)
+            },
+            dismissButton = {
+                TextButton(onClick = { newDlg = false }) { Text("关闭", fontSize = 12.sp) }
+            },
+        )
+    }
+
+    recallTarget?.let { target ->
+        val p = peer
+        KbDialog(
+            onDismissRequest = { if (!recalling) recallTarget = null },
+            title = { Text("撤回消息", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = { Text("撤回后双方聊天记录中都将不再显示该消息，确定撤回？", fontSize = 13.sp, color = KbTextSub, lineHeight = 20.sp) },
+            confirmButton = {
+                KbPrimaryAction(if (recalling) "撤回中…" else "确认撤回", enabled = !recalling) {
+                    if (p == null) { recallTarget = null; return@KbPrimaryAction }
+                    recalling = true
+                    scope.launch {
+                        try {
+                            api.dmRecall(session.token, target.id)
+                            note = null
+                            msgs = api.dmMessages(session.token, p, null, 30)
+                            tick++
+                            recallTarget = null
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            if (!e.canceled()) note = e.message ?: "撤回失败"
+                            recallTarget = null
+                        } finally {
+                            recalling = false
+                        }
+                    }
                 }
-            }
-        }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!recalling) recallTarget = null }) { Text("取消", fontSize = 12.sp) }
+            },
+        )
     }
 
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(260.dp).fillMaxHeight().background(KbRailBg)) {
+        Column(Modifier.width(276.dp).fillMaxHeight().background(KbRailBg)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("私信", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Text("私信", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { newDlg = true; newQ = ""; picks = emptyList() },
-                    contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("新建", fontSize = 11.sp)
+                TextButton(
+                    onClick = { newDlg = true; newQ = ""; picks = emptyList() },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("+ 新建", fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 }
-                TextButton(onClick = { tick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("刷新", fontSize = 11.sp)
+                TextButton(
+                    onClick = { tick++ },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("刷新", fontSize = 11.5.sp)
                 }
             }
+            SearchBox(
+                value = convFilter,
+                onValue = { convFilter = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                placeholder = "搜索会话或消息",
+            )
+            Spacer(Modifier.height(6.dp))
             Box(Modifier.weight(1f)) {
                 when {
                     convLoading -> KbSkeletonList(rows = 5)
                     convErr != null -> PanelHint(convErr ?: "")
-                    convs.isEmpty() -> PanelHint("还没有私信会话")
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(convs, key = { it.peerId }) { c ->
+                    filteredConvs.isEmpty() -> PanelHint(if (convFilter.isNotBlank()) "没有匹配的会话" else "还没有私信会话")
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        items(filteredConvs, key = { it.peerId }) { c ->
                             val sel = c.peerId == peer
                             KbSelectCard(
                                 selected = sel,
-                                onClick = { peer = c.peerId; note = null },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                onClick = { peer = c.peerId; peerNameOverride = c.name; note = null },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
                             ) {
-                                Column(Modifier.fillMaxWidth()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            c.name.ifBlank { "用户 ${c.peerId}" },
-                                            fontSize = 12.5.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = KbTextMain,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (c.unread > 0) KbTag("${c.unread}", KbTone.Danger)
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    DmAvatar(c.name.ifBlank { "U" }, c.peerId, size = 36.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                c.name.ifBlank { "用户 ${c.peerId}" },
+                                                fontSize = 13.sp,
+                                                fontWeight = if (sel || c.unread > 0) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = KbTextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                fmtTime(c.lastAt),
+                                                fontSize = 10.sp,
+                                                color = KbTextSub,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(3.dp))
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                (if (c.lastFromMe) "我：" else "") + dmFoldEmoji(c.lastMessage).replace("\n", " "),
+                                                fontSize = 11.5.sp,
+                                                color = if (c.unread > 0) KbTextMain else KbTextSub,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (c.unread > 0) {
+                                                Spacer(Modifier.width(6.dp))
+                                                KbTag(if (c.unread > 99) "99+" else "${c.unread}", KbTone.Danger)
+                                            }
+                                        }
                                     }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        (if (c.lastFromMe) "我：" else "") + c.lastMessage,
-                                        fontSize = 10.5.sp,
-                                        color = KbTextSub,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                 }
                             }
                         }
@@ -3241,26 +3395,38 @@ private fun DmPanel(session: Session) {
             }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.weight(1f).fillMaxHeight().background(KbBg)) {
             val p = peer
             if (p == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("在左侧选择会话", fontSize = 13.sp, color = KbTextSub)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KbGlyphTile("💬", KbTileBlue, size = 48)
+                        Text("选择左侧会话开始聊天", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        Text("或搜索同事发起一对一私信", fontSize = 12.sp, color = KbTextSub)
+                        Spacer(Modifier.height(4.dp))
+                        KbPrimaryAction("发起私信") { newDlg = true; newQ = ""; picks = emptyList() }
+                    }
                 }
                 return@Column
             }
-            val name = convs.firstOrNull { it.peerId == p }?.name.orEmpty()
+            val name = convs.firstOrNull { it.peerId == p }?.name?.ifBlank { null } ?: peerNameOverride.orEmpty()
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(name.ifBlank { "用户 $p" }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                Spacer(Modifier.weight(1f))
+                DmAvatar(name.ifBlank { "U" }, p, size = 30.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(name.ifBlank { "用户 $p" }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                }
                 note?.let {
-                    Text(it, fontSize = 10.5.sp, color = Color(0xFFDC2626), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(it, fontSize = 11.sp, color = Color(0xFFDC2626), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     TextButton(onClick = { note = null; msgTick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("重试", fontSize = 11.sp)
+                        Text("重试", fontSize = 11.5.sp)
                     }
+                }
+                TextButton(onClick = { msgTick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("刷新", fontSize = 11.5.sp)
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
@@ -3274,59 +3440,95 @@ private fun DmPanel(session: Session) {
                     else -> LazyColumn(
                         Modifier.fillMaxSize(),
                         state = msgListState,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(msgs, key = { it.id }) { m ->
+                        itemsIndexed(msgs, key = { _, it -> it.id }) { idx, m ->
+                            val prevDay = if (idx > 0) dmDayKey(msgs[idx - 1].createdAt) else ""
+                            val curDay = dmDayKey(m.createdAt)
+                            if (curDay.isNotEmpty() && curDay != prevDay) {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                                    Box(
+                                        Modifier.clip(RoundedCornerShape(999.dp))
+                                            .background(KbHoverBg)
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(dmDayLabel(m.createdAt), fontSize = 10.5.sp, color = KbTextSub)
+                                    }
+                                }
+                            }
                             val mine = m.fromId != p
                             // 撤回不是「（非文本消息）」：content 已被清空，按系统提示居中显示（与网页端一致，N88）
                             if (m.kind == "RECALL") {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                    Text(
-                                        if (m.fromId == p) "对方撤回了一条消息" else "你撤回了一条消息",
-                                        fontSize = 10.5.sp, color = KbTextSub,
-                                    )
+                                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                                    Box(
+                                        Modifier.clip(RoundedCornerShape(8.dp))
+                                            .background(KbHoverBg)
+                                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                                    ) {
+                                        Text(
+                                            if (m.fromId == p) "对方撤回了一条消息" else "你撤回了一条消息",
+                                            fontSize = 11.sp, color = KbTextSub,
+                                        )
+                                    }
                                 }
                             } else {
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                                    verticalAlignment = Alignment.Top,
                                 ) {
-                                    Column(
-                                        Modifier
-                                            .widthIn(max = 420.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (mine) KbAccentSoft else KbHoverBg)
-                                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    ) {
-                                        Text(m.content.ifBlank { "（非文本消息）" }, fontSize = 12.5.sp, color = KbTextMain, lineHeight = 19.sp)
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(fmtTime(m.createdAt), fontSize = 9.5.sp, color = KbTextSub)
-                                        // 2 分钟内可撤回（N96）；后端还有一道时间校验，这里只是别让按钮永远亮着
-                                        if (mine && canRecall(m.createdAt)) {
+                                    if (!mine) {
+                                        DmAvatar(name.ifBlank { "U" }, p, size = 28.dp)
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                                        val bubbleShape = if (mine) RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp)
+                                        else RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp)
+                                        val displayText = when {
+                                            m.kind == "IMAGE" -> "[图片消息（请在 Web 端查看）]"
+                                            m.content.isBlank() -> "（非文本消息）"
+                                            else -> dmFoldEmoji(m.content)
+                                        }
+                                        Box(
+                                            Modifier
+                                                .widthIn(max = 440.dp)
+                                                .clip(bubbleShape)
+                                                .background(if (mine) KbPrimary else Color.White)
+                                                .then(if (!mine) Modifier.border(1.dp, KbBorder, bubbleShape) else Modifier)
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        ) {
                                             Text(
-                                                "撤回",
-                                                fontSize = 9.5.sp,
-                                                color = KbPrimary,
-                                                modifier = Modifier.clickable {
-                                                    if (recalling) return@clickable
-                                                    recalling = true
-                                                    scope.launch {
-                                                        try {
-                                                            api.dmRecall(session.token, m.id)
-                                                            note = null
-                                                            msgs = api.dmMessages(session.token, p, null, 30)
-                                                            tick++
-                                                        } catch (ce: kotlinx.coroutines.CancellationException) {
-                                                            throw ce
-                                                        } catch (e: Exception) {
-                                                            if (!e.canceled()) note = e.message ?: "撤回失败"
-                                                        } finally {
-                                                            recalling = false
-                                                        }
-                                                    }
-                                                },
+                                                displayText,
+                                                fontSize = 13.sp,
+                                                color = if (mine) Color.White else KbTextMain,
+                                                lineHeight = 20.sp,
                                             )
+                                        }
+                                        Spacer(Modifier.height(3.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(fmtTime(m.createdAt), fontSize = 10.sp, color = KbTextSub)
+                                            if (mine) {
+                                                Text(
+                                                    if (m.read) "已读" else "未读",
+                                                    fontSize = 10.sp,
+                                                    color = if (m.read) KbPrimary else KbTextSub,
+                                                )
+                                            }
+                                            // 2 分钟内可撤回（N96）；后端还有一道时间校验，这里只是别让按钮永远亮着
+                                            if (mine && canRecall(m.createdAt)) {
+                                                Text(
+                                                    "撤回",
+                                                    fontSize = 10.sp,
+                                                    color = KbPrimary,
+                                                    modifier = Modifier
+                                                        .pointerHoverIcon(PointerIcon.Hand)
+                                                        .clickable { if (!recalling) recallTarget = m },
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -3336,22 +3538,34 @@ private fun DmPanel(session: Session) {
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    modifier = Modifier.weight(1f),
-                    minLines = 1,
-                    maxLines = 4,
-                    placeholder = { Text("发消息…", fontSize = 12.sp, color = KbTextSub) },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = KbPrimary, unfocusedBorderColor = KbBorder),
-                )
-                Spacer(Modifier.width(8.dp))
-                KbPrimaryAction(if (sending) "发送中…" else "发送", enabled = !sending && draft.isNotBlank()) { send() }
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Enter && !ev.isShiftPressed) {
+                                    send()
+                                    true
+                                } else false
+                            },
+                        minLines = 1,
+                        maxLines = 4,
+                        placeholder = { Text("输入消息…（Enter 发送，Shift+Enter 换行）", fontSize = 12.sp, color = KbTextSub) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = KbPrimary,
+                            unfocusedBorderColor = KbBorder,
+                        ),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    KbPrimaryAction(if (sending) "发送中…" else "发送", enabled = !sending && draft.isNotBlank()) { send() }
+                }
             }
         }
     }

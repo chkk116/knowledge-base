@@ -71,6 +71,14 @@ object AppLock {
         return false
     }
 
+    /**
+     * 生物识别成功后直接解除内存锁（不做 PIN 校验：身份已由系统 BiometricPrompt 认证）。
+     * 仅在应用锁启用时生效，避免误把未启用状态改成已解锁。
+     */
+    fun unlockWithBiometric() {
+        if (enabled()) _locked.value = false
+    }
+
     // ---------- 生命周期钩子（MainActivity 调用） ----------
 
     fun onAppBackgrounded() {

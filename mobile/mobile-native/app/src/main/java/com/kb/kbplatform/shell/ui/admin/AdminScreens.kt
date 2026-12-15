@@ -184,6 +184,7 @@ fun AdminHomeScreen(
                 if (perm("BANNED_WORDS_MANAGE")) add(AdminEntrySpec("违禁词库", "词库启停 / 批量加词", KbWarn, "admin-words"))
                 if (isAdmin || perm("POST_MANAGE")) add(AdminEntrySpec("文章回收站", "恢复 / 彻底删除", Color(0xFF64748B), "admin-recycle"))
                 if (perm("TAXONOMY_MANAGE")) add(AdminEntrySpec("分类与标签", "分类树 / 标签维护", Color(0xFF0EA5E9), "admin-taxonomy"))
+                if (isAdmin || perm("SOFTWARE_MANAGE")) add(AdminEntrySpec("软件库管理", "上传 / 上下架 / 删除", Color(0xFF0EA5E9), "admin-software"))
             },
             "用户与权限" to buildList {
                 if (perm("USER_MANAGE")) add(AdminEntrySpec("用户管理", "账号 / 角色 / 启停", KbBlue, "admin/users"))
@@ -291,6 +292,7 @@ private val ADMIN_ICONS: Map<String, androidx.compose.ui.graphics.vector.ImageVe
     "公告管理" to Icons.Filled.Campaign,
     "角色管理" to Icons.Filled.AdminPanelSettings,
     "资产管理" to Icons.Filled.Inventory2,
+    "软件库管理" to Icons.Filled.Inventory2,
     "完整后台（Web）" to Icons.Filled.Public,
 )
 

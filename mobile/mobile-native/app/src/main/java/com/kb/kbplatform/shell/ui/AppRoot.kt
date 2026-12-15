@@ -85,6 +85,16 @@ fun AppRoot() {
         }
     }
 
+    // 长按图标快捷方式：登录态就绪后消费一次目标路由（冷启动未登录时先挂起，登录后再跳）
+    val shortcutRoute by com.kb.kbplatform.shell.data.ShortcutNav.route.collectAsState()
+    LaunchedEffect(token, shortcutRoute) {
+        val r = shortcutRoute
+        if (token != null && !r.isNullOrBlank()) {
+            com.kb.kbplatform.shell.data.ShortcutNav.clear()
+            safeNav(r)
+        }
+    }
+
     // 站内通知落地成系统通知：仅当 App 不在前台（在前台顶部红点已经够了）
     LaunchedEffect(Unit) {
         com.kb.kbplatform.shell.data.SseClient.events.collect { obj ->
@@ -96,7 +106,8 @@ fun AppRoot() {
                 com.kb.kbplatform.shell.data.MsgNotify.show(
                     appCtx,
                     if (who.isBlank()) "知识库" else who,
-                    body
+                    body,
+                    com.kb.kbplatform.shell.data.NotificationRoute.of(obj)
                 )
             }
         }
@@ -291,6 +302,34 @@ fun AppRoot() {
             }
             composable("admin-files") {
                 com.kb.kbplatform.shell.ui.admin.AdminOrphanFilesScreen(onBack = { nav.popBackStack() })
+            }
+            // 软件库：列表 / 详情下载安装 / 管理端
+            composable("software") {
+                com.kb.kbplatform.shell.ui.software.SoftwareStoreScreen(
+                    onBack = { nav.popBackStack() },
+                    openDetail = { id, title -> safeNav("software/$id?title=${Uri.encode(title)}") }
+                )
+            }
+            composable(
+                route = "software/{id}?title={title}",
+                arguments = listOf(
+                    navArgument("id") { type = NavType.LongType },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "软件" }
+                )
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                val t = entry.arguments?.getString("title").orEmpty().ifBlank { "软件" }
+                com.kb.kbplatform.shell.ui.software.SoftwareDetailScreen(id = id, titleHint = t, onBack = { nav.popBackStack() })
+            }
+            composable("admin-software") {
+                com.kb.kbplatform.shell.ui.software.AdminSoftwareScreen(onBack = { nav.popBackStack() })
+            }
+            // 离线文档：已缓存正文列表 / 占用 / 单删 / 清空 / 离线打开
+            composable("offline-docs") {
+                com.kb.kbplatform.shell.ui.offline.OfflineDocsScreen(
+                    onBack = { nav.popBackStack() },
+                    openDoc = { s, d, t -> safeNav("reader/$s/$d?title=${Uri.encode(t)}") }
+                )
             }
             composable("admin/announce") { AdminAnnounceScreen(onBack = { nav.popBackStack() }) }
             // 管理端扩展屏（原生）：看板/日志、举报、违禁词、回收站、分类标签

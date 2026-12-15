@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:shortcutId="quick_note"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_quick"
+        android:shortcutShortLabel="@string/shortcut_quick_short"
+        android:shortcutLongLabel="@string/shortcut_quick_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kb.kbplatform"
+            android:targetClass="com.kb.kbplatform.shell.MainActivity">
+            <extra android:name="kb_route" android:value="quick" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="ai_ask"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_ai"
+        android:shortcutShortLabel="@string/shortcut_ai_short"
+        android:shortcutLongLabel="@string/shortcut_ai_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kb.kbplatform"
+            android:targetClass="com.kb.kbplatform.shell.MainActivity">
+            <extra android:name="kb_route" android:value="ai" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="photo_to_doc"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_doc"
+        android:shortcutShortLabel="@string/shortcut_scan_doc_short"
+        android:shortcutLongLabel="@string/shortcut_scan_doc_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kb.kbplatform"
+            android:targetClass="com.kb.kbplatform.shell.MainActivity">
+            <extra android:name="kb_route" android:value="scan" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="scan_qr"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan_qr_short"
+        android:shortcutLongLabel="@string/shortcut_scan_qr_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.kb.kbplatform"
+            android:targetClass="com.kb.kbplatform.shell.MainActivity">
+            <extra android:name="kb_route" android:value="asset-scan" />
+        </intent>
+    </shortcut>
+
+</shortcuts>

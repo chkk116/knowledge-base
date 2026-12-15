@@ -1,3 +1,13 @@
 <resources>
+    <string name="shortcut_quick_short">速记</string>
+    <string name="shortcut_quick_long">快速记一条笔记</string>
+    <string name="shortcut_ai_short">AI 问答</string>
+    <string name="shortcut_ai_long">向 AI 提问</string>
+    <string name="shortcut_scan_doc_short">拍照转文档</string>
+    <string name="shortcut_scan_doc_long">拍照并转为文档</string>
+    <string name="shortcut_scan_qr_short">扫一扫</string>
+    <string name="shortcut_scan_qr_long">扫码查看资产</string>
+    <string name="widget_review_label">知识库·待复习</string>
+    <string name="widget_review_desc">显示今日待复习卡片数，一键速记 / 搜索</string>
     <string name="app_name">知识库 Native</string>
 </resources>

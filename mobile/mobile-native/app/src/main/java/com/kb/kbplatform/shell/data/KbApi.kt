@@ -114,6 +114,29 @@ object KbApi {
     /** GET /auth/me → 当前用户资料 */
     suspend fun me(): JSONObject = withContext(Dispatchers.IO) { ApiClient.get("/api/auth/me") }
 
+    /** GET /api/auth/sso/options → { ldap:Boolean, oidc:Boolean }：登录页据此决定是否显示域账号入口 */
+    suspend fun ssoOptions(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/auth/sso/options")
+    }
+
+    /** POST /api/auth/sso/ldap/login {username,password} → 与 /auth/login 相同的 Session 结构（无验证码） */
+    suspend fun ldapLogin(username: String, password: String): Session = withContext(Dispatchers.IO) {
+        val j = ApiClient.post(
+            "/api/auth/sso/ldap/login",
+            JSONObject().put("username", username).put("password", password)
+        )
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "域账号登录失败"))
+        Session(
+            token = j.getString("token"),
+            id = j.optLong("id", 0),
+            username = j.optString("username"),
+            displayName = j.optString("displayName", j.optString("username")),
+            role = j.optString("role"),
+            permissions = j.optString("permissions"),
+            points = j.optLong("points", 0)
+        )
+    }
+
     // ---------- 首页 ----------
 
     /** GET /docs/overview → { totalDocs, weekNew, members, pendingReview? } */
@@ -242,6 +265,53 @@ object KbApi {
     /** GET /exams/practice/wrong → 错题本（含答案与解析） */
     suspend fun wrongBook(): JSONArray = withContext(Dispatchers.IO) {
         ApiClient.getArray("/api/exams/practice/wrong")
+    }
+
+    /** DELETE /exams/practice/wrong/{qid} → 标记已掌握（移除错题记录） */
+    suspend fun clearWrong(qid: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/exams/practice/wrong/$qid")
+    }
+
+    /** GET /exams/practice/stats → {total, correct, rate, wrong} */
+    suspend fun practiceStats(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/exams/practice/stats")
+    }
+
+    // ---------- 软件库（用户端 + 管理端 SOFTWARE_MANAGE） ----------
+
+    /** GET /software?category&platform&keyword → [{id,name,summary,description,category,platform,versionName,fileSize,iconUrl,downloadCount,...}] */
+    suspend fun softwareList(category: String? = null, platform: String? = null, keyword: String = ""): JSONArray =
+        withContext(Dispatchers.IO) {
+            val sb = StringBuilder("/api/software?")
+            if (!category.isNullOrBlank()) sb.append("category=").append(java.net.URLEncoder.encode(category, "UTF-8")).append("&")
+            if (!platform.isNullOrBlank()) sb.append("platform=").append(platform).append("&")
+            if (keyword.isNotBlank()) sb.append("keyword=").append(java.net.URLEncoder.encode(keyword, "UTF-8"))
+            ApiClient.getArray(sb.toString())
+        }
+
+    suspend fun softwareDetail(id: Long): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/software/$id")
+    }
+
+    /** GET /admin/software?page&size&keyword → Page {content, totalElements} */
+    suspend fun adminSoftwarePage(page: Int = 0, size: Int = 20, keyword: String = ""): JSONObject =
+        withContext(Dispatchers.IO) {
+            val kw = if (keyword.isBlank()) "" else "&keyword=" + java.net.URLEncoder.encode(keyword, "UTF-8")
+            ApiClient.get("/api/admin/software?page=$page&size=$size$kw")
+        }
+
+    /** POST/PUT /admin/software：id>0 为更新 */
+    suspend fun adminSaveSoftware(id: Long?, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        if (id != null && id > 0) ApiClient.put("/api/admin/software/$id", body)
+        else ApiClient.post("/api/admin/software", body)
+    }
+
+    suspend fun adminToggleSoftware(id: Long, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/software/$id/toggle", JSONObject().put("enabled", enabled))
+    }
+
+    suspend fun adminDeleteSoftware(id: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/admin/software/$id")
     }
 
     /** GET /files/mine → 我的文件（文件中心） */
@@ -991,6 +1061,12 @@ object KbApi {
         ApiClient.get("/api/dm/quota?peerId=$peerId")
     }
 
+    /** GET /users/search?q= → 选人发起私信（排除自己） */
+    suspend fun dmSearchUsers(q: String): JSONArray = withContext(Dispatchers.IO) {
+        val enc = java.net.URLEncoder.encode(q, "UTF-8")
+        ApiClient.getArray("/api/users/search?q=$enc")
+    }
+
     // ---------- AI 问答 ----------
 
     /** GET /ai/models → [{ id, provider, name, model, isDefault }]（仅启用的） */
@@ -1128,8 +1204,8 @@ object KbApi {
         ApiClient.post("/api/exams/practice/session", JSONObject().put("count", count))
     }
 
-    /** POST /exams/practice/check → { correct, manual, correctAnswer:[{label,content}], analysis } */
-    suspend fun practiceCheck(sessionId: Long, questionId: Long, answer: List<String>): JSONObject =
+    /** POST /exams/practice/check → { correct, manual, type, correctAnswer:[{label,content}], analysis } */
+    suspend fun practiceCheck(sessionId: String, questionId: Long, answer: List<String>): JSONObject =
         withContext(Dispatchers.IO) {
             ApiClient.post(
                 "/api/exams/practice/check",
@@ -1143,6 +1219,18 @@ object KbApi {
     // ---------- 分享导入 ----------
 
     /** POST /files（multipart）→ { url } 或 { data: { url } } */
+    /**
+     * POST /api/admin/software/upload → 上传安装包（SOFTWARE_MANAGE）。
+     * 通用的 /api/files 只收图片/音视频/PDF，apk/exe 一律 400，所以安装包必须走软件库专用通道。
+     */
+    suspend fun adminSoftwareUpload(file: java.io.File, mime: String): JSONObject = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mime.toMediaType()))
+            .build()
+        ApiClient.postBody("/api/admin/software/upload", body)
+    }
+
     suspend fun uploadFile(file: java.io.File, mime: String): JSONObject = withContext(Dispatchers.IO) {
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)

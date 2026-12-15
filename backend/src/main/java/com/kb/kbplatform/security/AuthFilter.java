@@ -198,6 +198,9 @@ public class AuthFilter implements Filter {
         if (path.startsWith("/api/public/shared/") && "POST".equals(method)) return true;
         if ("/api/auth/login".equals(path) && "POST".equals(method)) return true;
         if ("/api/auth/register".equals(path) && "POST".equals(method)) return true;
+        // 软件库下载：Web 端是浏览器直接跳转（window.open），带不了 Authorization 头；
+        // 只放行 GET 的 /api/software/{id}/download，且控制器只做 302 跳到已公开的 /uploads 文件
+        if ("GET".equals(method) && path.matches("/api/software/\\d+/download")) return true;
         // 密码重置链接：用户未登录时打开链接，必须放行（精确匹配，禁止前缀放行）
         if ("/api/auth/reset-password".equals(path) && "POST".equals(method)) return true;
         if ("/api/auth/reset-password/check".equals(path) && "GET".equals(method)) return true;
@@ -249,6 +252,7 @@ public class AuthFilter implements Filter {
         if (path.startsWith("/api/admin/roles")) return "USER_MANAGE";
         if (path.startsWith("/api/admin/departments")) return "USER_MANAGE";
         if (path.startsWith("/api/admin/assets")) return "ASSET_MANAGE";
+        if (path.startsWith("/api/admin/software")) return "SOFTWARE_MANAGE";
         if (path.equals("/api/admin/docs/blocked")) return "BLACKLIST_MANAGE";   // 黑名单独立权限码
         if (path.matches("/api/admin/docs/\\d+/unblock")) return "BLACKLIST_MANAGE";
         if (path.startsWith("/api/admin/docs")) {
