@@ -4540,9 +4540,41 @@ class ApiClient(private val base: String) {
     suspend fun downloadSoftware(token: String, id: Long, dest: java.nio.file.Path): java.nio.file.Path =
         withContext(Dispatchers.IO) { downloadTo(token, "/api/software/$id/download", dest, "下载失败") }
 
-    /** 上传安装包，返回文件 url（复用 /files/mine） */
+    /**
+     * 上传安装包，返回文件 url。
+     * 走软件库专用接口 /api/admin/software/upload：通用的 /api/files/mine 只收图片/音视频/PDF 且限 50MB，
+     * apk/exe 会被 400。这里用临时文件 + ofFile 流式发送，避免把几百 MB 的安装包整个读进内存。
+     */
     suspend fun uploadSoftwareFile(token: String, file: java.io.File, mime: String): String? =
-        uploadMyFile(token, file, mime)?.url
+        withContext(Dispatchers.IO) {
+            val boundary = "----kb" + System.nanoTime()
+            val safeName = file.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "file" }
+            val head = ("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n" +
+                    "Content-Type: $mime\r\n\r\n").toByteArray(Charsets.UTF_8)
+            val tail = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+            val tmp = java.nio.file.Files.createTempFile("swup_", ".part")
+            try {
+                tmp.toFile().outputStream().use { os ->
+                    os.write(head)
+                    file.inputStream().use { it.copyTo(os) }
+                    os.write(tail)
+                }
+                val req = HttpRequest.newBuilder(uri("/api/admin/software/upload"))
+                    .timeout(Duration.ofMinutes(15))
+                    .header("Authorization", "Bearer $token")
+                    .header("Content-Type", "multipart/form-data; boundary=$boundary")
+                    .POST(HttpRequest.BodyPublishers.ofFile(tmp))
+                    .build()
+                val resp = http.send(req, HttpResponse.BodyHandlers.ofString())
+                if (resp.statusCode() == 401) throw ApiError("登录已过期，请重新登录")
+                if (resp.statusCode() >= 400) {
+                    throw ApiError(parse(resp.body())?.str("error") ?: "上传失败（${resp.statusCode()}）")
+                }
+                parse(resp.body())?.str("url")?.takeIf { it.isNotBlank() } ?: throw ApiError("上传未返回地址")
+            } finally {
+                runCatching { java.nio.file.Files.deleteIfExists(tmp) }
+            }
+        }
 
     // ================= AI 三件套（2026-12-03）：模型管理 / 能力配置 / 反馈工作台 =================
     data class AiAdminModel(
