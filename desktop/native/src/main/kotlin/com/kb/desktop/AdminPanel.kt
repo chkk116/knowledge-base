@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,29 +144,48 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
     }
 
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(150.dp).fillMaxHeight().background(AdminRailBg)) {
-            Text(
-                "管理",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = KbTextMain,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            )
+        // 36 个页签按 6 大分组可折叠收起（搜索时自动展开命中组，折叠时组头汇总待办角标）
+        var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
+
+        Column(Modifier.width(174.dp).fillMaxHeight().background(AdminRailBg)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "管理与系统设置",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KbTextMain,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (collapsedGroups.size >= ADMIN_GROUPS.size) "展开" else "收起",
+                    fontSize = 10.5.sp,
+                    color = KbAccent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable {
+                            collapsedGroups = if (collapsedGroups.size >= ADMIN_GROUPS.size) emptySet()
+                            else ADMIN_GROUPS.map { it.first }.toSet()
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
             HorizontalDivider(color = KbBorder)
-            // 15 个 tab × 约 34dp ≈ 510dp：主窗口 620dp 高时加上头部已经接近撑满，
-// 换成更矮的窗口或系统字体放大后底部 tab 会被裁掉，所以这里也让它自己滚动
             Column(
                 Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 var q by remember { mutableStateOf("") }
                 SearchBox(
                     value = q,
                     onValue = { q = it },
-                    placeholder = "搜索页签",
+                    placeholder = "搜索模块或设置",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
                 )
                 val query = q.trim()
@@ -173,20 +194,54 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     val shown = keys.filter { k -> query.isEmpty() || (LABEL_OF[k] ?: k).contains(query, ignoreCase = true) }
                     if (shown.isEmpty()) continue
                     anyShown = true
-                    Text(
-                        group,
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = KbTextSub,
-                        modifier = Modifier.padding(start = 4.dp, top = 7.dp, bottom = 2.dp),
-                    )
-                    for (key in shown) {
+                    val isCollapsed = query.isEmpty() && group in collapsedGroups
+                    val groupBadge = shown.sumOf { pendingBadges[it] ?: 0 }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 2.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            group,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KbTextSub,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isCollapsed && groupBadge > 0) {
+                            Box(
+                                Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(AdminErrRed)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text("$groupBadge", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                            }
+                        } else {
+                            Text("${shown.size}", fontSize = 9.5.sp, color = KbTextSub, modifier = Modifier.padding(end = 3.dp))
+                        }
+                        Text(if (isCollapsed) "▸" else "▾", fontSize = 10.sp, color = KbTextSub)
+                    }
+                    val displayKeys = when {
+                        !isCollapsed -> shown
+                        tab in shown -> listOf(tab)
+                        else -> emptyList()
+                    }
+                    for (key in displayKeys) {
                         val label = LABEL_OF[key] ?: key
                         val sel = tab == key
                         KbSelectCard(
                             selected = sel,
                             onClick = { tab = key },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 7.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(

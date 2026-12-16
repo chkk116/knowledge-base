@@ -4,8 +4,11 @@
  */
 package com.kb.kbplatform.shell.ui.profile
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,8 +17,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,23 +31,42 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
-import com.kb.kbplatform.shell.str
-import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,105 +76,80 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import com.kb.kbplatform.shell.ui.common.kbPress
-import com.kb.kbplatform.shell.ui.common.KbAvatarContent
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.WorkspacePremium
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Policy
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.foundation.layout.heightIn
-import com.kb.kbplatform.shell.data.objects
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.border
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.AppConfig
+import com.kb.kbplatform.shell.BuildConfig
 import com.kb.kbplatform.shell.TokenStore
+import com.kb.kbplatform.shell.data.AppLock
 import com.kb.kbplatform.shell.data.AppUpdater
+import com.kb.kbplatform.shell.data.BiometricUnlock
+import com.kb.kbplatform.shell.data.DraftStore
 import com.kb.kbplatform.shell.data.KbApi
-import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import com.kb.kbplatform.shell.data.NotifyPerm
+import com.kb.kbplatform.shell.data.OfflineCache
+import com.kb.kbplatform.shell.data.UpdateNotify
+import com.kb.kbplatform.shell.data.objects
+import com.kb.kbplatform.shell.str
+import com.kb.kbplatform.shell.ui.common.KbAvatarContent
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.TopBar
-import com.kb.kbplatform.shell.ui.theme.KbBlue
+import com.kb.kbplatform.shell.ui.common.kbPress
+import com.kb.kbplatform.shell.ui.misc.AppThemeState
+import com.kb.kbplatform.shell.ui.theme.KbRed
+import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import com.kb.kbplatform.shell.ui.theme.KbToneKind
+import com.kb.kbplatform.shell.ui.theme.kbIconGradient
+import com.kb.kbplatform.shell.ui.theme.kbTone
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** 我的 Tab：资料卡 + 设置（后端地址）+ 检查更新 + 退出登录。 */
+/**
+ * 「我的」Tab（2026-12-16 格局重构）：
+ * 原先 31 个功能项全部采用单列长卡片从头堆到尾，需要连滚三四屏才能找到设置或退出登录。
+ * 现拆分为「高频内容九宫/四列金刚区」+「百宝箱工具四列网格」+「成长数据 2×2 双列卡」+「独立系统设置二级页」，
+ * 保留全部 30+ 原生入口不丢项的同时，首屏即可纵览核心模块，设置项统一归口到右上角 ⚙️ / 底部「系统设置」。
+ */
 @Composable
 fun ProfileScreen(
     openWeb: (path: String, title: String) -> Unit,
     openRoute: (String) -> Unit = {}
 ) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var me by remember { mutableStateOf<JSONObject?>(null) }
-    var showAboutDialog by remember { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
-    var showLockDialog by remember { mutableStateOf(false) }
-    var showNotifyDialog by remember { mutableStateOf(false) }
-    var lockEnabled by remember { mutableStateOf(com.kb.kbplatform.shell.data.AppLock.enabled()) }
-
     val updateState by AppUpdater.state.collectAsState()
 
     LaunchedEffect(Unit) {
         runCatching {
             val m = KbApi.me()
             me = m
-            TokenStore.setInfo(m)   // 刷新身份缓存（permissions 等后台入口显隐依据）
+            TokenStore.setInfo(m)
         }
-        AppUpdater.check(ctx)   // 静默检查，仅当有新版本时入口条目提示
+        AppUpdater.check(ctx)
     }
 
-    // 只要有任一后台权限码就显示入口（与服务端各 Controller 的 requirePerm 对齐；
-    // 漏掉 POST_MANAGE 这类码会导致"只有帖子/回收站权限"的账号进不去后台）
     val showAdmin = listOf(
         "USER_MANAGE", "AI_MANAGE", "DOC_REVIEW", "ANNOUNCEMENT_MANAGE",
         "POST_MANAGE", "STATS_VIEW", "BANNED_WORDS_MANAGE", "TAXONOMY_MANAGE",
         "AUDIT_VIEW", "LOGIN_LOG_VIEW", "EXAM_MANAGE", "CORE_MAINTAIN",
     ).any { TokenStore.hasPerm(it) }
 
-    val updateSubtitle = when (val s = updateState) {
-        is AppUpdater.State.Available -> "新版本 v${s.versionName} 可用"
-        is AppUpdater.State.Downloading -> "下载中 ${s.progress}%"
-        is AppUpdater.State.Ready -> "已下载，点击安装"
-        is AppUpdater.State.Error -> s.message
-        else -> "当前已是最新版"
-    }
+    val hasUpdate = updateState is AppUpdater.State.Available || updateState is AppUpdater.State.Ready
 
-    // 统计数据（对齐套壳：积分 / 文档 / 空间）
     var docCount by remember { mutableStateOf(-1L) }
     var spaceCount by remember { mutableStateOf(-1L) }
     LaunchedEffect(Unit) {
@@ -160,6 +162,8 @@ fun ProfileScreen(
     }
     val username = me?.str("username").orEmpty()
     val roleText = roleLabel(me?.str("role"))
+    val draftCount = remember { DraftStore.list(ctx).size }
+    val offlineCount = remember { OfflineCache.listDocContents(ctx).size }
 
     Column(
         Modifier
@@ -167,9 +171,7 @@ fun ProfileScreen(
             .verticalScroll(rememberScrollState())
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // ── 资料区（对齐套壳 .prof）──
-        // 原来这里是 52dp 的白色 TopBar：状态栏那条是页面底色（灰），下面才是白，看着像「没到顶」。
-        // 套壳的做法是主色直接铺到屏幕最顶、圆角只在下边，这里照抄。
+        // ── 顶部个人名片 + 右上角「扫码登录 / 系统设置」快捷圆钮 ──
         Row(
             Modifier
                 .fillMaxWidth()
@@ -178,15 +180,13 @@ fun ProfileScreen(
                     RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
                 )
                 .statusBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 22.dp),
+                .padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 22.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // 有头像就加载图片（GitHub/微信登录会带回来），没有才退回名字首字母。
-            // 用 Coil 的 AsyncImage：自带内存+磁盘缓存，圆形裁剪靠 clip(CircleShape)。
             val avatarUrl = me?.str("avatar").orEmpty()
             Box(
                 Modifier
-                    .size(58.dp)
+                    .size(56.dp)
                     .background(Color.White.copy(alpha = 0.22f), CircleShape)
                     .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
                     .clip(CircleShape),
@@ -195,175 +195,480 @@ fun ProfileScreen(
                 KbAvatarContent(
                     url = avatarUrl,
                     fallbackText = name,
-                    fontSize = 23.sp,
+                    fontSize = 22.sp,
                     tint = Color.White,
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            Spacer(Modifier.size(14.dp))
+            Spacer(Modifier.size(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    name, color = Color.White, fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp
+                    name, color = Color.White, fontSize = 19.5.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(7.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        roleText, fontSize = 11.sp, color = Color.White,
-                        modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                    if (roleText.isNotEmpty()) {
+                        Text(
+                            roleText, fontSize = 11.sp, color = Color.White,
+                            modifier = Modifier
+                                .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                        )
+                        Spacer(Modifier.size(7.dp))
+                    }
                     if (username.isNotEmpty()) {
-                        Spacer(Modifier.size(8.dp))
                         Text(
                             "@$username", fontSize = 12.5.sp,
-                            color = Color.White.copy(alpha = 0.78f),
+                            color = Color.White.copy(alpha = 0.8f),
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
+            Spacer(Modifier.width(8.dp))
+            HeaderActionBubble(
+                icon = Icons.Filled.QrCode2,
+                contentDesc = "扫码登录网页或桌面端",
+                onClick = { openRoute("qr-login") }
+            )
+            Spacer(Modifier.width(8.dp))
+            HeaderActionBubble(
+                icon = Icons.Filled.Settings,
+                contentDesc = "系统设置",
+                showDot = hasUpdate,
+                onClick = { openRoute("settings") }
+            )
         }
 
-        // ── 数据条（对齐套壳 .stats）──
+        // ── 可点击三栏核心指标条 ──
         Row(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(vertical = 15.dp),
+                .padding(vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            StatCell(me?.optLong("points", 0) ?: 0, "积分", Modifier.weight(1f))
-            StatCell(docCount, "文档", Modifier.weight(1f))
-            StatCell(spaceCount, "空间", Modifier.weight(1f))
+            StatCell(me?.optLong("points", 0) ?: 0, "积分", Modifier.weight(1f)) { openRoute("points") }
+            StatDivider()
+            StatCell(docCount, "文档", Modifier.weight(1f)) { openRoute("my-posts") }
+            StatDivider()
+            StatCell(spaceCount, "空间", Modifier.weight(1f)) { openRoute("all-docs") }
         }
 
-        // ── 分组列表（对齐套壳：我的内容 / 成长 / 管理 / 设置）──
-        // 之前 14 条塞在同一张卡里，一路排到「退出登录」，就是「一堆东西全推到一起」。
-        val contentItems = listOfNotNull(
-            MenuItem(Icons.Filled.FolderOpen, "我的文件", "上传的图片与附件") { openRoute("files") },
-            MenuItem(Icons.AutoMirrored.Filled.List, "我的帖子", "草稿 / 待审 / 已发布") { openRoute("my-posts") },
-            // 离线草稿箱：数量来自 DraftStore（首页横幅之外的第二入口，免得草稿藏起来找不到）
-            run {
-                val draftCount = com.kb.kbplatform.shell.data.DraftStore.list(ctx).size
-                MenuItem(
-                    Icons.Filled.Edit,
-                    "草稿箱",
-                    if (draftCount > 0) "$draftCount 篇待上传" else "离线草稿，联网后自动同步"
-                ) { openRoute("drafts") }
-            },
-            MenuItem(Icons.Filled.Star, "我的收藏", "收藏过的文档") { openRoute("favorites") },
-            // 离线文档：阅读页打开即自动缓存正文，这里做显式入口 + 空间管理（断网/机房可用）
-            run {
-                val offlineCount = com.kb.kbplatform.shell.data.OfflineCache.listDocContents(ctx).size
-                MenuItem(
-                    Icons.Filled.Download,
-                    "离线文档",
-                    if (offlineCount > 0) "$offlineCount 篇已缓存 · 断网可读" else "打开文档自动缓存，断网可读"
-                ) { openRoute("offline-docs") }
-            },
-            MenuItem(Icons.Filled.Info, "软件库", "下载安装常用软件") { openRoute("software") },
-            MenuItem(Icons.Filled.History, "浏览历史", "最近看过的文档") { openRoute("history") },
-            MenuItem(Icons.Filled.Description, "全部文档", "跨空间聚合") { openRoute("all-docs") },
-            // 订阅与摘录：路由早就有（subscriptions / notes），但个人中心一直没有入口，等于死页面
-            MenuItem(Icons.Filled.Notifications, "我的订阅", "订阅过的作者与专题") { openRoute("subscriptions") },
-            MenuItem(Icons.Filled.Edit, "我的摘录", "阅读时划选的笔记") { openRoute("notes") },
-            // 网页剪藏：粘贴链接 → 服务端抓正文预览 → 存为文档（此前只有路由没有入口）
-            MenuItem(Icons.Filled.Add, "网页剪藏", "粘贴链接存为文档") { openRoute("clip") },
-            // 资产扫码：不做权限门。首页「扫一扫」本来就对所有登录用户开放，后端也只按权限
-            // 决定是否返回扩展字段，个别入口单独设闸只会让同一功能在两个地方行为不一致。
-            MenuItem(Icons.Filled.Search, "资产扫码", "扫标签二维码查资产") { openRoute("asset-scan") },
-            // 扫一扫登录网页 / 桌面：App 已登录，扫网页上的一次性码即完成那边登录（不是第三方 OAuth）
-            MenuItem(Icons.Filled.QrCode2, "扫一扫登录网页", "扫网页 / 桌面登录页上的二维码") { openRoute("qr-login") },
-            // 邮箱：绑定授权码后收件箱原生可读（后端 /api/mail/*）
-            MenuItem(Icons.Filled.Email, "邮箱", "收件箱 / 阅读 / 授权码绑定") { openRoute("mail") }
+        // ── 1. 我的内容（2×4 彩色金刚区，一卡容纳 8 个高频内容入口）──
+        val contentGrid = listOf(
+            GridEntry(Icons.AutoMirrored.Filled.List, "我的帖子", KbToneKind.Blue) { openRoute("my-posts") },
+            GridEntry(Icons.Filled.Star, "我的收藏", KbToneKind.Orange) { openRoute("favorites") },
+            GridEntry(Icons.Filled.History, "浏览历史", KbToneKind.Cyan) { openRoute("history") },
+            GridEntry(
+                Icons.Filled.Edit, "草稿箱", KbToneKind.Purple,
+                badge = if (draftCount > 0) "$draftCount" else ""
+            ) { openRoute("drafts") },
+            GridEntry(
+                Icons.Filled.Download, "离线文档", KbToneKind.Green,
+                badge = if (offlineCount > 0) "$offlineCount" else ""
+            ) { openRoute("offline-docs") },
+            GridEntry(Icons.Filled.FolderOpen, "我的文件", KbToneKind.Primary) { openRoute("files") },
+            GridEntry(Icons.Filled.Edit, "我的摘录", KbToneKind.Orange) { openRoute("notes") },
+            GridEntry(Icons.Filled.Notifications, "我的订阅", KbToneKind.Purple) { openRoute("subscriptions") },
         )
-        val growthItems = listOfNotNull(
-            MenuItem(Icons.Filled.WorkspacePremium, "徽章成就", "成长记录") { openRoute("badges") },
-            MenuItem(Icons.Filled.Insights, "我的数据", "阅读与创作统计") { openRoute("stats") },
-            // 同理：积分明细 / 排行榜 / 练习 三个路由此前没有入口
-            MenuItem(Icons.Filled.Star, "积分明细", "获得与消耗记录") { openRoute("points") },
-            MenuItem(Icons.AutoMirrored.Filled.List, "排行榜", "积分榜前 20") { openRoute("ranking") },
-            MenuItem(Icons.Filled.PlayArrow, "刷题练习", "按题库随机练习") { openRoute("practice") },
-            // 回收站：软删的文章要能找回，但此前只有路由、没有入口
-            MenuItem(Icons.Filled.Delete, "回收站", "删除的文章可恢复") { openRoute("recycle") },
-            MenuItem(Icons.Filled.Explore, "发现文章", "浏览站内文章") { openRoute("discover") }
-        )
-        val adminItems = listOfNotNull(
-            if (showAdmin) MenuItem(Icons.Filled.AdminPanelSettings, "后台管理", "看板 / 内容 / 举报 / 用户 / 违禁词") { openRoute("admin") } else null,
-            if (TokenStore.hasPerm("CORE_MAINTAIN")) MenuItem(Icons.Filled.Tune, "站点设置", "站点信息 / 水印 / 外观 / 二维码") { openRoute("site-settings") } else null
-        )
-        val settingItems = listOfNotNull(
-            MenuItem(Icons.Filled.Palette, "外观", "跟随系统 / 浅色 / 深色") { openRoute("appearance") },
-            MenuItem(
-                Icons.Filled.Security, "应用锁",
-                if (com.kb.kbplatform.shell.data.AppLock.enabled()) {
-                    if (com.kb.kbplatform.shell.data.BiometricUnlock.hasHardware(ctx) &&
-                        com.kb.kbplatform.shell.data.AppLock.biometricEnabled()
-                    ) "已开启（PIN + 指纹/面容）" else "已开启（PIN 保护）"
-                } else "未开启"
-            ) { showLockDialog = true },
-            MenuItem(
-                Icons.Filled.Notifications, "通知提醒",
-                if (com.kb.kbplatform.shell.data.NotifyPerm.granted(ctx)) "已开启" else "未开启，点击去开启"
-            ) { showNotifyDialog = true },
-            MenuItem(Icons.Filled.SystemUpdate, "检查更新", updateSubtitle) {
-                showUpdateDialog = true
-                // 点过「稍后」会把状态 reset 成 Idle，再进来只显示「当前已是最新版」——
-                // 实际远端有新版本，所以这里补一次检查。
-                if (updateState is AppUpdater.State.Idle) scope.launch { AppUpdater.check(ctx) }
-            },
-            MenuItem(Icons.Filled.Info, "关于", "版本 · 更新日志 · 开源协议") { openRoute("about") },
-            MenuItem(Icons.Filled.Policy, "隐私政策与免责声明", "") { openRoute("privacy") },
-            MenuItem(Icons.Filled.Public, "网页版全部功能", "尚未原生化的页面在这里打开") { openWeb("/m/", "网页版") }
-        )
+        SectionTitle("我的内容")
+        GridSectionCard(contentGrid)
 
-        GroupSection("我的内容", contentItems)
-        GroupSection("成长与数据", growthItems)
-        if (adminItems.isNotEmpty()) GroupSection("管理", adminItems, collapsible = true)
-        GroupSection("设置", settingItems)
+        // ── 2. 实用工具与学习（2×4 百宝箱网格）──
+        val toolGrid = listOf(
+            GridEntry(Icons.Filled.Email, "邮箱", KbToneKind.Blue) { openRoute("mail") },
+            GridEntry(Icons.Filled.Widgets, "软件库", KbToneKind.Cyan) { openRoute("software") },
+            GridEntry(Icons.Filled.PlayArrow, "刷题练习", KbToneKind.Green) { openRoute("practice") },
+            GridEntry(Icons.Filled.Add, "网页剪藏", KbToneKind.Purple) { openRoute("clip") },
+            GridEntry(Icons.Filled.Search, "资产扫码", KbToneKind.Orange) { openRoute("asset-scan") },
+            GridEntry(Icons.Filled.Description, "全部文档", KbToneKind.Primary) { openRoute("all-docs") },
+            GridEntry(Icons.Filled.Explore, "发现文章", KbToneKind.Green) { openRoute("discover") },
+            GridEntry(Icons.Filled.Delete, "回收站", KbToneKind.Gray) { openRoute("recycle") },
+        )
+        SectionTitle("实用工具")
+        GridSectionCard(toolGrid)
 
-        // ── 退出登录（独立一张卡，红色，远离其它条目，避免误触）──
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 20.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .kbPress(scaleDown = 0.99f) { TokenStore.set(null) }
-                .padding(vertical = 15.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.AutoMirrored.Filled.Logout, null,
-                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)
+        // ── 3. 成长与数据（2×2 双列紧凑信息卡）──
+        val growthBento = listOf(
+            BentoEntry(Icons.Filled.Insights, "我的数据", "阅读与创作统计", KbToneKind.Blue) { openRoute("stats") },
+            BentoEntry(Icons.Filled.WorkspacePremium, "徽章成就", "个人成长记录", KbToneKind.Orange) { openRoute("badges") },
+            BentoEntry(Icons.Filled.Star, "积分明细", "获得与消耗记录", KbToneKind.Purple) { openRoute("points") },
+            BentoEntry(Icons.AutoMirrored.Filled.List, "排行榜", "站内积分前 20", KbToneKind.Green) { openRoute("ranking") },
+        )
+        SectionTitle("成长与数据")
+        BentoSectionGrid(growthBento)
+
+        // ── 4. 管理与系统设置（统一收口，告别底部堆叠）──
+        val sysRows = buildList {
+            if (showAdmin) {
+                add(
+                    RichMenuRowSpec(
+                        icon = Icons.Filled.AdminPanelSettings,
+                        tone = KbToneKind.Purple,
+                        title = "后台管理",
+                        subtitle = "看板 · 审核 · 用户 · AI · 运维",
+                        onClick = { openRoute("admin") }
+                    )
                 )
-                Spacer(Modifier.size(8.dp))
+            }
+            if (TokenStore.hasPerm("CORE_MAINTAIN")) {
+                add(
+                    RichMenuRowSpec(
+                        icon = Icons.Filled.Tune,
+                        tone = KbToneKind.Cyan,
+                        title = "站点设置",
+                        subtitle = "站点信息 · 水印 · 外观 · 费用守护",
+                        onClick = { openRoute("site-settings") }
+                    )
+                )
+            }
+            add(
+                RichMenuRowSpec(
+                    icon = Icons.Filled.Settings,
+                    tone = KbToneKind.Blue,
+                    title = "系统设置",
+                    subtitle = "外观 · 应用锁 · 通知 · 更新与账号",
+                    trailingTag = if (hasUpdate) "有新版本" else "",
+                    trailingDanger = hasUpdate,
+                    onClick = { openRoute("settings") }
+                )
+            )
+            add(
+                RichMenuRowSpec(
+                    icon = Icons.Filled.Public,
+                    tone = KbToneKind.Gray,
+                    title = "网页版全部功能",
+                    subtitle = "在内置浏览器打开完整移动端网页",
+                    onClick = { openWeb("/m/", "网页版") }
+                )
+            )
+        }
+        SectionTitle(if (showAdmin) "管理与设置" else "系统与偏好")
+        RichMenuCard(sysRows)
+
+        Text(
+            "知识库 v${BuildConfig.VERSION_NAME}",
+            fontSize = 11.5.sp, color = KbTextDim,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp, bottom = 22.dp),
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+// ============================================================================
+// 独立二级页：系统设置（route = "settings"）
+// 顶部带即时筛选框，按「账号与安全 / 偏好与存储 / 关于与支持」清晰分卡，每个条目带状态回显徽章
+// ============================================================================
+
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    openWeb: (path: String, title: String) -> Unit,
+    openRoute: (String) -> Unit
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val info by TokenStore.info.collectAsState()
+    val updateState by AppUpdater.state.collectAsState()
+    val themeMode by AppThemeState.mode.collectAsState()
+
+    var query by remember { mutableStateOf("") }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showLockDialog by remember { mutableStateOf(false) }
+    var showNotifyDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+    var lockEnabled by remember { mutableStateOf(AppLock.enabled()) }
+    val offlineCount = remember { OfflineCache.listDocContents(ctx).size }
+
+    val themeLabel = when (themeMode) {
+        "light" -> "浅色模式"
+        "dark" -> "深色模式"
+        else -> "跟随系统"
+    }
+    val lockStatusTag = if (lockEnabled) {
+        if (BiometricUnlock.hasHardware(ctx) && AppLock.biometricEnabled()) "PIN + 生物识别" else "已开启 PIN"
+    } else "未开启"
+
+    val notifyGranted = NotifyPerm.granted(ctx)
+    val updateTag = when (val s = updateState) {
+        is AppUpdater.State.Available -> "新版本 v${s.versionName}"
+        is AppUpdater.State.Downloading -> "下载中 ${s.progress}%"
+        is AppUpdater.State.Ready -> "点击安装"
+        is AppUpdater.State.Error -> "下载异常"
+        else -> "已是最新"
+    }
+    val hasUpdate = updateState is AppUpdater.State.Available || updateState is AppUpdater.State.Ready
+
+    val securityItems = listOf(
+        RichMenuRowSpec(
+            icon = Icons.Filled.Security,
+            tone = KbToneKind.Green,
+            title = "应用锁",
+            subtitle = "启动与切回前台时验证 PIN 或指纹/面容",
+            trailingTag = lockStatusTag,
+            onClick = { showLockDialog = true }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.QrCode2,
+            tone = KbToneKind.Blue,
+            title = "扫一扫登录网页 / 桌面端",
+            subtitle = "扫描电脑端登录页二维码快速授权登录",
+            onClick = { openRoute("qr-login") }
+        ),
+    )
+
+    val prefItems = listOf(
+        RichMenuRowSpec(
+            icon = Icons.Filled.Palette,
+            tone = KbToneKind.Purple,
+            title = "外观与深色模式",
+            subtitle = "切换跟随系统、浅色或深色主题",
+            trailingTag = themeLabel,
+            onClick = { openRoute("appearance") }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Notifications,
+            tone = KbToneKind.Orange,
+            title = "通知提醒",
+            subtitle = "站内私信、系统消息与更新下载进度通知",
+            trailingTag = if (notifyGranted) "已开启" else "去开启",
+            trailingDanger = !notifyGranted,
+            onClick = { showNotifyDialog = true }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Download,
+            tone = KbToneKind.Cyan,
+            title = "离线文档与缓存管理",
+            subtitle = "查看已缓存文档占用空间或一键清理",
+            trailingTag = "$offlineCount 篇",
+            onClick = { openRoute("offline-docs") }
+        ),
+    )
+
+    val aboutItems = listOf(
+        RichMenuRowSpec(
+            icon = Icons.Filled.SystemUpdate,
+            tone = KbToneKind.Primary,
+            title = "检查更新",
+            subtitle = "检测并后台下载最新 Android 客户端",
+            trailingTag = updateTag,
+            trailingDanger = hasUpdate,
+            onClick = {
+                showUpdateDialog = true
+                if (updateState is AppUpdater.State.Idle) scope.launch { AppUpdater.check(ctx) }
+            }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Info,
+            tone = KbToneKind.Blue,
+            title = "关于知识库",
+            subtitle = "版本信息、更新日志与 AGPL-3.0 开源协议",
+            trailingTag = "v${BuildConfig.VERSION_NAME}",
+            onClick = { openRoute("about") }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Policy,
+            tone = KbToneKind.Gray,
+            title = "隐私政策",
+            subtitle = "了解账号数据与本地权限使用规范",
+            onClick = { openRoute("privacy") }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Gavel,
+            tone = KbToneKind.Gray,
+            title = "免责声明",
+            subtitle = "服务条款与内容合规说明",
+            onClick = { openRoute("disclaimer") }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Public,
+            tone = KbToneKind.Cyan,
+            title = "网页版全部功能",
+            subtitle = "通过内置浏览器访问完整 Web 移动端",
+            onClick = { openWeb("/m/", "网页版") }
+        ),
+    )
+
+    val q = query.trim()
+    fun filterRows(list: List<RichMenuRowSpec>) =
+        if (q.isEmpty()) list else list.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.subtitle.contains(q, ignoreCase = true) ||
+                it.trailingTag.contains(q, ignoreCase = true)
+        }
+
+    val secFiltered = filterRows(securityItems)
+    val prefFiltered = filterRows(prefItems)
+    val aboutFiltered = filterRows(aboutItems)
+
+    val dispName = info?.str("displayName").orEmpty().ifBlank { info?.str("username").orEmpty().ifBlank { "当前用户" } }
+    val uname = info?.str("username").orEmpty()
+    val role = roleLabel(info?.str("role"))
+
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        TopBar(title = "系统设置", onBack = onBack)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                // 搜索过滤栏
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("搜索设置项（如：应用锁、外观、缓存、更新）", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    trailingIcon = if (query.isNotEmpty()) {
+                        { TextButton(onClick = { query = "" }) { Text("清空", fontSize = 12.sp) } }
+                    } else null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+
+                // 当前登录账号与服务器信息卡（无搜索词时展示）
+                if (q.isEmpty()) {
+                    KbCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(46.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                KbAvatarContent(
+                                    url = info?.str("avatar").orEmpty(),
+                                    fallbackText = dispName,
+                                    fontSize = 18.sp,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(dispName, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (role.isNotEmpty()) {
+                                        Spacer(Modifier.width(7.dp))
+                                        val tone = kbTone(KbToneKind.Blue)
+                                        Text(
+                                            role, fontSize = 10.5.sp, color = tone.fg, fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .background(tone.bg, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    buildString {
+                                        if (uname.isNotEmpty()) append("@$uname · ")
+                                        append(AppConfig.effectiveBaseUrl)
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = KbTextDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (secFiltered.isNotEmpty()) {
+                    SectionTitle("账号与安全")
+                    RichMenuCard(secFiltered)
+                }
+                if (prefFiltered.isNotEmpty()) {
+                    SectionTitle("通用偏好与存储")
+                    RichMenuCard(prefFiltered)
+                }
+                if (aboutFiltered.isNotEmpty()) {
+                    SectionTitle("关于与支持")
+                    RichMenuCard(aboutFiltered)
+                }
+
+                if (secFiltered.isEmpty() && prefFiltered.isEmpty() && aboutFiltered.isEmpty()) {
+                    Text(
+                        "没有找到与「$q」匹配的设置项",
+                        fontSize = 13.sp, color = KbTextDim,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                // ── 退出登录（独立卡片 + 二次确认，防止误触直接清空登录态）──
+                if (q.isEmpty() || "退出登录".contains(q)) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 22.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .kbPress(scaleDown = 0.99f) { showLogoutConfirm = true }
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Logout, null,
+                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                "退出当前账号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
                 Text(
-                    "退出登录", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.error
+                    "知识库 Android 原生端 · v${BuildConfig.VERSION_NAME}",
+                    fontSize = 11.5.sp, color = KbTextDim,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp, bottom = 28.dp),
+                    textAlign = TextAlign.Center
                 )
             }
         }
+    }
 
-        // 版本号（底部一行，方便报障时对版本）
-        Text(
-            "知识库 ${com.kb.kbplatform.shell.BuildConfig.VERSION_NAME}",
-            fontSize = 12.sp, color = KbTextDim,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 16.dp, bottom = 20.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            title = { Text("退出登录") },
+            text = { Text("确定退出当前账号吗？本地离线草稿仍会保留。", fontSize = 13.5.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutConfirm = false
+                    TokenStore.set(null)
+                }) { Text("退出", color = KbRed, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") }
+            }
         )
     }
 
     if (showNotifyDialog) {
-        val granted = com.kb.kbplatform.shell.data.NotifyPerm.granted(ctx)
+        val granted = NotifyPerm.granted(ctx)
         AlertDialog(
             onDismissRequest = { showNotifyDialog = false },
             title = { Text("通知提醒") },
@@ -377,7 +682,7 @@ fun ProfileScreen(
             confirmButton = {
                 Button(onClick = {
                     showNotifyDialog = false
-                    com.kb.kbplatform.shell.data.NotifyPerm.openSettings(ctx)
+                    NotifyPerm.openSettings(ctx)
                 }) { Text("去系统设置") }
             },
             dismissButton = {
@@ -417,20 +722,14 @@ fun ProfileScreen(
             confirmButton = {
                 when (val s = updateState) {
                     is AppUpdater.State.Available -> Button(onClick = {
-                        com.kb.kbplatform.shell.data.UpdateNotify.ensurePermission(ctx)
+                        UpdateNotify.ensurePermission(ctx)
                         scope.launch { AppUpdater.download(ctx) }
-                    }) {
-                        Text("后台下载")
-                    }
+                    }) { Text("后台下载") }
                     is AppUpdater.State.Ready -> Button(onClick = { AppUpdater.install(ctx) }) { Text("安装") }
                     is AppUpdater.State.Error -> Button(onClick = {
-                        // 直接续传重试（AppUpdater 内部保留 lastAvailable 与 .part），
-                        // 不再先 check —— check 只会把状态切回 Available，用户还得多点一次
-                        com.kb.kbplatform.shell.data.UpdateNotify.ensurePermission(ctx)
+                        UpdateNotify.ensurePermission(ctx)
                         scope.launch { AppUpdater.download(ctx) }
-                    }) {
-                        Text("重试")
-                    }
+                    }) { Text("重试") }
                     else -> TextButton(onClick = { showUpdateDialog = false }) { Text("知道了") }
                 }
             },
@@ -449,8 +748,8 @@ fun ProfileScreen(
         var pin by remember { mutableStateOf("") }
         var pin2 by remember { mutableStateOf("") }
         var msg by remember { mutableStateOf("") }
-        val appLock = com.kb.kbplatform.shell.data.AppLock
-        val bioHardware = remember { com.kb.kbplatform.shell.data.BiometricUnlock.hasHardware(ctx) }
+        val appLock = AppLock
+        val bioHardware = remember { BiometricUnlock.hasHardware(ctx) }
         var bioOn by remember { mutableStateOf(appLock.biometricEnabled()) }
         AlertDialog(
             onDismissRequest = { showLockDialog = false },
@@ -458,14 +757,17 @@ fun ProfileScreen(
             text = {
                 Column {
                     if (!lockEnabled) {
-                        Text("设置 4-6 位数字 PIN，打开 App 与回切前台时需要解锁", fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "设置 4-6 位数字 PIN，打开 App 与回切前台时需要解锁",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = pin,
                             onValueChange = { pin = it.filter { c -> c.isDigit() }.take(6) },
                             label = { Text("输入 PIN") },
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -474,19 +776,22 @@ fun ProfileScreen(
                             value = pin2,
                             onValueChange = { pin2 = it.filter { c -> c.isDigit() }.take(6) },
                             label = { Text("再输入一次") },
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                     } else {
-                        Text("输入当前 PIN 关闭应用锁", fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "输入当前 PIN 关闭应用锁",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
                             value = pin,
                             onValueChange = { pin = it.filter { c -> c.isDigit() }.take(6) },
                             label = { Text("当前 PIN") },
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -503,19 +808,19 @@ fun ProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            androidx.compose.material3.Switch(
+                            Switch(
                                 checked = bioOn && bioHardware,
                                 enabled = bioHardware,
-                                onCheckedChange = {
-                                    bioOn = it
-                                    appLock.setBiometricEnabled(it)
-                                }
+                                // 只改本地状态，点「关闭 / 开启」确认后才落盘：取消对话框不该悄悄改偏好
+                                onCheckedChange = { bioOn = it }
                             )
                         }
                     } else {
                         Spacer(Modifier.height(10.dp))
-                        Text("开启后可在「应用锁」中启用指纹 / 面容解锁",
-                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "开启后可在「应用锁」中启用指纹 / 面容解锁",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     if (msg.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
@@ -530,6 +835,8 @@ fun ProfileScreen(
                         if (coolingBefore > 0) {
                             msg = "错误次数过多，请 ${(coolingBefore + 999) / 1000} 秒后再试"
                         } else if (appLock.disable(pin)) {
+                            // 关闭应用锁：disable 会保留原指纹偏好，这里再写回用户在弹窗里的选择
+                            appLock.setBiometricEnabled(bioOn)
                             lockEnabled = false
                             showLockDialog = false
                         } else {
@@ -543,6 +850,7 @@ fun ProfileScreen(
                         msg = "两次输入不一致"
                     } else {
                         appLock.setup(pin)
+                        appLock.setBiometricEnabled(bioOn)
                         lockEnabled = true
                         showLockDialog = false
                     }
@@ -553,25 +861,11 @@ fun ProfileScreen(
             }
         )
     }
-
-    if (showAboutDialog) {
-        AlertDialog(
-            onDismissRequest = { showAboutDialog = false },
-            title = { Text("知识库 Native") },
-            text = {
-                Text(
-                    "Kotlin + Jetpack Compose 原生壳竖切版本。\n" +
-                        "Tiptap 协同编辑等 Web 页面经令牌桥接在 WebView 中运行。\n\n" +
-                        "源代码基于 AGPL-3.0 许可证开源。",
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showAboutDialog = false }) { Text("知道了") }
-            }
-        )
-    }
 }
+
+// ============================================================================
+// 局部 UI 组件：顶栏玻璃按钮 / 金刚区四列网格 / 2×2 双列卡片 / 渐变图标设置行
+// ============================================================================
 
 private fun roleLabel(role: String?): String = when (role) {
     "ADMIN" -> "管理员"
@@ -580,53 +874,51 @@ private fun roleLabel(role: String?): String = when (role) {
     else -> role
 }
 
-private data class MenuItem(
-    val icon: ImageVector,
-    val title: String,
-    val subtitle: String,
-    val tint: Color = Color.Unspecified,
-    val onClick: () -> Unit
-)
-
 @Composable
-private fun MenuRow(m: MenuItem) {
-    val fg = if (m.tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else m.tint
-    Row(
+private fun HeaderActionBubble(
+    icon: ImageVector,
+    contentDesc: String,
+    showDot: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
         Modifier
-            .fillMaxWidth()
-            // 套壳 .m-row：内边距 13/14、最小高度 52、按下底色变浅
-            .kbPress(scaleDown = 1f, onClick = m.onClick)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.18f))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            .kbPress(scaleDown = 0.92f, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Icon(m.icon, contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.size(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(m.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = fg)
-            if (m.subtitle.isNotEmpty()) {
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    m.subtitle,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
+        Icon(icon, contentDescription = contentDesc, tint = Color.White, modifier = Modifier.size(18.dp))
+        if (showDot) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-3).dp, y = 3.dp)
+                    .size(8.dp)
+                    .background(Color(0xFFFF4D4F), CircleShape)
+            )
         }
-        Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp)
-        )
     }
 }
 
-/** 数据条单格（套壳 .stat：数字 17 粗、说明 11 灰） */
 @Composable
-private fun StatCell(num: Long, label: String, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun StatDivider() {
+    Box(
+        Modifier
+            .width(1.dp)
+            .height(24.dp)
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+    )
+}
+
+@Composable
+private fun StatCell(num: Long, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.kbPress(scaleDown = 0.96f, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(
             if (num >= 0) num.toString() else "—",
             fontSize = 17.sp, fontWeight = FontWeight.Bold,
@@ -637,69 +929,226 @@ private fun StatCell(num: Long, label: String, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * 分组（对齐套壳「我的」：12.5sp 淡灰小标题 + 一张卡内的行列表）。
- *
- * [collapsible] 用于「管理」这类低频分组：默认收起，只占一行标题，
- * 展开后才是条目——避免管理员看到一长串。
- */
 @Composable
-private fun GroupSection(
-    title: String,
-    items: List<MenuItem>,
-    collapsible: Boolean = false
-) {
-    var expanded by rememberSaveable(title) { mutableStateOf(!collapsible) }
-    val arrow by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(200),
-        label = "groupArrow"
+private fun SectionTitle(title: String) {
+    Text(
+        title,
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = KbTextDim,
+        letterSpacing = 0.3.sp,
+        modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 7.dp)
     )
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .then(
-                    if (collapsible) {
-                        Modifier.kbPress(scaleDown = 1f) { expanded = !expanded }
-                    } else Modifier
-                )
-                .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+}
+
+private class GridEntry(
+    val icon: ImageVector,
+    val label: String,
+    val tone: KbToneKind,
+    val badge: String = "",
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun GridSectionCard(entries: List<GridEntry>) {
+    KbCard(Modifier.padding(horizontal = 16.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
-                color = KbTextDim, letterSpacing = 0.3.sp, modifier = Modifier.weight(1f)
-            )
-            if (collapsible) {
-                Text("${items.size}", fontSize = 12.sp, color = KbTextDim)
-                Spacer(Modifier.size(4.dp))
-                Icon(
-                    Icons.Filled.ExpandMore, null,
-                    tint = KbTextDim,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer { rotationZ = arrow }
-                )
-            }
-        }
-        AnimatedVisibility(visible = expanded) {
-            KbCard(Modifier.padding(horizontal = 16.dp)) {
-                Column {
-                    items.forEachIndexed { i, m ->
-                        if (i > 0) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 48.dp)
-                                    .height(0.5.dp)
-                                    .background(MaterialTheme.colorScheme.outline)
-                            )
+            entries.chunked(4).forEach { row ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    for (i in 0 until 4) {
+                        val item = row.getOrNull(i)
+                        if (item != null) {
+                            GridCell(item, Modifier.weight(1f))
+                        } else {
+                            Spacer(Modifier.weight(1f))
                         }
-                        MenuRow(m)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GridCell(item: GridEntry, modifier: Modifier = Modifier) {
+    val palette = kbTone(item.tone)
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .kbPress(scaleDown = 0.94f, onClick = item.onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(palette.bg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(item.icon, contentDescription = null, tint = palette.fg, modifier = Modifier.size(21.dp))
+            }
+            if (item.badge.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 5.dp, y = (-3).dp)
+                        .background(KbRed, CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 0.5.dp)
+                ) {
+                    Text(item.badge, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            item.label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private class BentoEntry(
+    val icon: ImageVector,
+    val title: String,
+    val sub: String,
+    val tone: KbToneKind,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun BentoSectionGrid(entries: List<BentoEntry>) {
+    Column(
+        Modifier.padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        entries.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { e ->
+                    val palette = kbTone(e.tone)
+                    KbCard(
+                        Modifier
+                            .weight(1f)
+                            .kbPress(scaleDown = 0.97f, onClick = e.onClick)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.bg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(e.icon, null, tint = palette.fg, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(e.title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(e.sub, fontSize = 11.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private class RichMenuRowSpec(
+    val icon: ImageVector,
+    val tone: KbToneKind,
+    val title: String,
+    val subtitle: String,
+    val trailingTag: String = "",
+    val trailingDanger: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun RichMenuCard(rows: List<RichMenuRowSpec>) {
+    KbCard(Modifier.padding(horizontal = 16.dp)) {
+        Column {
+            rows.forEachIndexed { idx, row ->
+                if (idx > 0) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 60.dp)
+                            .height(0.5.dp)
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                    )
+                }
+                RichMenuRow(row)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichMenuRow(row: RichMenuRowSpec) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .kbPress(scaleDown = 1f, onClick = row.onClick)
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Brush.linearGradient(kbIconGradient(row.tone))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(row.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            if (row.subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    row.subtitle,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (row.trailingTag.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            val tagTone = kbTone(if (row.trailingDanger) KbToneKind.Red else KbToneKind.Gray)
+            Text(
+                row.trailingTag,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = tagTone.fg,
+                maxLines = 1,
+                modifier = Modifier
+                    .background(tagTone.bg, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = KbTextDim,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
@@ -75,8 +76,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.TokenStore
@@ -168,6 +171,9 @@ fun AdminHomeScreen(
         fun hit(e: AdminEntrySpec) = qn.isEmpty() ||
             e.title.contains(qn, ignoreCase = true) || e.sub.contains(qn, ignoreCase = true)
 
+        // 低频大组（如 10 项「系统与集成」）支持一键折叠/展开；搜索时自动全部展开
+        var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
+
         // 只依赖权限与待办数：搜索词变化引起的重组直接复用，不再每次按键重建 20+ 个入口对象
         val groups: List<Pair<String, List<AdminEntrySpec>>> = remember(info, pendingReview, pendingAvatar, pendingGrading) {
             listOf(
@@ -232,11 +238,41 @@ fun AdminHomeScreen(
                 val shown = all.filter(::hit)
                 if (shown.isEmpty()) continue
                 matchedAny = true
-                item { AdminGroupHeader(group) }
-                itemsIndexed(shown) { i, e ->
-                    // 入场动画序号用组内下标：原来的 enterIdx++ 是闭包里自增的 var，
-                    // 搜索过滤后 LazyColumn 复用插槽会让它越加越乱
-                    AdminEntry(index = i, e.title, e.sub, e.tint, e.badge) { onOpen(e.route) }
+                val isCollapsed = qn.isEmpty() && group in collapsedGroups
+                val groupBadge = shown.sumOf { it.badge }
+                item(key = "hdr-$group") {
+                    AdminGroupHeader(
+                        label = group,
+                        count = shown.size,
+                        badge = groupBadge,
+                        collapsed = isCollapsed,
+                        onToggle = {
+                            collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
+                        }
+                    )
+                }
+                if (!isCollapsed) {
+                    // 双列紧凑网格：原本 27 个入口单列堆叠要滚 4 屏，双列 Bento 卡片一眼扫完且不丢副标题
+                    val rows = shown.chunked(2)
+                    itemsIndexed(rows, key = { idx, _ -> "row-$group-$idx" }) { rowIdx, pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEachIndexed { colIdx, e ->
+                                Box(Modifier.weight(1f)) {
+                                    AdminEntry(
+                                        index = rowIdx * 2 + colIdx,
+                                        title = e.title,
+                                        sub = e.sub,
+                                        tint = e.tint,
+                                        badge = e.badge,
+                                        onClick = { onOpen(e.route) }
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                 }
             }
             if (qn.isNotEmpty() && !matchedAny) {
@@ -257,26 +293,65 @@ fun AdminHomeScreen(
 }
 
 @Composable
-private fun AdminGroupHeader(label: String) {
-    Text(
-        label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        letterSpacing = 0.2.sp,
-        modifier = Modifier.padding(start = 2.dp, top = 18.dp, bottom = 2.dp),
-    )
+private fun AdminGroupHeader(
+    label: String,
+    count: Int = 0,
+    badge: Int = 0,
+    collapsed: Boolean = false,
+    onToggle: () -> Unit = {}
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onToggle)
+            .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            letterSpacing = 0.2.sp,
+            modifier = Modifier.weight(1f)
+        )
+        if (badge > 0) {
+            Box(
+                Modifier
+                    .padding(end = 6.dp)
+                    .background(MaterialTheme.colorScheme.error, CircleShape)
+                    .padding(horizontal = 6.dp, vertical = 1.dp)
+            ) {
+                Text("$badge", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (count > 0) {
+            Text("$count", fontSize = 11.5.sp, color = KbTextDim)
+            Spacer(Modifier.size(2.dp))
+            Icon(
+                Icons.Filled.ExpandMore,
+                contentDescription = if (collapsed) "展开" else "收起",
+                tint = KbTextDim,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+    }
 }
 
 /** 每个后台模块配独立图标（之前全是同一个圆点，像占位符，缺完成度）。 */
 private val ADMIN_ICONS: Map<String, androidx.compose.ui.graphics.vector.ImageVector> = mapOf(
     "运营看板" to Icons.Filled.Insights,
     "文章审核" to Icons.AutoMirrored.Filled.FactCheck,
+    "头像审核" to Icons.Filled.People,
+    "阅卷" to Icons.AutoMirrored.Filled.FactCheck,
     "帖子管理" to Icons.AutoMirrored.Filled.Article,
     "举报处理" to Icons.Filled.Report,
     "空间申请" to Icons.Filled.Groups,
     "违禁词库" to Icons.Filled.Block,
     "文章回收站" to Icons.Filled.DeleteSweep,
+    "孤儿附件" to Icons.Filled.DeleteSweep,
     "分类与标签" to Icons.Filled.Sell,
     "用户管理" to Icons.Filled.People,
+    "部门管理" to Icons.Filled.Groups,
     "AI 模型管理" to Icons.Filled.SmartToy,
     "AI 能力配置" to Icons.Filled.AutoAwesome,
     "AI 反馈工作台" to Icons.Filled.Feedback,
@@ -306,35 +381,34 @@ private fun AdminEntry(index: Int = 0, title: String, sub: String, tint: Color, 
             .kbItemEnter(index)
             .kbPress(onClick = onClick)
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(36.dp)
-                    .background(tint.copy(alpha = 0.12f), RoundedCornerShape(11.dp)),
+                    .size(34.dp)
+                    .background(tint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 val icon = ADMIN_ICONS[title]
                 if (icon != null) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+                    Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
                 } else {
                     Box(Modifier.size(12.dp).background(tint, CircleShape))
                 }
             }
-            Spacer(Modifier.size(12.dp))
+            Spacer(Modifier.size(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                Text(sub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (badge > 0) {
                 Box(
-                    Modifier.padding(start = 8.dp)
+                    Modifier.padding(start = 4.dp)
                         .background(MaterialTheme.colorScheme.error, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
-                    Text("$badge", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                    Text("$badge", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
                 }
             }
-            Text("›", fontSize = 18.sp, color = KbTextDim.copy(alpha = 0.65f), modifier = Modifier.padding(start = 6.dp))
         }
     }
 }

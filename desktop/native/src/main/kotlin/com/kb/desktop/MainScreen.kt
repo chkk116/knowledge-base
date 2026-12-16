@@ -200,6 +200,13 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     }
 }
 
+private val SIDEBAR_GROUPS: List<Pair<String, List<MenuKind>>> = listOf(
+    "知识与空间" to listOf(MenuKind.HOME, MenuKind.DOCS, MenuKind.SHARES, MenuKind.FAVORITES, MenuKind.FILES),
+    "沟通与智能" to listOf(MenuKind.CHAT, MenuKind.DM, MenuKind.MAIL, MenuKind.NOTIFICATIONS),
+    "学习与激励" to listOf(MenuKind.COURSES, MenuKind.EXAMS, MenuKind.CARDS, MenuKind.RANKING, MenuKind.POINTS, MenuKind.BADGES),
+    "工具与系统" to listOf(MenuKind.SOFTWARE, MenuKind.ADMIN, MenuKind.SETTINGS),
+)
+
 @Composable
 private fun Sidebar(
     session: Session,
@@ -209,6 +216,9 @@ private fun Sidebar(
     onLogout: () -> Unit,
     notiUnread: Int = 0,
 ) {
+    // 低频分组支持点击组标题折叠，避免 18 项平铺占满整个侧栏；当前选中项所在组若被折叠仍允许展开
+    var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
+
     Column(
         Modifier
             .width(if (rail) 60.dp else 216.dp)
@@ -242,9 +252,9 @@ private fun Sidebar(
         }
         Spacer(Modifier.height(14.dp))
         HorizontalDivider()
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
 
-        // 菜单区可滚动：17 项在 800dp 高的窗口里会正好撑满，不滚动会把底部「用户区」挤出窗口
+        // 菜单区按语义分 4 组，组标题可点击折叠，告别 18 项杂乱平铺
         Column(
             Modifier
                 .weight(1f)
@@ -252,36 +262,101 @@ private fun Sidebar(
                 .padding(horizontal = if (rail) 8.dp else 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            for (kind in MenuKind.entries) {
-                MenuItem(
-                    kind,
-                    sel = kind == selected,
-                    rail = rail,
-                    badge = if (kind == MenuKind.NOTIFICATIONS) notiUnread else 0,
-                ) { onSelect(kind) }
+            SIDEBAR_GROUPS.forEachIndexed { gIdx, (groupName, kinds) ->
+                if (rail) {
+                    if (gIdx > 0) {
+                        Spacer(Modifier.height(3.dp))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(3.dp))
+                    }
+                    for (kind in kinds) {
+                        MenuItem(
+                            kind,
+                            sel = kind == selected,
+                            rail = true,
+                            badge = if (kind == MenuKind.NOTIFICATIONS) notiUnread else 0,
+                        ) { onSelect(kind) }
+                    }
+                } else {
+                    val isCollapsed = groupName in collapsedGroups
+                    val groupUnread = if (MenuKind.NOTIFICATIONS in kinds) notiUnread else 0
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = if (gIdx == 0) 2.dp else 8.dp, bottom = 2.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                collapsedGroups = if (isCollapsed) collapsedGroups - groupName else collapsedGroups + groupName
+                            }
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            groupName,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KbTextSub,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (isCollapsed && groupUnread > 0) {
+                            KbTag(if (groupUnread > 99) "99+" else "$groupUnread", KbTone.Danger)
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        Text(
+                            if (isCollapsed) "▸" else "▾",
+                            fontSize = 10.sp,
+                            color = KbTextSub,
+                        )
+                    }
+                    if (!isCollapsed) {
+                        for (kind in kinds) {
+                            MenuItem(
+                                kind,
+                                sel = kind == selected,
+                                rail = false,
+                                badge = if (kind == MenuKind.NOTIFICATIONS) notiUnread else 0,
+                            ) { onSelect(kind) }
+                        }
+                    } else if (selected in kinds) {
+                        // 组收起时若当前页签正处于组内，仍保留当前高亮项可见，不迷失位置
+                        MenuItem(
+                            selected,
+                            sel = true,
+                            rail = false,
+                            badge = if (selected == MenuKind.NOTIFICATIONS) notiUnread else 0,
+                        ) { onSelect(selected) }
+                    }
+                }
             }
         }
 
         HorizontalDivider()
 
-        // 用户区：窄栏只留头像（点击即退出）
+        // 用户区：固定锚定底部，提供一键进「设置」与「退出」
         if (rail) {
             Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                UserAvatar(session.username, onClick = onLogout)
+                UserAvatar(session.username, onClick = { onSelect(MenuKind.SETTINGS) })
             }
         } else {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                UserAvatar(session.username)
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                UserAvatar(session.username, onClick = { onSelect(MenuKind.SETTINGS) })
                 Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(session.username, fontSize = 12.5.sp, color = KbTextMain, maxLines = 1)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onSelect(MenuKind.SETTINGS) }
+                ) {
+                    Text(session.username, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("账号与偏好设置", fontSize = 10.sp, color = if (selected == MenuKind.SETTINGS) KbPrimary else KbTextSub)
                 }
                 TextButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("退出", fontSize = 11.sp)
+                    Text("退出", fontSize = 11.sp, color = KbTextSub)
                 }
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -969,6 +1044,29 @@ private fun NotificationsPanel(
 }
 
 @Composable
+private fun SettingsCardHeader(
+    glyph: String,
+    gradient: Pair<Color, Color>,
+    title: String,
+    subtitle: String,
+    tagText: String = "",
+    tagTone: KbTone = KbTone.Neutral,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        KbGlyphTile(glyph, gradient, size = 34, corner = 9)
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Text(subtitle, fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (tagText.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            KbTag(tagText, tagTone)
+        }
+    }
+}
+
+@Composable
 private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
@@ -979,131 +1077,160 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
     // 本地数据：图片缓存条数（内存态）与操作结果提示
     var imgCacheCount by remember { mutableStateOf(docImageCacheSize()) }
     var localMsg by remember { mutableStateOf("") }
+    var connMsg by remember { mutableStateOf("") }
     // 应用内更新：下载进度 / 结果提示
     var downloading by remember { mutableStateOf(false) }
     var dlProgress by remember { mutableStateOf(0f) }
     var dlText by remember { mutableStateOf("") }
     var updateMsg by remember { mutableStateOf("") }
+    // 顶部筛选页签 + 搜索词 + 危险操作二次确认弹窗
+    var category by remember { mutableStateOf("all") }
+    var query by remember { mutableStateOf("") }
+    var confirmReset by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(26.dp)) {
-        Text("设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
-        Spacer(Modifier.height(16.dp))
-        KbSettingGroup("关于") {
-            KbSettingRow("当前版本", "${AppInfo.versionName}（${AppInfo.versionCode}）")
-            KbSettingRow("更新通道", AppInfo.channel)
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = {
-                    if (checking) return@Button
-                    checking = true
-                    error = null
-                    scope.launch {
-                        try {
-                            remote = api.appVersion(AppInfo.channel)
-                            checked = true
-                        } catch (e: Exception) {
-                            // 失败时清掉上一次结果，避免「已发现新版本」与新报错同时显示
-                            remote = null
-                            checked = false
-                            if (!e.canceled()) error = e.message ?: "检查失败"
-                        } finally {
-                            checking = false
+    val osRuntime = remember {
+        val os = System.getProperty("os.name").orEmpty()
+        val jv = System.getProperty("java.version").orEmpty()
+        listOf(os, if (jv.isNotBlank()) "Java $jv" else "").filter { it.isNotBlank() }.joinToString(" · ")
+    }
+
+    val q = query.trim().lowercase()
+    fun matchCard(catKey: String, keywords: String): Boolean {
+        val catOk = category == "all" || category == catKey
+        val qOk = q.isEmpty() || keywords.lowercase().contains(q)
+        return catOk && qOk
+    }
+
+    val showUpdateCard = matchCard("update", "版本与软件更新 检查更新 当前版本 更新通道 ${AppInfo.versionName} ${AppInfo.channel}")
+    val showStorageCard = matchCard("storage", "本地缓存与存储 正文图片缓存 配置目录 清空图片缓存 ${ConfigStore.dirPath()}")
+    val showConnCard = matchCard("account", "连接与运行环境 服务器 账号 网页版 令牌 ${session.server} ${session.username} $osRuntime")
+    val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出")
+
+    // 版本更新卡片内容
+    val updateCard: @Composable () -> Unit = {
+        val r = remote
+        val hasNew = checked && r != null && r.versionCode > AppInfo.versionCode
+        val tagPair: Pair<String, KbTone> = when {
+            error != null -> "检查异常" to KbTone.Danger
+            hasNew -> "有新版本 ${r.versionName}" to KbTone.Warning
+            checked -> "已是最新" to KbTone.Success
+            else -> "通道 ${AppInfo.channel}" to KbTone.Neutral
+        }
+        KbSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                SettingsCardHeader(
+                    glyph = "更",
+                    gradient = KbTileBlue,
+                    title = "版本与软件更新",
+                    subtitle = "检测新版本并校验 SHA-256 静默覆盖升级",
+                    tagText = tagPair.first,
+                    tagTone = tagPair.second,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                KbSettingRow("当前版本", "v${AppInfo.versionName}（Build ${AppInfo.versionCode}）")
+                KbSettingRow("更新通道", AppInfo.channel)
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    KbPrimaryAction(if (checking) "检查中…" else "检查更新", enabled = !checking && !downloading) {
+                        checking = true
+                        error = null
+                        scope.launch {
+                            try {
+                                remote = api.appVersion(AppInfo.channel)
+                                checked = true
+                            } catch (e: Exception) {
+                                remote = null
+                                checked = false
+                                if (!e.canceled()) error = e.message ?: "检查失败"
+                            } finally {
+                                checking = false
+                            }
                         }
                     }
-                },
-                enabled = !checking,
-                shape = RoundedCornerShape(9.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = KbPrimary, contentColor = Color.White),
-            ) { Text(if (checking) "检查中…" else "检查更新", fontSize = 13.sp) }
+                    val errText = error
+                    if (errText != null) {
+                        Text(errText, fontSize = 11.5.sp, color = Color(0xFFDC2626), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    } else if (checked && r != null && r.versionCode <= AppInfo.versionCode) {
+                        Text("当前已是最新版本", fontSize = 12.sp, color = Color(0xFF059669))
+                    }
+                }
 
-            Spacer(Modifier.height(14.dp))
-            val e = error
-            val r = remote
-            when {
-                e != null -> Text(e, fontSize = 12.sp, color = Color(0xFFDC2626))
-                checked && r != null -> {
-                    if (r.versionCode > AppInfo.versionCode) {
+                if (hasNew) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFFFFFBEB))
+                            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(9.dp))
+                            .padding(12.dp)
+                    ) {
                         Text(
-                            "发现新版本 ${r.versionName}", fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold, color = Color(0xFFB45309),
+                            "发现新版本 ${r.versionName}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFB45309),
                         )
                         if (r.notes.isNotBlank()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(r.notes, fontSize = 12.sp, color = KbTextSub)
+                            Spacer(Modifier.height(4.dp))
+                            Text(r.notes, fontSize = 11.5.sp, color = KbTextMain, lineHeight = 18.sp)
                         }
                         Spacer(Modifier.height(10.dp))
                         if (r.url.isNotBlank()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = {
-                                        if (downloading) return@Button
-                                        downloading = true
-                                        dlProgress = 0f
-                                        dlText = ""
-                                        updateMsg = ""
-                                        scope.launch {
-                                            try {
-                                                // 版本号来自服务端，先净化成纯文件名再拼，避免 ../ 之类的目录穿越
-                                                val name = "kb-desktop-" + KbUpdater.sanitizeFileName(r.versionName) + "-setup.exe"
-                                                // url 可能是相对路径（nginx 代理 /kb/app-release/…），补成绝对地址
-                                                val fullUrl = if (r.url.startsWith("http")) r.url else session.server.trimEnd('/') + "/" + r.url.trimStart('/')
-                                                val file = KbUpdater.download(fullUrl, name) { got, total ->
-                                                    if (total > 0) dlProgress = (got.toFloat() / total).coerceIn(0f, 1f)
-                                                    dlText = fmtMb(got) + if (total > 0) " / " + fmtMb(total) else ""
-                                                }
-                                                val sum = r.checksum.trim()
-                                                // 校验 fail-closed：服务端没给校验值（或明显不完整）就**不**自动安装。
-                                                // 原先 sum 为空直接跳过校验并照跑安装包，等于给中间人换包留了后门。
-                                                if (sum.length < 32) {
-                                                    runCatching { java.nio.file.Files.delete(file) }
-                                                    updateMsg = "服务端未提供安装包校验值，已停止自动安装；请用「手动下载」并核对官网提供的 SHA-256"
-                                                    return@launch
-                                                }
-                                                // 整个 exe 读一遍算 SHA-256，别占着主线程（setContent 才是主调度器）
-                                                val actual = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                    KbUpdater.sha256(file)
-                                                }
-                                                if (!actual.equals(sum, ignoreCase = true)) {
-                                                    runCatching { java.nio.file.Files.delete(file) }
-                                                    updateMsg = "安装包校验失败（SHA-256 不一致），已删除，请重试或手动下载"
-                                                    return@launch
-                                                }
-                                                updateMsg = "下载完成，正在启动安装程序…应用会自动关闭并在安装后重启"
-                                                if (!KbUpdater.launchApplyScript(file)) {
-                                                    val why = KbUpdater.lastLaunchError?.takeIf { it.isNotBlank() }
-                                                    updateMsg = "无法启动安装程序" + (if (why != null) "（$why）" else "") +
-                                                        "，请手动运行：" + file.toAbsolutePath()
-                                                } else {
-                                                    // 手动退出这一步不能被取消：面板若在这 1.2s 里被切走，协程被取消就不会退出，
-                                                    // 而安装器的 2s 等待一到照样开始覆盖正在运行的文件。NonCancellable 保证走完。
-                                                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                                                        // 给批处理 1.2s 起跳再退出，安装器接管后再覆盖文件
-                                                        kotlinx.coroutines.delay(1200)
-                                                        kotlin.system.exitProcess(0)
-                                                    }
-                                                }
-                                            } catch (ce: kotlinx.coroutines.CancellationException) {
-                                                throw ce   // 取消不是错误，别吞掉写成「更新失败」
-                                            } catch (e: Exception) {
-                                                if (!e.canceled()) updateMsg = "更新失败：" + (e.message ?: "未知错误")
-                                            } finally {
-                                                downloading = false
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                KbPrimaryAction(if (downloading) "下载中…" else "下载并安装", enabled = !downloading) {
+                                    downloading = true
+                                    dlProgress = 0f
+                                    dlText = ""
+                                    updateMsg = ""
+                                    scope.launch {
+                                        try {
+                                            val name = "kb-desktop-" + KbUpdater.sanitizeFileName(r.versionName) + "-setup.exe"
+                                            val fullUrl = if (r.url.startsWith("http")) r.url else session.server.trimEnd('/') + "/" + r.url.trimStart('/')
+                                            val file = KbUpdater.download(fullUrl, name) { got, total ->
+                                                if (total > 0) dlProgress = (got.toFloat() / total).coerceIn(0f, 1f)
+                                                dlText = fmtMb(got) + if (total > 0) " / " + fmtMb(total) else ""
                                             }
+                                            val sum = r.checksum.trim()
+                                            if (sum.length < 32) {
+                                                runCatching { java.nio.file.Files.delete(file) }
+                                                updateMsg = "服务端未提供安装包校验值，已停止自动安装；请用「手动下载」并核对官网提供的 SHA-256"
+                                                return@launch
+                                            }
+                                            val actual = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                KbUpdater.sha256(file)
+                                            }
+                                            if (!actual.equals(sum, ignoreCase = true)) {
+                                                runCatching { java.nio.file.Files.delete(file) }
+                                                updateMsg = "安装包校验失败（SHA-256 不一致），已删除，请重试或手动下载"
+                                                return@launch
+                                            }
+                                            updateMsg = "下载完成，正在启动安装程序…应用会自动关闭并在安装后重启"
+                                            if (!KbUpdater.launchApplyScript(file)) {
+                                                val why = KbUpdater.lastLaunchError?.takeIf { it.isNotBlank() }
+                                                updateMsg = "无法启动安装程序" + (if (why != null) "（$why）" else "") +
+                                                    "，请手动运行：" + file.toAbsolutePath()
+                                            } else {
+                                                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                                    kotlinx.coroutines.delay(1200)
+                                                    kotlin.system.exitProcess(0)
+                                                }
+                                            }
+                                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                                            throw ce
+                                        } catch (e: Exception) {
+                                            if (!e.canceled()) updateMsg = "更新失败：" + (e.message ?: "未知错误")
+                                        } finally {
+                                            downloading = false
                                         }
-                                    },
-                                    enabled = !downloading,
-                                    shape = RoundedCornerShape(9.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = KbPrimary, contentColor = Color.White),
-                                ) { Text(if (downloading) "下载中…" else "下载并安装", fontSize = 13.sp) }
-                                Button(
-                                    onClick = { openInBrowser(session.server, r.url) },
-                                    enabled = !downloading,
-                                    shape = RoundedCornerShape(9.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFFF3F4F6),
-                                        contentColor = KbTextMain,
-                                    ),
-                                ) { Text("手动下载", fontSize = 13.sp) }
+                                    }
+                                }
+                                KbGhostAction("手动下载", enabled = !downloading) {
+                                    openInBrowser(session.server, r.url)
+                                }
                             }
                             if (downloading) {
                                 Spacer(Modifier.height(8.dp))
@@ -1120,73 +1247,311 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     updateMsg,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     color = if (updateMsg.startsWith("更新失败") || updateMsg.contains("校验失败")) Color(0xFFDC2626)
                                     else Color(0xFF059669),
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "应用内更新：下载后静默覆盖安装并自动重启（安装目录、设置与本地数据不变）",
-                                fontSize = 11.sp,
+                                "静默覆盖安装后将自动重启，安装目录、设置与本地数据均保持不变。",
+                                fontSize = 10.5.sp,
                                 color = KbTextSub,
                             )
                         } else {
                             Text("安装包尚未上传，请联系管理员", fontSize = 12.sp, color = KbTextSub)
                         }
-                    } else {
-                        Text("已是最新版本", fontSize = 12.sp, color = Color(0xFF059669))
                     }
                 }
             }
         }
+    }
 
-        Spacer(Modifier.height(16.dp))
-        KbSettingGroup("账号") {
-            KbSettingRow("服务器", session.server)
-            KbSettingRow("登录账号", session.username)
-            Spacer(Modifier.height(12.dp))
-            KbGhostAction("退出登录") { onLogout() }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        KbSettingGroup("本地数据") {
-            KbSettingRow("正文图片缓存", "$imgCacheCount 张（内存，重启清空）")
-            KbSettingRow("配置目录", ConfigStore.dirPath().ifBlank { "（未创建）" })
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "只清本机缓存与配置，不动服务器上的任何内容；token 不落盘，退出登录即失效。",
-                fontSize = 11.5.sp, color = KbTextSub,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KbGhostAction("清空图片缓存") {
-                    val n = clearDocImageCache()
-                    imgCacheCount = docImageCacheSize()
-                    localMsg = "已清空 $n 张图片缓存"
+    // 本地缓存与存储目录卡片
+    val storageCard: @Composable () -> Unit = {
+        val dirPath = ConfigStore.dirPath().ifBlank { "（尚未创建）" }
+        KbSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                SettingsCardHeader(
+                    glyph = "存",
+                    gradient = KbTileGreen,
+                    title = "本地缓存与存储",
+                    subtitle = "管理内存图片缓存与本机配置文件目录",
+                    tagText = "$imgCacheCount 张缓存",
+                    tagTone = KbTone.Neutral,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                KbSettingRow("正文图片缓存", "$imgCacheCount 张（内存态，重启自动清空）")
+                Spacer(Modifier.height(6.dp))
+                Text("本地配置目录", fontSize = 12.sp, color = KbTextSub)
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(KbBg)
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                ) {
+                    Text(dirPath, fontSize = 11.5.sp, color = KbTextMain, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                KbGhostAction("打开配置目录") {
-                    val dir = ConfigStore.dirPath()
-                    if (dir.isNotBlank()) {
-                        runCatching { java.awt.Desktop.getDesktop().open(java.io.File(dir)) }
-                            .onFailure { localMsg = "打开目录失败：${it.message}" }
-                    } else localMsg = "配置目录尚未创建"
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KbGhostAction("清空图片缓存") {
+                        val n = clearDocImageCache()
+                        imgCacheCount = docImageCacheSize()
+                        localMsg = "已释放 $n 张图片内存缓存"
+                    }
+                    KbGhostAction("打开配置目录") {
+                        val dir = ConfigStore.dirPath()
+                        if (dir.isNotBlank()) {
+                            runCatching { java.awt.Desktop.getDesktop().open(java.io.File(dir)) }
+                                .onFailure { localMsg = "打开目录失败：${it.message}" }
+                        } else localMsg = "配置目录尚未创建"
+                    }
+                }
+                if (localMsg.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(localMsg, fontSize = 11.5.sp, color = Color(0xFF059669))
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            TextButton(
-                onClick = {
+        }
+    }
+
+    // 连接与运行环境卡片
+    val connCard: @Composable () -> Unit = {
+        KbSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                SettingsCardHeader(
+                    glyph = "连",
+                    gradient = KbTileViolet,
+                    title = "连接与运行环境",
+                    subtitle = "当前服务端节点、运行平台与会话安全策略",
+                    tagText = "已加密连接",
+                    tagTone = KbTone.Success,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(8.dp))
+                KbSettingRow("服务器地址", session.server)
+                KbSettingRow("当前账号", session.username)
+                if (osRuntime.isNotBlank()) {
+                    KbSettingRow("运行环境", osRuntime)
+                }
+                KbSettingRow("令牌存储", "仅驻留内存，关闭即销毁")
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KbGhostAction("复制服务器地址") {
+                        runCatching {
+                            val sel = java.awt.datatransfer.StringSelection(session.server)
+                            java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(sel, null)
+                            connMsg = "已复制服务器地址"
+                        }.onFailure { connMsg = "复制失败" }
+                    }
+                    KbGhostAction("浏览器打开网页端") {
+                        openInBrowser(session.server, "/")
+                    }
+                }
+                if (connMsg.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(connMsg, fontSize = 11.5.sp, color = Color(0xFF059669))
+                }
+            }
+        }
+    }
+
+    // 安全退出与重置卡片
+    val securityCard: @Composable () -> Unit = {
+        KbSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                SettingsCardHeader(
+                    glyph = "安",
+                    gradient = KbTileAmber,
+                    title = "账号退出与本地重置",
+                    subtitle = "切换登录账号或彻底清理本机记住的服务器配置",
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "• 退出当前账号：立即销毁内存中的登录令牌并返回登录页，保留上次填写的服务器地址。\n" +
+                        "• 清除本地配置并退出：额外删除本机配置文件，不会影响服务器上的任何文档与数据。",
+                    fontSize = 11.5.sp,
+                    color = KbTextSub,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    KbGhostAction("退出当前账号") { confirmLogout = true }
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFEF2F2))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { confirmReset = true }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text("清除本地配置并退出", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFFDC2626))
+                    }
+                }
+            }
+        }
+    }
+
+    val visibleCards = buildList<@Composable () -> Unit> {
+        if (showUpdateCard) add(updateCard)
+        if (showStorageCard) add(storageCard)
+        if (showConnCard) add(connCard)
+        if (showSecurityCard) add(securityCard)
+    }
+
+    Box(Modifier.fillMaxSize().background(KbBg), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(
+            Modifier
+                .widthIn(max = 1000.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 22.dp)
+        ) {
+            val twoCols = maxWidth >= 680.dp
+            Column(Modifier.fillMaxWidth()) {
+                // ── 顶部页头 + 即时搜索框 ──
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("设置与偏好", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                        Spacer(Modifier.height(2.dp))
+                        Text("集中管理账号连接、本机缓存目录与桌面客户端更新", fontSize = 12.sp, color = KbTextSub)
+                    }
+                    SearchBox(
+                        value = query,
+                        onValue = { query = it },
+                        placeholder = "搜索设置项…",
+                        modifier = Modifier.width(220.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // ── 顶部账号横幅概览卡 ──
+                KbSurface(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        UserAvatar(session.username)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(session.username, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                KbTag("在线", KbTone.Success)
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "${session.server}  ·  桌面端 v${AppInfo.versionName}",
+                                fontSize = 11.5.sp,
+                                color = KbTextSub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        KbGhostAction("网页端") { openInBrowser(session.server, "/") }
+                        Spacer(Modifier.width(8.dp))
+                        KbGhostAction("退出登录") { confirmLogout = true }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // ── 分类筛选胶囊栏 ──
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SortChip("全部设置", sel = category == "all") { category = "all" }
+                    SortChip("版本与更新", sel = category == "update") { category = "update" }
+                    SortChip("存储与缓存", sel = category == "storage") { category = "storage" }
+                    SortChip("账号与连接", sel = category == "account") { category = "account" }
+                    SortChip("退出与重置", sel = category == "security") { category = "security" }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // ── 双列自适应 Bento 卡片区 ──
+                if (visibleCards.isEmpty()) {
+                    KbSurface(Modifier.fillMaxWidth()) {
+                        KbEmptyState(
+                            glyph = "🔍",
+                            title = "没有匹配的设置项",
+                            desc = "换个关键词或切回「全部设置」查看",
+                            actionText = "重置筛选",
+                            onAction = { query = ""; category = "all" },
+                        )
+                    }
+                } else if (twoCols && visibleCards.size > 1) {
+                    val leftCards = visibleCards.filterIndexed { idx, _ -> idx % 2 == 0 }
+                    val rightCards = visibleCards.filterIndexed { idx, _ -> idx % 2 == 1 }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            leftCards.forEach { it() }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            rightCards.forEach { it() }
+                        }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        visibleCards.forEach { it() }
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmLogout) {
+        KbDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("退出当前账号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = { Text("退出后当前会话令牌将立即失效并返回登录页，确定退出吗？", fontSize = 13.sp, color = KbTextSub, lineHeight = 20.sp) },
+            confirmButton = {
+                KbPrimaryAction("确认退出") {
+                    confirmLogout = false
+                    onLogout()
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmLogout = false }) { Text("取消", fontSize = 12.sp) }
+            },
+        )
+    }
+
+    if (confirmReset) {
+        KbDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("清除本地配置并退出", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = {
+                Text(
+                    "将删除本机保存的服务器地址与客户端偏好文件，并立即退出登录（服务器上的文档与账号数据不受影响）。确定继续？",
+                    fontSize = 13.sp, color = KbTextSub, lineHeight = 20.sp,
+                )
+            },
+            confirmButton = {
+                KbPrimaryAction("清除并退出") {
+                    confirmReset = false
                     val ok = ConfigStore.clear()
                     localMsg = if (ok) "本地配置已清除" else "清除失败（文件被占用？）"
                     onLogout()
-                },
-                contentPadding = PaddingValues(horizontal = 0.dp),
-            ) { Text("清除本地配置并退出", fontSize = 12.5.sp, color = Color(0xFFDC2626)) }
-            if (localMsg.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(localMsg, fontSize = 12.sp, color = Color(0xFF059669))
-            }
-        }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text("取消", fontSize = 12.sp) }
+            },
+        )
     }
 }
 
@@ -2296,19 +2661,7 @@ fun MenuGlyph(kind: MenuKind, tint: Color, modifier: Modifier, secondary: Color 
             }
             MenuKind.FAVORITES -> {
                 // 实心圆润五角星（比细线书签更醒目柔和）
-                val star = Path().apply {
-                    val cx = 12f * u; val cy = 12.2f * u
-                    val outer = 8.4f * u; val inner = 3.8f * u
-                    for (i in 0 until 10) {
-                        val a = Math.toRadians(-90.0 + i * 36.0)
-                        val r = if (i % 2 == 0) outer else inner
-                        val x = cx + (r * kotlin.math.cos(a)).toFloat()
-                        val y = cy + (r * kotlin.math.sin(a)).toFloat()
-                        if (i == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                    close()
-                }
-                drawPath(star, tint)
+                drawPath(starPath(12f * u, 12.2f * u, 8.4f * u, 3.8f * u), tint)
             }
             MenuKind.RANKING -> {
                 // 三根实心圆角柱（错落领奖台，深浅层次分明）
@@ -2329,18 +2682,7 @@ fun MenuGlyph(kind: MenuKind, tint: Color, modifier: Modifier, secondary: Color 
                 drawPath(leftRib, secondary)
                 drawPath(rightRib, secondary)
                 drawCircle(tint, 6.4f * u, Offset(12f * u, 9.8f * u))
-                val star = Path().apply {
-                    val cx = 12f * u; val cy = 9.8f * u
-                    for (i in 0 until 10) {
-                        val a = Math.toRadians(-90.0 + i * 36.0)
-                        val r = (if (i % 2 == 0) 3.4f else 1.5f) * u
-                        val x = cx + (r * kotlin.math.cos(a)).toFloat()
-                        val y = cy + (r * kotlin.math.sin(a)).toFloat()
-                        if (i == 0) moveTo(x, y) else lineTo(x, y)
-                    }
-                    close()
-                }
-                drawPath(star, Color.Black, blendMode = BlendMode.Clear)
+                drawPath(starPath(12f * u, 9.8f * u, 3.4f * u, 1.5f * u), Color.Black, blendMode = BlendMode.Clear)
             }
             MenuKind.POINTS -> {
                 // 实心积分金币 + 居中镂空菱形高光
@@ -2484,6 +2826,20 @@ private fun BrandGlyphMini(tint: Color, modifier: Modifier) {
 private fun fmtMb(bytes: Long): String {
     val mb = bytes.toDouble() / (1024.0 * 1024.0)
     return String.format(java.util.Locale.ROOT, "%.1f MB", mb)
+}
+
+/** 五角星路径：cx/cy 为中心，outer/inner 为外/内半径（调用方已乘绘图缩放 u）。收藏图标与徽章镂空共用。 */
+private fun starPath(cx: Float, cy: Float, outer: Float, inner: Float): Path {
+    val p = Path()
+    for (i in 0 until 10) {
+        val a = Math.toRadians(-90.0 + i * 36.0)
+        val r = if (i % 2 == 0) outer else inner
+        val x = cx + (r * kotlin.math.cos(a)).toFloat()
+        val y = cy + (r * kotlin.math.sin(a)).toFloat()
+        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+    }
+    p.close()
+    return p
 }
 
 /** 我的收藏：GET /api/favorites/mine，行内可打开或取消收藏 */

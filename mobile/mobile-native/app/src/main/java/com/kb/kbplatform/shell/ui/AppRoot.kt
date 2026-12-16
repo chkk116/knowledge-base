@@ -550,6 +550,15 @@ fun AppRoot() {
             composable("privacy") { com.kb.kbplatform.shell.ui.misc.StaticTextScreen("privacy", "隐私政策", onBack = { nav.popBackStack() }) }
             composable("disclaimer") { com.kb.kbplatform.shell.ui.misc.StaticTextScreen("disclaimer", "免责声明", onBack = { nav.popBackStack() }) }
             composable("appearance") { com.kb.kbplatform.shell.ui.misc.AppearanceScreen(onBack = { nav.popBackStack() }) }
+            composable("settings") {
+                com.kb.kbplatform.shell.ui.profile.SettingsScreen(
+                    onBack = { nav.popBackStack() },
+                    openWeb = { path, title ->
+                        safeNav("web?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
+                    },
+                    openRoute = { r -> safeNav(r) }
+                )
+            }
             composable(
                 route = "web?path={path}&title={title}",
                 arguments = listOf(
