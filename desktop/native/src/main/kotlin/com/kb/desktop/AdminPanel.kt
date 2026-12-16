@@ -201,8 +201,9 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                             .fillMaxWidth()
                             .padding(top = 6.dp, bottom = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable {
+                            // 搜索时组被强制展开，点了折叠也没有可见效果；等清空搜索词再允许折叠
+                            .pointerHoverIcon(if (query.isEmpty()) PointerIcon.Hand else PointerIcon.Default)
+                            .clickable(enabled = query.isEmpty()) {
                                 collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
                             }
                             .padding(horizontal = 6.dp, vertical = 4.dp),

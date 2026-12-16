@@ -4,9 +4,6 @@
  */
 package com.kb.kbplatform.shell.ui.profile
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +36,6 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gavel
@@ -76,14 +72,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -602,7 +596,8 @@ fun SettingsScreen(
                     RichMenuCard(aboutFiltered)
                 }
 
-                if (secFiltered.isEmpty() && prefFiltered.isEmpty() && aboutFiltered.isEmpty()) {
+                val logoutMatches = q.isEmpty() || "退出登录".contains(q, ignoreCase = true)
+                if (secFiltered.isEmpty() && prefFiltered.isEmpty() && aboutFiltered.isEmpty() && !logoutMatches) {
                     Text(
                         "没有找到与「$q」匹配的设置项",
                         fontSize = 13.sp, color = KbTextDim,
@@ -612,7 +607,7 @@ fun SettingsScreen(
                 }
 
                 // ── 退出登录（独立卡片 + 二次确认，防止误触直接清空登录态）──
-                if (q.isEmpty() || "退出登录".contains(q)) {
+                if (logoutMatches) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -811,8 +806,13 @@ fun SettingsScreen(
                             Switch(
                                 checked = bioOn && bioHardware,
                                 enabled = bioHardware,
-                                // 只改本地状态，点「关闭 / 开启」确认后才落盘：取消对话框不该悄悄改偏好
-                                onCheckedChange = { bioOn = it }
+                                // 这个开关只在「关闭应用锁」弹窗里出现；若等确认才生效，单独开启指纹就
+                                // 必须真的关掉应用锁，等于不可用。改为即时生效并明确提示
+                                onCheckedChange = {
+                                    bioOn = it
+                                    appLock.setBiometricEnabled(it)
+                                    msg = if (it) "已开启指纹 / 面容解锁" else "已关闭指纹 / 面容解锁"
+                                }
                             )
                         }
                     } else {

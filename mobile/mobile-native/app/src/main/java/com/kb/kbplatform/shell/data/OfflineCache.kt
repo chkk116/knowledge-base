@@ -44,7 +44,7 @@ object OfflineCache {
             file(ctx).writeText(m.toString())
         } catch (e: Exception) {
             // 缓存失败不影响在线功能，但不能完全静默：留日志便于排查磁盘/权限问题
-            Log.w(TAG, "保存离线列表失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "保存离线列表失败", e)
         }
     }
 
@@ -64,7 +64,7 @@ object OfflineCache {
             }
             Snapshot(m.optLong("savedAt", 0), spaces, byShare)
         } catch (e: Exception) {
-            Log.w(TAG, "读取离线列表失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "读取离线列表失败", e)
             null
         }
     }
@@ -95,7 +95,7 @@ object OfflineCache {
             }
             f.writeText(root.toString())
         } catch (e: Exception) {
-            Log.w(TAG, "写入正文缓存失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "写入正文缓存失败", e)
         }
     }
 
@@ -108,7 +108,7 @@ object OfflineCache {
             val m = JSONObject(f.readText()).optJSONObject("$shareId:$docId") ?: return null
             DocContent(m.optString("title"), m.optString("content"), m.optLong("savedAt", 0))
         } catch (e: Exception) {
-            Log.w(TAG, "读取离线正文失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "读取离线正文失败", e)
             null
         }
     }
@@ -144,7 +144,7 @@ object OfflineCache {
             out.sortedByDescending { it.savedAt }
         }
     } catch (e: Exception) {
-        Log.w(TAG, "枚举离线文档失败: ${e.javaClass.simpleName}: ${e.message}")
+        Log.w(TAG, "枚举离线文档失败", e)
         emptyList()
     }
 
@@ -152,7 +152,7 @@ object OfflineCache {
         val f = contentFile(ctx)
         f.exists() && JSONObject(f.readText()).has("$shareId:$docId")
     } catch (e: Exception) {
-        Log.w(TAG, "检查离线文档失败: ${e.javaClass.simpleName}: ${e.message}")
+        Log.w(TAG, "检查离线文档失败", e)
         false
     }
 
@@ -164,7 +164,7 @@ object OfflineCache {
             root.remove("$shareId:$docId")
             f.writeText(root.toString())
         } catch (e: Exception) {
-            Log.w(TAG, "删除离线文档失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "删除离线文档失败", e)
         }
     }
 
@@ -173,12 +173,12 @@ object OfflineCache {
         try {
             contentFile(ctx).delete()
         } catch (e: Exception) {
-            Log.w(TAG, "清除正文缓存失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "清除正文缓存失败", e)
         }
         try {
             file(ctx).delete()
         } catch (e: Exception) {
-            Log.w(TAG, "清除离线列表失败: ${e.javaClass.simpleName}: ${e.message}")
+            Log.w(TAG, "清除离线列表失败", e)
         }
     }
 
@@ -186,7 +186,7 @@ object OfflineCache {
     fun totalBytes(ctx: Context): Long = try {
         file(ctx).length() + contentFile(ctx).length()
     } catch (e: Exception) {
-        Log.w(TAG, "统计离线占用失败: ${e.javaClass.simpleName}: ${e.message}")
+        Log.w(TAG, "统计离线占用失败", e)
         0L
     }
 }

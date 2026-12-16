@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -246,6 +248,8 @@ fun AdminHomeScreen(
                         count = shown.size,
                         badge = groupBadge,
                         collapsed = isCollapsed,
+                        // 搜索时组被强制展开，点标题没有可见效果，禁用掉
+                        enabled = qn.isEmpty(),
                         onToggle = {
                             collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
                         }
@@ -298,13 +302,15 @@ private fun AdminGroupHeader(
     count: Int = 0,
     badge: Int = 0,
     collapsed: Boolean = false,
+    enabled: Boolean = true,
     onToggle: () -> Unit = {}
 ) {
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)   // 原来只有 33dp，不满足最小触摸目标
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onToggle)
+            .clickable(enabled = enabled, onClick = onToggle)
             .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -328,7 +334,7 @@ private fun AdminGroupHeader(
             Text("$count", fontSize = 11.5.sp, color = KbTextDim)
             Spacer(Modifier.size(2.dp))
             Icon(
-                Icons.Filled.ExpandMore,
+                if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
                 contentDescription = if (collapsed) "展开" else "收起",
                 tint = KbTextDim,
                 modifier = Modifier.size(17.dp)

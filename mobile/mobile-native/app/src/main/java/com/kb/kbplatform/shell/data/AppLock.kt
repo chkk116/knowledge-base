@@ -150,8 +150,8 @@ object AppLock {
     fun onAppForegrounded() {
         if (!enabled()) return
         val away = monoNow() - backgroundedAt
-        // 冷启动（init 时已锁）或离开超过宽限期 → 上锁；时钟异常（负值/设备重启归零）按已超时处理
-        if (backgroundedAt == 0L || away < 0 || away > BACKGROUND_GRACE_MS) _locked.value = true
+        // elapsedRealtime 单调递增，away 不会为负；重启后是全新进程，backgroundedAt 会重新置位
+        if (backgroundedAt == 0L || away > BACKGROUND_GRACE_MS) _locked.value = true
     }
 
     private fun sha256(s: String): String =

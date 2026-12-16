@@ -207,6 +207,12 @@ private val SIDEBAR_GROUPS: List<Pair<String, List<MenuKind>>> = listOf(
     "工具与系统" to listOf(MenuKind.SOFTWARE, MenuKind.ADMIN, MenuKind.SETTINGS),
 )
 
+private val SIDEBAR_GROUPS_CHECK: Unit = run {
+    val flat = SIDEBAR_GROUPS.flatMap { it.second }
+    require(flat.size == flat.toSet().size) { "侧栏分组有重复菜单项" }
+    require(flat.toSet() == enumValues<MenuKind>().toSet()) { "侧栏分组没有覆盖全部 MenuKind" }
+}
+
 @Composable
 private fun Sidebar(
     session: Session,
@@ -1077,7 +1083,9 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
     // 本地数据：图片缓存条数（内存态）与操作结果提示
     var imgCacheCount by remember { mutableStateOf(docImageCacheSize()) }
     var localMsg by remember { mutableStateOf("") }
+    var localMsgOk by remember { mutableStateOf(true) }
     var connMsg by remember { mutableStateOf("") }
+    var connMsgOk by remember { mutableStateOf(true) }
     // 应用内更新：下载进度 / 结果提示
     var downloading by remember { mutableStateOf(false) }
     var dlProgress by remember { mutableStateOf(0f) }
@@ -1102,8 +1110,8 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
         return catOk && qOk
     }
 
-    val showUpdateCard = matchCard("update", "版本与软件更新 检查更新 当前版本 更新通道 ${AppInfo.versionName} ${AppInfo.channel}")
-    val showStorageCard = matchCard("storage", "本地缓存与存储 正文图片缓存 配置目录 清空图片缓存 ${ConfigStore.dirPath()}")
+    val showUpdateCard = matchCard("update", "版本与软件更新 检查更新 当前版本 更新通道 下载并安装 手动下载 静默覆盖安装 ${AppInfo.versionName} ${AppInfo.channel}")
+    val showStorageCard = matchCard("storage", "本地缓存与存储 正文图片缓存 配置目录 清空图片缓存 内存态 打开配置目录 ${ConfigStore.dirPath()}")
     val showConnCard = matchCard("account", "连接与运行环境 服务器 账号 网页版 令牌 ${session.server} ${session.username} $osRuntime")
     val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出")
 
@@ -1301,19 +1309,20 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                     KbGhostAction("清空图片缓存") {
                         val n = clearDocImageCache()
                         imgCacheCount = docImageCacheSize()
-                        localMsg = "已释放 $n 张图片内存缓存"
+                        localMsg = "已释放 $n 张图片内存缓存"; localMsgOk = true
                     }
                     KbGhostAction("打开配置目录") {
                         val dir = ConfigStore.dirPath()
                         if (dir.isNotBlank()) {
                             runCatching { java.awt.Desktop.getDesktop().open(java.io.File(dir)) }
-                                .onFailure { localMsg = "打开目录失败：${it.message}" }
-                        } else localMsg = "配置目录尚未创建"
+                                .onFailure { localMsg = "打开目录失败：${it.message}"; localMsgOk = false }
+                        } else { localMsg = "配置目录尚未创建"; localMsgOk = false }
                     }
                 }
                 if (localMsg.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(localMsg, fontSize = 11.5.sp, color = Color(0xFF059669))
+                    Text(localMsg, fontSize = 11.5.sp,
+                        color = if (localMsgOk) Color(0xFF059669) else Color(0xFFDC2626))
                 }
             }
         }
@@ -1328,8 +1337,9 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                     gradient = KbTileViolet,
                     title = "连接与运行环境",
                     subtitle = "当前服务端节点、运行平台与会话安全策略",
-                    tagText = "已加密连接",
-                    tagTone = KbTone.Success,
+                    // 登录页允许 http / https：明文会话不能挂绿色「已加密连接」
+                    tagText = if (session.server.startsWith("https://", ignoreCase = true)) "已加密连接" else "明文连接",
+                    tagTone = if (session.server.startsWith("https://", ignoreCase = true)) KbTone.Success else KbTone.Warning,
                 )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
@@ -1346,8 +1356,8 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                         runCatching {
                             val sel = java.awt.datatransfer.StringSelection(session.server)
                             java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(sel, null)
-                            connMsg = "已复制服务器地址"
-                        }.onFailure { connMsg = "复制失败" }
+                            connMsg = "已复制服务器地址"; connMsgOk = true
+                        }.onFailure { connMsg = "复制失败"; connMsgOk = false }
                     }
                     KbGhostAction("浏览器打开网页端") {
                         openInBrowser(session.server, "/")
@@ -1355,7 +1365,8 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                 }
                 if (connMsg.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Text(connMsg, fontSize = 11.5.sp, color = Color(0xFF059669))
+                    Text(connMsg, fontSize = 11.5.sp,
+                        color = if (connMsgOk) Color(0xFF059669) else Color(0xFFDC2626))
                 }
             }
         }
@@ -1545,7 +1556,9 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                     confirmReset = false
                     val ok = ConfigStore.clear()
                     localMsg = if (ok) "本地配置已清除" else "清除失败（文件被占用？）"
-                    onLogout()
+                    localMsgOk = ok
+                    // 失败时人已经退出登录、设置页随之销毁，错误根本没人看得到 → 失败就留在当前页提示
+                    if (ok) onLogout()
                 }
             },
             dismissButton = {
