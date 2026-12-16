@@ -51,9 +51,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.data.AppSwrCache
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.SseClient
 import com.kb.kbplatform.shell.data.objects
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.formatDateTime
 import com.kb.kbplatform.shell.ui.theme.KbBlue
@@ -74,26 +77,37 @@ import org.json.JSONObject
  *
  * 视觉：未读左侧蓝点 + 正常不透明度；已读整条降到 60%，一眼能分出哪些看过。
  */
+private data class MsgTabSnap(val items: List<JSONObject>, val dmUnread: Int)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MessagesScreen(openRoute: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
-    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val cachedMsg = remember { AppSwrCache.get<MsgTabSnap>("tab-messages") }
+    var items by remember { mutableStateOf(cachedMsg?.items ?: emptyList()) }
+    var loading by remember { mutableStateOf(cachedMsg == null) }
     var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
-    var dmUnread by remember { mutableIntStateOf(0) }
+    var dmUnread by remember { mutableIntStateOf(cachedMsg?.dmUnread ?: 0) }
 
     suspend fun load() {
-        loading = true
+        // 已有列表（切回 Tab 或 SSE 推送增量到达）时静默刷新，不再整页清成骨架屏闪烁
+        loading = items.isEmpty()
         error = ""
         try {
-            items = KbApi.notifications().objects()
-            SseClient.setUnread(KbApi.unreadCount())
-            dmUnread = runCatching { KbApi.dmUnread() }.getOrDefault(0)
+            // 通知列表、未读总数、私信未读数互不依赖：并发拉取少等 2 个 RTT
+            coroutineScope {
+                val listJob = async { KbApi.notifications().objects() }
+                val unreadJob = async { runCatching { KbApi.unreadCount() }.getOrNull() }
+                val dmJob = async { runCatching { KbApi.dmUnread() }.getOrDefault(0) }
+                items = listJob.await()
+                unreadJob.await()?.let { SseClient.setUnread(it) }
+                dmUnread = dmJob.await()
+                AppSwrCache.put("tab-messages", MsgTabSnap(items, dmUnread))
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            error = e.message ?: "加载失败"
+            if (items.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -116,6 +130,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
         items = items.map {
             if (it.optLong("id", 0) == id) JSONObject(it.toString()).put("read", true) else it
         }
+        AppSwrCache.put("tab-messages", MsgTabSnap(items, dmUnread))
         SseClient.decrementUnread()
         scope.launch { runCatching { KbApi.markNotificationRead(id) } }
     }
@@ -124,6 +139,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
     fun deleteOne(id: Long) {
         val wasUnread = items.any { it.optLong("id", 0) == id && !it.optBoolean("read", true) }
         items = items.filter { it.optLong("id", 0) != id }
+        AppSwrCache.put("tab-messages", MsgTabSnap(items, dmUnread))
         if (wasUnread) SseClient.decrementUnread()
         scope.launch {
             val r = runCatching { KbApi.deleteNotification(id) }

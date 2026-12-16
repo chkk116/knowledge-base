@@ -55,59 +55,54 @@ import kotlinx.coroutines.launch
  * `GET /api/mail/messages/{id}`（带 textBody/htmlBody）、`POST …/{id}/read`、`DELETE …/{id}`、
  * `POST /api/mail/accounts/{id}/sync`、`POST /api/mail/accounts/code`（授权码绑定，服务端真连 IMAP 验证）。
  */
+private data class MailListSnap(val mails: List<MailBrief>, val total: Long)
+
 @Composable
 internal fun MailPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
-    var accounts by remember { mutableStateOf<List<MailAccountItem>>(emptyList()) }
-    var accId by remember { mutableStateOf(0L) }
-    var q by remember { mutableStateOf("") }
-    var mails by remember { mutableStateOf<List<MailBrief>>(emptyList()) }
-    var total by remember { mutableStateOf(0L) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
+    val initAccs = remember(session.server, session.token) { SwrCache.get<List<MailAccountItem>>(session, "mail-accs") }
+    val initSnap = remember(session.server, session.token) { SwrCache.get<MailListSnap>(session, "mail:0:INBOX") }
+    var accounts by remember(session.server, session.token) { mutableStateOf(initAccs ?: emptyList()) }
+    var accId by remember(session.server, session.token) { mutableStateOf(0L) }
+    var q by remember(session.server, session.token) { mutableStateOf("") }
+    var mails by remember(session.server, session.token) { mutableStateOf(initSnap?.mails ?: emptyList()) }
+    var total by remember(session.server, session.token) { mutableStateOf(initSnap?.total ?: 0L) }
+    var loading by remember(session.server, session.token) { mutableStateOf(initSnap == null) }
+    var err by remember(session.server, session.token) { mutableStateOf("") }
+    var msg by remember(session.server, session.token) { mutableStateOf("") }
     var refresh by remember { mutableStateOf(0) }
-    var sel by remember { mutableStateOf<MailBrief?>(null) }
-    var detail by remember { mutableStateOf<MailDetail?>(null) }
-    var detailLoading by remember { mutableStateOf(false) }
+    var sel by remember(session.server, session.token) { mutableStateOf<MailBrief?>(null) }
+    var detail by remember(session.server, session.token) { mutableStateOf<MailDetail?>(null) }
+    var detailLoading by remember(session.server, session.token) { mutableStateOf(false) }
     var bindOpen by remember { mutableStateOf(false) }
-    var confirmingDelete by remember { mutableStateOf(false) }
-    // 写信 / 回复（后端 /send、/drafts 未升级时会把 404/405 透出来）
-    var composeOpen by remember { mutableStateOf(false) }
-    var composeTo by remember { mutableStateOf("") }
-    var composeSubject by remember { mutableStateOf("") }
-    var composeReplyTo by remember { mutableStateOf<String?>(null) }
-    var composeBody by remember { mutableStateOf("") }
-    // 收件箱 / 草稿箱（草稿 folder=DRAFT，本地存的，不占 IMAP）
-    var folder by remember { mutableStateOf("INBOX") }
-    // 已加载页（「加载更多」递增；切账号/文件夹/刷新归零）
-    var page by remember { mutableStateOf(0) }
-    // 签名编辑（非空即弹窗，只对选中的账号生效）
-    var signingAccount by remember { mutableStateOf<MailAccountItem?>(null) }
-
-    // 切换服务器/账号：账号、邮件与选中项都属于上一个会话，必须先清掉，
-    // 否则界面上还是旧账号的邮件，而删除/回复会带着新 token 打到新账号
-    LaunchedEffect(session.server, session.token) {
-        accounts = emptyList()
-        accId = 0L
-        mails = emptyList()
-        total = 0L
-        sel = null
-        detail = null
-        confirmingDelete = false
-        signingAccount = null
-        composeOpen = false
-        composeReplyTo = null
-        page = 0
-    }
+    var confirmingDelete by remember(session.server, session.token) { mutableStateOf(false) }
+    // 写信 / 回复
+    var composeOpen by remember(session.server, session.token) { mutableStateOf(false) }
+    var composeTo by remember(session.server, session.token) { mutableStateOf("") }
+    var composeSubject by remember(session.server, session.token) { mutableStateOf("") }
+    var composeReplyTo by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var composeBody by remember(session.server, session.token) { mutableStateOf("") }
+    var folder by remember(session.server, session.token) { mutableStateOf("INBOX") }
+    var page by remember(session.server, session.token) { mutableStateOf(0) }
+    var signingAccount by remember(session.server, session.token) { mutableStateOf<MailAccountItem?>(null) }
 
     LaunchedEffect(session.server, session.token, refresh) {
-        accounts = runCatching { api.mailAccounts(session.token) }.getOrDefault(emptyList())
+        runCatching { api.mailAccounts(session.token) }.onSuccess {
+            accounts = it
+            SwrCache.put(session, "mail-accs", it)
+        }
     }
 
     LaunchedEffect(session.server, session.token, accId, folder, refresh) {
-        loading = true
+        val slot = "mail:$accId:$folder"
+        if (q.isBlank() && refresh == 0) {
+            SwrCache.get<MailListSnap>(session, slot)?.let {
+                mails = it.mails
+                total = it.total
+            }
+        }
+        loading = mails.isEmpty()
         err = ""
         page = 0
         try {
@@ -116,10 +111,10 @@ internal fun MailPanel(session: Session) {
             )
             mails = list
             total = t
+            if (q.isBlank()) SwrCache.put(session, slot, MailListSnap(list, t))
         } catch (e: Exception) {
             e.rethrowCancel()
-            err = e.message ?: "加载失败"
-            mails = emptyList()
+            if (mails.isEmpty()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -127,13 +122,18 @@ internal fun MailPanel(session: Session) {
 
     LaunchedEffect(session.server, session.token, sel) {
         val s = sel ?: return@LaunchedEffect
-        detail = null
-        detailLoading = true
-        detail = runCatching { api.mailDetail(session.token, s.id) }.getOrNull()
+        val cachedDet = SwrCache.get<MailDetail>(session, "mail-det:${s.id}")
+        detail = cachedDet
+        detailLoading = cachedDet == null
+        runCatching { api.mailDetail(session.token, s.id) }.getOrNull()?.let {
+            detail = it
+            SwrCache.put(session, "mail-det:${s.id}", it)
+        }
         detailLoading = false
         if (s.unread) {
             runCatching { api.mailMarkRead(session.token, s.id, true) }
             mails = mails.map { if (it.id == s.id) it.copy(unread = false) else it }
+            if (q.isBlank()) SwrCache.put(session, "mail:$accId:$folder", MailListSnap(mails, total))
         }
     }
 

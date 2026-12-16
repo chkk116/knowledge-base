@@ -78,10 +78,11 @@ import org.json.JSONObject
 fun CardsScreen() {
     val scope = rememberCoroutineScope()
 
-    var queue by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    val cachedQueue = remember { com.kb.kbplatform.shell.data.AppSwrCache.get<List<JSONObject>>("due-cards") }
+    var queue by remember { mutableStateOf(cachedQueue ?: emptyList()) }
     var pos by remember { mutableIntStateOf(0) }
     var revealed by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(cachedQueue == null) }
     var error by remember { mutableStateOf("") }
     var grading by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
@@ -90,9 +91,10 @@ fun CardsScreen() {
     LaunchedEffect(Unit) {
         try {
             queue = KbApi.dueCards().objects()
+            com.kb.kbplatform.shell.data.AppSwrCache.put("due-cards", queue)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            error = e.message ?: "加载失败"
+            if (queue.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -104,6 +106,8 @@ fun CardsScreen() {
         scope.launch {
             try {
                 KbApi.reviewCard(id, g)
+                com.kb.kbplatform.shell.data.AppSwrCache.invalidate("due-cards")
+                com.kb.kbplatform.shell.data.AppSwrCache.invalidate("tab-home")
                 reviewed += 1
                 revealed = false
                 if (pos + 1 >= queue.size) done = true else pos += 1

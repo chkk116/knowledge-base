@@ -90,6 +90,7 @@ import com.kb.kbplatform.shell.AppConfig
 import com.kb.kbplatform.shell.BuildConfig
 import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.AppLock
+import com.kb.kbplatform.shell.data.AppSwrCache
 import com.kb.kbplatform.shell.data.AppUpdater
 import com.kb.kbplatform.shell.data.BiometricUnlock
 import com.kb.kbplatform.shell.data.DraftStore
@@ -109,6 +110,8 @@ import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import com.kb.kbplatform.shell.ui.theme.KbToneKind
 import com.kb.kbplatform.shell.ui.theme.kbIconGradient
 import com.kb.kbplatform.shell.ui.theme.kbTone
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -118,20 +121,36 @@ import org.json.JSONObject
  * 现拆分为「高频内容九宫/四列金刚区」+「百宝箱工具四列网格」+「成长数据 2×2 双列卡」+「独立系统设置二级页」，
  * 保留全部 30+ 原生入口不丢项的同时，首屏即可纵览核心模块，设置项统一归口到右上角 ⚙️ / 底部「系统设置」。
  */
+private data class ProfileStatsSnap(val docCount: Long, val spaceCount: Long)
+
 @Composable
 fun ProfileScreen(
     openWeb: (path: String, title: String) -> Unit,
     openRoute: (String) -> Unit = {}
 ) {
     val ctx = LocalContext.current
-    var me by remember { mutableStateOf<JSONObject?>(null) }
+    // 先用 TokenStore 内存里的身份首帧直出昵称/头像/积分，消除切到「我的」时昵称闪一下「…」
+    var me by remember { mutableStateOf(TokenStore.info.value) }
     val updateState by AppUpdater.state.collectAsState()
+    val cachedStats = remember { AppSwrCache.get<ProfileStatsSnap>("tab-profile-stats") }
+    var docCount by remember { mutableStateOf(cachedStats?.docCount ?: -1L) }
+    var spaceCount by remember { mutableStateOf(cachedStats?.spaceCount ?: -1L) }
 
     LaunchedEffect(Unit) {
-        runCatching {
-            val m = KbApi.me()
-            me = m
-            TokenStore.setInfo(m)
+        // 身份、全站文档数、空间数互不依赖：并发拉取，且失败保留旧缓存不闪回「—」
+        coroutineScope {
+            val meJob = async { runCatching { KbApi.me() }.getOrNull() }
+            val docJob = async { runCatching { KbApi.overview().optLong("totalDocs", -1) }.getOrNull() }
+            val spJob = async { runCatching { KbApi.myShares().objects().size.toLong() }.getOrNull() }
+            meJob.await()?.let { m ->
+                me = m
+                TokenStore.setInfo(m)
+            }
+            docJob.await()?.let { docCount = it }
+            spJob.await()?.let { spaceCount = it }
+            if (docCount >= 0 || spaceCount >= 0) {
+                AppSwrCache.put("tab-profile-stats", ProfileStatsSnap(docCount, spaceCount))
+            }
         }
         AppUpdater.check(ctx)
     }
@@ -143,13 +162,6 @@ fun ProfileScreen(
     ).any { TokenStore.hasPerm(it) }
 
     val hasUpdate = updateState is AppUpdater.State.Available || updateState is AppUpdater.State.Ready
-
-    var docCount by remember { mutableStateOf(-1L) }
-    var spaceCount by remember { mutableStateOf(-1L) }
-    LaunchedEffect(Unit) {
-        runCatching { KbApi.overview().optLong("totalDocs", -1) }.onSuccess { docCount = it }
-        runCatching { KbApi.myShares().objects().size.toLong() }.onSuccess { spaceCount = it }
-    }
 
     val name = me?.str("displayName").orEmpty().ifBlank {
         me?.str("username").orEmpty().ifBlank { "…" }

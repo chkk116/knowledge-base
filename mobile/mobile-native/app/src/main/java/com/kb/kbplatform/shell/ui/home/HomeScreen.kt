@@ -112,6 +112,14 @@ private data class Quick(
  * 蓝色 hero（问候+姓名+头像 / 搜索条+AI 按钮）→ 分享/待复习提示卡 → 快捷宫格 →
  * 四联统计 → 公告条 → 最近文档横滑 → 空间列表。
  */
+private data class HomeTabSnap(
+    val overview: JSONObject?,
+    val announcement: JSONObject?,
+    val dueCards: Int,
+    val recent: List<JSONObject>,
+    val spaces: List<JSONObject>,
+)
+
 @Composable
 fun HomeScreen(
     openWeb: (path: String, title: String) -> Unit,
@@ -125,20 +133,19 @@ fun HomeScreen(
      */
     switchTab: (Int) -> Unit = {}
 ) {
-    var overview by remember { mutableStateOf<JSONObject?>(null) }
-    var announcement by remember { mutableStateOf<JSONObject?>(null) }
-    var dueCards by remember { mutableIntStateOf(0) }
-    // 顶部 Hero（搜索条 + 圆弧头部）可收起：状态持久化，收起后只留一条细展开条，
-    // 下方 LazyColumn 是 fillMaxSize，会自适应占满剩余空间。
+    val cachedHome = remember { com.kb.kbplatform.shell.data.AppSwrCache.get<HomeTabSnap>("tab-home") }
+    var overview by remember { mutableStateOf(cachedHome?.overview) }
+    var announcement by remember { mutableStateOf(cachedHome?.announcement) }
+    var dueCards by remember { mutableIntStateOf(cachedHome?.dueCards ?: 0) }
+    // 顶部 Hero（搜索条 + 圆弧头部）可收起：状态持久化，收起后只留一条细展开条
     val homeCtx = androidx.compose.ui.platform.LocalContext.current
     val homePrefs = remember { homeCtx.getSharedPreferences("kb_home", Context.MODE_PRIVATE) }
     var heroCollapsed by remember { mutableStateOf(homePrefs.getBoolean("hero_collapsed", false)) }
-    var recent by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var spaces by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var recent by remember { mutableStateOf(cachedHome?.recent ?: emptyList()) }
+    var spaces by remember { mutableStateOf(cachedHome?.spaces ?: emptyList()) }
+    var loading by remember { mutableStateOf(cachedHome == null) }
     var error by remember { mutableStateOf("") }
-    // 骨架屏防闪：150ms 内数据就回来的话不画骨架 —— 否则每次进首页都先闪一块白再跳成内容。
-    // 真慢的时候骨架照常出现（用户至少知道在加载），且带一次淡入，不会硬切。
+    // 骨架屏防闪：有 30s 内存缓存时首帧直出内容不进骨架；首次冷加载且超过 150ms 才淡入骨架
     var showSkeleton by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
         if (!loading) { showSkeleton = false; return@LaunchedEffect }
@@ -148,12 +155,12 @@ fun HomeScreen(
     val sharePending by ShareInbox.pending.collectAsState()
     val draftCtx = androidx.compose.ui.platform.LocalContext.current
     var draftCount by remember { mutableIntStateOf(0) }
-    // 公告详情：原生弹窗展示，不再跳 /m/（原来点公告会整页打开网页版首页，很突兀）
+    // 公告详情：原生弹窗展示，不再跳 /m/
     var annDetail by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(Unit) { draftCount = com.kb.kbplatform.shell.data.DraftStore.list(draftCtx).size }
 
     LaunchedEffect(Unit) {
-        loading = true
+        loading = cachedHome == null && overview == null
         error = ""
         try {
             coroutineScope {
@@ -162,15 +169,21 @@ fun HomeScreen(
                 val due = async { runCatching { KbApi.dueCards().objects().size }.getOrDefault(0) }
                 val all = async { runCatching { KbApi.allShareDocs().objects() }.getOrDefault(emptyList()) }
                 val sp = async { runCatching { KbApi.myShares().objects() }.getOrDefault(emptyList()) }
-                overview = ov.await()
+                overview = ov.await() ?: overview
                 announcement = an.await().firstOrNull()
                 dueCards = due.await()
                 recent = all.await().sortedByDescending { it.optString("updatedAt") }.take(10)
                 spaces = sp.await()
+                com.kb.kbplatform.shell.data.AppSwrCache.put(
+                    "tab-home",
+                    HomeTabSnap(overview, announcement, dueCards, recent, spaces)
+                )
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            error = e.message ?: "加载失败"
+            if (overview == null && recent.isEmpty() && spaces.isEmpty()) {
+                error = e.message ?: "加载失败"
+            }
         } finally {
             loading = false
         }

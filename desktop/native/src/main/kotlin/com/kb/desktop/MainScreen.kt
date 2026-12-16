@@ -1,5 +1,12 @@
 package com.kb.desktop
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +73,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import io.github.kdroidfilter.webview.web.WebContent
 import io.github.kdroidfilter.webview.web.WebView
 import io.github.kdroidfilter.webview.web.WebViewState
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -152,8 +160,16 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                 }
                 // 2026-11-13：去掉外层 20dp + 白卡 1dp 边框（框套框冗余），内容区直接铺开，留白由各 Panel 自理
                 Box(Modifier.fillMaxSize().background(Color.White)) {
-                    Column(Modifier.fillMaxSize()) {
-                        when (selected) {
+                    // 面板切换加短促淡入+微上移：原来 when 直接换树，视觉上「啪」一下，像卡了一帧
+                    AnimatedContent(
+                        targetState = selected,
+                        transitionSpec = {
+                            (fadeIn(tween(170)) + slideInVertically(tween(170)) { it / 90 })
+                                .togetherWith(fadeOut(tween(110)))
+                        },
+                        label = "kb-panel",
+                    ) { kind ->
+                        when (kind) {
                             MenuKind.HOME -> HomePanel(
                                 session,
                                 onNavigate = { selected = it },
@@ -177,7 +193,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             MenuKind.CARDS -> CardsPanel(session)
                             MenuKind.FILES -> FilesPanel(session)
                             MenuKind.MAIL -> MailPanel(session)
-            MenuKind.SOFTWARE -> SoftwarePanel(session)
+                            MenuKind.SOFTWARE -> SoftwarePanel(session)
                             MenuKind.ADMIN -> AdminPanel(session, onOpenDoc = { id -> jumpDocId = id; selected = MenuKind.DOCS })
                             MenuKind.SETTINGS -> SettingsPanel(session, onLogout = onLogout)
                             MenuKind.NOTIFICATIONS -> NotificationsPanel(
@@ -501,6 +517,24 @@ private fun PanelHint(text: String) {
     }
 }
 
+/**
+ * 首页 30 秒内存缓存：菜单来回切换时先拿上次数据立即出画面，再后台刷新。
+ * 不做长 TTL、不跨账号（key 含 server+token 指纹），避免看到别人的数据。
+ */
+private object HomeCache {
+    var key: String = ""
+    var ov: HomeOverview? = null
+    var notices: List<AnnouncementItem> = emptyList()
+    var recent: List<DocSummary> = emptyList()
+    var trendLabels: List<String> = emptyList()
+    var trendCounts: List<Int> = emptyList()
+    var catSegments: List<Triple<String, Int, Color>> = emptyList()
+    var savedAt: Long = 0
+
+    fun usable(key: String): Boolean =
+        key == this.key && savedAt > 0 && System.currentTimeMillis() - savedAt < 30_000
+}
+
 @Composable
 private fun HomePanel(
     session: Session,
@@ -508,21 +542,28 @@ private fun HomePanel(
     onOpenDoc: (Long) -> Unit,
 ) {
     val api = remember(session) { ApiClient(session.server) }
-    var ov by remember { mutableStateOf<HomeOverview?>(null) }
-    var notices by remember { mutableStateOf<List<AnnouncementItem>>(emptyList()) }
-    var recent by remember { mutableStateOf<List<DocSummary>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val cacheKey = remember(session) { session.server + "|" + session.token.hashCode() }
+    val cached = remember(cacheKey) { HomeCache.usable(cacheKey) }
+    var ov by remember { mutableStateOf(if (cached) HomeCache.ov else null) }
+    var notices by remember { mutableStateOf(if (cached) HomeCache.notices else emptyList()) }
+    var recent by remember { mutableStateOf(if (cached) HomeCache.recent else emptyList()) }
+    var loading by remember { mutableStateOf(!cached) }
     var refresh by remember { mutableStateOf(0) }
-    var trendLabels by remember { mutableStateOf<List<String>>(emptyList()) }
-    var trendCounts by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var catSegments by remember { mutableStateOf<List<Triple<String, Int, Color>>>(emptyList()) }
+    var trendLabels by remember { mutableStateOf(if (cached) HomeCache.trendLabels else emptyList()) }
+    var trendCounts by remember { mutableStateOf(if (cached) HomeCache.trendCounts else emptyList()) }
+    var catSegments by remember { mutableStateOf(if (cached) HomeCache.catSegments else emptyList()) }
 
     // 首页各块独立降级：某一块取不到不拖垮整页（概览/公告失败就是空，不弹错）
     LaunchedEffect(session.server, session.token, refresh) {
-        loading = true
-        ov = runCatching { api.overview(session.token) }.getOrNull()
-        notices = runCatching { api.announcements(session.token) }.getOrDefault(emptyList())
-        val latest = runCatching { api.docs(session.token, size = 80, sort = "latest").items }.getOrDefault(emptyList())
+        // 已有缓存时不要退回骨架屏：后台静默刷新，切页回来是「秒开」
+        loading = ov == null
+        // 三个接口互不依赖：并发发（原来串行，首页每次进来白等 2 个 RTT 的骨架屏）
+        val ovJob = async { runCatching { api.overview(session.token) }.getOrNull() }
+        val noticesJob = async { runCatching { api.announcements(session.token) }.getOrDefault(emptyList()) }
+        val docsJob = async { runCatching { api.docs(session.token, size = 80, sort = "latest").items }.getOrDefault(emptyList()) }
+        ov = ovJob.await() ?: ov
+        notices = noticesJob.await()
+        val latest = docsJob.await()
         recent = latest.take(6)
         // 近 7 天更新趋势：每篇只解析一次日期再按天分桶。
         // 原来内层对每篇 × 每天各 parse 一次（7×80 次），把异常当控制流用，活跃库上纯属浪费。
@@ -544,6 +585,16 @@ private fun HomePanel(
         val segments = if (tailCount > 0) head + ("其他" to tailCount) else head
         catSegments = segments.mapIndexed { i, (k, v) ->
             Triple(k, v, palette.getOrElse(i) { Color(0xFF9CA3AF) })
+        }
+        if (ov != null) {
+            HomeCache.key = cacheKey
+            HomeCache.ov = ov
+            HomeCache.notices = notices
+            HomeCache.recent = recent
+            HomeCache.trendLabels = trendLabels
+            HomeCache.trendCounts = trendCounts
+            HomeCache.catSegments = catSegments
+            HomeCache.savedAt = System.currentTimeMillis()
         }
         loading = false
     }
@@ -859,6 +910,12 @@ private fun notiTypeLabel(t: String) = when (t) {
     else -> if (t.isBlank()) "通知" else t
 }
 
+private data class NotiSnap(
+    val items: List<ApiClient.NotiItem>,
+    val unreadTotal: Int,
+    val hasMore: Boolean,
+)
+
 /** 站内通知：未读高亮 + 点按已读并跳文章 + 全部已读 + 删除 */
 @Composable
 private fun NotificationsPanel(
@@ -869,34 +926,38 @@ private fun NotificationsPanel(
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
     val pageSize = 30
-    var items by remember { mutableStateOf<List<ApiClient.NotiItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var loadingMore by remember { mutableStateOf(false) }
-    var hasMore by remember { mutableStateOf(false) }
-    var nextPage by remember { mutableStateOf(0) }
-    var unreadTotal by remember { mutableStateOf(0) }
-    var err by remember { mutableStateOf<String?>(null) }
-    var moreMsg by remember { mutableStateOf("") }
+    val cachedSnap = remember(session.server, session.token) { SwrCache.get<NotiSnap>(session, "noti") }
+    var items by remember(session.server, session.token) { mutableStateOf(cachedSnap?.items ?: emptyList()) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedSnap == null) }
+    var loadingMore by remember(session.server, session.token) { mutableStateOf(false) }
+    var hasMore by remember(session.server, session.token) { mutableStateOf(cachedSnap?.hasMore ?: false) }
+    var nextPage by remember(session.server, session.token) { mutableStateOf(if (cachedSnap != null) 1 else 0) }
+    var unreadTotal by remember(session.server, session.token) { mutableStateOf(cachedSnap?.unreadTotal ?: 0) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var moreMsg by remember(session.server, session.token) { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
 
-    fun report() = onUnreadChanged(unreadTotal)
+    fun report() {
+        onUnreadChanged(unreadTotal)
+        SwrCache.put(session, "noti", NotiSnap(items, unreadTotal, hasMore))
+    }
 
-    // 首屏 / 刷新：只取第一页，未读数单独问 /api/notifications/unread。
-    // 以前是一次拉全量再用 items.count{!read} 算未读（N142），通知一多就卡在进页面上。
+    // 首屏 / 刷新：列表与未读计数并发拉取（少等 1 个 RTT）；有缓存时静默刷新不闪骨架屏
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = items.isEmpty()
         err = null
         moreMsg = ""
         try {
-            val first = api.notifications(session.token, page = 0, size = pageSize)
+            val firstJob = async { api.notifications(session.token, page = 0, size = pageSize) }
+            val unreadJob = async { runCatching { api.unreadNotifications(session.token) }.getOrNull() }
+            val first = firstJob.await()
             items = first
             nextPage = 1
             hasMore = first.size >= pageSize
-            unreadTotal = runCatching { api.unreadNotifications(session.token) }
-                .getOrElse { first.count { !it.read } }
+            unreadTotal = unreadJob.await() ?: first.count { !it.read }
             report()
         } catch (e: Exception) {
-            if (!e.canceled()) err = e.message ?: "加载失败"
+            if (!e.canceled() && items.isEmpty()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -1568,6 +1629,8 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
     }
 }
 
+private data class DocsFirstPageSnap(val items: List<DocSummary>, val total: Long)
+
 @Composable
 private fun DocsPanel(
     session: Session,
@@ -1576,58 +1639,72 @@ private fun DocsPanel(
 ) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
-    var docs by remember { mutableStateOf<List<DocSummary>>(emptyList()) }
-    var total by remember { mutableStateOf(0L) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var sort by remember(session.server, session.token) { mutableStateOf("latest") }
+    var category by remember(session.server, session.token) { mutableStateOf("") }
+    val initDocsSnap = remember(session.server, session.token) {
+        SwrCache.get<DocsFirstPageSnap>(session, "docs:latest:")
+    }
+    var docs by remember(session.server, session.token) { mutableStateOf(initDocsSnap?.items ?: emptyList()) }
+    var total by remember(session.server, session.token) { mutableStateOf(initDocsSnap?.total ?: 0L) }
+    var loading by remember(session.server, session.token) { mutableStateOf(initDocsSnap == null) }
+    var error by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
-    var selected by remember { mutableStateOf<DocSummary?>(null) }
-    var detail by remember { mutableStateOf<DocDetail?>(null) }
+    var selected by remember(session.server, session.token) { mutableStateOf<DocSummary?>(null) }
+    var detail by remember(session.server, session.token) { mutableStateOf<DocDetail?>(null) }
     var detailLoading by remember { mutableStateOf(false) }
     var detailError by remember { mutableStateOf<String?>(null) }
     var detailTick by remember { mutableStateOf(0) }
     var wv2Ok by remember { mutableStateOf<Boolean?>(null) }
     var editing by remember { mutableStateOf(false) }
-    var editTarget by remember { mutableStateOf<Long?>(null) }
+    var editTarget by remember(session.server, session.token) { mutableStateOf<Long?>(null) }
     // 列表侧：搜索（输入即搜，350ms 防抖）与排序切换
-    var q by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf("latest") }
-    // 分类筛选（N83）：桌面端此前完全没有分类维度，只能靠搜索词碰运气。
-    // 数据源与 Web 端一致：/api/docs/categories（已发布文档聚合出的实际分类）。
-    var category by remember { mutableStateOf("") }
-    var catList by remember { mutableStateOf<List<String>>(emptyList()) }
-    var results by remember { mutableStateOf<List<DocSummary>>(emptyList()) }
+    var q by remember(session.server, session.token) { mutableStateOf("") }
+    // 分类筛选（N83）：数据源与 Web 端一致 /api/docs/categories
+    var catList by remember(session.server, session.token) {
+        mutableStateOf(SwrCache.get<List<String>>(session, "docs-cats") ?: emptyList())
+    }
+    var results by remember(session.server, session.token) { mutableStateOf<List<DocSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
-    // 列表模式：全部文章 / 我的订阅（订阅列表来自 GET /api/docs/subscriptions）
-    var mode by remember { mutableStateOf("all") }
-    var subs by remember { mutableStateOf<List<SubscriptionItem>>(emptyList()) }
+    // 列表模式：全部文章 / 我的订阅 / 我的帖子
+    var mode by remember(session.server, session.token) { mutableStateOf("all") }
+    var subs by remember(session.server, session.token) {
+        mutableStateOf(SwrCache.get<List<SubscriptionItem>>(session, "docs-subs") ?: emptyList())
+    }
     var subLoading by remember { mutableStateOf(false) }
     var subErr by remember { mutableStateOf<String?>(null) }
     // 作者视角：我的帖子（草稿提交审核 / 待审撤回 / 删除）
-    var mineItems by remember { mutableStateOf<List<AdminDocItem>>(emptyList()) }
+    var mineItems by remember(session.server, session.token) {
+        mutableStateOf(SwrCache.get<List<AdminDocItem>>(session, "docs-mine") ?: emptyList())
+    }
     var mineLoading by remember { mutableStateOf(false) }
     var mineErr by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(session.server, session.token, mode, refresh) {
         if (mode == "sub") {
-            subLoading = true
+            val cached = SwrCache.get<List<SubscriptionItem>>(session, "docs-subs")
+            if (cached != null && subs.isEmpty()) subs = cached
+            subLoading = subs.isEmpty()
             subErr = null
             try {
                 subs = api.mySubscriptions(session.token)
+                SwrCache.put(session, "docs-subs", subs)
             } catch (e: Exception) {
-                if (!e.canceled()) subErr = e.message ?: "加载失败"
+                if (!e.canceled() && subs.isEmpty()) subErr = e.message ?: "加载失败"
             } finally {
                 subLoading = false
             }
             return@LaunchedEffect
         }
         if (mode == "mine") {
-            mineLoading = true
+            val cached = SwrCache.get<List<AdminDocItem>>(session, "docs-mine")
+            if (cached != null && mineItems.isEmpty()) mineItems = cached
+            mineLoading = mineItems.isEmpty()
             mineErr = null
             try {
                 mineItems = api.myOwnDocs(session.token)
+                SwrCache.put(session, "docs-mine", mineItems)
             } catch (e: Exception) {
-                if (!e.canceled()) mineErr = e.message ?: "加载失败"
+                if (!e.canceled() && mineItems.isEmpty()) mineErr = e.message ?: "加载失败"
             } finally {
                 mineLoading = false
             }
@@ -1692,7 +1769,13 @@ private fun DocsPanel(
     }
 
     LaunchedEffect(session.server, session.token, refresh, sort, category) {
-        loading = true
+        val slot = "docs:$sort:$category"
+        val snap = SwrCache.get<DocsFirstPageSnap>(session, slot)
+        if (snap != null && refresh == 0) {
+            docs = snap.items
+            total = snap.total
+        }
+        loading = docs.isEmpty()
         error = null
         listGen++            // 作废在途的加载更多
         loadingMore = false
@@ -1702,16 +1785,20 @@ private fun DocsPanel(
             val first = api.docs(session.token, sort = sort, category = category)
             docs = first.items
             total = first.total
+            SwrCache.put(session, slot, DocsFirstPageSnap(first.items, first.total))
         } catch (e: Exception) {
-            if (!e.canceled()) error = e.message ?: "加载失败"
+            if (!e.canceled() && docs.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }
     }
 
-    // 分类清单：随刷新重取（新发布的文章可能带出新分类）
+    // 分类清单：随刷新重取（新发布的文章可能带出新分类），写回 30s 缓存
     LaunchedEffect(session.server, session.token, refresh) {
-        catList = runCatching { api.docCategories(session.token) }.getOrDefault(emptyList())
+        runCatching { api.docCategories(session.token) }.onSuccess {
+            catList = it
+            SwrCache.put(session, "docs-cats", it)
+        }
         // 当前选中的分类已不存在（文档全删）→ 回到「全部」，否则列表永远是空的
         if (category.isNotBlank() && catList.isNotEmpty() && !catList.contains(category)) category = ""
     }
@@ -2303,23 +2390,25 @@ private fun FilesPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
     val awtFrame = LocalAwtWindow.current as? Frame
-    var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val cachedFiles = remember(session.server, session.token) { SwrCache.get<List<FileItem>>(session, "files") }
+    var files by remember(session.server, session.token) { mutableStateOf(cachedFiles ?: emptyList()) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedFiles == null) }
+    var error by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
     var uploading by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var pendingDel by remember { mutableStateOf<Long?>(null) }
     // 右侧预览选中项
-    var sel by remember { mutableStateOf<FileItem?>(null) }
+    var sel by remember(session.server, session.token) { mutableStateOf<FileItem?>(null) }
 
     LaunchedEffect(session.server, session.token, refresh) {
-        loading = true
+        loading = files.isEmpty()
         error = null
         try {
             files = api.myFiles(session.token)
+            SwrCache.put(session, "files", files)
         } catch (e: Exception) {
-            if (!e.canceled()) error = e.message ?: "加载失败"
+            if (!e.canceled() && files.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -2855,26 +2944,29 @@ private fun starPath(cx: Float, cy: Float, outer: Float, inner: Float): Path {
     return p
 }
 
+private data class FavSnap(
+    val rows: List<DocSummary>,
+    val groups: List<Pair<String, Int>>,
+    val groupMap: Map<Long, String>,
+)
+
 /** 我的收藏：GET /api/favorites/mine，行内可打开或取消收藏 */
 @Composable
 private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
-    var rows by remember { mutableStateOf<List<DocSummary>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cachedFav = remember(session.server, session.token) { SwrCache.get<FavSnap>(session, "favs") }
+    var rows by remember(session.server, session.token) { mutableStateOf(cachedFav?.rows ?: emptyList()) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedFav == null) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var busyId by remember { mutableStateOf<Long?>(null) }
-    // 单条操作（取消收藏）失败只提示这一行，不能写进 err——err 一非空整个列表就被「加载失败」替掉，
-    // 网络抖一下收藏全看不见了，还得手动刷新
+    // 单条操作（取消收藏）失败只提示这一行，不能写进 err——err 一非空整个列表就被「加载失败」替掉
     var actErr by remember { mutableStateOf<String?>(null) }
-    // 收藏多了很难找：按标题过滤（与 App「我的收藏」一致）
-    var q by remember { mutableStateOf("") }
-    // 分组（N84）：Web 端早有「归入分组」，桌面端一直没有。后端 /api/favorites/groups
-    // 与 /groups/map 现成，这里补 UI：上方 chip 过滤 + 行内「归组」。
-    var groups by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
-    var groupMap by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
-    var activeGroup by remember { mutableStateOf("") }   // "" = 全部；GROUP_NONE = 未分组
+    var q by remember(session.server, session.token) { mutableStateOf("") }
+    var groups by remember(session.server, session.token) { mutableStateOf(cachedFav?.groups ?: emptyList()) }
+    var groupMap by remember(session.server, session.token) { mutableStateOf(cachedFav?.groupMap ?: emptyMap()) }
+    var activeGroup by remember(session.server, session.token) { mutableStateOf("") }   // "" = 全部；GROUP_NONE = 未分组
     var groupDlgFor by remember { mutableStateOf<DocSummary?>(null) }
     var groupInput by remember { mutableStateOf("") }
     var groupBusy by remember { mutableStateOf(false) }
@@ -2889,19 +2981,22 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     }
 
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = rows.isEmpty()
         err = null
         actErr = null
         try {
-            rows = api.favoriteDocs(session.token)
-            // 分组失败不影响列表本身（可能只是后端版本旧），静默降级为「没有分组」
-            groups = runCatching { api.favoriteGroups(session.token) }.getOrDefault(emptyList())
-            groupMap = runCatching { api.favoriteGroupMap(session.token) }.getOrDefault(emptyMap())
-            // 选中的分组已空（最后一条被移出）→ 回到「全部」，否则页面永远是空列表
+            // 三个接口互不依赖：并发拉取（少等 2 个 RTT）
+            val rowsJob = async { api.favoriteDocs(session.token) }
+            val grpJob = async { runCatching { api.favoriteGroups(session.token) }.getOrDefault(emptyList()) }
+            val mapJob = async { runCatching { api.favoriteGroupMap(session.token) }.getOrDefault(emptyMap()) }
+            rows = rowsJob.await()
+            groups = grpJob.await()
+            groupMap = mapJob.await()
+            SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
             if (activeGroup.isNotEmpty() && activeGroup != GROUP_NONE &&
                 groups.none { it.first == activeGroup }) activeGroup = ""
         } catch (e: Exception) {
-            if (!e.canceled()) err = e.message ?: "加载失败"
+            if (!e.canceled() && rows.isEmpty()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -3010,6 +3105,7 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                         try {
                                             api.unfavoriteDoc(session.token, d.id)
                                             rows = rows.filterNot { it.id == d.id }
+                                            SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
                                             actErr = null
                                         } catch (e: Exception) {
                                             if (!e.canceled()) actErr = e.message ?: "取消收藏失败"
@@ -3068,6 +3164,7 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                 api.setFavoriteGroup(session.token, dlgDoc.id, g)
                                 groupMap = if (g.isEmpty()) groupMap - dlgDoc.id else groupMap + (dlgDoc.id to g)
                                 groups = runCatching { api.favoriteGroups(session.token) }.getOrDefault(groups)
+                                SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
                                 actErr = null
                                 groupDlgFor = null
                             } catch (e: Exception) {
@@ -3090,18 +3187,21 @@ private const val GROUP_NONE = "\u0000none"
 @Composable
 private fun RankingPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
-    var data by remember { mutableStateOf<ApiClient.RankingData?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cachedRank = remember(session.server, session.token) { SwrCache.get<ApiClient.RankingData>(session, "ranking") }
+    var data by remember(session.server, session.token) { mutableStateOf(cachedRank) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedRank == null) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
 
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = data == null
         err = null
         try {
-            data = api.pointsRanking(session.token)
+            val fresh = api.pointsRanking(session.token)
+            data = fresh
+            SwrCache.put(session, "ranking", fresh)
         } catch (e: Exception) {
-            if (!e.canceled()) err = e.message ?: "加载失败"
+            if (!e.canceled() && data == null) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -3169,18 +3269,21 @@ private fun RankingPanel(session: Session) {
 @Composable
 private fun BadgesPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
-    var wall by remember { mutableStateOf<ApiClient.BadgeWall?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cachedWall = remember(session.server, session.token) { SwrCache.get<ApiClient.BadgeWall>(session, "badges") }
+    var wall by remember(session.server, session.token) { mutableStateOf(cachedWall) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedWall == null) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
 
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = wall == null
         err = null
         try {
-            wall = api.badgeWall(session.token)
+            val fresh = api.badgeWall(session.token)
+            wall = fresh
+            SwrCache.put(session, "badges", fresh)
         } catch (e: Exception) {
-            if (!e.canceled()) err = e.message ?: "加载失败"
+            if (!e.canceled() && wall == null) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -3284,18 +3387,20 @@ private fun BadgesPanel(session: Session) {
 @Composable
 private fun PointsPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
-    var logs by remember { mutableStateOf<List<ApiClient.PointLogRow>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cachedLogs = remember(session.server, session.token) { SwrCache.get<List<ApiClient.PointLogRow>>(session, "points") }
+    var logs by remember(session.server, session.token) { mutableStateOf(cachedLogs ?: emptyList()) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedLogs == null) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
 
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = logs.isEmpty()
         err = null
         try {
             logs = api.pointsLog(session.token)
+            SwrCache.put(session, "points", logs)
         } catch (e: Exception) {
-            if (!e.canceled()) err = e.message ?: "加载失败"
+            if (!e.canceled() && logs.isEmpty()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -3430,14 +3535,15 @@ private fun DmAvatar(name: String, id: Long, size: androidx.compose.ui.unit.Dp =
 private fun DmPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
-    var convs by remember { mutableStateOf<List<ApiClient.DmConv>>(emptyList()) }
-    var convLoading by remember { mutableStateOf(true) }
-    var convErr by remember { mutableStateOf<String?>(null) }
-    var convFilter by remember { mutableStateOf("") }
+    val cachedConvs = remember(session.server, session.token) { SwrCache.get<List<ApiClient.DmConv>>(session, "dm-convs") }
+    var convs by remember(session.server, session.token) { mutableStateOf(cachedConvs ?: emptyList()) }
+    var convLoading by remember(session.server, session.token) { mutableStateOf(cachedConvs == null) }
+    var convErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var convFilter by remember(session.server, session.token) { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
-    var peer by remember { mutableStateOf<Long?>(null) }
-    var peerNameOverride by remember { mutableStateOf<String?>(null) }
-    var msgs by remember { mutableStateOf<List<ApiClient.DmMsg>>(emptyList()) }
+    var peer by remember(session.server, session.token) { mutableStateOf<Long?>(null) }
+    var peerNameOverride by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var msgs by remember(session.server, session.token) { mutableStateOf<List<ApiClient.DmMsg>>(emptyList()) }
     // N108：发送消息后消息流自动滚到底部（原来没有 listState，新消息在下方看不见）
     val msgListState = rememberLazyListState()
     var msgLoading by remember { mutableStateOf(false) }
@@ -3497,14 +3603,16 @@ private fun DmPanel(session: Session) {
     }
 
     LaunchedEffect(session.server, session.token, tick) {
-        convLoading = true
+        // 已有会话列表时（如打开未读会话/发消息触发 tick++）静默刷新角标，不再整栏闪骨架屏
+        convLoading = convs.isEmpty()
         convErr = null
         try {
             convs = api.dmConversations(session.token)
+            SwrCache.put(session, "dm-convs", convs)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce   // tick 递增（发送/标已读/刷新）会取消在途请求，这不是加载失败
         } catch (e: Exception) {
-            if (!e.canceled()) convErr = e.message ?: "会话加载失败"
+            if (!e.canceled() && convs.isEmpty()) convErr = e.message ?: "会话加载失败"
         } finally {
             convLoading = false
         }
@@ -3514,10 +3622,12 @@ private fun DmPanel(session: Session) {
         val p = peer ?: return@LaunchedEffect
         // 草稿跟着会话走：切人不清的话，上一段话会发给新选中的收件人
         draft = ""
-        msgLoading = true
-        msgs = emptyList()
+        val cachedMsgs = SwrCache.get<List<ApiClient.DmMsg>>(session, "dm-msgs:$p")
+        msgs = cachedMsgs ?: emptyList()
+        msgLoading = cachedMsgs == null
         try {
             msgs = api.dmMessages(session.token, p, null, 30)
+            SwrCache.put(session, "dm-msgs:$p", msgs)
             // 打开会话即标已读：只拉消息不标已读的话，桌面端角标与会话未读数会一直挂着（N85）
             if (msgs.any { it.fromId == p && !it.read }) {
                 runCatching { api.dmMarkRead(session.token, p) }
@@ -3526,7 +3636,7 @@ private fun DmPanel(session: Session) {
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce   // 切会话/离开页面时的正常取消，不能当成「加载失败」弹红字
         } catch (e: Exception) {
-            if (!e.canceled()) note = e.message ?: "消息加载失败"
+            if (!e.canceled() && msgs.isEmpty()) note = e.message ?: "消息加载失败"
         } finally {
             // 先关骨架屏再谈滚动：列表要先完成组合，滚动才有布局可等
             msgLoading = false
@@ -3945,33 +4055,38 @@ private fun DmPanel(session: Session) {
         }
     }
 }
+private data class CardsSnap(val due: List<ApiClient.CardItem>, val summary: ApiClient.CardSummary?)
+
 /** 复习卡片：待复习列表 + 翻面 + 四档评分（again / hard / good / easy） */
 @Composable
 private fun CardsPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
-    var due by remember { mutableStateOf<List<ApiClient.CardItem>>(emptyList()) }
-    var summary by remember { mutableStateOf<ApiClient.CardSummary?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cachedCards = remember(session.server, session.token) { SwrCache.get<CardsSnap>(session, "cards") }
+    var due by remember(session.server, session.token) { mutableStateOf(cachedCards?.due ?: emptyList()) }
+    var summary by remember(session.server, session.token) { mutableStateOf(cachedCards?.summary) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedCards == null) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
-    var idx by remember { mutableStateOf(0) }
+    var idx by remember(session.server, session.token) { mutableStateOf(0) }
     var flipped by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    // 评分失败只出一条提示条：把 err 留给出「整页加载失败」，否则一次网络抖动就会把
-    // 当前这张卡、翻转状态、进度全丢掉，复习会话被迫中断。
     var note by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = due.isEmpty() && summary == null
         err = null
         try {
-            due = api.flashcardsDue(session.token)
-            summary = api.flashcardSummary(session.token)
+            // 待复习列表与统计概览互不依赖：并发拉取少等 1 个 RTT
+            val dueJob = async { api.flashcardsDue(session.token) }
+            val sumJob = async { api.flashcardSummary(session.token) }
+            due = dueJob.await()
+            summary = sumJob.await()
+            SwrCache.put(session, "cards", CardsSnap(due, summary))
             idx = 0
             flipped = false
         } catch (e: Exception) {
-            if (!e.canceled()) err = e.message ?: "加载失败"
+            if (!e.canceled() && due.isEmpty() && summary == null) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -3984,6 +4099,7 @@ private fun CardsPanel(session: Session) {
         scope.launch {
             try {
                 api.reviewFlashcard(session.token, card.id, g)
+                SwrCache.invalidate(session, "cards")
                 summary = runCatching { api.flashcardSummary(session.token) }.getOrNull() ?: summary
                 // again 的卡片后端 10 分钟后才再到期；本轮直接往后走，避免同一张卡原地重复
                 if (idx + 1 < due.size) {

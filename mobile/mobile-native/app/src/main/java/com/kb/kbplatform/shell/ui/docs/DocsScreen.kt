@@ -49,9 +49,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.data.AppSwrCache
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.OfflineCache
 import com.kb.kbplatform.shell.data.objects
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.CenterHint
@@ -68,15 +71,18 @@ private val SpaceTints = listOf(
  * 文档库 Tab：两级结构（空间列表 → 文档列表），与 Capacitor 版 /docs 一致。
  * 文档点开进入 WebView 承载的 Tiptap 阅读页（协同编辑能力原样保留）。
  */
+private data class SpaceDocsSnap(val docs: List<JSONObject>, val storage: JSONObject?)
+
 @Composable
 fun DocsScreen(
     openWeb: (path: String, title: String) -> Unit,
     openRoute: (String) -> Unit = {}
 ) {
-    var spaces by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    val cachedSpaces = remember { AppSwrCache.get<List<JSONObject>>("tab-docs-spaces") }
+    var spaces by remember { mutableStateOf(cachedSpaces ?: emptyList()) }
     var selectedSpace by remember { mutableStateOf<JSONObject?>(null) }
     var docs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(cachedSpaces == null) }
     var error by remember { mutableStateOf("") }
     var offline by remember { mutableStateOf(false) }
     var offlineAt by remember { mutableStateOf(0L) }
@@ -101,23 +107,46 @@ fun DocsScreen(
     LaunchedEffect(selectedSpace) { query = "" }
 
     LaunchedEffect(refreshKey, selectedSpace) {
-        loading = true
+        val sp = selectedSpace
+        if (sp == null) {
+            loading = spaces.isEmpty()
+        } else {
+            val sid = sp.optLong("id", 0)
+            val snap = if (refreshKey == 0) AppSwrCache.get<SpaceDocsSnap>("tab-docs-space:$sid") else null
+            if (snap != null) {
+                docs = snap.docs
+                spaceStorage = snap.storage
+            } else {
+                docs = emptyList()
+                spaceStorage = null
+            }
+            loading = docs.isEmpty()
+        }
         error = ""
         try {
-            val sp = selectedSpace
             if (sp == null) {
                 spaces = KbApi.myShares().objects()
+                AppSwrCache.put("tab-docs-spaces", spaces)
                 spaceStorage = null
             } else {
-                docs = KbApi.shareDocs(sp.optLong("id", 0)).objects()
-                docsLoaded.value[sp.optLong("id", 0)] = docs
-                spaceStorage = try {
-                    KbApi.spaceStorage(sp.optLong("id", 0))
-                } catch (e: java.util.concurrent.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null   // 存储用量失败不影响文档列表
+                val sid = sp.optLong("id", 0)
+                // 空间文档清单与存储用量互不依赖：并发请求，少等 1 个 RTT
+                coroutineScope {
+                    val dJob = async { KbApi.shareDocs(sid).objects() }
+                    val stJob = async {
+                        try {
+                            KbApi.spaceStorage(sid)
+                        } catch (e: java.util.concurrent.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    docs = dJob.await()
+                    spaceStorage = stJob.await()
                 }
+                docsLoaded.value[sid] = docs
+                AppSwrCache.put("tab-docs-space:$sid", SpaceDocsSnap(docs, spaceStorage))
             }
             offline = false
             // 在线成功：刷新离线缓存（空间 + 已加载过的文档列表）
@@ -127,14 +156,13 @@ fun DocsScreen(
         } catch (e: Exception) {
             // 断网兜底：读离线缓存展示列表（标题/时间可看）
             val snap = OfflineCache.load(ctx)
-            val sp = selectedSpace
             if (snap != null) {
                 offline = true
                 offlineAt = snap.savedAt
                 if (sp == null) spaces = snap.spaces
                 else docs = snap.docsByShare[sp.optLong("id", 0)] ?: emptyList()
                 error = ""
-            } else {
+            } else if ((sp == null && spaces.isEmpty()) || (sp != null && docs.isEmpty())) {
                 error = e.message ?: "加载失败"
             }
         } finally {

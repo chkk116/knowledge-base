@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 /**
@@ -93,10 +94,12 @@ internal fun CourseTab(session: Session) {
     var chDuration by remember { mutableStateOf("0") }
 
     LaunchedEffect(session.server, session.token, reload) {
-        loading = true; err = null
+        loading = courses.isEmpty(); err = null
         try {
-            courses = api.adminCourses(session.token)
-            papers = runCatching { api.adminPapers(session.token) }.getOrDefault(emptyList())
+            val cJob = async { api.adminCourses(session.token) }
+            val pJob = async { runCatching { api.adminPapers(session.token) }.getOrDefault(emptyList()) }
+            courses = cJob.await()
+            papers = pJob.await()
             // 刷新反馈放在请求**成功之后**：点下去就喊「已刷新」会在失败时和错误提示自相矛盾
             // 带上时间：只写「已刷新」时，数据没变化的话用户看不出到底刷没刷
             if (reload > 0) {

@@ -33,8 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.data.AppSwrCache
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbSkeletonPage
@@ -46,23 +49,32 @@ import org.json.JSONObject
  * 考试中心（原生）：已发布试卷列表 + 我的考试成绩。
  * 点试卷进入原生作答页（倒计时/交卷/成绩）。
  */
+private data class ExamCenterSnap(val papers: List<JSONObject>, val records: List<JSONObject>)
+
 @Composable
 fun ExamCenterScreen(openExam: (Long, String) -> Unit, openWeb: (String, String) -> Unit, openRoute: (String) -> Unit = {}) {
-    var papers by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var records by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
+    val cached = remember { AppSwrCache.get<ExamCenterSnap>("exam-center") }
+    var papers by remember { mutableStateOf(cached?.papers ?: emptyList()) }
+    var records by remember { mutableStateOf(cached?.records ?: emptyList()) }
+    var loading by remember { mutableStateOf(cached == null) }
     var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshKey) {
-        loading = true
+        loading = papers.isEmpty() && records.isEmpty()
         error = ""
         try {
-            papers = KbApi.exams().objects()
-            records = runCatching { KbApi.myExams().objects() }.getOrDefault(emptyList())
+            // 试卷列表与我的成绩互不依赖：并发发请求，少等 1 个 RTT
+            coroutineScope {
+                val pJob = async { KbApi.exams().objects() }
+                val rJob = async { runCatching { KbApi.myExams().objects() }.getOrDefault(emptyList()) }
+                papers = pJob.await()
+                records = rJob.await()
+                AppSwrCache.put("exam-center", ExamCenterSnap(papers, records))
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            error = e.message ?: "加载失败"
+            if (papers.isEmpty() && records.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
         }

@@ -1,5 +1,7 @@
 package com.kb.desktop
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.awt.Desktop
@@ -60,54 +63,55 @@ private val LearnErrRed = Color(0xFFDC2626)
 
 // ---------------- 培训 ----------------
 
+private data class CourseDetailSnap(val detail: CourseDetail, val progress: List<ChapterProgress>)
+
 @Composable
 fun CoursesPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
 
-    var cats by remember { mutableStateOf<List<String>>(emptyList()) }
-    var cat by remember { mutableStateOf<String?>(null) }
-    var courses by remember { mutableStateOf<List<CourseItem>>(emptyList()) }
-    var courseId by remember { mutableStateOf<Long?>(null) }
-    var detail by remember { mutableStateOf<CourseDetail?>(null) }
-    var progress by remember { mutableStateOf<List<ChapterProgress>>(emptyList()) }
-    var chapterId by remember { mutableStateOf<Long?>(null) }
+    val initCats = remember(session.server, session.token) { SwrCache.get<List<String>>(session, "learn-cats") }
+    val initCourses = remember(session.server, session.token) { SwrCache.get<List<CourseItem>>(session, "learn-courses:") }
+    var cats by remember(session.server, session.token) { mutableStateOf(initCats ?: emptyList()) }
+    var cat by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var courses by remember(session.server, session.token) { mutableStateOf(initCourses ?: emptyList()) }
+    var courseId by remember(session.server, session.token) { mutableStateOf(initCourses?.firstOrNull()?.id) }
+    var detail by remember(session.server, session.token) { mutableStateOf<CourseDetail?>(null) }
+    var progress by remember(session.server, session.token) { mutableStateOf<List<ChapterProgress>>(emptyList()) }
+    var chapterId by remember(session.server, session.token) { mutableStateOf<Long?>(null) }
 
-    var listLoading by remember { mutableStateOf(true) }
-    var detailLoading by remember { mutableStateOf(false) }
-    var listErr by remember { mutableStateOf<String?>(null) }
-    var detailErr by remember { mutableStateOf<String?>(null) }
+    var listLoading by remember(session.server, session.token) { mutableStateOf(initCourses == null) }
+    var detailLoading by remember(session.server, session.token) { mutableStateOf(false) }
+    var listErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var detailErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var listTick by remember { mutableStateOf(0) }
     var detailTick by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
 
-    // 切换服务器/账号：清掉上一个会话的分类、课程与选中项，避免旧选中课程配新数据继续标记进度
     LaunchedEffect(session.server, session.token) {
-        cats = emptyList()
-        cat = null
-        courses = emptyList()
-        courseId = null
-        detail = null
-        progress = emptyList()
-        chapterId = null
-        listErr = null
-        detailErr = null
-    }
-
-    LaunchedEffect(session.server, session.token) {
-        cats = runCatching { api.courseCategories(session.token) }.getOrDefault(emptyList())
+        runCatching { api.courseCategories(session.token) }.onSuccess {
+            cats = it
+            SwrCache.put(session, "learn-cats", it)
+        }
     }
 
     LaunchedEffect(session.server, session.token, cat, listTick) {
-        listLoading = true
+        val slot = "learn-courses:${cat.orEmpty()}"
+        val cached = SwrCache.get<List<CourseItem>>(session, slot)
+        if (cached != null && listTick == 0) {
+            courses = cached
+            if (courseId == null || courses.none { it.id == courseId }) courseId = courses.firstOrNull()?.id
+        }
+        listLoading = courses.isEmpty()
         listErr = null
         try {
             courses = api.courses(session.token, cat)
+            SwrCache.put(session, slot, courses)
             if (courseId == null || courses.none { it.id == courseId }) courseId = courses.firstOrNull()?.id
         } catch (e: Exception) {
             e.rethrowCancel()
-            listErr = e.message ?: "加载失败"
+            if (courses.isEmpty()) listErr = e.message ?: "加载失败"
         } finally {
             listLoading = false
         }
@@ -115,18 +119,38 @@ fun CoursesPanel(session: Session) {
 
     LaunchedEffect(session.server, session.token, courseId, detailTick) {
         val cid = courseId ?: return@LaunchedEffect
-        detailLoading = true
+        val slot = "learn-detail:$cid"
+        val cached = SwrCache.get<CourseDetailSnap>(session, slot)
+        if (cached != null && detailTick == 0) {
+            detail = cached.detail
+            progress = cached.progress
+            if (chapterId == null || cached.detail.chapters.none { it.id == chapterId }) {
+                chapterId = cached.detail.chapters.firstOrNull()?.id
+            }
+        } else if (detail?.course?.id != cid) {
+            detail = null
+            progress = emptyList()
+            chapterId = null
+        }
+        detailLoading = detail == null
         detailErr = null
-        detail = null
-        progress = emptyList()
-        chapterId = null
         try {
-            detail = api.courseDetail(session.token, cid)
-            progress = runCatching { api.courseProgress(session.token, cid) }.getOrDefault(emptyList())
-            chapterId = detail?.chapters?.firstOrNull()?.id
+            // 课程详情与个人学习进度互不依赖：并发发请求，少等 1 个 RTT
+            val detJob = async { api.courseDetail(session.token, cid) }
+            val progJob = async { runCatching { api.courseProgress(session.token, cid) }.getOrDefault(emptyList()) }
+            val det = detJob.await()
+            val prog = progJob.await()
+            detail = det
+            progress = prog
+            if (det != null) {
+                SwrCache.put(session, slot, CourseDetailSnap(det, prog))
+                if (chapterId == null || det.chapters.none { it.id == chapterId }) {
+                    chapterId = det.chapters.firstOrNull()?.id
+                }
+            }
         } catch (e: Exception) {
             e.rethrowCancel()
-            detailErr = e.message ?: "加载失败"
+            if (detail == null) detailErr = e.message ?: "加载失败"
         } finally {
             detailLoading = false
         }
@@ -153,6 +177,7 @@ fun CoursesPanel(session: Session) {
             try {
                 api.setChapterFinished(session.token, cid, chid, finish)
                 progress = api.courseProgress(session.token, cid)
+                detail?.let { SwrCache.put(session, "learn-detail:$cid", CourseDetailSnap(it, progress)) }
                 toast = if (finish) "已标记完成" else "已重置本章进度"
             } catch (e: Exception) {
                 e.rethrowCancel()
@@ -258,17 +283,19 @@ fun CoursesPanel(session: Session) {
                     chapterId == null -> LearnHint("在中间列表选择章节")
                     detailLoading -> KbSkeletonList(rows = 6)
                     ch == null -> KbSkeletonList(rows = 6)
-                    else -> CourseChapterReader(
-                        chapter = ch,
-                        finished = ch.id in finished,
-                        busy = busy,
-                        onFinish = { mark(true) },
-                        onReset = { mark(false) },
-                        server = session.server,
-                        onOpenWeb = { openLearnInBrowser(session.server, "/courses/${courseId}") },
-                        onSave = { html -> api.updateCourseChapter(session.token, ch.id, html) },
-                        onSaved = { detailTick++ },
-                    )
+                    else -> Crossfade(targetState = ch, animationSpec = tween(140), label = "chapter-reader") { targetCh ->
+                        CourseChapterReader(
+                            chapter = targetCh,
+                            finished = targetCh.id in finished,
+                            busy = busy,
+                            onFinish = { mark(true) },
+                            onReset = { mark(false) },
+                            server = session.server,
+                            onOpenWeb = { openLearnInBrowser(session.server, "/courses/${courseId}") },
+                            onSave = { html -> api.updateCourseChapter(session.token, targetCh.id, html) },
+                            onSaved = { detailTick++ },
+                        )
+                    }
                 }
             }
         }
@@ -515,33 +542,33 @@ private fun CourseChapterReader(
 
 // ---------------- 考试 ----------------
 
+private data class ExamsSnap(val papers: List<ExamPaperItem>, val records: List<ExamRecordItem>)
+
 @Composable
 fun ExamsPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
-    var papers by remember { mutableStateOf<List<ExamPaperItem>>(emptyList()) }
-    var records by remember { mutableStateOf<List<ExamRecordItem>>(emptyList()) }
-    var paperId by remember { mutableStateOf<Long?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var err by remember { mutableStateOf<String?>(null) }
+    val cachedExams = remember(session.server, session.token) { SwrCache.get<ExamsSnap>(session, "exams") }
+    var papers by remember(session.server, session.token) { mutableStateOf(cachedExams?.papers ?: emptyList()) }
+    var records by remember(session.server, session.token) { mutableStateOf(cachedExams?.records ?: emptyList()) }
+    var paperId by remember(session.server, session.token) { mutableStateOf(cachedExams?.papers?.firstOrNull()?.id) }
+    var loading by remember(session.server, session.token) { mutableStateOf(cachedExams == null) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
 
-    // 切换服务器/账号：试卷与成绩都属于上一个会话，清掉后重新拉（旧 paperId 不能带过来）
-    LaunchedEffect(session.server, session.token) {
-        papers = emptyList()
-        records = emptyList()
-        paperId = null
-    }
-
     LaunchedEffect(session.server, session.token, tick) {
-        loading = true
+        loading = papers.isEmpty()
         err = null
         try {
-            papers = api.examPapers(session.token)
-            records = runCatching { api.examRecords(session.token) }.getOrDefault(emptyList())
+            // 试卷清单与我的成绩互不依赖：并发发请求，少等 1 个 RTT
+            val pJob = async { api.examPapers(session.token) }
+            val rJob = async { runCatching { api.examRecords(session.token) }.getOrDefault(emptyList()) }
+            papers = pJob.await()
+            records = rJob.await()
+            SwrCache.put(session, "exams", ExamsSnap(papers, records))
             if (paperId == null || papers.none { it.id == paperId }) paperId = papers.firstOrNull()?.id
         } catch (e: Exception) {
             e.rethrowCancel()
-            err = e.message ?: "加载失败"
+            if (papers.isEmpty()) err = e.message ?: "加载失败"
         } finally {
             loading = false
         }
@@ -583,12 +610,14 @@ fun ExamsPanel(session: Session) {
                 paperId == null -> LearnHint("选择一份试卷查看信息")
                 loading -> KbSkeletonList(rows = 6)
                 p == null -> LearnHint("试卷不存在")
-                else -> ExamDetail(
-                    paper = p,
-                    records = mine,
-                    onOpenWeb = { openLearnInBrowser(session.server, "/exams/${p.id}") },
-                    onOpenPractice = { openLearnInBrowser(session.server, "/exams/${p.id}/practice") },
-                )
+                else -> Crossfade(targetState = p, animationSpec = tween(140), label = "exam-detail") { targetPaper ->
+                    ExamDetail(
+                        paper = targetPaper,
+                        records = records.filter { it.paperId == targetPaper.id },
+                        onOpenWeb = { openLearnInBrowser(session.server, "/exams/${targetPaper.id}") },
+                        onOpenPractice = { openLearnInBrowser(session.server, "/exams/${targetPaper.id}/practice") },
+                    )
+                }
             }
         }
     }
