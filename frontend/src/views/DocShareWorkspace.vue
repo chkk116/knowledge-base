@@ -38,6 +38,8 @@ const activeDoc = ref(null)
 // 全屏阅读：整页覆盖，只留标题 + 正文，隐藏顶栏/文档列表（Esc 退出）
 const readingMode = ref(false)
 function toggleReading() { readingMode.value = !readingMode.value }
+// 嵌入式（桌面端 WebView 内嵌编辑器）：?embed=1 只保留编辑区，隐藏站点外壳、空间顶栏与文档列表
+const embedded = computed(() => String(route.query.embed || '') === '1')
 function onReadingKey(e) {
   if (e.key === 'Escape' && readingMode.value) readingMode.value = false
 }
@@ -762,8 +764,8 @@ async function copyPubUrl() {
 </script>
 
 <template>
-  <div class="wrap" v-loading="loading">
-    <div class="topbar" v-if="share">
+  <div class="wrap" :class="{ reading: readingMode, embed: embedded }" v-loading="loading">
+    <div class="topbar" v-if="share && !embedded">
       <div class="left">
         <el-button text @click="router.push('/doc-shares')"><el-icon><Document /></el-icon> 返回</el-button>
         <span class="name">{{ share.name }}</span>
@@ -785,7 +787,7 @@ async function copyPubUrl() {
     </div>
 
     <div class="workspace">
-      <aside class="doc-list">
+      <aside class="doc-list" v-if="!embedded">
         <div class="list-head">
           <span>文档 ({{ docs.length }})</span>
           <div class="head-actions" v-if="canWrite">
@@ -872,7 +874,7 @@ async function copyPubUrl() {
                         :diagram="diagramKind" @reload-document="onDocReload" />
 
         <!-- 双向链接：正文里写 [[文档名]] 即建立关联，这里同时列出「出链」与「反链」 -->
-        <div v-loading="linksLoading" class="doc-links">
+        <div v-if="!embedded" v-loading="linksLoading" class="doc-links">
           <div class="dl-head">
             <span class="dl-title">关联文档</span>
             <span class="dl-tip">在正文输入 <code>[[文档名]]</code> 即可关联</span>
@@ -1230,6 +1232,13 @@ async function copyPubUrl() {
 .wrap.reading .doc-list { display: none; }
 .wrap.reading .workspace { border: none; border-radius: 0; }
 .wrap.reading .title-bar { padding-top: 30px; }
+
+/* ---- 嵌入式编辑（桌面端 WebView）：整页只留编辑区，站点外壳由 App.vue 的 barePage 负责不带 ---- */
+.wrap.embed { height: 100vh; background: #fff; }
+.wrap.embed .topbar { display: none; }
+.wrap.embed .doc-list { display: none; }
+.wrap.embed .workspace { border: none; border-radius: 0; }
+.wrap.embed .title-bar { padding-top: 14px; }
 .title-bar .title-input {
   display: block; width: min(860px, 100%); margin: 0 auto; box-sizing: border-box;
   padding: 0 64px 6px; border: none; outline: none; background: transparent;

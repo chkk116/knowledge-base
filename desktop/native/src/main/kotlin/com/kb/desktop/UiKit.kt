@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -592,5 +593,26 @@ fun KbDropdownArrow(open: Boolean, fontSize: TextUnit = 11.sp, onClick: () -> Un
         contentAlignment = Alignment.Center,
     ) {
         Text(if (open) "▴" else "▾", fontSize = fontSize, color = KbTextSub)
+    }
+}
+
+/** 细进度条：fraction 0..1，轨道 KbBorder、进度 KbAccent（下载进度等场景）。 */
+@Composable
+fun KbProgressBar(fraction: Float, modifier: Modifier = Modifier, height: Dp = 5.dp) {
+    val shape = RoundedCornerShape(height / 2)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .background(KbBorder),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                .clip(shape)
+                .background(KbAccent),
+        )
     }
 }

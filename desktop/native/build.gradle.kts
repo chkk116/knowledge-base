@@ -73,6 +73,15 @@ tasks.register<JavaExec>("runAgentSmoke") {
     mainClass.set("com.kb.desktop.AgentContentSmokeKt")
 }
 
+// 软件库下载（带进度）回归：gradle runSoftwareDownloadSmoke
+tasks.register<JavaExec>("runSoftwareDownloadSmoke") {
+    group = "verification"
+    description = "本地 HTTP 服务验证下载进度回调与落盘完整性"
+    dependsOn(tasks.named("compileTestKotlin"))
+    classpath = sourceSets.getByName("test").runtimeClasspath
+    mainClass.set("com.kb.desktop.SoftwareDownloadSmokeKt")
+}
+
 compose.desktop {
     application {
         mainClass = "com.kb.desktop.MainKt"

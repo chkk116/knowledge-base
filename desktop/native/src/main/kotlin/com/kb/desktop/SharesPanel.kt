@@ -2898,8 +2898,10 @@ private fun ShareWebEditor(
     }
     val server = session.server.trimEnd('/')
     val editorPath = "/doc-shares/$shareId?doc=$docId"
+    // embed=1：前端隐藏站点侧边栏/顶栏、空间顶栏与文档列表，只留正文编辑器（浏览器打开仍用完整页面）
+    val embedPath = "$editorPath&embed=1"
     val token = java.net.URLEncoder.encode(session.token, "UTF-8")
-    val editorUrl = "$server$editorPath#__kb_token=$token"
+    val editorUrl = "$server$embedPath#__kb_token=$token"
     val ssoUrl = "$server/sso?token=$token"
     val state = remember(editorUrl) {
         WebViewState(WebContent.Url(editorUrl)).apply {

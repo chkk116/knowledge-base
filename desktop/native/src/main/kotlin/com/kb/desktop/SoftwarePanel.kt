@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import java.awt.Desktop
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 
 private fun swSize(n: Long): String = when {
     n <= 0 -> "—"
@@ -91,22 +94,104 @@ private fun downloadsDir(): java.nio.file.Path {
 }
 
 /**
+ * 软件库下载状态（跨页面保持）：面板每次切走都会重组/销毁，进度放 object 里才不会「回来又变成可下载」。
+ * - 下载中：进度 + 速度；可取消。
+ * - 完成：文件路径 + 完成时间；面板加载时按磁盘文件「认领」，重启后也显示已下载。
+ * - 失败：错误文案可重试。
+ */
+object SoftwareDownloads {
+    sealed interface State {
+        data object Idle : State
+
+        data class Downloading(val received: Long, val total: Long, val speed: Long) : State {
+            val fraction: Float
+                get() = if (total > 0) (received.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f
+            val percent: Int
+                get() = if (total > 0) ((received * 100) / total).toInt().coerceIn(0, 100) else 0
+        }
+
+        data class Done(val path: String, val finishedAt: Long) : State
+        data class Failed(val message: String) : State
+    }
+
+    private val _states = kotlinx.coroutines.flow.MutableStateFlow<Map<Long, State>>(emptyMap())
+    val states: kotlinx.coroutines.flow.StateFlow<Map<Long, State>> = _states
+
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+    private val jobs = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Job>()
+
+    fun stateOf(id: Long): State = _states.value[id] ?: State.Idle
+
+    private fun put(id: Long, st: State) {
+        _states.value = _states.value.toMutableMap().apply { this[id] = st }
+    }
+
+    /** 面板加载时认领磁盘上已存在的安装包：切页面/重启后仍显示「已下载」，不会重复引导下载 */
+    fun adoptExisting(s: SoftwareItem) {
+        val cur = _states.value[s.id]
+        if (cur is State.Done || cur is State.Downloading) return
+        val f = downloadsDir().resolve(resolveDownloadName(s)).toFile()
+        if (!f.isFile || f.length() <= 0) return
+        if (s.fileSize > 0 && f.length() != s.fileSize) return
+        put(s.id, State.Done(f.absolutePath, f.lastModified()))
+    }
+
+    fun start(session: Session, api: ApiClient, s: SoftwareItem) {
+        if (jobs[s.id] != null) return
+        val dest = downloadsDir().resolve(resolveDownloadName(s))
+        val part = dest.resolveSibling(dest.fileName.toString() + ".part")
+        put(s.id, State.Downloading(0, s.fileSize, 0))
+        val startedAt = System.currentTimeMillis()
+        jobs[s.id] = scope.launch {
+            try {
+                api.downloadSoftwareWithProgress(session.token, s.id, part) { received, total ->
+                    val secs = ((System.currentTimeMillis() - startedAt) / 1000.0).coerceAtLeast(0.5)
+                    put(s.id, State.Downloading(received, if (total > 0) total else s.fileSize, (received / secs).toLong()))
+                }
+                Files.move(part, dest, StandardCopyOption.REPLACE_EXISTING)
+                put(s.id, State.Done(dest.toString(), System.currentTimeMillis()))
+            } catch (e: Exception) {
+                runCatching { Files.deleteIfExists(part) }
+                if (e is kotlinx.coroutines.CancellationException) put(s.id, State.Idle)
+                else put(s.id, State.Failed(e.message ?: "下载失败"))
+            } finally {
+                jobs.remove(s.id)
+            }
+        }
+    }
+
+    fun cancel(id: Long) {
+        jobs.remove(id)?.cancel()
+        put(id, State.Idle)
+    }
+
+    /** 只打开所在文件夹，不自动执行安装包（刚下载的 exe/msi 直接跑掉太危险） */
+    fun openFolder(path: String) {
+        runCatching { Desktop.getDesktop().open(File(path).parentFile) }
+    }
+
+    fun formatTime(ms: Long): String =
+        java.text.SimpleDateFormat("MM-dd HH:mm").format(java.util.Date(ms))
+}
+
+/**
  * 用户端：软件库。卡片列表 + 下载（下载完成用系统默认程序打开；APK/EXE/MSI 均交给系统）。
  * 图标用首字色块，避免引网络图片加载器（桌面端没有通用 AsyncImage）。
  */
 @Composable
 internal fun SoftwarePanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
-    val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf<List<SoftwareItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var keyword by remember { mutableStateOf("") }
     var platform by remember { mutableStateOf("") }
-    var busyId by remember { mutableStateOf<Long?>(null) }
     var detail by remember { mutableStateOf<SoftwareItem?>(null) }
-    var note by remember { mutableStateOf("") }
     var tick by remember { mutableStateOf(0) }
+    // 下载状态放在 SoftwareDownloads（object）里：切换页面回来进度/完成态还在
+    val dlStates by SoftwareDownloads.states.collectAsState()
 
     LaunchedEffect(session.server, session.token, platform, tick) {
         loading = true
@@ -116,28 +201,11 @@ internal fun SoftwarePanel(session: Session) {
         finally { loading = false }
     }
 
-    fun download(s: SoftwareItem) {
-        if (busyId != null) return
-        busyId = s.id
-        note = "正在下载 ${s.name}…"
-        scope.launch {
-            try {
-                val dest = downloadsDir().resolve(resolveDownloadName(s))
-                api.downloadSoftware(session.token, s.id, dest)
-                // 下载完只打开所在文件夹，不自动执行安装包：刚下载的 exe/msi 直接跑掉太危险（APK 本来也是开目录）
-                val isApk = dest.fileName.toString().lowercase().endsWith(".apk")
-                note = if (isApk) "已保存到 ${dest.fileName}（Android 安装包请传到手机安装）"
-                       else "已保存到 ${dest.fileName}，可在文件夹中双击安装"
-                runCatching { Desktop.getDesktop().open(dest.parent.toFile()) }
-            } catch (e: Exception) {
-                if (!e.canceled()) note = "下载失败：" + (e.message ?: "")
-            } finally { busyId = null }
-        }
-    }
+    // 列表每次变化都认领已下载文件（切页面/重启后仍显示「已下载」）
+    LaunchedEffect(rows) { rows.forEach { SoftwareDownloads.adoptExisting(it) } }
 
     Column(Modifier.fillMaxSize()) {
-        KbColumnHeader("软件库", "下载常用软件；下载后打开所在文件夹，Android 包请传到手机安装") {
-            if (note.isNotEmpty()) Text(note, fontSize = 11.sp, color = KbAccent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 10.dp))
+        KbColumnHeader("软件库", "下载常用软件；进度与「已下载」状态会保留，切页面回来不用重下") {
             KbGhostAction("刷新", enabled = !loading) { tick++ }
         }
         HorizontalDivider(color = KbBorder)
@@ -206,7 +274,7 @@ internal fun SoftwarePanel(session: Session) {
                                         Text(s.summary, fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
-                                KbPrimaryAction(if (busyId == s.id) "下载中…" else "下载", enabled = busyId == null) { download(s) }
+                                SoftwareDownloadAction(s, session, api, dlStates[s.id] ?: SoftwareDownloads.State.Idle)
                             }
                         }
                     }
@@ -255,13 +323,67 @@ internal fun SoftwarePanel(session: Session) {
                 }
             },
             confirmButton = {
-                KbPrimaryAction(if (busyId == s.id) "下载中…" else "立即下载", enabled = busyId == null) {
-                    download(s)
-                    detail = null
-                }
+                SoftwareDownloadAction(
+                    s, session, api,
+                    dlStates[s.id] ?: SoftwareDownloads.State.Idle,
+                    idleText = "立即下载",
+                )
             },
             dismissButton = { KbGhostAction("关闭") { detail = null } },
         )
+    }
+}
+
+/** 软件卡 / 详情弹窗共用的下载动作区：按状态渲染进度、完成时间、失败重试。 */
+@Composable
+private fun SoftwareDownloadAction(
+    s: SoftwareItem,
+    session: Session,
+    api: ApiClient,
+    st: SoftwareDownloads.State,
+    idleText: String = "下载",
+) {
+    when (st) {
+        is SoftwareDownloads.State.Downloading -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.width(170.dp), horizontalAlignment = Alignment.End) {
+                Text(
+                    buildString {
+                        append("${st.percent}%")
+                        if (st.total > 0) append(" · ${swSize(st.received)} / ${swSize(st.total)}")
+                        else append(" · ${swSize(st.received)}")
+                        if (st.speed > 0) append(" · ${swSize(st.speed)}/s")
+                    },
+                    fontSize = 10.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                KbProgressBar(st.fraction)
+            }
+            KbGhostAction("取消") { SoftwareDownloads.cancel(s.id) }
+        }
+        is SoftwareDownloads.State.Done -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                "已下载 · ${SoftwareDownloads.formatTime(st.finishedAt)}",
+                fontSize = 10.5.sp, color = KbTileGreen.second, maxLines = 1,
+            )
+            KbGhostAction("打开文件夹") { SoftwareDownloads.openFolder(st.path) }
+        }
+        is SoftwareDownloads.State.Failed -> Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                st.message, fontSize = 10.5.sp, color = KbTileRose.second,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp),
+            )
+            KbPrimaryAction("重试") { SoftwareDownloads.start(session, api, s) }
+        }
+        else -> KbPrimaryAction(idleText) { SoftwareDownloads.start(session, api, s) }
     }
 }
 

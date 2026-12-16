@@ -4541,6 +4541,48 @@ class ApiClient(private val base: String) {
         withContext(Dispatchers.IO) { downloadTo(token, "/api/software/$id/download", dest, "下载失败") }
 
     /**
+     * 软件库下载（带进度）：流式写盘，按 Content-Length 回报已下载/总量。
+     * 超时给 10 分钟——原来 120s 对大安装包会中途断开。
+     * 注意：先写调用方给的临时文件，成功后再改名，避免失败留下半截包。
+     */
+    suspend fun downloadSoftwareWithProgress(
+        token: String,
+        id: Long,
+        dest: java.nio.file.Path,
+        onProgress: (received: Long, total: Long) -> Unit,
+    ): java.nio.file.Path = withContext(Dispatchers.IO) {
+        val resp = sendAuth(
+            "GET", uri("/api/software/$id/download"), token, null, null, 600,
+            HttpResponse.BodyHandlers.ofInputStream(),
+        )
+        if (resp.statusCode() >= 400) {
+            val text = runCatching { resp.body().use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            throw ApiError(parse(text)?.str("error") ?: "下载失败（HTTP ${resp.statusCode()}）")
+        }
+        val total = resp.headers().firstValueAsLong("content-length").orElse(-1L)
+        resp.body().use { input ->
+            java.nio.file.Files.newOutputStream(dest).use { out ->
+                val buf = ByteArray(1 shl 16)
+                var received = 0L
+                var lastReport = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    received += n
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport >= 120) {
+                        onProgress(received, total)
+                        lastReport = now
+                    }
+                }
+                onProgress(received, if (total > 0) total else received)
+            }
+        }
+        dest
+    }
+
+    /**
      * 上传安装包，返回文件 url。
      * 走软件库专用接口 /api/admin/software/upload：通用的 /api/files/mine 只收图片/音视频/PDF 且限 50MB，
      * apk/exe 会被 400。这里用临时文件 + ofFile 流式发送，避免把几百 MB 的安装包整个读进内存。

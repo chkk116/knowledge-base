@@ -9,7 +9,7 @@ package com.kb.desktop
  * 用 [versionCode] 与本地比较决定是否提示升级。
  */
 object AppInfo {
-    const val versionCode: Int = 65
-    const val versionName: String = "1.1.54"
+    const val versionCode: Int = 66
+    const val versionName: String = "1.1.55"
     const val channel: String = "desktop"
 }

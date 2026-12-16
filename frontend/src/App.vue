@@ -132,7 +132,11 @@ onUnmounted(() => window.removeEventListener('kb-unauthorized', onUnauthorized))
 // 闪一帧带旧标签的外壳（刷新 /login 时尤其明显）；就绪前一律按 barePage 只渲染 router-view。
 const routerReady = ref(route.matched.length > 0)
 router.isReady().then(() => { routerReady.value = true }).catch(() => { routerReady.value = true })
-const barePage = computed(() => !routerReady.value || route.path === '/login' || route.path.startsWith('/reader/'))
+const barePage = computed(() =>
+  !routerReady.value || route.path === '/login' || route.path.startsWith('/reader/') ||
+  // 桌面端内嵌编辑器：?embed=1 不要站点侧边栏/顶栏，整页交给页面自己画（共享文档编辑）
+  String(route.query.embed || '') === '1'
+)
 
 // 未读通知数（顶栏铃铛红点，来自 SSE 实时推送，详见 store/notification）
 function goNotifications() { router.push('/notifications') }
