@@ -300,7 +300,11 @@ fun ProfileScreen(
             MenuItem(Icons.Filled.Palette, "外观", "跟随系统 / 浅色 / 深色") { openRoute("appearance") },
             MenuItem(
                 Icons.Filled.Security, "应用锁",
-                if (com.kb.kbplatform.shell.data.AppLock.enabled()) "已开启（PIN 保护）" else "未开启"
+                if (com.kb.kbplatform.shell.data.AppLock.enabled()) {
+                    if (com.kb.kbplatform.shell.data.BiometricUnlock.hasHardware(ctx) &&
+                        com.kb.kbplatform.shell.data.AppLock.biometricEnabled()
+                    ) "已开启（PIN + 指纹/面容）" else "已开启（PIN 保护）"
+                } else "未开启"
             ) { showLockDialog = true },
             MenuItem(
                 Icons.Filled.Notifications, "通知提醒",
@@ -446,6 +450,8 @@ fun ProfileScreen(
         var pin2 by remember { mutableStateOf("") }
         var msg by remember { mutableStateOf("") }
         val appLock = com.kb.kbplatform.shell.data.AppLock
+        val bioHardware = remember { com.kb.kbplatform.shell.data.BiometricUnlock.hasHardware(ctx) }
+        var bioOn by remember { mutableStateOf(appLock.biometricEnabled()) }
         AlertDialog(
             onDismissRequest = { showLockDialog = false },
             title = { Text(if (lockEnabled) "关闭应用锁" else "开启应用锁") },
@@ -485,6 +491,32 @@ fun ProfileScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
+                    if (lockEnabled) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("指纹 / 面容解锁", fontSize = 13.sp)
+                                Text(
+                                    if (bioHardware) "开启后锁屏优先用系统生物识别，失败可回退 PIN"
+                                    else "当前设备不支持生物识别（或无可用硬件）",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            androidx.compose.material3.Switch(
+                                checked = bioOn && bioHardware,
+                                enabled = bioHardware,
+                                onCheckedChange = {
+                                    bioOn = it
+                                    appLock.setBiometricEnabled(it)
+                                }
+                            )
+                        }
+                    } else {
+                        Spacer(Modifier.height(10.dp))
+                        Text("开启后可在「应用锁」中启用指纹 / 面容解锁",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     if (msg.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Text(msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -494,10 +526,17 @@ fun ProfileScreen(
             confirmButton = {
                 Button(onClick = {
                     if (lockEnabled) {
-                        if (appLock.disable(pin)) {
+                        val coolingBefore = appLock.cooldownRemainingMs()
+                        if (coolingBefore > 0) {
+                            msg = "错误次数过多，请 ${(coolingBefore + 999) / 1000} 秒后再试"
+                        } else if (appLock.disable(pin)) {
                             lockEnabled = false
                             showLockDialog = false
-                        } else msg = "PIN 不正确"
+                        } else {
+                            val left = appLock.cooldownRemainingMs()
+                            msg = if (left > 0) "错误次数过多，请 ${(left + 999) / 1000} 秒后再试"
+                            else "PIN 不正确（连续第 ${appLock.failures()} 次）"
+                        }
                     } else if (!appLock.validPin(pin)) {
                         msg = "PIN 需为 4-6 位数字"
                     } else if (pin != pin2) {

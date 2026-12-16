@@ -1,3 +1,4 @@
+import { searchQuery } from '../utils/searchQuery'
 import { defineStore } from 'pinia'
 import { ref, computed, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -156,6 +157,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (data.code) err.code = data.code
       throw err
     }
+    searchQuery.value = ''   // 与 applySession 同口径：新登录不带上一任的搜索词（N164）
     applyToken(data.token)
     user.value = toUser(data)
     // 标记「刚登录」，供首页置顶公告仅在此刻弹出（刷新/直达不弹）
@@ -166,6 +168,8 @@ export const useAuthStore = defineStore('auth', () => {
   /** 外部身份源（LDAP/OIDC）登录成功后，用同一套逻辑落地会话 */
   function applySession(data) {
     if (!data || !data.token) throw new Error('登录响应缺少令牌')
+    // 换人登录：把上一位用户留在顶栏/首页搜索框里的关键词清掉（N164：重新登录后两个框还挂着旧词、列表却是全量）
+    searchQuery.value = ''
     applyToken(data.token)
     user.value = toUser(data)
     sessionStorage.setItem('kb_just_logged_in', '1')
@@ -231,6 +235,7 @@ export const useAuthStore = defineStore('auth', () => {
     applyToken('')
     user.value = null
     clearCachedUser()
+    searchQuery.value = ''   // 登出后别再让下一个登录的人在搜索框里看到上一位的关键词（N164）
     // ⚠️ 登出不再清离线文档缓存（2026-10-14 修）：读写路径均已按 userId 严格隔离
     //   （cacheDoc 标记 userId + mine() 过滤），换号后读不到前任的缓存，清了纯属自伤——
     //   此前「版本更新过程中一次 401 → 登出 → 清缓存」会让用户下载的离线文档全部消失。
@@ -243,6 +248,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (m.type !== 'token' || m.token === token.value) return
       const hadToken = !!token.value
       applyToken(m.token, false)
+      searchQuery.value = ''   // 换号或退出：无论是哪种，旧关键词都不该留下
       if (!m.token) {
         user.value = null
         clearCachedUser()

@@ -452,7 +452,7 @@ const menus = computed(() => {
   if (auth.hasPerm('EXAM_MANAGE')) contentMgmt.push({ index: '/admin/exam-grading', title: '主观题阅卷', icon: 'EditPen' })
   if (auth.hasPerm('SHARE_VIEW')) contentMgmt.push({ index: '/admin/doc-shares', title: '共享文档管理', icon: 'FolderOpened' })
   if (auth.hasPerm('ASSET_MANAGE')) contentMgmt.push({ index: '/admin/assets', title: '资产管理', icon: 'Box' })
-  if (auth.hasPerm('SOFTWARE_MANAGE')) contentMgmt.push({ index: '/admin/software', title: '软件库', icon: 'Box' })
+  if (auth.hasPerm('SOFTWARE_MANAGE')) contentMgmt.push({ index: '/admin/software', title: '软件库管理', icon: 'Box' })
   // 检索测试：管理员诊断搜索质量（搜得到 / 搜得准）；演示账号（ADMIN_VIEW）也可只读探测
   if (auth.isAdmin || auth.hasPerm('ADMIN_VIEW')) contentMgmt.push({ index: '/admin/search-test', title: '检索测试', icon: 'Search' })
   // AI 模型管理：细粒度权限 AI_MANAGE（列表对 Key 脱敏，演示号勾上后只读）

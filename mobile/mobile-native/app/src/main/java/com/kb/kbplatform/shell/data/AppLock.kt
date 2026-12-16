@@ -20,7 +20,15 @@ object AppLock {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_SALT = "salt"
     private const val KEY_HASH = "hash"
+    private const val KEY_BIOMETRIC = "biometric"
+    private const val KEY_FAILS = "fails"
+    private const val KEY_LOCK_UNTIL = "lock_until"
     private const val BACKGROUND_GRACE_MS = 60_000L
+
+    /** 连续错误 5 次开始冷却；之后每多错一次翻倍，最长 5 分钟 */
+    private const val MAX_ATTEMPTS = 5
+    private const val BASE_COOLDOWN_MS = 30_000L
+    private const val MAX_COOLDOWN_MS = 5 * 60_000L
 
     private lateinit var prefs: SharedPreferences
 
@@ -47,12 +55,20 @@ object AppLock {
             .putBoolean(KEY_ENABLED, true)
             .putString(KEY_SALT, salt)
             .putString(KEY_HASH, sha256(salt + pin))
+            .putInt(KEY_FAILS, 0)
+            .remove(KEY_LOCK_UNTIL)
             .apply()
     }
 
     fun disable(pin: String): Boolean {
-        if (!verify(pin)) return false
-        prefs.edit().clear().apply()
+        if (cooldownRemainingMs() > 0) return false
+        if (!verify(pin)) {
+            noteFailure()
+            return false
+        }
+        // clear() 会连「是否允许指纹解锁」偏好一起抹掉，重新开启应用锁后又默认自动弹指纹 → 先把这项带出来
+        val bio = biometricEnabled()
+        prefs.edit().clear().putBoolean(KEY_BIOMETRIC, bio).apply()
         _locked.value = false
         return true
     }
@@ -63,11 +79,46 @@ object AppLock {
         return sha256(salt + pin) == hash
     }
 
+    // ---------- 防暴力破解 ----------
+
+    /** 当前连续错误次数（冷却结束后不清零，解锁成功才清零） */
+    fun failures(): Int = prefs.getInt(KEY_FAILS, 0)
+
+    /** 单调时钟：用 elapsedRealtime 而不是 wall clock，往回拨系统时间并不能解除冷却 */
+    private fun monoNow(): Long = android.os.SystemClock.elapsedRealtime()
+
+    /** 剩余冷却毫秒数，0 = 可尝试 */
+    fun cooldownRemainingMs(): Long {
+        val left = prefs.getLong(KEY_LOCK_UNTIL, 0L) - monoNow()
+        // 设备重启后 elapsedRealtime 从 0 重新计，旧 deadline 会显得遥遥无期：最多按封顶时长算
+        return left.coerceIn(0L, MAX_COOLDOWN_MS)
+    }
+
+    private fun noteFailure() {
+        val n = failures() + 1
+        val editor = prefs.edit().putInt(KEY_FAILS, n)
+        if (n >= MAX_ATTEMPTS) {
+            // 5 次 → 30s，6 次 → 60s，7 次 → 120s …… 封顶 5 分钟
+            val shift = (n - MAX_ATTEMPTS).coerceIn(0, 4)
+            val cd = (BASE_COOLDOWN_MS shl shift).coerceAtMost(MAX_COOLDOWN_MS)
+            editor.putLong(KEY_LOCK_UNTIL, monoNow() + cd)
+        }
+        editor.apply()
+    }
+
+    private fun clearFailures() {
+        if (failures() == 0 && prefs.getLong(KEY_LOCK_UNTIL, 0L) == 0L) return
+        prefs.edit().putInt(KEY_FAILS, 0).remove(KEY_LOCK_UNTIL).apply()
+    }
+
     fun unlock(pin: String): Boolean {
+        if (cooldownRemainingMs() > 0) return false
         if (verify(pin)) {
+            clearFailures()
             _locked.value = false
             return true
         }
+        noteFailure()
         return false
     }
 
@@ -76,7 +127,17 @@ object AppLock {
      * 仅在应用锁启用时生效，避免误把未启用状态改成已解锁。
      */
     fun unlockWithBiometric() {
-        if (enabled()) _locked.value = false
+        if (enabled()) {
+            clearFailures()
+            _locked.value = false
+        }
+    }
+
+    /** 是否允许指纹/面容解锁（默认开启；仅影响锁屏是否自动弹认证，PIN 始终可用） */
+    fun biometricEnabled(): Boolean = prefs.getBoolean(KEY_BIOMETRIC, true)
+
+    fun setBiometricEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
     }
 
     // ---------- 生命周期钩子（MainActivity 调用） ----------

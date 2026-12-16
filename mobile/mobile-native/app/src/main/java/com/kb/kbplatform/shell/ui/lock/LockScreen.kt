@@ -15,34 +15,45 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.kb.kbplatform.shell.data.AppLock
 import com.kb.kbplatform.shell.data.BiometricUnlock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 应用锁解锁屏：输入 PIN 解锁；错误抖动提示并保留输入。
@@ -52,40 +63,105 @@ import kotlinx.coroutines.delay
 fun LockScreen() {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
-    var attempts by remember { mutableStateOf(0) }
+    // 防爆破：连续错误后进入冷却，剩余时间由 AppLock 持久化（杀进程也不清零）
+    var cooldownMs by remember { mutableStateOf(AppLock.cooldownRemainingMs()) }
+    var cooldownNonce by remember { mutableStateOf(0) }
 
-    // 指纹 / 面容：进屏自动拉起系统认证，失败或取消随时退回 PIN 输入
+    // 指纹 / 面容：硬件 + 已录入 + 用户开关三者都满足才自动弹；否则回退 PIN
     val ctx = LocalContext.current
-    val activity = remember(ctx) { BiometricUnlock.findActivity(ctx) }
-    val canBiometric = remember(ctx) { BiometricUnlock.isAvailable(ctx) }
+    // 每次点击都重新取，避免首次组合时 Activity 还没挂上导致按钮永久失效
+    val activity: android.app.Activity? = BiometricUnlock.findActivity(ctx)
+    val bioHardware = remember(ctx) { BiometricUnlock.hasHardware(ctx) }
+    val bioEnrolled = remember(ctx) { BiometricUnlock.canAuthenticate(ctx) }
+    var bioPref by remember { mutableStateOf(AppLock.biometricEnabled()) }
+    val bioUsable = bioHardware && bioEnrolled
     var bioMsg by remember { mutableStateOf("") }
+    var prompting by remember { mutableStateOf(false) }
+    var declined by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     fun tryBiometric() {
-        val a = activity ?: return
+        if (prompting) return
+        val a = activity ?: run {
+            bioMsg = "暂时无法启动生物识别，请重试或输入 PIN"
+            return
+        }
+        if (!BiometricUnlock.canAuthenticate(ctx)) {
+            bioMsg = "请先在系统设置中录入指纹 / 面容"
+            return
+        }
         bioMsg = ""
+        prompting = true
         BiometricUnlock.authenticate(
             a,
-            onSuccess = { AppLock.unlockWithBiometric() },
-            onError = { bioMsg = it },
+            onSuccess = {
+                prompting = false
+                AppLock.unlockWithBiometric()
+            },
+            onError = { m ->
+                prompting = false
+                // 空串 = 用户主动取消/点「使用 PIN」：本次锁屏不再自动骚扰，直到用户再点指纹
+                if (m.isEmpty()) declined = true
+                bioMsg = m
+            },
         )
     }
 
     LaunchedEffect(Unit) {
-        if (canBiometric) {
+        if (bioUsable && bioPref) {
             delay(350)  // 等首帧窗口就绪，避免系统弹窗在 Activity 未 resumed 时立刻报错
             tryBiometric()
         }
     }
 
+    // 回前台（ON_RESUME）重新弹一次：锁屏期间切走再回来，原来只有首次组合会弹
+    val usableNow by rememberUpdatedState(bioUsable && bioPref)
+    val promptingNow by rememberUpdatedState(prompting)
+    val declinedNow by rememberUpdatedState(declined)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && usableNow && !promptingNow && !declinedNow) {
+                scope.launch {
+                    delay(400)
+                    tryBiometric()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            BiometricUnlock.cancelActive()
+        }
+    }
+
     fun submitUnlock() {
-        if (pin.length < 4) return
+        if (pin.length < 4 || cooldownMs > 0) return
         if (AppLock.unlock(pin)) {
             pin = ""
-        } else {
-            attempts++
-            error = "PIN 码不正确（第 $attempts 次尝试）"
-            pin = ""
+            return
         }
+        pin = ""
+        val left = AppLock.cooldownRemainingMs()
+        if (left > 0) {
+            // 触发冷却：起秒表，按钮置灰直到倒计时结束
+            error = "PIN 码错误次数过多，已临时锁定"
+            cooldownMs = left
+            cooldownNonce++
+        } else {
+            val n = AppLock.failures()
+            error = "PIN 码不正确（连续第 $n 次，累计 5 次将临时锁定）"
+        }
+    }
+
+    LaunchedEffect(cooldownNonce) {
+        while (true) {
+            cooldownMs = AppLock.cooldownRemainingMs()
+            if (cooldownMs <= 0) break
+            delay(500)
+        }
+        // 冷却结束：清掉「已临时锁定」提示，只留可重试状态
+        if (error.startsWith("PIN 码错误次数过多")) error = ""
     }
 
     Column(
@@ -101,7 +177,11 @@ fun LockScreen() {
         Text("知识库已锁定", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
-            if (canBiometric) "使用指纹 / 面容解锁，或输入 PIN 码" else "输入 PIN 码解锁",
+            when {
+                bioUsable -> "使用指纹 / 面容解锁，或输入 PIN 码"
+                bioHardware -> "请先在系统设置录入指纹 / 面容，或输入 PIN 码"
+                else -> "输入 PIN 码解锁"
+            },
             fontSize = 13.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -141,6 +221,7 @@ fun LockScreen() {
             ),
             keyboardActions = KeyboardActions(onDone = { submitUnlock() }),
             isError = error.isNotEmpty(),
+            enabled = cooldownMs <= 0,
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
@@ -150,11 +231,19 @@ fun LockScreen() {
             Spacer(Modifier.height(6.dp))
             Text(error, fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
         }
+        if (cooldownMs > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "请 ${(cooldownMs + 999) / 1000} 秒后再试",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         Spacer(Modifier.height(18.dp))
         Button(
             onClick = { submitUnlock() },
-            enabled = pin.length >= 4,
+            enabled = pin.length >= 4 && cooldownMs <= 0,
             modifier = Modifier
                 .widthIn(max = 380.dp)
                 .fillMaxWidth()
@@ -162,15 +251,28 @@ fun LockScreen() {
                 .height(46.dp)
         ) { Text("解 锁") }
 
-        if (canBiometric) {
+        if (bioUsable) {
             Spacer(Modifier.height(10.dp))
-            TextButton(onClick = { tryBiometric() }) {
-                Text("使用指纹 / 面容解锁", fontSize = 13.sp)
+            TextButton(onClick = {
+                declined = false
+                if (!bioPref) {
+                    AppLock.setBiometricEnabled(true)
+                    bioPref = true
+                }
+                tryBiometric()
+            }) {
+                Icon(Icons.Filled.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (bioPref) "使用指纹 / 面容解锁" else "开启并使用指纹 / 面容解锁", fontSize = 13.sp)
             }
             if (bioMsg.isNotEmpty()) {
                 Text(bioMsg, fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        } else if (bioHardware) {
+            Spacer(Modifier.height(10.dp))
+            Text("未检测到已录入的指纹 / 面容，请到系统设置添加后重新进入",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

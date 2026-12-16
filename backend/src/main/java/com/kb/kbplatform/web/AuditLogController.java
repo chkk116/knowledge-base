@@ -31,7 +31,7 @@ public class AuditLogController {
     /** 域分组：共享空间类动作 */
     private static final Set<String> SHARE_ACTIONS = Set.of(
             "CREATE_SHARE_SPACE", "UPDATE_SHARE_SPACE", "DELETE_SHARE_SPACE", "UPDATE_SHARE_CAPACITY",
-            "UPDATE_SHARE_MEMBER", "CREATE_SHARE_DOC", "UPDATE_SHARE_DOC", "DELETE_SHARE_DOC");
+            "UPDATE_SHARE_MEMBER", "CREATE_SHARE_DOC", "UPDATE_SHARE_DOC", "DELETE_SHARE_DOC", "MOVE_SHARE_DOC");
 
     /** 域过滤用哑元集合：未命中分支时也要绑定非空集合，配合 flag 短路（规避 PG 空集合 IN ()） */
     private static final List<String> DUMMY = List.of("__none__");

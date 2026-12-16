@@ -9,5 +9,12 @@
     <string name="shortcut_scan_qr_long">扫码查看资产</string>
     <string name="widget_review_label">知识库·待复习</string>
     <string name="widget_review_desc">显示今日待复习卡片数，一键速记 / 搜索</string>
+    <string name="widget_title">知识库</string>
+    <string name="widget_loading">…</string>
+    <string name="widget_quick">＋ 速记</string>
+    <string name="widget_search">🔍 搜索</string>
+    <string name="widget_empty">今日无复习 🎉</string>
+    <string name="widget_offline">未登录 / 离线</string>
+    <string name="widget_count_fmt">今日 %1$d 张待复习</string>
     <string name="app_name">知识库 Native</string>
 </resources>

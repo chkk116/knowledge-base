@@ -599,7 +599,14 @@ public class DocShareController {
     public SharedDocument moveDoc(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id,
                                   @PathVariable Long docId, @RequestBody Map<String, Object> body) {
         Long targetId = lng(body.get("targetShareId"));
-        return svc.moveDoc(id, docId, targetId, resolveUserId(c), isSysAdmin(c));
+        Long uid = resolveUserId(c);
+        boolean sys = isSysAdmin(c);
+        // 移动文档原先不写审计：文档从空间 A 消失、在别的空间出现，审计里查不到是谁搬的（N163 排查时只看到最后一条改标签）
+        SharedDocument moved = svc.moveDoc(id, docId, targetId, uid, sys);
+        // moveDoc 内部已做权限校验并返回移动后的文档（标题不动），不用再多查一次 getDoc
+        audit.log(c.userId(), c.username(), "MOVE_SHARE_DOC", "SHARE_DOC", docId, moved.getTitle(),
+                "将空间文档「" + moved.getTitle() + "」从空间 #" + id + " 移到空间 #" + targetId);
+        return moved;
     }
 
     // ---- 文档版本历史 ----

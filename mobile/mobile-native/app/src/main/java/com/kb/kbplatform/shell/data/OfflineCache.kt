@@ -5,6 +5,7 @@
 package com.kb.kbplatform.shell.data
 
 import android.content.Context
+import android.util.Log
 import com.kb.kbplatform.shell.TokenStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +17,8 @@ import java.io.File
  * 与 Capacitor 版 IndexedDB 缓存同级能力的第一步，正文级缓存（Room）留给后续。
  */
 object OfflineCache {
+
+    private const val TAG = "KbOfflineCache"
 
     data class Snapshot(
         val savedAt: Long,
@@ -39,7 +42,10 @@ object OfflineCache {
                     }
                 })
             file(ctx).writeText(m.toString())
-        } catch (e: Exception) { /* 缓存失败静默：在线功能不受影响 */ }
+        } catch (e: Exception) {
+            // 缓存失败不影响在线功能，但不能完全静默：留日志便于排查磁盘/权限问题
+            Log.w(TAG, "保存离线列表失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     fun load(ctx: Context): Snapshot? {
@@ -87,7 +93,9 @@ object OfflineCache {
                 repeat(keys.size - 100) { root.remove(keys[it]) }
             }
             f.writeText(root.toString())
-        } catch (e: Exception) { /* 静默 */ }
+        } catch (e: Exception) {
+            Log.w(TAG, "写入正文缓存失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     data class DocContent(val title: String, val content: String, val savedAt: Long)
@@ -151,13 +159,23 @@ object OfflineCache {
             val root = JSONObject(f.readText())
             root.remove("$shareId:$docId")
             f.writeText(root.toString())
-        } catch (e: Exception) { /* 静默 */ }
+        } catch (e: Exception) {
+            Log.w(TAG, "删除离线文档失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     /** 清空全部离线文档：正文缓存与列表快照一起删，界面「占用」统计的口径才是真的清干净了 */
     fun clearDocContents(ctx: Context) {
-        try { contentFile(ctx).delete() } catch (e: Exception) { /* 静默 */ }
-        try { file(ctx).delete() } catch (e: Exception) { /* 静默 */ }
+        try {
+            contentFile(ctx).delete()
+        } catch (e: Exception) {
+            Log.w(TAG, "清除正文缓存失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        try {
+            file(ctx).delete()
+        } catch (e: Exception) {
+            Log.w(TAG, "清除离线列表失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     /** 离线相关文件总占用（列表快照 + 正文缓存）；用于「我的 - 离线文档」显示空间 */

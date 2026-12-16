@@ -44,7 +44,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -3549,14 +3550,19 @@ private fun DmPanel(session: Session) {
                         modifier = Modifier
                             .weight(1f)
                             .onPreviewKeyEvent { ev ->
-                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.Enter && !ev.isShiftPressed) {
+                                // 中文输入法合成时的回车不能被当成发送（会打断候选词），
+                                // 因此发送改为 Ctrl/⌘ + Enter；普通 Enter 交给输入框换行。
+                                if (ev.type == KeyEventType.KeyDown &&
+                                    (ev.key == Key.Enter || ev.key == Key.NumPadEnter) &&
+                                    (ev.isCtrlPressed || ev.isMetaPressed)
+                                ) {
                                     send()
                                     true
                                 } else false
                             },
                         minLines = 1,
                         maxLines = 4,
-                        placeholder = { Text("输入消息…（Enter 发送，Shift+Enter 换行）", fontSize = 12.sp, color = KbTextSub) },
+                        placeholder = { Text("输入消息…（Ctrl/⌘+Enter 发送，Enter 换行）", fontSize = 12.sp, color = KbTextSub) },
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = KbPrimary,

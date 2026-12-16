@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        com.kb.kbplatform.shell.data.BiometricUnlock.currentActivity = this
         AppLock.onAppForegrounded()
         com.kb.kbplatform.shell.data.AppForeground.active = true
         // 首次进前台申请一次通知权限（Android 13+）：原来只在「更新下载」时申请，
@@ -48,6 +49,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (com.kb.kbplatform.shell.data.BiometricUnlock.currentActivity === this) {
+            com.kb.kbplatform.shell.data.BiometricUnlock.currentActivity = null
+        }
         com.kb.kbplatform.shell.data.AppForeground.active = false
         AppLock.onAppBackgrounded()
     }

@@ -25,7 +25,7 @@ const USER_QUOTA_ACTIONS = new Set(['UPDATE_USER_QUOTA'])
 
 const SHARE_SPACE_ACTIONS = new Set(['CREATE_SHARE_SPACE', 'UPDATE_SHARE_SPACE', 'DELETE_SHARE_SPACE', 'UPDATE_SHARE_CAPACITY'])
 const SHARE_MEMBER_ACTIONS = new Set(['UPDATE_SHARE_MEMBER'])
-const SHARE_DOC_ACTIONS = new Set(['CREATE_SHARE_DOC', 'UPDATE_SHARE_DOC', 'DELETE_SHARE_DOC'])
+const SHARE_DOC_ACTIONS = new Set(['CREATE_SHARE_DOC', 'UPDATE_SHARE_DOC', 'DELETE_SHARE_DOC', 'MOVE_SHARE_DOC'])
 
 const ACTION_META = {
   CREATE_USER:    { label: '创建用户', icon: UserFilled,  color: '#3b82f6', bg: '#eff6ff' },
@@ -49,6 +49,7 @@ const ACTION_META = {
   CREATE_SHARE_DOC:      { label: '创建空间文档', icon: DocumentAdd,   color: '#3b82f6', bg: '#eff6ff' },
   UPDATE_SHARE_DOC:      { label: '更新空间文档', icon: EditPen,       color: '#6366f1', bg: '#eef2ff' },
   DELETE_SHARE_DOC:      { label: '删除空间文档', icon: DocumentDelete,color: '#ef4444', bg: '#fef2f2' },
+  MOVE_SHARE_DOC:        { label: '移动空间文档', icon: DocumentCopy, color: '#0ea5e9', bg: '#e0f2fe' },
 }
 const meta = (a) => ACTION_META[a] || { label: a, icon: EditPen, color: '#64748b', bg: '#f1f5f9' }
 

@@ -51,8 +51,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -644,7 +645,9 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                         onValueChange = { input = it },
                         modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
                             val enter = e.key == Key.Enter || e.key == Key.NumPadEnter
-                            if (enter && !e.isShiftPressed && e.type == KeyEventType.KeyDown) {
+                            // 与私信面板同口径：中文输入法合成时按回车只是确认候选词，不能当发送；
+                            // 所以发送统一用 Ctrl/⌘ + Enter，普通 Enter 交给输入框换行
+                            if (enter && (e.isCtrlPressed || e.isMetaPressed) && e.type == KeyEventType.KeyDown) {
                                 send()
                                 true
                             } else false
@@ -652,10 +655,10 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                         placeholder = {
                             Text(
                                 when {
-                                    atts.isNotEmpty() -> "输入问题（可留空，Enter 直接看图）"
-                                    mode == "agent" -> "描述一个任务，Enter 发送（Agent 会调用工具完成）"
-                                    mode == "kb" -> "向知识库提问，Enter 发送（Shift+Enter 换行）"
-                                    else -> "输入问题，Enter 发送（Shift+Enter 换行）"
+                                    atts.isNotEmpty() -> "输入问题（可留空，Ctrl/⌘+Enter 直接看图）"
+                                    mode == "agent" -> "描述一个任务，Ctrl/⌘+Enter 发送，Enter 换行（Agent 会调用工具完成）"
+                                    mode == "kb" -> "向知识库提问，Ctrl/⌘+Enter 发送（Enter 换行）"
+                                    else -> "输入问题，Ctrl/⌘+Enter 发送（Enter 换行）"
                                 },
                                 fontSize = 12.sp,
                                 color = KbTextSub,

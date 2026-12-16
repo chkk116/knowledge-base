@@ -35,12 +35,16 @@ class ReviewWidgetProvider : AppWidgetProvider() {
         AppConfig.init(ctx)
         TokenStore.init(ctx)
         // 先渲染骨架，再异步取数（避免 ANR）
-        mgr.updateAppWidget(id, buildViews(ctx, "…"))
+        mgr.updateAppWidget(id, buildViews(ctx, ctx.getString(R.string.widget_loading)))
         Thread {
             val count = runCatching {
                 kotlinx.coroutines.runBlocking { KbApi.dueCards().length() }
             }.getOrNull()
-            val text = count?.let { if (it == 0) "今日无复习 🎉" else "今日 $it 张待复习" } ?: "未登录 / 离线"
+            val text = when {
+                count == null -> ctx.getString(R.string.widget_offline)
+                count == 0 -> ctx.getString(R.string.widget_empty)
+                else -> ctx.getString(R.string.widget_count_fmt, count)
+            }
             runCatching { mgr.updateAppWidget(id, buildViews(ctx, text)) }
         }.apply { isDaemon = true }.start()
     }
