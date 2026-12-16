@@ -19,7 +19,8 @@ internal object SwrCache {
     private val map = ConcurrentHashMap<String, Entry>()
 
     private fun fullKey(session: Session, slot: String): String =
-        "${session.server}|${session.token.hashCode()}|$slot"
+        // 用完整 token 而不是 hashCode()：32 位碰撞会让两个账号在 30 秒 TTL 内看到彼此的面板数据
+        "${session.server}|${session.token}|$slot"
 
     @Suppress("UNCHECKED_CAST")
     fun <T> get(session: Session, slot: String, ttlMs: Long = DEFAULT_TTL_MS): T? {
@@ -40,7 +41,8 @@ internal object SwrCache {
     }
 
     fun invalidate(session: Session, slotPrefix: String) {
-        val prefix = fullKey(session, slotPrefix)
+        // 带尾部分隔符：invalidate("cards") 不该顺手清掉 "cardsDetail"
+        val prefix = fullKey(session, slotPrefix) + "|"
         map.keys.removeIf { it.startsWith(prefix) }
     }
 }

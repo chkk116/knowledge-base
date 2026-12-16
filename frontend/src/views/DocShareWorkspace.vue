@@ -160,6 +160,7 @@ const links = ref({ out: [], back: [] })
 const linksLoading = ref(false)
 
 async function loadLinks() {
+  if (embedded.value) return   // 内嵌模式不显示链接栏，不必拉接口
   const d = activeDoc.value
   if (!d?.id) { links.value = { out: [], back: [] }; return }
   linksLoading.value = true
@@ -901,10 +902,10 @@ async function copyPubUrl() {
         <!-- 空间还没加载完时先别说权限结论：原来 canWrite 初始为 false，会先闪一句「只有只读权限」，
              加载完又变回「开始协作」，看着像权限前后矛盾（N65） -->
         <el-empty :description="shareFailed
-          ? '空间信息加载失败，请返回列表重试'
+          ? (embedded ? '文档加载失败，请重新打开' : '空间信息加载失败，请返回列表重试')
           : (loading || !share
             ? '正在加载空间…'
-            : (canWrite ? '选择左侧文档开始协作，或点击新建' : '选择左侧文档查看（你对这个空间只有只读权限）'))" />
+            : (canWrite ? (embedded ? '等待桌面端打开文档' : '选择左侧文档开始协作，或点击新建') : '选择左侧文档查看（你对这个空间只有只读权限）'))" />
       </div>
     </div>
 
@@ -1235,7 +1236,6 @@ async function copyPubUrl() {
 
 /* ---- 嵌入式编辑（桌面端 WebView）：整页只留编辑区，站点外壳由 App.vue 的 barePage 负责不带 ---- */
 .wrap.embed { height: 100vh; background: #fff; }
-.wrap.embed .topbar { display: none; }
 .wrap.embed .doc-list { display: none; }
 .wrap.embed .workspace { border: none; border-radius: 0; }
 .wrap.embed .title-bar { padding-top: 14px; }

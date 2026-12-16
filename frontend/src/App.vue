@@ -132,11 +132,19 @@ onUnmounted(() => window.removeEventListener('kb-unauthorized', onUnauthorized))
 // 闪一帧带旧标签的外壳（刷新 /login 时尤其明显）；就绪前一律按 barePage 只渲染 router-view。
 const routerReady = ref(route.matched.length > 0)
 router.isReady().then(() => { routerReady.value = true }).catch(() => { routerReady.value = true })
+// 桌面端内嵌编辑器：?embed=1 只去掉站点外壳，但仍要套全局水印（否则内嵌的正文截图没有溯源信息）
+const embedded = computed(() => String(route.query.embed || '') === '1')
 const barePage = computed(() =>
-  !routerReady.value || route.path === '/login' || route.path.startsWith('/reader/') ||
-  // 桌面端内嵌编辑器：?embed=1 不要站点侧边栏/顶栏，整页交给页面自己画（共享文档编辑）
-  String(route.query.embed || '') === '1'
+  !routerReady.value || route.path === '/login' || route.path.startsWith('/reader/')
 )
+/** 两处 el-watermark 共用的属性，避免复制粘贴后其中一处漏改 */
+const watermarkProps = computed(() => ({
+  content: wmContent.value,
+  font: wmFont.value,
+  rotate: wm.config.rotate,
+  gap: wmGap.value,
+  'z-index': wm.config.zIndex,
+}))
 
 // 未读通知数（顶栏铃铛红点，来自 SSE 实时推送，详见 store/notification）
 function goNotifications() { router.push('/notifications') }
@@ -997,15 +1005,15 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
   <!-- 全局中文 locale（Element Plus 已改按需注册，locale 由 ConfigProvider 提供） -->
   <el-config-provider :locale="zhCn">
   <!-- 登录页 / 独立阅读窗口：独立整页，不带菜单 -->
-  <router-view v-if="barePage" />
+  <router-view v-if="barePage && !embedded" />
+
+  <!-- 内嵌编辑器：不带站点外壳，但保留全局水印 -->
+  <el-watermark v-else-if="embedded" v-bind="watermarkProps">
+    <router-view />
+  </el-watermark>
 
   <!-- 其余页面：左侧菜单 + 顶栏 -->
-  <el-watermark v-else
-    :content="wmContent"
-    :font="wmFont"
-    :rotate="wm.config.rotate"
-    :gap="wmGap"
-    :z-index="wm.config.zIndex">
+  <el-watermark v-else v-bind="watermarkProps">
   <div class="app-shell" :class="{ 'is-mixed': isMixedNav }">
   <!-- 混合双列：顶部通栏一级导航（logo + 一级菜单），左侧双列在它下方 -->
   <nav v-if="isMixedNav" class="top-nav top-nav--mixed top-nav--global">

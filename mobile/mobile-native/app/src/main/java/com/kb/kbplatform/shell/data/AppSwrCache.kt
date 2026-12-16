@@ -26,8 +26,9 @@ object AppSwrCache {
 
     private fun fullKey(slot: String): String {
         val base = AppConfig.effectiveBaseUrl
-        val tokHash = TokenStore.token.value.orEmpty().hashCode()
-        return "$base|$tokHash|$slot"
+        // 用完整 token 而不是 String.hashCode()：32 位哈希碰撞会让两个账号在 30 秒 TTL 内互相看到缓存页数据
+        val token = TokenStore.token.value.orEmpty()
+        return "$base|$token|$slot"
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -49,7 +50,8 @@ object AppSwrCache {
     }
 
     fun invalidate(slotPrefix: String) {
-        val prefix = fullKey(slotPrefix)
+        // 带分隔符：invalidate("tab-docs-space") 不该顺手清掉 "tab-docs-spaces"
+        val prefix = fullKey(slotPrefix) + "|"
         map.keys.removeIf { it.startsWith(prefix) }
     }
 }

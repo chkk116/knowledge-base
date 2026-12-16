@@ -1,6 +1,8 @@
 package com.kb.desktop
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -4566,6 +4568,8 @@ class ApiClient(private val base: String) {
                 var received = 0L
                 var lastReport = 0L
                 while (true) {
+                    // 读是阻塞的，但每轮给协程一个取消点：点「取消」后不会把整个包继续下完
+                    currentCoroutineContext().ensureActive()
                     val n = input.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
@@ -4575,6 +4579,10 @@ class ApiClient(private val base: String) {
                         onProgress(received, total)
                         lastReport = now
                     }
+                }
+                // 服务端/中间代理提前断连时 read() 返回 -1，不能把半截包当成下载完成
+                if (total > 0 && received != total) {
+                    throw ApiError("下载不完整：收到 $received 字节，预期 $total 字节")
                 }
                 onProgress(received, if (total > 0) total else received)
             }

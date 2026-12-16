@@ -86,8 +86,9 @@ fun CoursesPanel(session: Session) {
     var detailErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var listTick by remember { mutableStateOf(0) }
     var detailTick by remember { mutableStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    var toast by remember { mutableStateOf<String?>(null) }
+    // 切账号后残留的 busy/toast 会按在新账号身上，跟着会话一起重置
+    var busy by remember(session.server, session.token) { mutableStateOf(false) }
+    var toast by remember(session.server, session.token) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(session.server, session.token) {
         runCatching { api.courseCategories(session.token) }.onSuccess {
@@ -103,6 +104,9 @@ fun CoursesPanel(session: Session) {
             courses = cached
             if (courseId == null || courses.none { it.id == courseId }) courseId = courses.firstOrNull()?.id
         }
+        // 换分类且没有本地缓存时先清掉上一分类的列表：否则 loading=false 不闪骨架，
+        // 拉取失败还会被 `if (courses.isEmpty())` 吞掉，界面停在旧分类上
+        if (cached == null) courses = emptyList()
         listLoading = courses.isEmpty()
         listErr = null
         try {
@@ -575,7 +579,6 @@ fun ExamsPanel(session: Session) {
     }
 
     val paper = papers.firstOrNull { it.id == paperId }
-    val mine = records.filter { it.paperId == paperId }
 
     Row(Modifier.fillMaxSize()) {
         Column(Modifier.width(258.dp).fillMaxHeight().background(LearnRailBg)) {

@@ -122,10 +122,11 @@ object SoftwareDownloads {
     )
     private val jobs = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Job>()
 
-    fun stateOf(id: Long): State = _states.value[id] ?: State.Idle
+    private val stateLock = Any()
 
     private fun put(id: Long, st: State) {
-        _states.value = _states.value.toMutableMap().apply { this[id] = st }
+        // 进度回调在 IO 线程、取消在 UI 线程：读-改-写要加锁，否则两个下载/取消并发会互相覆盖状态
+        synchronized(stateLock) { _states.value = _states.value.toMutableMap().apply { this[id] = st } }
     }
 
     /** 面板加载时认领磁盘上已存在的安装包：切页面/重启后仍显示「已下载」，不会重复引导下载 */
@@ -153,11 +154,14 @@ object SoftwareDownloads {
                 Files.move(part, dest, StandardCopyOption.REPLACE_EXISTING)
                 put(s.id, State.Done(dest.toString(), System.currentTimeMillis()))
             } catch (e: Exception) {
-                runCatching { Files.deleteIfExists(part) }
-                if (e is kotlinx.coroutines.CancellationException) put(s.id, State.Idle)
-                else put(s.id, State.Failed(e.message ?: "下载失败"))
+                // 取消后用户可能立刻重试：旧协程的 catch 不能再改新任务的状态，也不能删掉新任务正在写的 .part
+                if (jobs[s.id] === coroutineContext[kotlinx.coroutines.Job]) {
+                    runCatching { Files.deleteIfExists(part) }
+                    if (e is kotlinx.coroutines.CancellationException) put(s.id, State.Idle)
+                    else put(s.id, State.Failed(e.message ?: "下载失败"))
+                }
             } finally {
-                jobs.remove(s.id)
+                jobs.remove(s.id, coroutineContext[kotlinx.coroutines.Job])
             }
         }
     }

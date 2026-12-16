@@ -542,7 +542,7 @@ private fun HomePanel(
     onOpenDoc: (Long) -> Unit,
 ) {
     val api = remember(session) { ApiClient(session.server) }
-    val cacheKey = remember(session) { session.server + "|" + session.token.hashCode() }
+    val cacheKey = remember(session) { session.server + "|" + session.token }
     val cached = remember(cacheKey) { HomeCache.usable(cacheKey) }
     var ov by remember { mutableStateOf(if (cached) HomeCache.ov else null) }
     var notices by remember { mutableStateOf(if (cached) HomeCache.notices else emptyList()) }
@@ -561,7 +561,8 @@ private fun HomePanel(
         val ovJob = async { runCatching { api.overview(session.token) }.getOrNull() }
         val noticesJob = async { runCatching { api.announcements(session.token) }.getOrDefault(emptyList()) }
         val docsJob = async { runCatching { api.docs(session.token, size = 80, sort = "latest").items }.getOrDefault(emptyList()) }
-        ov = ovJob.await() ?: ov
+        val freshOv = ovJob.await()
+        if (freshOv != null) ov = freshOv
         notices = noticesJob.await()
         val latest = docsJob.await()
         recent = latest.take(6)
@@ -594,7 +595,8 @@ private fun HomePanel(
             HomeCache.trendLabels = trendLabels
             HomeCache.trendCounts = trendCounts
             HomeCache.catSegments = catSegments
-            HomeCache.savedAt = System.currentTimeMillis()
+            // 概览失败时别把 savedAt 刷成当前时间：否则坏接口期间旧快照会一直被当成「新鲜」
+            if (freshOv != null) HomeCache.savedAt = System.currentTimeMillis()
         }
         loading = false
     }

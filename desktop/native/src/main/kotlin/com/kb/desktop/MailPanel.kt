@@ -67,6 +67,7 @@ internal fun MailPanel(session: Session) {
     var accId by remember(session.server, session.token) { mutableStateOf(0L) }
     var q by remember(session.server, session.token) { mutableStateOf("") }
     var mails by remember(session.server, session.token) { mutableStateOf(initSnap?.mails ?: emptyList()) }
+    var loadedSlot by remember { mutableStateOf("") }
     var total by remember(session.server, session.token) { mutableStateOf(initSnap?.total ?: 0L) }
     var loading by remember(session.server, session.token) { mutableStateOf(initSnap == null) }
     var err by remember(session.server, session.token) { mutableStateOf("") }
@@ -101,6 +102,13 @@ internal fun MailPanel(session: Session) {
                 mails = it.mails
                 total = it.total
             }
+        }
+        // 切换账号/文件夹/关键词时先清掉上一批邮件：否则 loading = mails.isEmpty() 为 false，
+        // 旧收件箱的邮件会挂在新文件夹名下，拉取失败时更是直接留在界面上
+        if (loadedSlot != slot) {
+            mails = emptyList()
+            total = 0
+            loadedSlot = slot
         }
         loading = mails.isEmpty()
         err = ""
