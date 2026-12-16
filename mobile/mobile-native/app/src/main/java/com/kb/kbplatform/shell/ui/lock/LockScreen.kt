@@ -72,7 +72,8 @@ fun LockScreen() {
     // 每次点击都重新取，避免首次组合时 Activity 还没挂上导致按钮永久失效
     val activity: android.app.Activity? = BiometricUnlock.findActivity(ctx)
     val bioHardware = remember(ctx) { BiometricUnlock.hasHardware(ctx) }
-    val bioEnrolled = remember(ctx) { BiometricUnlock.canAuthenticate(ctx) }
+    // 已录入状态会变（用户去系统设置刚录完指纹再回来）：用可变状态，回前台重新探测
+    var bioEnrolled by remember { mutableStateOf(BiometricUnlock.canAuthenticate(ctx)) }
     var bioPref by remember { mutableStateOf(AppLock.biometricEnabled()) }
     val bioUsable = bioHardware && bioEnrolled
     var bioMsg by remember { mutableStateOf("") }
@@ -114,17 +115,21 @@ fun LockScreen() {
         }
     }
 
-    // 回前台（ON_RESUME）重新弹一次：锁屏期间切走再回来，原来只有首次组合会弹
-    val usableNow by rememberUpdatedState(bioUsable && bioPref)
+    // 回前台（ON_RESUME）：重探设备能力（可能刚在系统设置录了指纹），满足条件再自动弹一次
     val promptingNow by rememberUpdatedState(prompting)
     val declinedNow by rememberUpdatedState(declined)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && usableNow && !promptingNow && !declinedNow) {
-                scope.launch {
-                    delay(400)
-                    tryBiometric()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                bioEnrolled = BiometricUnlock.canAuthenticate(ctx)
+                bioPref = AppLock.biometricEnabled()
+                val usable = bioHardware && bioEnrolled && bioPref
+                if (usable && !promptingNow && !declinedNow) {
+                    scope.launch {
+                        delay(400)
+                        tryBiometric()
+                    }
                 }
             }
         }

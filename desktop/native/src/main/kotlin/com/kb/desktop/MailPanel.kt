@@ -718,6 +718,24 @@ private fun MailComposeDialog(
         return if (m.startsWith("请求失败(404)") || m.startsWith("请求失败(405)")) "$m（服务端邮箱发信接口可能尚未升级）" else m
     }
 
+    /** 发送与存草稿共用：busy 守卫 + 统一异常文案 + finally 复位，避免两处各写一份 */
+    fun submit(doneMsg: String, action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        err = ""
+        scope.launch {
+            try {
+                action()
+                onDone(doneMsg)
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                err = friendly(e)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     KbDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (inReplyTo == null) "写邮件" else "回复邮件") },
@@ -784,25 +802,15 @@ private fun MailComposeDialog(
             TextButton(
                 enabled = !busy && accId > 0 && recipients().isNotEmpty(),
                 onClick = {
-                    busy = true
-                    err = ""
-                    scope.launch {
-                        try {
-                            api.mailSend(
-                                token = session.token,
-                                accountId = accId,
-                                to = recipients(),
-                                subject = subject.ifBlank { "（无主题）" },
-                                body = bodyWithSignature(),
-                                inReplyTo = inReplyTo,
-                            )
-                            onDone("已发送")
-                        } catch (e: Exception) {
-                            e.rethrowCancel()
-                            err = friendly(e)
-                        } finally {
-                            busy = false
-                        }
+                    submit("已发送") {
+                        api.mailSend(
+                            token = session.token,
+                            accountId = accId,
+                            to = recipients(),
+                            subject = subject.ifBlank { "（无主题）" },
+                            body = bodyWithSignature(),
+                            inReplyTo = inReplyTo,
+                        )
                     }
                 },
             ) { Text(if (busy) "发送中…" else "发送") }
@@ -812,18 +820,8 @@ private fun MailComposeDialog(
                 TextButton(
                     enabled = !busy && accId > 0,
                     onClick = {
-                        busy = true
-                        err = ""
-                        scope.launch {
-                            try {
-                                api.mailSaveDraft(session.token, accId, to, subject, bodyWithSignature())
-                                onDone("已保存草稿（网页版邮箱可继续编辑）")
-                            } catch (e: Exception) {
-                                e.rethrowCancel()
-                                err = friendly(e)
-                            } finally {
-                                busy = false
-                            }
+                        submit("已保存草稿（网页版邮箱可继续编辑）") {
+                            api.mailSaveDraft(session.token, accId, to, subject, bodyWithSignature())
                         }
                     },
                 ) { Text("存草稿", fontSize = 12.sp) }

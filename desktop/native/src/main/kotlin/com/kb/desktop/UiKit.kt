@@ -48,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -576,3 +577,20 @@ private fun KbPagerCell(label: String, active: Boolean = false, enabled: Boolean
  *  单引号包裹，转义反斜杠、单引号与换行，避免令牌里的字符拼坏注入的脚本。 */
 internal fun jsStr(s: String): String =
     "'" + s.replace("\\", "\\\\").replace("'", "\\'").replace("\r", "\\r").replace("\n", "\\n") + "'"
+
+/**
+ * 下拉框右侧的展开箭头。
+ * 不能直接塞 TextButton：TextButton 自带 48dp 最小高度，会把只读输入框撑得比同行高出一截。
+ */
+@Composable
+fun KbDropdownArrow(open: Boolean, fontSize: TextUnit = 11.sp, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(22.dp)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (open) "▴" else "▾", fontSize = fontSize, color = KbTextSub)
+    }
+}

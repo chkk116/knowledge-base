@@ -438,7 +438,7 @@ private fun AiDropdown(label: String, display: String, options: List<Pair<String
         OutlinedTextField(
             value = display, onValueChange = {}, readOnly = true,
             label = { Text(label, fontSize = 10.5.sp) },
-            trailingIcon = { TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (open) "▴" else "▾", fontSize = 11.sp) } },
+            trailingIcon = { KbDropdownArrow(open) { open = true } },
             modifier = Modifier.fillMaxWidth().clickable { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

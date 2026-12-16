@@ -64,6 +64,7 @@ object OfflineCache {
             }
             Snapshot(m.optLong("savedAt", 0), spaces, byShare)
         } catch (e: Exception) {
+            Log.w(TAG, "读取离线列表失败: ${e.javaClass.simpleName}: ${e.message}")
             null
         }
     }
@@ -107,6 +108,7 @@ object OfflineCache {
             val m = JSONObject(f.readText()).optJSONObject("$shareId:$docId") ?: return null
             DocContent(m.optString("title"), m.optString("content"), m.optLong("savedAt", 0))
         } catch (e: Exception) {
+            Log.w(TAG, "读取离线正文失败: ${e.javaClass.simpleName}: ${e.message}")
             null
         }
     }
@@ -142,6 +144,7 @@ object OfflineCache {
             out.sortedByDescending { it.savedAt }
         }
     } catch (e: Exception) {
+        Log.w(TAG, "枚举离线文档失败: ${e.javaClass.simpleName}: ${e.message}")
         emptyList()
     }
 
@@ -149,6 +152,7 @@ object OfflineCache {
         val f = contentFile(ctx)
         f.exists() && JSONObject(f.readText()).has("$shareId:$docId")
     } catch (e: Exception) {
+        Log.w(TAG, "检查离线文档失败: ${e.javaClass.simpleName}: ${e.message}")
         false
     }
 
@@ -182,6 +186,7 @@ object OfflineCache {
     fun totalBytes(ctx: Context): Long = try {
         file(ctx).length() + contentFile(ctx).length()
     } catch (e: Exception) {
+        Log.w(TAG, "统计离线占用失败: ${e.javaClass.simpleName}: ${e.message}")
         0L
     }
 }

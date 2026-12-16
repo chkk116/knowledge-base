@@ -665,7 +665,7 @@ private fun AssetCatPicker(cats: List<ApiClient.AssetCategoryItem>, selected: Lo
         OutlinedTextField(
             value = name, onValueChange = {}, readOnly = true,
             label = { Text("分类", fontSize = 10.5.sp) },
-            trailingIcon = { TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (open) "▴" else "▾", fontSize = 11.sp) } },
+            trailingIcon = { KbDropdownArrow(open) { open = true } },
             modifier = Modifier.fillMaxWidth().clickable { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

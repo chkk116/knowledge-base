@@ -354,11 +354,7 @@ private fun SpacePicker(options: List<ApiClient.TeamSpaceOption>, selectedId: Lo
             onValueChange = {},
             readOnly = true,
             label = { Text("新人默认空间", fontSize = 11.sp) },
-            trailingIcon = {
-                TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                    Text(if (open) "▴" else "▾", fontSize = 12.sp)
-                }
-            },
+            trailingIcon = { KbDropdownArrow(open, fontSize = 12.sp) { open = true } },
             modifier = Modifier.fillMaxWidth().clickable { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {

@@ -143,14 +143,15 @@ object AppLock {
     // ---------- 生命周期钩子（MainActivity 调用） ----------
 
     fun onAppBackgrounded() {
-        backgroundedAt = System.currentTimeMillis()
+        // 与冷却同用单调时钟：改系统时间（往回调）不能把「离开多久」变成负数来绕过宽限期
+        backgroundedAt = monoNow()
     }
 
     fun onAppForegrounded() {
         if (!enabled()) return
-        val away = System.currentTimeMillis() - backgroundedAt
-        // 冷启动（init 时已锁）或离开超过宽限期 → 上锁
-        if (backgroundedAt == 0L || away > BACKGROUND_GRACE_MS) _locked.value = true
+        val away = monoNow() - backgroundedAt
+        // 冷启动（init 时已锁）或离开超过宽限期 → 上锁；时钟异常（负值/设备重启归零）按已超时处理
+        if (backgroundedAt == 0L || away < 0 || away > BACKGROUND_GRACE_MS) _locked.value = true
     }
 
     private fun sha256(s: String): String =

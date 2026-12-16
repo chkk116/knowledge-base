@@ -371,7 +371,7 @@ private fun CoursePaperPicker(options: List<ApiClient.AdminPaperItem>, selectedI
         OutlinedTextField(
             value = name, onValueChange = {}, readOnly = true,
             label = { Text("结业考试（可选）", fontSize = 11.sp) },
-            trailingIcon = { TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text(if (open) "▴" else "▾", fontSize = 12.sp) } },
+            trailingIcon = { KbDropdownArrow(open, fontSize = 12.sp) { open = true } },
             modifier = Modifier.fillMaxWidth().clickable { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
