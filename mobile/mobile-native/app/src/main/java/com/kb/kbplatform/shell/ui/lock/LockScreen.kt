@@ -144,8 +144,8 @@ fun LockScreen() {
         pin = ""
         val left = AppLock.cooldownRemainingMs()
         if (left > 0) {
-            // 触发冷却：起秒表，按钮置灰直到倒计时结束
-            error = "PIN 码错误次数过多，已临时锁定"
+            // 触发冷却：只留倒计时那一行（自带「已临时锁定」），避免两行说同一件事
+            error = ""
             cooldownMs = left
             cooldownNonce++
         } else {
@@ -160,8 +160,6 @@ fun LockScreen() {
             if (cooldownMs <= 0) break
             delay(500)
         }
-        // 冷却结束：清掉「已临时锁定」提示，只留可重试状态
-        if (error.startsWith("PIN 码错误次数过多")) error = ""
     }
 
     Column(
@@ -197,7 +195,8 @@ fun LockScreen() {
                         .size(12.dp)
                         .background(
                             if (filled) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.surfaceVariant,
+                            // 未输入用 outlineVariant：surfaceVariant 与浅色背景几乎同色，看不出还有几位
+                            else MaterialTheme.colorScheme.outlineVariant,
                             CircleShape
                         )
                 )
@@ -234,9 +233,10 @@ fun LockScreen() {
         if (cooldownMs > 0) {
             Spacer(Modifier.height(4.dp))
             Text(
-                "请 ${(cooldownMs + 999) / 1000} 秒后再试",
+                // 自带原因：冷却中杀掉 App 再进来时，内存里的错误文案已丢，只剩这行
+                "错误次数过多，已临时锁定，请 ${(cooldownMs + 999) / 1000} 秒后再试",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.error
             )
         }
 
