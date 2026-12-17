@@ -1373,6 +1373,32 @@ object KbApi {
         ApiClient.put("/api/admin/users/$id", JSONObject().put("role", role))
     }
 
+    /** GET /admin/users/{id} → 单个用户完整信息（含 position/employeeNo/personalSpaceEnabled） */
+    suspend fun adminUserDetail(id: Long): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/users/$id")
+    }
+
+    /**
+     * PUT /admin/users/{id}：只改资料字段（昵称/邮箱/职位/工号/个人空间开关）。
+     * 不动角色、权限、密码、部门，避免误触提权链路。
+     */
+    suspend fun adminUpdateUserProfile(
+        id: Long,
+        displayName: String? = null,
+        email: String? = null,
+        position: String? = null,
+        employeeNo: String? = null,
+        personalSpaceEnabled: Boolean? = null,
+    ): Unit = withContext(Dispatchers.IO) {
+        val b = JSONObject()
+        if (displayName != null) b.put("displayName", displayName)
+        if (email != null) b.put("email", email)
+        if (position != null) b.put("position", position)
+        if (employeeNo != null) b.put("employeeNo", employeeNo)
+        if (personalSpaceEnabled != null) b.put("personalSpaceEnabled", personalSpaceEnabled)
+        ApiClient.put("/api/admin/users/$id", b)
+    }
+
     /** GET /admin/ai/models → 模型全字段列表 */
     suspend fun adminAiModels(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/admin/ai/models") }
 
@@ -1488,11 +1514,50 @@ object KbApi {
         ApiClient.delete("/api/admin/departments/$id")
     }
 
+    /** PUT /admin/departments/{id}/move {parentId, sortOrder}：改上级 / 同级排序（后端校验成环与层级上限） */
+    suspend fun adminMoveDepartment(id: Long, parentId: Long?, sortOrder: Int): Unit = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("parentId", parentId ?: JSONObject.NULL).put("sortOrder", sortOrder)
+        ApiClient.put("/api/admin/departments/$id/move", body)
+    }
+
     /** POST /admin/departments/{id}/members {userIds:[..]}：批量加入（原属其它部门的会被移动过来） */
     suspend fun adminAddDeptMembers(id: Long, userIds: List<Long>): Unit = withContext(Dispatchers.IO) {
         val arr = JSONArray()
         userIds.forEach { arr.put(it) }
         ApiClient.post("/api/admin/departments/$id/members", JSONObject().put("userIds", arr))
+    }
+
+    /** GET /admin/departments/{id}/members → 直属成员（含 position/employeeNo，部门负责人也可调） */
+    suspend fun adminDeptMembers(id: Long): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/admin/departments/$id/members")
+    }
+
+    /** GET /admin/departments/{id}/candidates?keyword= → 可加入该部门的候选用户（负责人权限也能搜） */
+    suspend fun adminDeptCandidates(id: Long, keyword: String): JSONArray = withContext(Dispatchers.IO) {
+        val kw = if (keyword.isBlank()) "" else "?keyword=" + java.net.URLEncoder.encode(keyword.trim(), "UTF-8")
+        ApiClient.getArray("/api/admin/departments/$id/candidates$kw")
+    }
+
+    /** DELETE /admin/departments/{id}/members/{userId}：移出单个成员 */
+    suspend fun adminRemoveDeptMember(id: Long, userId: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/admin/departments/$id/members/$userId")
+    }
+
+    /**
+     * PUT /admin/departments/{id}：改负责人等字段（name 为空则不改名）。
+     * 清空负责人用 clearLeader=true（后端规定 clearLeader 与 leaderId 不能同时给）。
+     */
+    suspend fun adminUpdateDepartment(
+        id: Long,
+        name: String? = null,
+        leaderId: Long? = null,
+        clearLeader: Boolean = false,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+        if (!name.isNullOrBlank()) body.put("name", name.trim())
+        if (clearLeader) body.put("clearLeader", true)
+        else if (leaderId != null) body.put("leaderId", leaderId)
+        ApiClient.put("/api/admin/departments/$id", body)
     }
 
     // ---------- 孤儿附件（ADMIN_VIEW 读 / 仅 ADMIN 删） ----------

@@ -130,6 +130,23 @@ public class AdminDepartmentController {
         return java.util.Map.of("ok", true, "count", n);
     }
 
+    /** 调动成员：把本部门某成员调到 targetDeptId（源/目标部门都需有管理权限） */
+    @PostMapping("/{id}/members/{userId}/transfer")
+    public java.util.Map<String, Object> transferMember(@RequestAttribute("kbUser") TokenClaims c,
+                                                        @PathVariable Long id,
+                                                        @PathVariable Long userId,
+                                                        @RequestBody java.util.Map<String, Object> body) {
+        requireUserManageOrLeader(c, id);
+        Long targetId = lng(body == null ? null : body.get("targetDeptId"));
+        if (targetId == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "请选择目标部门");
+        }
+        // 目标部门也要在管理范围内：负责人不能把人调到自己管不到的部门
+        requireUserManageOrLeader(c, targetId);
+        orgService.transferMember(id, userId, targetId);
+        return java.util.Map.of("ok", true);
+    }
+
     /** 移出单个成员 */
     @DeleteMapping("/{id}/members/{userId}")
     public java.util.Map<String, Object> removeMember(@RequestAttribute("kbUser") TokenClaims c,

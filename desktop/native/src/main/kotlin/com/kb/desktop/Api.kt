@@ -2232,6 +2232,14 @@ class ApiClient(private val base: String) {
         }
     }
 
+    /** POST /api/admin/departments/{id}/members/{userId}/transfer {targetDeptId} → 调动成员到另一部门 */
+    suspend fun transferDeptMember(token: String, deptId: Long, userId: Long, targetDeptId: Long) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/admin/departments/$deptId/members/$userId/transfer", token,
+                """{"targetDeptId":$targetDeptId}""")
+        }
+    }
+
     /** GET /api/admin/departments/{id}/members → 某部门直属成员 */
     suspend fun deptMembers(token: String, deptId: Long): List<DeptMemberItem> = withContext(Dispatchers.IO) {
         val e = runCatching { Json.parseToJsonElement(getAuth("/api/admin/departments/$deptId/members", token)) }.getOrNull()

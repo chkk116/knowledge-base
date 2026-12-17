@@ -122,6 +122,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query("UPDATE User u SET u.tokenVersion = COALESCE(u.tokenVersion, 0) + 1 WHERE u.id IN :ids")
     void bumpTokenVersionByIds(@Param("ids") java.util.Collection<Long> ids);
 
+    /** 调动成员：仅当用户当前仍属源部门时才改，返回 0 说明已被并发调动/移出 */
+    @Modifying
+    @Query("UPDATE User u SET u.departmentId = :target WHERE u.id = :uid AND u.departmentId = :source")
+    int moveDepartmentIfIn(@Param("uid") Long uid, @Param("source") Long source, @Param("target") Long target);
+
     /** 头像审核：待审用户列表 */
     List<User> findByAvatarPendingIsNotNull();
 

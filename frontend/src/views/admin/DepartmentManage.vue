@@ -15,6 +15,7 @@ import { Plus, Edit, Delete, OfficeBuilding, User, Remove, Refresh, Search } fro
 import {
   listDepartments, createDepartment, updateDepartment, deleteDepartment, moveDepartment,
   listDepartmentMembers, getDeptCandidates, listUsers, assignDepartmentMembers, removeDepartmentMember,
+  transferDepartmentMember,
 } from '../../api/admin'
 import { useAuthStore } from '../../store/auth'
 import { errMsg } from '../../utils/errMsg'
@@ -355,6 +356,37 @@ const confirmAddMembers = async () => {
     adding.value = false
   }
 }
+// ===== 调动成员（调到其他部门） =====
+const transferDialog = ref(false)
+const transferRow = ref(null)
+const transferTarget = ref(null)
+const transferring = ref(false)
+// 可选目标部门：管理员=全部部门；负责人=自己可见的子树（departments 已是所辖范围）
+const transferOptions = computed(() =>
+  (departments.value || [])
+    .filter(d => d.id !== selectedId.value)
+    .map(d => ({ id: d.id, label: d.path || d.name, name: d.name })))
+const openTransfer = (u) => {
+  transferRow.value = u
+  transferTarget.value = null
+  transferDialog.value = true
+}
+const confirmTransfer = async () => {
+  if (!transferRow.value) return
+  if (!transferTarget.value) { ElMessage.warning('请选择目标部门'); return }
+  transferring.value = true
+  try {
+    await transferDepartmentMember(selectedId.value, transferRow.value.id, transferTarget.value)
+    const target = departments.value.find(d => d.id === transferTarget.value)
+    ElMessage.success('已将「' + userName(transferRow.value) + '」调动到「' + (target?.name || '目标部门') + '」')
+    transferDialog.value = false
+    await load()
+  } catch (e) {
+    ElMessage.error(errMsg(e, '调动失败'))
+  } finally {
+    transferring.value = false
+  }
+}
 const removeOne = async (u) => {
   try {
     await ElMessageBox.confirm('把「' + userName(u) + '」移出本部门？（其所属部门将变为无部门）', '移出成员', { type: 'warning' })
@@ -499,8 +531,9 @@ onMounted(load)
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="90" align="right">
+            <el-table-column label="操作" width="180" align="right">
               <template #default="{ row }">
+                <el-button text type="primary" size="small" @click="openTransfer(row)">调动</el-button>
                 <el-button text type="danger" size="small" :icon="Remove" @click="removeOne(row)">移出</el-button>
               </template>
             </el-table-column>
@@ -552,6 +585,22 @@ onMounted(load)
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 调动成员 -->
+    <el-dialog v-model="transferDialog" :title="'调动成员 · ' + (transferRow ? userName(transferRow) : '')" width="460px">
+      <div class="hint" style="margin-bottom: 8px">
+        当前部门：{{ selectedDept?.name || '—' }} → 选择要调往的部门
+      </div>
+      <el-select v-if="transferOptions.length" v-model="transferTarget" filterable placeholder="选择目标部门" style="width: 100%">
+        <el-option v-for="d in transferOptions" :key="d.id" :value="d.id" :label="d.label" />
+      </el-select>
+      <el-empty v-else description="没有可调动的目标部门（只有当前部门或你无权管理其他部门）" :image-size="60" />
+      <div class="hint">调动后该成员会从当前部门移出并加入目标部门；目标部门须在你的管理范围内</div>
+      <template #footer>
+        <el-button @click="transferDialog = false">取消</el-button>
+        <el-button type="primary" :loading="transferring" :disabled="!transferOptions.length" @click="confirmTransfer">确认调动</el-button>
       </template>
     </el-dialog>
 

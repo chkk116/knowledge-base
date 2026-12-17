@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -444,6 +445,7 @@ fun AdminUsersScreen(onBack: () -> Unit) {
     var pointsDelta by remember { mutableStateOf("") }
     var pointsReason by remember { mutableStateOf("") }
     var pointsTip by remember { mutableStateOf("") }
+    var profileTarget by remember { mutableStateOf<JSONObject?>(null) }
 
     fun load(p: Int) {
         loading = true
@@ -546,6 +548,9 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                                 })
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { profileTarget = u }, enabled = enabled) {
+                                    Text("资料", fontSize = 12.sp)
+                                }
                                 OutlinedButton(onClick = { roleTarget = u }, enabled = enabled) {
                                     Text("改角色", fontSize = 12.sp)
                                 }
@@ -650,6 +655,16 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { roleTarget = null }) { Text("取消") } }
+        )
+    }
+
+    // 编辑用户资料（昵称/邮箱/职位/工号/个人空间开关）：不动角色与密码
+    profileTarget?.let { u ->
+        UserProfileDialog(
+            userId = u.optLong("id", 0),
+            username = u.optString("username"),
+            onDismiss = { profileTarget = null },
+            onSaved = { profileTarget = null; actionMsg = ""; load(page) },
         )
     }
 
@@ -1545,4 +1560,125 @@ fun AdminAnnounceScreen(onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { editTarget = null }) { Text("取消") } }
         )
     }
+}
+
+/**
+ * 编辑用户资料：昵称 / 邮箱 / 职位 / 工号 / 个人空间开关。
+ * 只走 PUT /admin/users/{id} 的资料字段，避免和角色、密码、部门那些敏感链路混在一起。
+ */
+@Composable
+private fun UserProfileDialog(
+    userId: Long,
+    username: String,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf("") }
+    var displayName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var position by remember { mutableStateOf("") }
+    var employeeNo by remember { mutableStateOf("") }
+    var personalSpace by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(userId) {
+        loading = true
+        err = ""
+        try {
+            val u = KbApi.adminUserDetail(userId)
+            displayName = u.str("displayName")
+            email = u.str("email")
+            position = u.str("position")
+            employeeNo = u.str("employeeNo")
+            personalSpace = u.optBoolean("personalSpaceEnabled", true)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            err = e.message ?: "加载失败"
+            loadFailed = true   // 没读到原资料就保存会把空串写回去清掉用户信息
+        } finally {
+            loading = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("编辑「$username」资料") },
+        text = {
+            if (loading) {
+                Text("加载中…", fontSize = 12.sp, color = KbTextDim,
+                    modifier = Modifier.padding(vertical = 12.dp))
+            } else {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = displayName, onValueChange = { displayName = it },
+                        singleLine = true, label = { Text("昵称", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = email, onValueChange = { email = it },
+                        singleLine = true, label = { Text("邮箱", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = position, onValueChange = { position = it },
+                            singleLine = true, label = { Text("职位", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = employeeNo, onValueChange = { employeeNo = it },
+                            singleLine = true, label = { Text("工号", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("个人空间", fontSize = 13.sp)
+                            Text("开启后自动创建只属于自己的协作空间", fontSize = 11.sp, color = KbTextDim)
+                        }
+                        Switch(checked = personalSpace, onCheckedChange = { personalSpace = it })
+                    }
+                    if (err.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(err, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && !loading && !loadFailed,
+                onClick = {
+                    busy = true
+                    err = ""
+                    scope.launch {
+                        try {
+                            KbApi.adminUpdateUserProfile(
+                                id = userId,
+                                displayName = displayName.trim(),
+                                email = email.trim(),
+                                position = position.trim(),
+                                employeeNo = employeeNo.trim(),
+                                personalSpaceEnabled = personalSpace,
+                            )
+                            onSaved()
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            err = "保存失败：" + (e.message ?: "")
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (busy) "保存中…" else "保存") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } },
+    )
 }

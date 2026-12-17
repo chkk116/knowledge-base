@@ -721,6 +721,8 @@ private fun DeptMemberDialog(
     var memberTick by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var changed by remember { mutableStateOf(false) }
+    // 调动目标成员（null = 未打开调动对话框）
+    var transferUser by remember { mutableStateOf<DeptMemberItem?>(null) }
 
     LaunchedEffect(session.server, session.token, dept.id, memberTick) {
         loadingMembers = true
@@ -818,6 +820,7 @@ private fun DeptMemberDialog(
                                             }
                                             Text(meta, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
+                                        AdminButton("调动", enabled = !busy) { transferUser = u; err = null }
                                         AdminButton("移出", danger = true, enabled = !busy) {
                                             busy = true
                                             scope.launch {
@@ -890,4 +893,61 @@ private fun DeptMemberDialog(
             }
         },
     )
+
+    // 调动对话框：选目标部门
+    val moving = transferUser
+    if (moving != null) {
+        // 停用部门不能作为调入目标（后端也会拒，但别先让人选了再报错）
+        val targets = remember(allDepts, dept.id) {
+            allDepts.filter { it.id != dept.id && !"DISABLED".equals(it.status, ignoreCase = true) }
+        }
+        KbDialog(
+            onDismissRequest = { if (!busy) transferUser = null },
+            title = { Text("调动成员 · ${moving.displayName.ifBlank { moving.username }}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.width(380.dp)) {
+                    Text("从「${dept.name}」调到：", fontSize = 11.sp, color = KbTextSub)
+                    Spacer(Modifier.height(6.dp))
+                    if (err != null) {
+                        Text(err ?: "", fontSize = 11.5.sp, color = AdminErrRed, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    if (targets.isEmpty()) {
+                        AdminHint("没有可调动的目标部门")
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                            items(targets, key = { it.id }) { t ->
+                                KbTableRow {
+                                    Text(
+                                        t.path?.ifBlank { t.name } ?: t.name,
+                                        fontSize = 12.sp,
+                                        color = KbTextMain,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    AdminButton("调到这", enabled = !busy) {
+                                        busy = true
+                                        scope.launch {
+                                            try {
+                                                api.transferDeptMember(session.token, dept.id, moving.id, t.id)
+                                                changed = true
+                                                memberTick++
+                                                transferUser = null
+                                            } catch (e: Exception) {
+                                                e.rethrowCancel()
+                                                err = e.message ?: "调动失败"
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = { AdminButton("取消", enabled = !busy) { transferUser = null } },
+        )
+    }
 }

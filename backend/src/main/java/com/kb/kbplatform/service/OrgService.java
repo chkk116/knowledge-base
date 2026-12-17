@@ -640,6 +640,29 @@ public class OrgService {
         userRepo.save(u);
     }
 
+    /** 调动成员：把某部门的一名成员调到另一个部门（源部门与目标部门须存在且不同、目标部门须启用） */
+    @Transactional(rollbackFor = Exception.class)
+    public void transferMember(Long sourceDeptId, Long userId, Long targetDeptId) {
+        getDepartment(sourceDeptId);
+        Department target = getDepartment(targetDeptId);
+        if (sourceDeptId.equals(targetDeptId)) {
+            throw new IllegalArgumentException("目标部门与当前部门相同");
+        }
+        if ("DISABLED".equalsIgnoreCase(target.getStatus())) {
+            throw new IllegalArgumentException("目标部门已停用，不能调入");
+        }
+        User u = userRepo.findById(userId).orElseThrow(() -> new IllegalArgumentException("用户不存在"));
+        if (u.getUsername() != null && u.getUsername().startsWith("deleted_")) {
+            throw new IllegalArgumentException("该账号已注销，无法调动");
+        }
+        if (u.getDepartmentId() == null || !sourceDeptId.equals(u.getDepartmentId())) {
+            throw new IllegalArgumentException("该用户不属于当前部门");
+        }
+        // 先读后写有竞态（并发调动/移出会都通过上面的检查）：用带条件的 UPDATE，影响 0 行就说明已被改动
+        int moved = userRepo.moveDepartmentIfIn(userId, sourceDeptId, targetDeptId);
+        if (moved == 0) throw new IllegalArgumentException("成员所属部门已变化，请刷新后重试");
+    }
+
     // ==================== 用户 - 角色 / 部门 ====================
 
     /** 取用户已分配的角色 id 列表 */

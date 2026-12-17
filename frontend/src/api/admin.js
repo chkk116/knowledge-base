@@ -49,6 +49,8 @@ export const getDeptCandidates = (id, keyword) => api.get('/admin/departments/' 
 export const assignDepartmentMembers = (id, userIds) => api.post('/admin/departments/' + id + '/members', { userIds })
 // 把单个用户移出部门
 export const removeDepartmentMember = (id, userId) => api.delete('/admin/departments/' + id + '/members/' + userId)
+export const transferDepartmentMember = (id, userId, targetDeptId) =>
+  api.post('/admin/departments/' + id + '/members/' + userId + '/transfer', { targetDeptId })
 
 // ---- 审核队列（仅管理员）----
 export const listPending = () => api.get('/admin/docs/pending')

@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +45,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,14 +68,16 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * 部门管理（USER_MANAGE）：组织架构树 + 新建/改名/删除 + 批量加成员。
+ * 部门管理（USER_MANAGE 或该部门负责人）：组织架构树 + 新建/改名/删除 +
+ * 成员列表（含职位/工号，可移出）+ 设置/清除负责人 + 批量加成员。
  *
  * 后端 AdminDepartmentController 返回**扁平数组**（parentId + sortOrder 已排好序，且实体自带
- * `directCount` 直属人数 / `totalCount` 含子部门人数），所以移动端只需按 parentId 自组装成树，
- * 不用额外查成员列表（后端也没有“按部门查成员”的 GET 接口，列表用计数代替）。
+ * `directCount` 直属人数 / `totalCount` 含子部门人数、`leaderName` 负责人姓名），移动端按 parentId 自组装成树。
+ * 成员/候选人走部门级接口（/{id}/members、/{id}/candidates）：部门负责人没有 USER_MANAGE 也能管自己部门。
  *
- * 移动端定位：查看组织、临时建部门/改名、把新同事塞进部门。拖拽改层级（需要精确拖拽与成环提示）
- * 仍留 Web 端，此处不做。
+ * 移动端定位：查看组织、临时建部门/改名、把新同事塞进部门。
+ * 长按部门行可拖动调整层级/排序（2026-12-17 补）：拖到某行上，指针偏右（超过该行缩进）→ 成为其子部门，
+ * 否则 → 排在该行后面（同级）。落库走 PUT /admin/departments/{id}/move，成环与层级上限由后端兜底。
  */
 @Composable
 fun AdminDepartmentScreen(onBack: () -> Unit) {
@@ -88,7 +96,21 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
     var renameName by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<JSONObject?>(null) }
     var memberDept by remember { mutableStateOf<JSONObject?>(null) }
+    var membersDept by remember { mutableStateOf<JSONObject?>(null) }
+    var leaderDept by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
+
+    // ---- 长按拖动改层级 / 排序 ----
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    var dragId by remember { mutableStateOf(0L) }
+    var dragStartIndex by remember { mutableStateOf(-1) }
+    var dragStartOffsetX by remember { mutableStateOf(0f) }
+    var dragStartOffsetY by remember { mutableStateOf(0f) }
+    var dragOffsetX by remember { mutableStateOf(0f) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+    var dropTargetIndex by remember { mutableStateOf(-1) }
+    var dropAsChild by remember { mutableStateOf(false) }
 
     fun load() {
         loading = true
@@ -126,6 +148,19 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
         return out
     }
 
+    /** candidateId 是否位于 ancestorId 之下（防把部门挂到自己的下级下） */
+    fun isDescendantOfId(candidateId: Long, ancestorId: Long): Boolean {
+        var cur = raw.firstOrNull { it.optLong("id", 0) == candidateId }
+        var guard = 0
+        while (cur != null && guard++ < 64) {
+            val p = pid(cur)
+            if (p == 0L) return false
+            if (p == ancestorId) return true
+            cur = raw.firstOrNull { it.optLong("id", 0) == p }
+        }
+        return false
+    }
+
     fun openCreate(parent: JSONObject?) {
         createParent = parent
         createName = ""
@@ -143,7 +178,7 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("共 ${raw.size} 个部门", fontSize = 12.sp, color = KbTextDim)
+            Text("共 ${raw.size} 个部门 · 长按拖动可调层级", fontSize = 12.sp, color = KbTextDim)
             Spacer(Modifier.weight(1f))
             TextButton(onClick = { openCreate(null) }) { Text("＋ 新建部门", fontSize = 13.sp) }
         }
@@ -153,7 +188,96 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
             raw.isEmpty() -> CenterHint("还没有部门，点右上「新建部门」开始")
             else -> {
                 val nodes = flatten()
+                // 拖动中：根据指针位置算落点（落在哪一行、是否作为子部门）
+                fun updateDrop(pointerX: Float, pointerY: Float) {
+                    val curNodes = flatten()
+                    val info = listState.layoutInfo
+                    var idx = -1
+                    var best = Float.MAX_VALUE
+                    for (vi in info.visibleItemsInfo) {
+                        if (vi.index == dragStartIndex) continue
+                        val top = vi.offset.toFloat()
+                        val bottom = top + vi.size
+                        if (pointerY >= top && pointerY <= bottom) { idx = vi.index; break }
+                        val d = minOf(kotlin.math.abs(pointerY - top), kotlin.math.abs(pointerY - bottom))
+                        if (d < best) { best = d; idx = vi.index }
+                    }
+                    dropTargetIndex = idx
+                    if (idx in curNodes.indices) {
+                        val targetDepth = curNodes[idx].second
+                        // 指针越过该行缩进（再留 32dp 余量）视为「挂到它下面」，否则视为「排在它后面」
+                        val indentPx = with(density) { (8 + targetDepth.coerceAtMost(5) * 18 + 32).dp.toPx() }
+                        dropAsChild = pointerX > indentPx
+                    } else {
+                        dropAsChild = false
+                    }
+                }
+
+                fun finishDrop() {
+                    val from = dragStartIndex
+                    val to = dropTargetIndex
+                    val asChild = dropAsChild
+                    val curNodes = flatten()
+                    dragId = 0L
+                    dragStartIndex = -1
+                    dragOffsetX = 0f
+                    dragOffsetY = 0f
+                    dropTargetIndex = -1
+                    dropAsChild = false
+                    if (from !in curNodes.indices || to !in curNodes.indices || from == to) return
+                    val dragDept = curNodes[from].first
+                    val targetDept = curNodes[to].first
+                    val dragDeptId = dragDept.optLong("id", 0)
+                    val targetDeptId = targetDept.optLong("id", 0)
+                    if (dragDeptId <= 0L || targetDeptId <= 0L) return
+                    val newParent: Long?
+                    val sortOrder: Int
+                    if (asChild) {
+                        if (targetDeptId == dragDeptId || isDescendantOfId(targetDeptId, dragDeptId)) {
+                            msg = "不能把部门挂到自己的下级部门下"
+                            return
+                        }
+                        newParent = targetDeptId
+                        sortOrder = childrenOf(targetDeptId).size
+                    } else {
+                        val p = pid(targetDept)
+                        if (p != 0L && (p == dragDeptId || isDescendantOfId(p, dragDeptId))) {
+                            msg = "不能把部门挂到自己的下级部门下"
+                            return
+                        }
+                        newParent = if (p == 0L) null else p
+                        val siblings = childrenOf(p).filter { it.optLong("id", 0) != dragDeptId }
+                        val pos = siblings.indexOfFirst { it.optLong("id", 0) == targetDeptId }
+                        sortOrder = if (pos < 0) siblings.size else pos + 1
+                    }
+                    busy = true
+                    scope.launch {
+                        try {
+                            KbApi.adminMoveDepartment(dragDeptId, newParent, sortOrder)
+                            msg = "已移动「${dragDept.str("name").ifBlank { "部门" }}」"
+                            load()
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            msg = "移动失败：" + (e.message ?: "")
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+
+                if (dragId != 0L) {
+                    val t = nodes.getOrNull(dropTargetIndex)
+                    val hint = when {
+                        t == null -> "拖动中…松手取消"
+                        dropAsChild -> "松手：成为「${t.first.str("name")}」的子部门"
+                        else -> "松手：排在「${t.first.str("name")}」之后"
+                    }
+                    Text(hint, fontSize = 12.sp, color = KbBlue,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                }
                 LazyColumn(
+                    state = listState,
+                    userScrollEnabled = dragId == 0L,
                     modifier = Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -161,15 +285,57 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                     itemsIndexed(nodes, key = { i, n -> n.first.optLong("id", -1L).let { if (it == -1L) "d-$i" else it } }) { i, node ->
                         val d = node.first
                         val depth = node.second
+                        val deptId = d.optLong("id", 0)
+                        val dragging = dragId != 0L && dragId == deptId
+                        val dropHint = if (dragId != 0L && dropTargetIndex == i) {
+                            if (dropAsChild) "松手：成为「${d.str("name")}」的子部门" else "松手：排在「${d.str("name")}」之后"
+                        } else null
                         DeptRow(
                             index = i,
                             dept = d,
                             depth = depth,
-                            hasChildren = childrenOf(d.optLong("id", 0)).isNotEmpty(),
-                            collapsed = d.optLong("id", 0) in collapsed,
+                            hasChildren = childrenOf(deptId).isNotEmpty(),
+                            collapsed = deptId in collapsed,
+                            dragging = dragging,
+                            dragOffsetY = if (dragging) dragOffsetY else 0f,
+                            dropHint = dropHint,
+                            dragModifier = Modifier.pointerInput(deptId) {
+                                if (deptId <= 0L) return@pointerInput
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset ->
+                                        dragId = deptId
+                                        dragStartIndex = i
+                                        dragStartOffsetX = offset.x
+                                        dragStartOffsetY = offset.y
+                                        dragOffsetX = 0f
+                                        dragOffsetY = 0f
+                                        dropTargetIndex = -1
+                                        dropAsChild = false
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        dragOffsetX += dragAmount.x
+                                        dragOffsetY += dragAmount.y
+                                        val itemTop = listState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.index == dragStartIndex }?.offset?.toFloat() ?: 0f
+                                        updateDrop(
+                                            dragStartOffsetX + dragOffsetX,
+                                            itemTop + dragStartOffsetY + dragOffsetY
+                                        )
+                                    },
+                                    onDragEnd = { finishDrop() },
+                                    onDragCancel = {
+                                        dragId = 0L
+                                        dragStartIndex = -1
+                                        dragOffsetX = 0f
+                                        dragOffsetY = 0f
+                                        dropTargetIndex = -1
+                                        dropAsChild = false
+                                    },
+                                )
+                            },
                             onToggle = {
-                                val id = d.optLong("id", 0)
-                                if (id in collapsed) collapsed.remove(id) else collapsed.add(id)
+                                if (deptId in collapsed) collapsed.remove(deptId) else collapsed.add(deptId)
                             },
                             onMenu = { menuDept = d }
                         )
@@ -191,8 +357,18 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                     val total = d.optInt("totalCount", 0)
                     val direct = d.optInt("directCount", 0)
                     Text("直属 $direct 人 · 含子部门 $total 人", fontSize = 12.sp, color = KbTextDim)
+                    val leader = d.str("leaderName")
+                    if (leader.isNotBlank()) {
+                        Text("负责人：$leader", fontSize = 12.sp, color = KbTextDim,
+                            modifier = Modifier.padding(top = 2.dp))
+                    }
                     Spacer(Modifier.height(6.dp))
                     DeptAction("新建子部门") { menuDept = null; openCreate(d) }
+                    DeptAction("成员列表") { menuDept = null; membersDept = d }
+                    DeptAction(if (leader.isBlank()) "设置负责人" else "更换 / 清除负责人") {
+                        menuDept = null
+                        leaderDept = d
+                    }
                     DeptAction("重命名") {
                         menuDept = null
                         renameId = id
@@ -330,6 +506,7 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
     // ---- 添加成员 ----
     memberDept?.let { d ->
         AddMembersDialog(
+            deptId = d.optLong("id", 0),
             deptName = d.str("name"),
             submitting = busy,
             onDismiss = { if (!busy) memberDept = null },
@@ -352,6 +529,29 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
             }
         )
     }
+
+    // ---- 成员列表（含职位/工号，可移出） ----
+    membersDept?.let { d ->
+        DeptMembersDialog(
+            deptId = d.optLong("id", 0),
+            deptName = d.str("name"),
+            onDismiss = { membersDept = null },
+            onAdd = { membersDept = null; memberDept = d },
+            onChanged = { load() },
+        )
+    }
+
+    // ---- 设置 / 清除负责人 ----
+    leaderDept?.let { d ->
+        DeptLeaderDialog(
+            deptId = d.optLong("id", 0),
+            deptName = d.str("name"),
+            currentLeaderId = if (d.isNull("leaderId")) 0L else d.optLong("leaderId", 0),
+            currentLeaderName = d.str("leaderName"),
+            onDismiss = { leaderDept = null },
+            onDone = { m -> msg = m; leaderDept = null; load() },
+        )
+    }
 }
 
 @Composable
@@ -361,12 +561,28 @@ private fun DeptRow(
     depth: Int,
     hasChildren: Boolean,
     collapsed: Boolean,
+    dragging: Boolean = false,
+    dragOffsetY: Float = 0f,
+    dropHint: String? = null,
+    dragModifier: Modifier = Modifier,
     onToggle: () -> Unit,
     onMenu: () -> Unit
 ) {
     KbCard(
-        modifier = Modifier.kbItemEnter(index),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        modifier = Modifier.kbItemEnter(index)
+            .then(dragModifier)
+            .graphicsLayer {
+                translationY = if (dragging) dragOffsetY else 0f
+                if (dragging) {
+                    scaleX = 1.02f
+                    scaleY = 1.02f
+                    shadowElevation = 12f
+                }
+            },
+        colors = CardDefaults.cardColors(
+            containerColor = if (dropHint != null) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surface
+        )
     ) {
         Row(
             // 嵌套过深时限制最大缩进，避免窄屏把部门名挤成一两个字
@@ -393,10 +609,16 @@ private fun DeptRow(
                 val status = dept.str("status")
                 val sub = buildString {
                     append("直属 ${dept.optInt("directCount", 0)} · 含子 ${dept.optInt("totalCount", 0)}")
+                    val leader = dept.str("leaderName")
+                    if (leader.isNotBlank()) append(" · 负责人 $leader")
                     if (status.isNotBlank() && status != "ACTIVE") append(" · 已停用")
                 }
                 Text(sub, fontSize = 11.sp, color = KbTextDim,
                     modifier = Modifier.padding(top = 1.dp))
+                if (dropHint != null) {
+                    Text(dropHint, fontSize = 11.sp, color = KbBlue,
+                        modifier = Modifier.padding(top = 2.dp))
+                }
             }
             TextButton(onClick = onMenu) { Text("管理", fontSize = 12.sp) }
         }
@@ -421,6 +643,7 @@ private fun DeptAction(label: String, danger: Boolean = false, onClick: () -> Un
  */
 @Composable
 private fun AddMembersDialog(
+    deptId: Long,
     deptName: String,
     submitting: Boolean,
     onDismiss: () -> Unit,
@@ -437,9 +660,10 @@ private fun AddMembersDialog(
         loading = true
         scope.launch {
             try {
-                val page = KbApi.adminUsers(0, 50, keyword.trim())
-                users = page.optJSONArray("content")?.objects().orEmpty()
-                // 只有前 50 条：打满时提示用关键词精确查找，否则会以为「系统里没有这个人」
+                // 走部门专用候选接口：部门负责人没有 USER_MANAGE，/admin/users 会 403；
+                // 该接口还只返回「未分配部门/所辖子树内」的合法候选人
+                users = KbApi.adminDeptCandidates(deptId, keyword.trim()).objects()
+                // 打满 50 条时提示用关键词精确查找，否则会以为「系统里没有这个人」
                 usersTruncated = users.size >= 50
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -493,7 +717,16 @@ private fun AddMembersDialog(
                                 Column(Modifier.weight(1f)) {
                                     Text(u.str("displayName").ifBlank { u.str("username") },
                                         fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("@" + u.str("username"), fontSize = 11.sp, color = KbTextDim)
+                                    val meta = buildList {
+                                        val uname = u.str("username")
+                                        if (uname.isNotBlank()) add("@$uname")
+                                        val pos = u.str("position")
+                                        if (pos.isNotBlank()) add(pos)
+                                        val no = u.str("employeeNo")
+                                        if (no.isNotBlank()) add("工号 $no")
+                                    }.joinToString(" · ")
+                                    Text(meta, fontSize = 11.sp, color = KbTextDim,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -510,5 +743,219 @@ private fun AddMembersDialog(
             }
         },
         dismissButton = { TextButton(enabled = !submitting, onClick = onDismiss) { Text("取消") } }
+    )
+}
+
+/** 部门直属成员：显示职位/工号，可在手机上移出个别成员。 */
+@Composable
+private fun DeptMembersDialog(
+    deptId: Long,
+    deptName: String,
+    onDismiss: () -> Unit,
+    onAdd: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var members by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf("") }
+    var reload by remember { mutableStateOf(0) }
+    var removingId by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(deptId, reload) {
+        loading = true
+        err = ""
+        try {
+            members = KbApi.adminDeptMembers(deptId).objects()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            err = e.message ?: "加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    AlertDialog(
+        // 移出请求在途时别让点遮罩关掉弹窗：协程被取消后 reload 不会执行，列表停在旧数据
+        onDismissRequest = { if (removingId == 0L) onDismiss() },
+        title = { Text("「$deptName」成员") },
+        text = {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("共 ${members.size} 人", fontSize = 11.sp, color = KbTextDim, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onAdd) { Text("＋ 添加成员", fontSize = 12.sp) }
+                }
+                if (err.isNotEmpty()) {
+                    Text(err, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+                when {
+                    loading -> Text("加载中…", fontSize = 12.sp, color = KbTextDim,
+                        modifier = Modifier.padding(vertical = 12.dp))
+                    members.isEmpty() -> Text("该部门暂无直属成员", fontSize = 12.sp, color = KbTextDim,
+                        modifier = Modifier.padding(vertical = 12.dp))
+                    else -> Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                        members.forEach { u ->
+                            val uid = u.optLong("id", 0)
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(u.str("displayName").ifBlank { u.str("username") },
+                                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val meta = buildList {
+                                        val uname = u.str("username")
+                                        if (uname.isNotBlank()) add("@$uname")
+                                        val pos = u.str("position")
+                                        if (pos.isNotBlank()) add(pos)
+                                        val no = u.str("employeeNo")
+                                        if (no.isNotBlank()) add("工号 $no")
+                                    }.joinToString(" · ")
+                                    Text(meta, fontSize = 11.sp, color = KbTextDim,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                TextButton(
+                                    enabled = removingId == 0L,
+                                    onClick = {
+                                        removingId = uid
+                                        scope.launch {
+                                            try {
+                                                KbApi.adminRemoveDeptMember(deptId, uid)
+                                                reload++
+                                                onChanged()
+                                            } catch (e: Exception) {
+                                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                                err = "移出失败：" + (e.message ?: "")
+                                            } finally {
+                                                removingId = 0L
+                                            }
+                                        }
+                                    },
+                                ) { Text(if (removingId == uid) "移出中…" else "移出", fontSize = 11.sp, color = KbRed) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/** 设置部门负责人：从该部门的合法候选用户里单选，或清除负责人。 */
+@Composable
+private fun DeptLeaderDialog(
+    deptId: Long,
+    deptName: String,
+    currentLeaderId: Long,
+    currentLeaderName: String,
+    onDismiss: () -> Unit,
+    onDone: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var keyword by remember { mutableStateOf("") }
+    var users by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf(currentLeaderId) }
+    var busy by remember { mutableStateOf(false) }
+    var searchTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(deptId, searchTick) {
+        loading = true
+        err = ""
+        try {
+            users = KbApi.adminDeptCandidates(deptId, keyword.trim()).objects()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            err = e.message ?: "加载失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    fun save(leaderId: Long?, clear: Boolean) {
+        if (busy) return
+        busy = true
+        err = ""
+        scope.launch {
+            try {
+                KbApi.adminUpdateDepartment(deptId, leaderId = leaderId, clearLeader = clear)
+                onDone(if (clear) "已清除负责人" else "负责人已更新")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                err = "保存失败：" + (e.message ?: "")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("「$deptName」负责人") },
+        text = {
+            Column {
+                Text(
+                    if (currentLeaderName.isBlank()) "当前未设置负责人" else "当前负责人：$currentLeaderName",
+                    fontSize = 11.sp, color = KbTextDim,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        singleLine = true,
+                        placeholder = { Text("搜索姓名 / 用户名", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { searchTick++ }) { Text("搜索", fontSize = 12.sp) }
+                }
+                if (err.isNotEmpty()) {
+                    Text(err, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+                when {
+                    loading -> Text("加载中…", fontSize = 12.sp, color = KbTextDim,
+                        modifier = Modifier.padding(vertical = 12.dp))
+                    users.isEmpty() -> Text("没有匹配的用户", fontSize = 12.sp, color = KbTextDim,
+                        modifier = Modifier.padding(vertical = 12.dp))
+                    else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        users.forEach { u ->
+                            val uid = u.optLong("id", 0)
+                            Row(
+                                Modifier.fillMaxWidth().clickable { picked = uid }.padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = picked == uid, onClick = { picked = uid })
+                                Column(Modifier.weight(1f)) {
+                                    Text(u.str("displayName").ifBlank { u.str("username") },
+                                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val meta = buildList {
+                                        val uname = u.str("username")
+                                        if (uname.isNotBlank()) add("@$uname")
+                                        val pos = u.str("position")
+                                        if (pos.isNotBlank()) add(pos)
+                                        val no = u.str("employeeNo")
+                                        if (no.isNotBlank()) add("工号 $no")
+                                    }.joinToString(" · ")
+                                    Text(meta, fontSize = 11.sp, color = KbTextDim,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (currentLeaderId > 0L) {
+                    TextButton(enabled = !busy, onClick = { save(null, true) }) {
+                        Text("清除负责人", fontSize = 12.sp, color = KbRed)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = picked > 0L && !busy, onClick = { save(picked, false) }) {
+                Text(if (busy) "保存中…" else "保存")
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } },
     )
 }
