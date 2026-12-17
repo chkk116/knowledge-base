@@ -190,6 +190,7 @@ internal fun SoftwarePanel(session: Session) {
     var rows by remember { mutableStateOf<List<SoftwareItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
+    var refreshTip by remember { mutableStateOf("") }
     var keyword by remember { mutableStateOf("") }
     var platform by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<SoftwareItem?>(null) }
@@ -198,18 +199,34 @@ internal fun SoftwarePanel(session: Session) {
     val dlStates by SoftwareDownloads.states.collectAsState()
 
     LaunchedEffect(session.server, session.token, platform, tick) {
-        loading = true
+        val slot = "software:${platform}:${keyword.trim()}"
+        val cached = SwrCache.get<List<SoftwareItem>>(session, slot)
+        if (cached != null) rows = cached
+        // 有缓存就别闪骨架屏（切页/刷新都先出上次结果），没缓存才 loading
+        loading = cached == null
         err = null
-        try { rows = api.softwareList(session.token, platform.ifBlank { null }, keyword.trim()) }
-        catch (e: Exception) { if (!e.canceled()) err = e.message ?: "加载失败" }
-        finally { loading = false }
+        try {
+            val list = api.softwareList(session.token, platform.ifBlank { null }, keyword.trim())
+            rows = list
+            SwrCache.put(session, slot, list)
+        } catch (e: Exception) {
+            if (!e.canceled()) {
+                // 缓存命中且用户正在看列表时，后台刷新失败不该把已有内容整块换成错误页；
+                // 保留旧列表，只在提示条里说明刷新失败（没缓存时才走错误态）
+                if (rows.isNotEmpty()) refreshTip = "刷新失败：" + (e.message ?: "")
+                else err = e.message ?: "加载失败"
+            }
+        } finally {
+            loading = false
+        }
     }
 
     // 列表每次变化都认领已下载文件（切页面/重启后仍显示「已下载」）
     LaunchedEffect(rows) { rows.forEach { SoftwareDownloads.adoptExisting(it) } }
 
     Column(Modifier.fillMaxSize()) {
-        KbColumnHeader("软件库", "下载常用软件；进度与「已下载」状态会保留，切页面回来不用重下") {
+        KbColumnHeader("软件库", if (refreshTip.isNotBlank()) refreshTip
+            else "下载常用软件；进度与「已下载」状态会保留，切页面回来不用重下") {
             KbGhostAction("刷新", enabled = !loading) { tick++ }
         }
         HorizontalDivider(color = KbBorder)

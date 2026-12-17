@@ -1245,6 +1245,27 @@ class ApiClient(private val base: String) {
         (o.long("id") ?: 0L) to o.str("role").orEmpty()
     }
 
+    /** 是否应显示「管理」入口：ADMIN 角色，或持有任一后台权限码（口径与 App 的 showAdmin 一致）。
+     *  普通 USER 不再看到管理入口——之前左导航无条件列出「管理」，点进去满屏 403（走查 12-17）。 */
+    suspend fun canSeeAdmin(token: String): Boolean = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/auth/me", token)) ?: return@withContext false
+        if (o.str("role")?.equals("ADMIN", ignoreCase = true) == true) return@withContext true
+        o.str("permissions").orEmpty().split(',')
+            .map { it.trim().uppercase() }
+            .any { it in ADMIN_ENTRY_PERMS }
+    }
+
+    private companion object {
+        val ADMIN_ENTRY_PERMS = setOf(
+            "USER_MANAGE", "AI_MANAGE", "DOC_REVIEW", "ANNOUNCEMENT_MANAGE", "POST_MANAGE",
+            "STATS_VIEW", "BANNED_WORDS_MANAGE", "TAXONOMY_MANAGE", "AUDIT_VIEW", "LOGIN_LOG_VIEW",
+            "EXAM_MANAGE", "CORE_MAINTAIN", "SOFTWARE_MANAGE", "AVATAR_REVIEW", "ASSET_MANAGE",
+            "COURSE_MANAGE", "SHARE_VIEW", "SITE_FEATURE_MANAGE",
+            "SITE_SETTINGS_MANAGE", "SSO_MANAGE", "SYSTEM_STATUS_VIEW", "DOC_EXPORT",
+            "BLACKLIST_MANAGE", "ADMIN_VIEW",
+        )
+    }
+
     /** GET /api/docs/{id}/related?limit=4 → 相关文档（同分类 + 标签重叠，公开接口） */
     suspend fun docRelated(token: String, id: Long, limit: Int = 4): List<DocSummary> =
         withContext(Dispatchers.IO) {

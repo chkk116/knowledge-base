@@ -119,6 +119,7 @@ onUnmounted(() => window.removeEventListener('resize', clampToViewport))   // L5
 function onUnauthorized() {
   if (auth.loggedIn) {
     auth.logout()
+    dropSearchTab()
     ElMessage.warning('登录已过期，请重新登录')
     // 只清登录态不跳转的话，页面会停在原地直到用户点别的菜单
     router.push('/login')
@@ -248,6 +249,13 @@ function setTabsOwner(id) {
 function resetTabs() {
   tabs.value = [{ ...HOME_TAB }]
   try { sessionStorage.removeItem(TABS_KEY) } catch { /* ignore */ }
+}
+/** 退出登录时顺手关掉「搜索结果」标签：登录已把搜索词清空（N164），
+ *  留着这个标签点进去只剩空结果，像上个会话的残留（走查 12-17 打磨项） */
+function dropSearchTab() {
+  if (!tabs.value.some((t) => t.path === '/search')) return
+  tabs.value = tabs.value.filter((t) => t.path !== '/search')
+  saveTabs()
 }
 watch(() => auth.user?.id ?? null, (id) => {
   // 登出时**故意保留**归属 id：这样下一个人登录进来，owner !== 当前 id 就能判出「换号」并清空；
@@ -896,6 +904,7 @@ function onMixedItemClick(it) {
 
 function onLogout() {
   auth.logout()
+  dropSearchTab()
   ElMessage.success('已退出登录')
   // 直接去登录页：push('/') 在首页退出时是重复导航会被忽略，且还要经守卫转一道
   router.push('/login')

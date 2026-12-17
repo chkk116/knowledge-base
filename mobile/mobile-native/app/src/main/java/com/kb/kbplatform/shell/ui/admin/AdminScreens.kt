@@ -213,7 +213,8 @@ fun AdminHomeScreen(
                 if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("检索测试", "引擎 / 耗时 / 命中明细", Color(0xFF64748B), "admin-search-test"))
                 if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("孤儿附件", "清理未被引用的上传文件", Color(0xFF64748B), "admin-files"))
                 if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) add(AdminEntrySpec("邮件设置", "SMTP 发信 / 测试邮件", Color(0xFF64748B), "admin-mail"))
-                if (isAdmin) add(AdminEntrySpec("企业登录", "LDAP / AD 域账号登录", Color(0xFF64748B), "admin-sso"))
+                // 与后端 SSO_MANAGE|CORE_MAINTAIN 同口径：只持 SSO_MANAGE 的管理员也能进
+                if (isAdmin || perm("SSO_MANAGE") || perm("CORE_MAINTAIN")) add(AdminEntrySpec("企业登录", "LDAP / AD 域账号登录", Color(0xFF64748B), "admin-sso"))
             },
             "更多管理" to buildList {
                 if (perm("ANNOUNCEMENT_MANAGE")) add(AdminEntrySpec("公告管理", "发布 / 置顶 / 启停", KbWarn, "admin/announce"))

@@ -103,6 +103,19 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var jumpDocId by remember { mutableStateOf<Long?>(null) }
     // 通知未读：60s 轮询（后端另有 SSE，桌面端用简单轮询即可，零额外依赖）
     var notiUnread by remember { mutableStateOf(0) }
+    // 是否显示「管理」入口：普通 USER 不再看到（点进去满屏 403，走查 12-17）
+    var canAdmin by remember(session) { mutableStateOf(false) }
+    LaunchedEffect(session) {
+        // 网络抖动/5xx 时重试一次，别因为一次失败就把真管理员的「管理」入口藏掉到重登
+        var ok = false
+        repeat(2) {
+            if (ok) return@repeat
+            val r = runCatching { ApiClient(session.server).canSeeAdmin(session.token) }
+            if (r.isSuccess) { canAdmin = r.getOrDefault(false); ok = true }
+            else kotlinx.coroutines.delay(1500)
+        }
+        if (!canAdmin && selected == MenuKind.ADMIN) selected = MenuKind.HOME
+    }
     LaunchedEffect(session) {
         val api = ApiClient(session.server)
         // 首次采样只记账不通知：初值 0 会让「启动时就存在的未读」看起来像刚变多，
@@ -144,6 +157,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                 rail = narrow,
                 onLogout = onLogout,
                 notiUnread = notiUnread,
+                canAdmin = canAdmin,
             )
             if (!narrow) {
                 Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
@@ -237,6 +251,7 @@ private fun Sidebar(
     rail: Boolean,
     onLogout: () -> Unit,
     notiUnread: Int = 0,
+    canAdmin: Boolean,
 ) {
     // 低频分组支持点击组标题折叠，避免 18 项平铺占满整个侧栏；当前选中项所在组若被折叠仍允许展开
     var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
@@ -284,7 +299,9 @@ private fun Sidebar(
                 .padding(horizontal = if (rail) 8.dp else 10.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            SIDEBAR_GROUPS.forEachIndexed { gIdx, (groupName, kinds) ->
+            SIDEBAR_GROUPS.forEachIndexed { gIdx, (groupName, allKinds) ->
+                // 非管理员不显示「管理」入口（组内其余项照常）
+                val kinds = if (canAdmin) allKinds else allKinds.filter { it != MenuKind.ADMIN }
                 if (rail) {
                     if (gIdx > 0) {
                         Spacer(Modifier.height(3.dp))
@@ -518,22 +535,16 @@ private fun PanelHint(text: String) {
 }
 
 /**
- * 首页 30 秒内存缓存：菜单来回切换时先拿上次数据立即出画面，再后台刷新。
- * 不做长 TTL、不跨账号（key 含 server+token 指纹），避免看到别人的数据。
+ * 首页快照：菜单来回切换时先拿上次数据立即出画面，再后台刷新（30s TTL，账号隔离由 SwrCache 保证）。
  */
-private object HomeCache {
-    var key: String = ""
-    var ov: HomeOverview? = null
-    var notices: List<AnnouncementItem> = emptyList()
-    var recent: List<DocSummary> = emptyList()
-    var trendLabels: List<String> = emptyList()
-    var trendCounts: List<Int> = emptyList()
-    var catSegments: List<Triple<String, Int, Color>> = emptyList()
-    var savedAt: Long = 0
-
-    fun usable(key: String): Boolean =
-        key == this.key && savedAt > 0 && System.currentTimeMillis() - savedAt < 30_000
-}
+private data class HomeSnap(
+    val ov: HomeOverview,
+    val notices: List<AnnouncementItem>,
+    val recent: List<DocSummary>,
+    val trendLabels: List<String>,
+    val trendCounts: List<Int>,
+    val catSegments: List<Triple<String, Int, Color>>,
+)
 
 @Composable
 private fun HomePanel(
@@ -542,16 +553,16 @@ private fun HomePanel(
     onOpenDoc: (Long) -> Unit,
 ) {
     val api = remember(session) { ApiClient(session.server) }
-    val cacheKey = remember(session) { session.server + "|" + session.token }
-    val cached = remember(cacheKey) { HomeCache.usable(cacheKey) }
-    var ov by remember { mutableStateOf(if (cached) HomeCache.ov else null) }
-    var notices by remember { mutableStateOf(if (cached) HomeCache.notices else emptyList()) }
-    var recent by remember { mutableStateOf(if (cached) HomeCache.recent else emptyList()) }
-    var loading by remember { mutableStateOf(!cached) }
+    // 统一走 SwrCache（account 隔离由它按完整 token 做，别再用局部 object 各存一份）
+    val cached = remember(session.server, session.token) { SwrCache.get<HomeSnap>(session, "home") }
+    var ov by remember { mutableStateOf(cached?.ov) }
+    var notices by remember { mutableStateOf(cached?.notices ?: emptyList()) }
+    var recent by remember { mutableStateOf(cached?.recent ?: emptyList()) }
+    var loading by remember { mutableStateOf(cached == null) }
     var refresh by remember { mutableStateOf(0) }
-    var trendLabels by remember { mutableStateOf(if (cached) HomeCache.trendLabels else emptyList()) }
-    var trendCounts by remember { mutableStateOf(if (cached) HomeCache.trendCounts else emptyList()) }
-    var catSegments by remember { mutableStateOf(if (cached) HomeCache.catSegments else emptyList()) }
+    var trendLabels by remember { mutableStateOf(cached?.trendLabels ?: emptyList()) }
+    var trendCounts by remember { mutableStateOf(cached?.trendCounts ?: emptyList()) }
+    var catSegments by remember { mutableStateOf(cached?.catSegments ?: emptyList()) }
 
     // 首页各块独立降级：某一块取不到不拖垮整页（概览/公告失败就是空，不弹错）
     LaunchedEffect(session.server, session.token, refresh) {
@@ -587,16 +598,12 @@ private fun HomePanel(
         catSegments = segments.mapIndexed { i, (k, v) ->
             Triple(k, v, palette.getOrElse(i) { Color(0xFF9CA3AF) })
         }
-        if (ov != null) {
-            HomeCache.key = cacheKey
-            HomeCache.ov = ov
-            HomeCache.notices = notices
-            HomeCache.recent = recent
-            HomeCache.trendLabels = trendLabels
-            HomeCache.trendCounts = trendCounts
-            HomeCache.catSegments = catSegments
-            // 概览失败时别把 savedAt 刷成当前时间：否则坏接口期间旧快照会一直被当成「新鲜」
-            if (freshOv != null) HomeCache.savedAt = System.currentTimeMillis()
+        // 概览失败时别把缓存刷成「新鲜」：否则坏接口期间旧快照会一直被当成最新
+        if (freshOv != null) {
+            SwrCache.put(
+                session, "home",
+                HomeSnap(freshOv, notices, recent, trendLabels, trendCounts, catSegments),
+            )
         }
         loading = false
     }

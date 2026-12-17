@@ -2,7 +2,7 @@
   <div class="software-manage">
     <div class="head">
       <div>
-        <h2>软件库</h2>
+        <h2>软件库管理</h2>
         <p class="sub">上传安装包并维护信息；用户端「软件库」可浏览、下载、安装。</p>
       </div>
       <div class="actions">
@@ -12,7 +12,7 @@
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="rows" border stripe>
+    <el-table v-loading="loading" :data="rows" :empty-text="loading ? '加载中…' : '暂无数据'" border stripe>
       <el-table-column label="软件" min-width="220">
         <template #default="{ row }">
           <div class="soft-cell">

@@ -159,6 +159,9 @@ fun ProfileScreen(
         "USER_MANAGE", "AI_MANAGE", "DOC_REVIEW", "ANNOUNCEMENT_MANAGE",
         "POST_MANAGE", "STATS_VIEW", "BANNED_WORDS_MANAGE", "TAXONOMY_MANAGE",
         "AUDIT_VIEW", "LOGIN_LOG_VIEW", "EXAM_MANAGE", "CORE_MAINTAIN",
+        "SOFTWARE_MANAGE", "AVATAR_REVIEW", "ASSET_MANAGE", "COURSE_MANAGE",
+        "SHARE_VIEW", "SITE_FEATURE_MANAGE", "SITE_SETTINGS_MANAGE", "SSO_MANAGE",
+        "SYSTEM_STATUS_VIEW", "DOC_EXPORT", "BLACKLIST_MANAGE", "ADMIN_VIEW",
     ).any { TokenStore.hasPerm(it) }
 
     val hasUpdate = updateState is AppUpdater.State.Available || updateState is AppUpdater.State.Ready

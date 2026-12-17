@@ -352,10 +352,12 @@ html.dark .demo-banner strong { color: #fbbf24; }
    写成 .right > 会把别处的 el-badge 一并改掉 */
 .header .right > .el-badge { display: inline-flex; }
 .header .right > .el-badge > .el-badge__content {
-  /* 压在铃铛右上角、只压一点：之前改成了 inside 定位（top:4/right:6/无偏移）会几乎把铃铛整个盖住 */
+  /* 压在铃铛右上角、只压一点：之前改成了 inside 定位（top:4/right:6/无偏移）会几乎把铃铛整个盖住。
+     2026-12-17：translate 的 40% 在「99+」这种宽角标上会把角标推到头像边缘（像头像角标），
+     改成右对齐到铃铛内侧、不再向右越界 */
   top: 0;
-  right: 0;
-  transform: translate(40%, -28%);
+  right: 2px;
+  transform: translate(0, -28%);
   height: 16px;
   line-height: 16px;
   padding: 0 4px;

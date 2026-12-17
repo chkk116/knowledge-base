@@ -201,10 +201,14 @@ fun SharesPanel(session: Session) {
     }
 
     LaunchedEffect(session.server, session.token, spacesTick) {
-        spacesLoading = true
+        // 手动刷新（spacesTick>0）不吃缓存，避免「点了刷新还是旧列表」
+        val cached = if (spacesTick == 0) SwrCache.get<List<AgentSpace>>(session, "shares-spaces") else null
+        if (cached != null) spaces = cached
+        spacesLoading = spaces.isEmpty()
         spacesErr = null
         try {
             spaces = api.myShares(session.token)
+            SwrCache.put(session, "shares-spaces", spaces)
             // 首屏默认落到第一个空间；空间被删/换账号时回落到第一个
             if (spaceId == null || (spaceId != ALL_SPACES && spaces.none { it.id == spaceId })) spaceId = spaces.firstOrNull()?.id
         } catch (e: Exception) {
@@ -233,9 +237,15 @@ fun SharesPanel(session: Session) {
 
     LaunchedEffect(session.server, session.token, spaceId, docsTick) {
         val sid = spaceId ?: return@LaunchedEffect
-        docsLoading = true
+        val slot = "shares-docs:$sid"
+        // 手动刷新/增删改后的 docsTick>0 不吃缓存；普通切页用缓存做到「秒开」。
+        // 处理过的 tick 立即消费掉，否则第一次刷新后 docsTick 永远 >0，后面切空间再也吃不到缓存
+        val forceRefresh = docsTick > 0
+        if (forceRefresh) docsTick = 0
+        val cached = if (!forceRefresh) SwrCache.get<List<SharedDocItem>>(session, slot) else null
+        docsLoading = cached == null
         docsErr = null
-        docs = emptyList()
+        docs = cached ?: emptyList()
         docId = null
         docShareId = null
         detail = null
@@ -244,13 +254,23 @@ fun SharesPanel(session: Session) {
         tag = null
         typeFilter = null
         daysFilter = null
+        // 缓存命中时先把第一篇选中，列表和右侧详情不会有一段空白
+        cached?.firstOrNull()?.let { first ->
+            docId = first.id
+            docShareId = first.takeIf { it.shareId > 0 }?.shareId
+        }
+        // 缓存命中时用户可能已经在后台请求期间点了别的文档，成功返回不能把他的选择抢回第一篇
+        val chosenBeforeFetch = docId
         try {
             docs = if (sid == ALL_SPACES) api.allShareDocs(session.token)
             else api.shareDocs(session.token, sid)
-            val first = docs.firstOrNull()
-            docId = first?.id
-            // 「全部文档」视图下 sid 是虚拟哨兵 -1，不能当 shareId 用，否则后续详情/版本/链接全部 404
-            docShareId = first?.takeIf { it.shareId > 0 }?.shareId
+            SwrCache.put(session, slot, docs)
+            if (chosenBeforeFetch == null || docs.none { it.id == chosenBeforeFetch }) {
+                val first = docs.firstOrNull()
+                docId = first?.id
+                // 「全部文档」视图下 sid 是虚拟哨兵 -1，不能当 shareId 用，否则后续详情/版本/链接全部 404
+                docShareId = first?.takeIf { it.shareId > 0 }?.shareId
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
