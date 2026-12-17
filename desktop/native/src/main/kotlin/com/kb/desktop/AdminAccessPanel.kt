@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -527,6 +528,8 @@ private fun csvToImportRows(text: String): List<ApiClient.ImportRow> {
                 password = pickCell(map, listOf("密码", "password", "pwd", "初始密码")),
                 role = pickCell(map, listOf("角色", "role")),
                 department = pickCell(map, listOf("部门", "所属部门", "部门名称", "部门编码", "department", "dept")),
+                position = pickCell(map, listOf("职位", "岗位", "职务", "position", "title")),
+                employeeNo = pickCell(map, listOf("工号", "员工编号", "编号", "employeeNo", "employee_no", "empno")),
             )
         )
     }
@@ -548,6 +551,7 @@ internal fun UserImportTab(session: Session) {
     var rows by remember { mutableStateOf<List<ApiClient.ImportRow>>(emptyList()) }
     var fileName by remember { mutableStateOf("") }
     var defaultPwd by remember { mutableStateOf("") }
+    var createSpace by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
@@ -585,7 +589,7 @@ internal fun UserImportTab(session: Session) {
     }
 
     fun downloadTemplate() {
-        val csv = "\uFEFF用户名,姓名,邮箱,密码,角色,部门\nzhangsan,张三,zhangsan@example.com,Init@123456,USER,\n"
+        val csv = "\uFEFF用户名,姓名,邮箱,密码,角色,部门,职位,工号\nzhangsan,张三,zhangsan@example.com,Init@123456,USER,研发中心/后端组,后端工程师,HX1001\n"
         try {
             val home = java.nio.file.Paths.get(System.getProperty("user.home"))
             val dir = home.resolve("Downloads").takeIf { java.nio.file.Files.isDirectory(it) } ?: home
@@ -606,7 +610,7 @@ internal fun UserImportTab(session: Session) {
         note = ""
         scope.launch {
             try {
-                val s = api.importUsers(session.token, rows, defaultPwd.trim(), dryRun)
+                val s = api.importUsers(session.token, rows, defaultPwd.trim(), dryRun, createSpace)
                 summary = s
                 note = if (dryRun) "校验完成：可创建 ${s.created}，跳过 ${s.skipped}，失败 ${s.failed}"
                 else "导入完成：成功 ${s.created}，跳过 ${s.skipped}，失败 ${s.failed}"
@@ -645,8 +649,33 @@ internal fun UserImportTab(session: Session) {
                 modifier = Modifier.width(380.dp),
             )
             Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { createSpace = !createSpace }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (createSpace) KbAccent else Color.Transparent)
+                        .border(1.dp, if (createSpace) KbAccent else KbBorder, RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (createSpace) Text("✓", fontSize = 10.sp, color = Color.White)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "同时为导入用户创建个人空间（默认不建，避免大批量导入刷出大量空个人空间）",
+                    fontSize = 11.sp,
+                    color = KbTextMain,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
             Text(
-                "列名兼容：用户名/账号、姓名/昵称、邮箱、密码、角色（USER/ADMIN）、部门（编码或名称）。单次最多 1000 行。",
+                "列名兼容：用户名/账号、姓名/昵称、邮箱、密码、角色（USER/ADMIN）、部门（编码、路径如 研发中心/后端组 或名称）、职位、工号。单次最多 1000 行。",
                 fontSize = 10.5.sp, color = KbTextSub,
             )
             if (rows.isNotEmpty()) {
@@ -663,10 +692,12 @@ internal fun UserImportTab(session: Session) {
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(rows.take(20)) { r ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(r.username, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(120.dp), maxLines = 1)
-                                Text(r.displayName.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(90.dp), maxLines = 1)
-                                Text(r.role.ifBlank { "USER" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(70.dp))
-                                Text(r.department.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+                                Text(r.username, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(110.dp), maxLines = 1)
+                                Text(r.displayName.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(80.dp), maxLines = 1)
+                                Text(r.role.ifBlank { "USER" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(62.dp))
+                                Text(r.department.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(130.dp), maxLines = 1)
+                                Text(r.position.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(100.dp), maxLines = 1)
+                                Text(r.employeeNo.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
                             }
                         }
                     }

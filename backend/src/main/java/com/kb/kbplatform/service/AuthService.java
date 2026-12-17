@@ -311,6 +311,10 @@ public class AuthService {
         m.put("aiPersona", u.getAiPersona() == null ? "" : u.getAiPersona());
         m.put("departmentId", u.getDepartmentId());
         m.put("departmentName", orgService.departmentNameOf(u.getDepartmentId()));
+        // 与 /auth/me 同口径：登录响应也带这仨，否则刚登录时个人页/入口读不到职位、工号与部门负责人身份
+        m.put("position", u.getPosition() == null ? "" : u.getPosition());
+        m.put("employeeNo", u.getEmployeeNo() == null ? "" : u.getEmployeeNo());
+        m.put("deptLeader", isDeptLeader(u.getId()));
         return m;
     }
 
@@ -322,6 +326,11 @@ public class AuthService {
     /** 部门名称（供 /auth/me、/auth/profile 回显）；无部门返回空串 */
     public String departmentNameOf(Long deptId) {
         return orgService.departmentNameOf(deptId);
+    }
+
+    /** 该用户是否是某个部门的负责人（部门负责人可管理本部门及下级成员） */
+    public boolean isDeptLeader(Long userId) {
+        return orgService.isDeptLeader(userId);
     }
 
     /** 用户名是否已被占用（第三方登录自动建号时用来避免撞名） */

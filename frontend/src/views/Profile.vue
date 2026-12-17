@@ -479,6 +479,8 @@ async function doExport() {
 
         <ul class="meta">
           <li v-if="auth.user?.departmentName"><span>部门</span><b>{{ auth.user.departmentName }}</b></li>
+          <li v-if="auth.user?.position"><span>职位</span><b>{{ auth.user.position }}</b></li>
+          <li v-if="auth.user?.employeeNo"><span>工号</span><b>{{ auth.user.employeeNo }}</b></li>
           <li v-if="gender"><span>性别</span><b>{{ gender }}</b></li>
           <li><span>注册于</span><b>{{ fmtDate(auth.user?.createdAt) }}</b></li>
           <li v-if="memberDays"><span>已加入</span><b>{{ memberDays }} 天</b></li>

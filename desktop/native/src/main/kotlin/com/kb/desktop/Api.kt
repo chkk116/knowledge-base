@@ -521,6 +521,9 @@ data class AdminUserItem(
     val enabled: Boolean,
     val points: Long,
     val createdAt: String,
+    val departmentId: Long? = null,
+    val position: String = "",
+    val employeeNo: String = "",
 )
 
 /** 管理：部门（后端返回扁平列表，前端按 parentId 组树） */
@@ -530,7 +533,38 @@ data class DeptItem(
     val code: String?,
     val parentId: Long?,
     val sortOrder: Int,
+    val leaderId: Long? = null,
+    val leaderName: String? = null,
+    val leaderUsername: String? = null,
+    val directCount: Int = 0,
+    val totalCount: Int = 0,
+    val status: String = "ACTIVE",
+    val path: String? = null,
 )
+
+/** 管理：部门成员 / 候选用户脱敏项 */
+data class DeptMemberItem(
+    val id: Long,
+    val username: String,
+    val displayName: String,
+    val role: String = "USER",
+    val enabled: Boolean = true,
+    val departmentId: Long? = null,
+    val position: String = "",
+    val employeeNo: String = "",
+)
+
+/** 管理台准入快照（/api/auth/me） */
+data class AdminAccess(
+    val canSeeAdmin: Boolean = false,
+    val isAdmin: Boolean = false,
+    val perms: Set<String> = emptySet(),
+    val deptLeader: Boolean = false,
+) {
+    /** 仅因担任「部门负责人」获得管理入口（无任何后台权限码）：只展示「部门」页签且结构只读 */
+    val pureDeptLeader: Boolean get() = !isAdmin && perms.isEmpty() && deptLeader
+    val canManageDeptStructure: Boolean get() = isAdmin || "USER_MANAGE" in perms
+}
 
 /** 管理：公告（含 enabled，管理端才会用） */
 data class AdminAnnouncement(
@@ -1245,15 +1279,25 @@ class ApiClient(private val base: String) {
         (o.long("id") ?: 0L) to o.str("role").orEmpty()
     }
 
-    /** 是否应显示「管理」入口：ADMIN 角色，或持有任一后台权限码（口径与 App 的 showAdmin 一致）。
-     *  普通 USER 不再看到管理入口——之前左导航无条件列出「管理」，点进去满屏 403（走查 12-17）。 */
-    suspend fun canSeeAdmin(token: String): Boolean = withContext(Dispatchers.IO) {
-        val o = parse(getAuth("/api/auth/me", token)) ?: return@withContext false
-        if (o.str("role")?.equals("ADMIN", ignoreCase = true) == true) return@withContext true
-        o.str("permissions").orEmpty().split(',')
+    /** 读取当前账号的后台准入快照：ADMIN 角色、持有后台权限码，或担任任意部门负责人（deptLeader）。 */
+    suspend fun adminAccess(token: String): AdminAccess = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/auth/me", token)) ?: return@withContext AdminAccess()
+        val isAdmin = o.str("role")?.equals("ADMIN", ignoreCase = true) == true
+        val deptLeader = o.bool("deptLeader") == true
+        val perms = o.str("permissions").orEmpty().split(',')
             .map { it.trim().uppercase() }
-            .any { it in ADMIN_ENTRY_PERMS }
+            .filter { it in ADMIN_ENTRY_PERMS }
+            .toSet()
+        AdminAccess(
+            canSeeAdmin = isAdmin || perms.isNotEmpty() || deptLeader,
+            isAdmin = isAdmin,
+            perms = perms,
+            deptLeader = deptLeader,
+        )
     }
+
+    /** 是否应显示「管理」入口：ADMIN 角色、持有任一后台权限码，或担任部门负责人。 */
+    suspend fun canSeeAdmin(token: String): Boolean = adminAccess(token).canSeeAdmin
 
     private companion object {
         val ADMIN_ENTRY_PERMS = setOf(
@@ -1520,6 +1564,8 @@ class ApiClient(private val base: String) {
         val password: String = "",
         val role: String = "",
         val department: String = "",
+        val position: String = "",
+        val employeeNo: String = "",
     )
 
     data class ImportLineResult(val line: Int, val username: String, val status: String, val message: String)
@@ -1537,13 +1583,15 @@ class ApiClient(private val base: String) {
         rows: List<ImportRow>,
         defaultPassword: String,
         dryRun: Boolean,
+        createPersonalSpace: Boolean = false,
     ): ImportSummary = withContext(Dispatchers.IO) {
         val arr = rows.joinToString(",", "[", "]") { r ->
             "{\"username\":${JsonPrimitive(r.username)},\"displayName\":${JsonPrimitive(r.displayName)}," +
                 "\"email\":${JsonPrimitive(r.email)},\"password\":${JsonPrimitive(r.password)}," +
-                "\"role\":${JsonPrimitive(r.role)},\"department\":${JsonPrimitive(r.department)}}"
+                "\"role\":${JsonPrimitive(r.role)},\"department\":${JsonPrimitive(r.department)}," +
+                "\"position\":${JsonPrimitive(r.position)},\"employeeNo\":${JsonPrimitive(r.employeeNo)}}"
         }
-        val body = "{\"rows\":$arr,\"defaultPassword\":${JsonPrimitive(defaultPassword)},\"dryRun\":$dryRun}"
+        val body = "{\"rows\":$arr,\"defaultPassword\":${JsonPrimitive(defaultPassword)},\"dryRun\":$dryRun,\"createPersonalSpace\":$createPersonalSpace}"
         val o = parse(authReq("POST", "/api/admin/users/import", token, body))
             ?: throw ApiError("导入响应异常")
         val results = (o["results"] as? JsonArray).orEmpty()
@@ -2042,6 +2090,9 @@ class ApiClient(private val base: String) {
                 enabled = j.bool("enabled") ?: true,
                 points = j.long("points") ?: 0,
                 createdAt = j.str("createdAt").orEmpty(),
+                departmentId = j.long("departmentId"),
+                position = j.str("position").orEmpty(),
+                employeeNo = j.str("employeeNo").orEmpty(),
             )
         }
         PageBox(items, o.long("totalElements") ?: items.size.toLong(), page, size)
@@ -2093,6 +2144,13 @@ class ApiClient(private val base: String) {
                 code = j.str("code"),
                 parentId = j.long("parentId"),
                 sortOrder = j.int("sortOrder") ?: 0,
+                leaderId = j.long("leaderId"),
+                leaderName = j.str("leaderName"),
+                leaderUsername = j.str("leaderUsername"),
+                directCount = j.int("directCount") ?: 0,
+                totalCount = j.int("totalCount") ?: 0,
+                status = j.str("status").orEmpty().ifBlank { "ACTIVE" },
+                path = j.str("path"),
             )
         }
     }
@@ -2165,6 +2223,45 @@ class ApiClient(private val base: String) {
                 """{"userIds":[${userIds.joinToString(",")}]}""",
             )
         }
+    }
+
+    /** DELETE /api/admin/departments/{id}/members/{userId} → 移出部门成员 */
+    suspend fun removeDeptMember(token: String, deptId: Long, userId: Long) {
+        withContext(Dispatchers.IO) {
+            authReq("DELETE", "/api/admin/departments/$deptId/members/$userId", token)
+        }
+    }
+
+    /** GET /api/admin/departments/{id}/members → 某部门直属成员 */
+    suspend fun deptMembers(token: String, deptId: Long): List<DeptMemberItem> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/admin/departments/$deptId/members", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { parseDeptMember(it) }
+    }
+
+    /** GET /api/admin/departments/{id}/candidates?keyword= → 候选成员搜索（兼容无 USER_MANAGE 的部门负责人） */
+    suspend fun deptCandidates(token: String, deptId: Long, keyword: String = ""): List<DeptMemberItem> =
+        withContext(Dispatchers.IO) {
+            val kw = java.net.URLEncoder.encode(keyword, "UTF-8")
+            val e = runCatching {
+                Json.parseToJsonElement(getAuth("/api/admin/departments/$deptId/candidates?keyword=$kw", token))
+            }.getOrNull() ?: return@withContext emptyList()
+            (e as? JsonArray).orEmpty().mapNotNull { parseDeptMember(it) }
+        }
+
+    private fun parseDeptMember(item: kotlinx.serialization.json.JsonElement): DeptMemberItem? {
+        val j = item as? JsonObject ?: return null
+        val id = j.long("id") ?: return null
+        return DeptMemberItem(
+            id = id,
+            username = j.str("username").orEmpty(),
+            displayName = j.str("displayName").orEmpty(),
+            role = j.str("role").orEmpty().ifBlank { "USER" },
+            enabled = j.bool("enabled") ?: true,
+            departmentId = j.long("departmentId"),
+            position = j.str("position").orEmpty(),
+            employeeNo = j.str("employeeNo").orEmpty(),
+        )
     }
 
     /** GET /api/admin/announcements?page=&size= → 服务端分页 */

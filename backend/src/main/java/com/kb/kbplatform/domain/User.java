@@ -81,6 +81,18 @@ public class User {
     @Column(name = "department_id")
     private Long departmentId;   // 所属部门（kb_department.id），可空表示未分配部门
 
+    /** 职位（组织架构 / 通讯录用） */
+    @Column(length = 100)
+    private String position;
+
+    /** 工号（组织架构 / 通讯录用） */
+    @Column(name = "employee_no", length = 50)
+    private String employeeNo;
+
+    /** 是否允许自动创建个人空间：批量导入默认不建，避免 500 人导入刷出 500 个空空间 */
+    @Column(name = "personal_space_enabled")
+    private Boolean personalSpaceEnabled = Boolean.TRUE;
+
     @Column(columnDefinition = "text")
     private String aiPersona;   // 用户 AI 偏好/习惯（JSON：语气、关注领域、自定义指令、回复长度等）
 
@@ -155,6 +167,15 @@ public class User {
 
     public Long getDepartmentId() { return departmentId; }
     public void setDepartmentId(Long departmentId) { this.departmentId = departmentId; }
+
+    public String getPosition() { return position; }
+    public void setPosition(String position) { this.position = position; }
+
+    public String getEmployeeNo() { return employeeNo; }
+    public void setEmployeeNo(String employeeNo) { this.employeeNo = employeeNo; }
+
+    public Boolean getPersonalSpaceEnabled() { return personalSpaceEnabled; }
+    public void setPersonalSpaceEnabled(Boolean personalSpaceEnabled) { this.personalSpaceEnabled = personalSpaceEnabled; }
 
     public String getAiPersona() { return aiPersona; }
     public void setAiPersona(String aiPersona) { this.aiPersona = aiPersona; }

@@ -440,7 +440,7 @@ const menus = computed(() => {
   const userMgmt = []
   if (auth.hasPerm('USER_MANAGE')) userMgmt.push({ index: '/admin/users', title: '用户管理', icon: 'User' })
   if (auth.hasPerm('USER_MANAGE')) userMgmt.push({ index: '/admin/roles', title: '角色管理', icon: 'Suitcase' })
-  if (auth.hasPerm('USER_MANAGE')) userMgmt.push({ index: '/admin/departments', title: '部门管理', icon: 'OfficeBuilding' })
+  if (auth.hasPerm('USER_MANAGE') || auth.user?.deptLeader) userMgmt.push({ index: '/admin/departments', title: '部门管理', icon: 'OfficeBuilding' })
   // 批量导入用户：企业部署时先导组织架构与账号
   if (auth.hasPerm('USER_MANAGE')) userMgmt.push({ index: '/admin/user-import', title: '批量导入用户', icon: 'Upload' })
   if (auth.isAdmin || auth.hasPerm('ADMIN_VIEW') || auth.hasPerm('AUDIT_VIEW') || auth.hasPerm('LOGIN_LOG_VIEW')) {

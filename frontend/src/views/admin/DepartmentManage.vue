@@ -14,12 +14,25 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete, OfficeBuilding, User, Remove, Refresh, Search } from '@element-plus/icons-vue'
 import {
   listDepartments, createDepartment, updateDepartment, deleteDepartment, moveDepartment,
-  listUsers, assignDepartmentMembers, removeDepartmentMember,
+  listDepartmentMembers, getDeptCandidates, listUsers, assignDepartmentMembers, removeDepartmentMember,
 } from '../../api/admin'
+import { useAuthStore } from '../../store/auth'
 import { errMsg } from '../../utils/errMsg'
 
+const auth = useAuthStore()
+// 部门负责人（deptLeader）没有 USER_MANAGE：只能看自己部门子树、管成员，不能动结构
+const canManageStructure = computed(() => auth.hasPerm('USER_MANAGE'))
+
 const departments = ref([])
-const users = ref([])          // 全量用户（用于成员数 / 成员列表 / 选人）；用户量大时以 1000 为上限
+// N165：不再一次性拉全量用户（后端 size 上限 100，500 人时部门页成员列表/负责人全是空的）。
+// 改成：选中部门时按需拉该部门直属成员（GET /admin/departments/{id}/members），
+// 选人下拉走远程搜索（GET /admin/users?keyword=&size=50）。
+const members = ref([])
+const membersLoading = ref(false)
+const candidateUsers = ref([])
+const candidateLoading = ref(false)
+const leaderOptions = ref([])
+const leaderLoading = ref(false)
 const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const dialog = ref(false)
 const editing = ref(null)      // 正在编辑的部门 id
@@ -30,19 +43,32 @@ const selectedId = ref(null)
 const selectedDept = computed(() => departments.value.find(d => d.id === selectedId.value) || null)
 
 const filterText = ref('')
+const memberKeyword = ref('')
 const treeRef = ref(null)
 const MEMBER_PREVIEW = 10
 const memberExpanded = ref(false)
 
-const userName = (u) => (u.displayName && u.displayName !== u.username ? u.displayName + ' (@' + u.username + ')' : '@' + u.username)
-const userMap = computed(() => { const m = {}; (users.value || []).forEach(u => { m[u.id] = u }); return m })
-const leaderName = (id) => (id && userMap.value[id]) ? userName(userMap.value[id]) : (id ? '用户 #' + id : '—')
+const userName = (u) => {
+  if (!u) return ''
+  const un = u.username || ''
+  if (u.displayName && u.displayName !== un) return un ? u.displayName + ' (@' + un + ')' : u.displayName
+  return un ? '@' + un : (u.displayName || '')
+}
+// 负责人显示名由后端部门列表直接带回（leaderName / leaderUsername），不再依赖本地用户表
+const leaderText = (d) => {
+  if (!d || !d.leaderId) return '—'
+  if (d.leaderName) return d.leaderUsername && d.leaderUsername !== d.leaderName
+    ? d.leaderName + ' (@' + d.leaderUsername + ')' : d.leaderName
+  return '用户 #' + d.leaderId
+}
 
 // 部门树：按 parentId 组装层级，同级按 sortOrder 升序
 const tree = computed(() => {
   const list = departments.value || []
+  const ids = new Set(list.map(d => d.id))
   const byParent = {}
-  list.forEach(d => { (byParent[d.parentId || 0] ||= []).push(d) })
+  // 部门负责人只拿到自己子树：子树根的 parentId 不在列表里，要当顶级节点挂上去
+  list.forEach(d => { const pid = (d.parentId && ids.has(d.parentId)) ? d.parentId : 0; (byParent[pid] ||= []).push(d) })
   Object.values(byParent).forEach(arr => arr.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0)))
   const build = (parentId) => (byParent[parentId] || []).map(d => ({
     id: d.id, name: d.name, code: d.code, status: d.status || 'ACTIVE',
@@ -52,16 +78,18 @@ const tree = computed(() => {
   return build(0)
 })
 
-const membersOf = (deptId) => (users.value || []).filter(u => u.departmentId === deptId)
-const memberCount = (deptId) => membersOf(deptId).length
-const shownMembers = computed(() => {
-  const list = selectedDept.value ? membersOf(selectedDept.value.id) : []
-  return memberExpanded.value ? list : list.slice(0, MEMBER_PREVIEW)
+const filteredMembers = computed(() => {
+  const kw = String(memberKeyword.value || '').trim().toLowerCase()
+  if (!kw) return members.value
+  return members.value.filter(u =>
+    String(u.username || '').toLowerCase().includes(kw) ||
+    String(u.displayName || '').toLowerCase().includes(kw) ||
+    String(u.position || '').toLowerCase().includes(kw) ||
+    String(u.employeeNo || '').toLowerCase().includes(kw)
+  )
 })
-const hiddenMemberCount = computed(() => {
-  if (!selectedDept.value) return 0
-  return Math.max(0, memberCount(selectedDept.value.id) - MEMBER_PREVIEW)
-})
+const shownMembers = computed(() => (memberExpanded.value || memberKeyword.value.trim()) ? filteredMembers.value : filteredMembers.value.slice(0, MEMBER_PREVIEW))
+const hiddenMemberCount = computed(() => memberKeyword.value.trim() ? 0 : Math.max(0, filteredMembers.value.length - MEMBER_PREVIEW))
 
 // 下拉可选父部门（排除自身及其子孙，避免成环），带层级缩进
 const parentOptions = computed(() => {
@@ -86,16 +114,33 @@ const parentOptions = computed(() => {
   return out
 })
 
+const loadMembers = async () => {
+  const id = selectedId.value
+  if (!id) { members.value = []; membersLoading.value = false; return }
+  members.value = []   // 切部门先把上一部门的成员表清掉，别在加载遮罩下面挂着旧名单
+  membersLoading.value = true
+  try {
+    const { data } = await listDepartmentMembers(id)
+    if (selectedId.value === id) members.value = data || []
+  } catch (e) {
+    if (selectedId.value === id) members.value = []
+    ElMessage.error('成员加载失败')
+  } finally {
+    if (selectedId.value === id) membersLoading.value = false
+  }
+}
+
 const load = async () => {
   loading.value = true
   try {
-    const [d, u] = await Promise.all([listDepartments(), listUsers({ page: 0, size: 1000 })])
+    const d = await listDepartments()
     departments.value = d.data || []
-    users.value = u.data?.content || []
-    // 选中的部门可能已被删除
+    // 选中的部门可能已被删除；首次进入默认选中第一个根部门，避免右侧留白
     if (selectedId.value && !departments.value.some(x => x.id === selectedId.value)) selectedId.value = null
+    if (!selectedId.value && tree.value.length) selectedId.value = tree.value[0].id
     await nextTick()
     applyFilter()
+    await loadMembers()
   } catch (e) {
     ElMessage.error('加载失败')
   } finally {
@@ -202,6 +247,12 @@ const openAdd = (parentId = null) => {
 const openEdit = (d) => {
   const full = departments.value.find(x => x.id === d.id) || d
   editing.value = full.id
+  // 负责人下拉先放当前负责人，避免编辑时只显示 id
+  leaderOptions.value = full.leaderId ? [{
+    id: full.leaderId,
+    displayName: full.leaderName || ('用户 #' + full.leaderId),
+    username: full.leaderUsername || '',
+  }] : []
   form.value = {
     name: full.name,
     code: full.code || '',
@@ -222,6 +273,8 @@ const save = async () => {
       code: form.value.code.trim(),
       parentId: form.value.parentId || null,
       leaderId: form.value.leaderId || null,
+      clearParent: !form.value.parentId,
+      clearLeader: !form.value.leaderId,
       description: form.value.description.trim(),
       sortOrder: Number(form.value.sortOrder) || 0,
       status: form.value.status,
@@ -259,11 +312,34 @@ const remove = async (d) => {
 const addDialog = ref(false)
 const addIds = ref([])
 const adding = ref(false)
-const candidateUsers = computed(() =>
-  (users.value || []).filter(u => u.departmentId !== selectedId.value))
+// 选人走远程搜索（不再依赖全量用户表）
+const searchPool = async (kw, excludeDeptId) => {
+  // 部门负责人不能调 /admin/users（需 USER_MANAGE），走部门候选人接口（后端只放本部门及下级）
+  if (!canManageStructure.value && selectedId.value) {
+    const { data } = await getDeptCandidates(selectedId.value, kw || '')
+    return (data || []).filter(u => u.departmentId !== excludeDeptId)
+  }
+  const { data } = await listUsers({ keyword: kw || '', page: 0, size: 50 })
+  const list = data?.content || []
+  return excludeDeptId ? list.filter(u => u.departmentId !== excludeDeptId) : list
+}
+const searchCandidates = async (kw) => {
+  candidateLoading.value = true
+  try { candidateUsers.value = await searchPool(kw, selectedId.value) }
+  catch (e) { candidateUsers.value = []; ElMessage.error(errMsg(e, '搜索用户失败')) }
+  finally { candidateLoading.value = false }
+}
+const searchLeaders = async (kw) => {
+  leaderLoading.value = true
+  try { leaderOptions.value = await searchPool(kw, null) }
+  catch (e) { leaderOptions.value = []; ElMessage.error(errMsg(e, '搜索负责人失败')) }
+  finally { leaderLoading.value = false }
+}
 const openAddMembers = () => {
   addIds.value = []
+  candidateUsers.value = []
   addDialog.value = true
+  searchCandidates('')
 }
 const confirmAddMembers = async () => {
   if (!addIds.value.length) { addDialog.value = false; return }
@@ -292,7 +368,7 @@ const removeOne = async (u) => {
   }
 }
 
-const onNodeClick = (data) => { selectedId.value = data.id; memberExpanded.value = false }
+const onNodeClick = (data) => { selectedId.value = data.id; memberExpanded.value = false; memberKeyword.value = ''; loadMembers() }
 
 onMounted(load)
 </script>
@@ -302,12 +378,16 @@ onMounted(load)
     <div class="page-head">
       <div class="head-icon"><el-icon :size="22"><OfficeBuilding /></el-icon></div>
       <div class="head-text">
-        <h2>部门管理</h2>
-        <p>左侧点击部门查看 / 管理成员；<b>直接拖拽节点</b>即可调整层级与排序（最多 5 层）</p>
+        <div class="head-title-row">
+          <h2>部门管理</h2>
+          <el-tag v-if="!canManageStructure" type="warning" effect="plain" size="small" round>部门负责人视图</el-tag>
+        </div>
+        <p v-if="canManageStructure">左侧点击部门查看 / 管理成员；<b>直接拖拽节点</b>即可调整层级与排序（最多 5 层）</p>
+        <p v-else>展示你负责的部门及下级架构；可在所辖范围内调配或移出部门成员</p>
       </div>
       <div class="head-action">
         <el-button :icon="Refresh" @click="load">刷新</el-button>
-        <el-button type="primary" :icon="Plus" @click="openAdd(null)">新建顶级部门</el-button>
+        <el-button v-if="canManageStructure" type="primary" :icon="Plus" @click="openAdd(null)">新建顶级部门</el-button>
       </div>
     </div>
 
@@ -333,7 +413,7 @@ onMounted(load)
           default-expand-all
           highlight-current
           :current-node-key="selectedId || undefined"
-          draggable
+          :draggable="canManageStructure"
           :allow-drop="allowDrop"
           @node-click="onNodeClick"
           @node-drag-start="onDragStart"
@@ -348,7 +428,7 @@ onMounted(load)
               <span class="node-count" :title="`直属 ${data.directCount} 人，含下级 ${data.totalCount} 人`">
                 {{ data.directCount }}<template v-if="data.totalCount !== data.directCount">/{{ data.totalCount }}</template>
               </span>
-              <span class="node-ops" @click.stop>
+              <span v-if="canManageStructure" class="node-ops" @click.stop>
                 <el-tooltip content="添加子部门" placement="top"><el-button text size="small" :icon="Plus" @click="openAdd(data.id)" /></el-tooltip>
                 <el-tooltip content="编辑" placement="top"><el-button text size="small" :icon="Edit" @click="openEdit(data)" /></el-tooltip>
                 <el-tooltip content="删除" placement="top"><el-button text size="small" type="danger" :icon="Delete" @click="remove(data)" /></el-tooltip>
@@ -375,26 +455,43 @@ onMounted(load)
             <div class="dept-sub">
               <span v-if="selectedDept.code" class="dept-code">编码 {{ selectedDept.code }}</span>
               <span v-if="selectedDept.path">路径：{{ selectedDept.path }}</span>
-              <span>负责人：{{ leaderName(selectedDept.leaderId) }}</span>
+              <span>负责人：{{ leaderText(selectedDept) }}</span>
               <span v-if="selectedDept.description">{{ selectedDept.description }}</span>
             </div>
             <div class="dept-actions">
               <el-button type="primary" size="small" :icon="Plus" @click="openAddMembers">添加成员</el-button>
-              <el-button size="small" :icon="Edit" @click="openEdit(selectedDept)">编辑部门</el-button>
+              <el-button v-if="canManageStructure" size="small" :icon="Edit" @click="openEdit(selectedDept)">编辑部门</el-button>
+              <el-input v-if="members.length > 5 || memberKeyword"
+                        v-model="memberKeyword" size="small" clearable
+                        placeholder="筛选姓名 / 账号 / 职位 / 工号"
+                        :prefix-icon="Search" class="member-filter" />
             </div>
           </div>
 
-          <el-table v-stack-table :data="shownMembers" class="member-table" empty-text="该部门还没有成员">
-            <el-table-column label="成员" min-width="200">
+          <el-table v-stack-table v-loading="membersLoading" :data="shownMembers" class="member-table"
+                    :empty-text="membersLoading ? '加载中…' : (memberKeyword.trim() ? '没有匹配的成员' : '该部门还没有成员')">
+            <el-table-column label="成员" min-width="210">
               <template #default="{ row }">
                 <div class="member-cell">
                   <el-icon class="member-icon"><User /></el-icon>
                   <span class="member-name">{{ row.displayName || row.username }}</span>
                   <span class="member-uid">@{{ row.username }}</span>
+                  <el-tag v-if="selectedDept.leaderId && row.id === selectedDept.leaderId" type="warning" effect="plain" size="small" round>负责人</el-tag>
+                  <el-tag v-if="row.enabled === false" type="info" effect="plain" size="small">已停用</el-tag>
                 </div>
               </template>
             </el-table-column>
-            <el-table-column label="角色" width="110">
+            <el-table-column label="职位 / 工号" min-width="160">
+              <template #default="{ row }">
+                <span v-if="row.position || row.employeeNo" class="member-org">
+                  <span v-if="row.position">{{ row.position }}</span>
+                  <span v-if="row.position && row.employeeNo" class="member-org-sep"> · </span>
+                  <span v-if="row.employeeNo" class="member-empno">{{ row.employeeNo }}</span>
+                </span>
+                <span v-else class="member-empty-col">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="角色" width="100">
               <template #default="{ row }">
                 <!-- 实心标签：默认 danger 是浅粉底 + 淡红字，对比度偏低 -->
                 <el-tag :type="row.role === 'ADMIN' ? 'danger' : 'info'" :effect="row.role === 'ADMIN' ? 'dark' : 'light'" size="small">
@@ -433,8 +530,9 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item label="负责人">
-          <el-select v-model="form.leaderId" clearable filterable placeholder="选择用户（可搜索）" style="width: 100%">
-            <el-option v-for="u in users" :key="u.id" :value="u.id" :label="userName(u)" />
+          <el-select v-model="form.leaderId" clearable filterable remote :remote-method="searchLeaders"
+                     :loading="leaderLoading" placeholder="输入姓名 / 账号搜索" style="width: 100%">
+            <el-option v-for="u in leaderOptions" :key="u.id" :value="u.id" :label="userName(u)" />
           </el-select>
         </el-form-item>
         <el-form-item label="状态">
@@ -459,13 +557,17 @@ onMounted(load)
 
     <!-- 添加成员 -->
     <el-dialog v-model="addDialog" :title="'添加成员到「' + (selectedDept?.name || '') + '」'" width="520px">
-      <el-select v-model="addIds" multiple filterable placeholder="搜索并选择用户（可多选）" style="width: 100%">
+      <el-select v-model="addIds" multiple filterable remote :remote-method="searchCandidates"
+                 :loading="candidateLoading" placeholder="输入姓名 / 账号 / 工号搜索（可多选）" style="width: 100%">
         <el-option v-for="u in candidateUsers" :key="u.id" :value="u.id" :label="userName(u)">
           <span>{{ userName(u) }}</span>
+          <span v-if="u.position || u.employeeNo" class="opt-pos">
+            {{ [u.position, u.employeeNo].filter(Boolean).join(' · ') }}
+          </span>
           <span class="opt-dept">{{ u.departmentId && departments.find(d => d.id === u.departmentId) ? '现属：' + departments.find(d => d.id === u.departmentId).name : '无部门' }}</span>
         </el-option>
       </el-select>
-      <div class="hint">已在其他部门的用户会被移动到本部门</div>
+      <div class="hint">{{ canManageStructure ? '已在其他部门的用户会被移动到本部门' : '可调入无部门（未分配）或你所辖下级部门的成员' }}</div>
       <template #footer>
         <el-button @click="addDialog = false">取消</el-button>
         <el-button type="primary" :loading="adding" @click="confirmAddMembers">加入</el-button>
@@ -481,6 +583,7 @@ onMounted(load)
   background: #e0f2fe; color: #0284c7; flex-shrink: 0;
 }
 .head-text { flex: 1; min-width: 220px; }
+.head-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .head-text h2 { margin: 0; font-size: 20px; font-weight: 700; color: #1e293b; }
 .head-text p { margin: 4px 0 0; font-size: 13px; color: #94a3b8; }
 .head-action { display: flex; gap: 8px; }
@@ -515,15 +618,21 @@ onMounted(load)
 .dept-title h3 { margin: 0; font-size: 17px; font-weight: 700; color: #1e293b; }
 .dept-sub { margin-top: 6px; font-size: 13px; color: #94a3b8; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .dept-code { font-family: ui-monospace, Menlo, Consolas, monospace; color: #64748b; }
-.dept-actions { margin-top: 12px; display: flex; gap: 8px; }
-.member-cell { display: flex; align-items: center; gap: 8px; }
+.dept-actions { margin-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.member-filter { width: 220px; margin-left: auto; }
+.member-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .member-icon { color: #94a3b8; }
 .member-name { font-weight: 600; color: #334155; }
-.member-uid { font-size: 12px; color: #cbd5e1; }
+.member-uid { font-size: 12px; color: #94a3b8; }
+.member-org { font-size: 12.5px; color: #475569; }
+.member-org-sep { color: #cbd5e1; }
+.member-empno { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; color: #64748b; }
+.member-empty-col { color: #cbd5e1; }
 .more-members { text-align: center; padding: 8px 0 2px; }
 .member-empty { padding: 60px 0; }
 .hint { font-size: 12px; color: #94a3b8; margin-top: 8px; }
-.opt-dept { float: right; font-size: 12px; color: #cbd5e1; }
+.opt-pos { margin-left: 8px; font-size: 12px; color: #94a3b8; }
+.opt-dept { float: right; font-size: 12px; color: #94a3b8; }
 .form-hint { margin-left: 10px; font-size: 12px; color: #94a3b8; }
 
 html.dark .node-name, html.dark .dept-title h3, html.dark .member-name { color: var(--el-text-color-primary); }
@@ -531,4 +640,12 @@ html.dark .head-text h2 { color: var(--el-text-color-primary); }
 html.dark .head-icon { background: rgb(2 132 199 / .18); color: #7dd3fc; }
 html.dark .tree-tools .divider { color: #334155; }
 html.dark .node-count { background: rgb(14 165 233 / .18); color: #7dd3fc; }
+html.dark .dept-code, html.dark .member-org, html.dark .member-empno { color: var(--el-text-color-regular); }
+html.dark .tree-hint { color: #64748b; }
+
+@media (max-width: 860px) {
+  .dm-body { flex-direction: column; }
+  .tree-panel { width: 100%; }
+  .member-filter { width: 100%; margin-left: 0; }
+}
 </style>

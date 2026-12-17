@@ -63,6 +63,10 @@ public class AdminService {
         m.put("departmentId", u.getDepartmentId());
         m.put("roleIds", orgService.getUserRoleIds(id));
         m.put("email", u.getEmail());
+        m.put("gender", u.getGender() == null ? "" : u.getGender());
+        m.put("position", u.getPosition() == null ? "" : u.getPosition());
+        m.put("employeeNo", u.getEmployeeNo() == null ? "" : u.getEmployeeNo());
+        m.put("personalSpaceEnabled", !Boolean.FALSE.equals(u.getPersonalSpaceEnabled()));
         m.put("createdAt", u.getCreatedAt() == null ? "" : u.getCreatedAt().toString());
         return m;
     }
@@ -77,6 +81,12 @@ public class AdminService {
 
     /** includeDeleted=true 时才把自助注销（用户名改成 deleted_ 前缀的软删除账号）列出来 */
     public Page<User> searchUsers(String keyword, String role, Boolean enabled, String sort, int page, int size, boolean includeDeleted) {
+        return searchUsers(keyword, role, enabled, sort, page, size, includeDeleted, null);
+    }
+
+    /** N166：带 departmentId 的重载——传了部门 id 就只回该部门直属成员 */
+    public Page<User> searchUsers(String keyword, String role, Boolean enabled, String sort, int page, int size,
+                                  boolean includeDeleted, Long departmentId) {
         Sort s;
         if ("points".equals(sort)) {
             s = Sort.by(Sort.Direction.DESC, "points");
@@ -90,7 +100,7 @@ public class AdminService {
         String kw = keyword == null ? "" : keyword.trim();
         return userRepo.search(kw,
                 role == null || role.isBlank() ? null : role.trim().toUpperCase(),
-                enabled, !includeDeleted, PageRequest.of(page, size, s));
+                enabled, departmentId, !includeDeleted, PageRequest.of(page, size, s));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -119,6 +129,16 @@ public class AdminService {
             }
             u.setEmail(mail);
         }
+        if (r.gender != null) {
+            String g = r.gender.trim();
+            if (!g.isEmpty() && !java.util.Set.of("男", "女", "保密").contains(g)) {
+                throw new IllegalArgumentException("性别只能是 男 / 女 / 保密");
+            }
+            u.setGender(g.isEmpty() ? null : g);
+        }
+        if (r.position != null) u.setPosition(r.position.trim().isEmpty() ? null : r.position.trim());
+        if (r.employeeNo != null) u.setEmployeeNo(r.employeeNo.trim().isEmpty() ? null : r.employeeNo.trim());
+        if (r.personalSpaceEnabled != null) u.setPersonalSpaceEnabled(r.personalSpaceEnabled);
         u.setEnabled(r.enabled == null || r.enabled);
         // 创建时管理员就能分配配额，之前只在 updateUser 里处理，建号时填的配额被静默丢掉
         if (r.storageQuota != null) {
@@ -186,6 +206,15 @@ public class AdminService {
             String bio = r.bio.trim();
             u.setBio(bio.isEmpty() ? null : bio);
         }
+        // 职位 / 工号：空串表示清空
+        if (r.position != null) {
+            String p = r.position.trim();
+            u.setPosition(p.isEmpty() ? null : p);
+        }
+        if (r.employeeNo != null) {
+            String e = r.employeeNo.trim();
+            u.setEmployeeNo(e.isEmpty() ? null : e);
+        }
         if (r.password != null && !r.password.isBlank()) {
             String weak2 = com.kb.kbplatform.security.PasswordPolicy.check(r.password, null);
             if (weak2 != null) throw new IllegalArgumentException(weak2);
@@ -202,8 +231,20 @@ public class AdminService {
             if (r.storageQuota < 0) throw new IllegalArgumentException("存储配额不能为负数");
             u.setStorageQuota(r.storageQuota == 0L ? null : r.storageQuota);
         }
-        // 部门 / 角色变更同样影响有效权限，需令旧 token 失效
-        if (r.departmentId != null) {
+        if (r.personalSpaceEnabled != null) {
+            u.setPersonalSpaceEnabled(r.personalSpaceEnabled);
+        }
+        // 部门 / 角色变更同样影响有效权限，需令旧 token 失效（显式传 clearDepartment=true 时支持清空所属部门）
+        if (Boolean.TRUE.equals(r.clearDepartment) && r.departmentId != null) {
+            // 两个字段互相矛盾：原来会静默走「指定部门」分支把清空意图丢掉，直接拒绝让调用方改对
+            throw new IllegalArgumentException("清空所属部门与指定部门不能同时提交");
+        }
+        if (Boolean.TRUE.equals(r.clearDepartment)) {
+            if (u.getDepartmentId() != null) {
+                orgService.setUserDepartment(u.getId(), null);
+                identityChanged = true;
+            }
+        } else if (r.departmentId != null) {
             Long oldDept = u.getDepartmentId();
             if (!java.util.Objects.equals(oldDept, r.departmentId)) {
                 orgService.setUserDepartment(u.getId(), r.departmentId);   // 同事务内即更新托管实体 u
@@ -289,11 +330,15 @@ public class AdminService {
         public String role;
         public String displayName;
         public String email;         // 邮箱（批量导入/新建用户可填）
+        public String gender;        // 性别（男 / 女 / 保密，可空）
         public Boolean enabled;
         public String permissions;   // 细粒度权限码（逗号分隔），仅 ADMIN 操作者可下发
         public Long storageQuota;    // 个人存储总容量（字节）；null = 系统默认 5GB
         public java.util.List<Long> roleIds;   // 分配的角色 id 列表（kb_role.id）
         public Long departmentId;                // 所属部门 id（kb_department.id）
+        public String position;                  // 职位（可选）
+        public String employeeNo;                // 工号（可选）
+        public Boolean personalSpaceEnabled;     // 是否自动创建个人空间（批量导入默认 false）
     }
 
     public static class UpdateReq {
@@ -304,10 +349,14 @@ public class AdminService {
         public String permissions;   // 细粒度权限码（逗号分隔）
         public Long storageQuota;    // 个人存储总容量（字节）；0 = 恢复系统默认 5GB
         public java.util.List<Long> roleIds;   // 角色 id 列表（整体替换）
-        public Long departmentId;                // 所属部门 id（置 null 表示清除部门）
+        public Long departmentId;                // 所属部门 id
+        public Boolean clearDepartment;          // 显式清空所属部门（与局部更新的 departmentId=null 区分）
+        public Boolean personalSpaceEnabled;     // 是否允许自动创建个人空间
         // 以下为「可编辑的资料字段」（2026-09-13 起管理员也能直接改，此前仅用户自己在个人资料页可改）
         public String email;                     // 邮箱，空串表示清空
         public String gender;                     // 男 / 女 / 保密，空串表示清空
         public String bio;                        // 个人简介，空串表示清空
+        public String position;                   // 职位，空串表示清空
+        public String employeeNo;                 // 工号，空串表示清空
     }
 }

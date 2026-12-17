@@ -27,6 +27,7 @@ const CONF = {
   // 哪个功能在手机上用得多了再单独拆移动端原生页。
   adminstats: { title: '数据看板', path: '/admin/stats' },
   adminusers: { title: '用户管理', path: '/admin/users' },
+  admindepts: { title: '部门管理', path: '/admin/departments' },
   adminroles: { title: '角色管理', path: '/admin/roles' },
   admindocs: { title: '内容管理', path: '/admin/docs' },
   adminreview: { title: '文章审核', path: '/admin/review' },

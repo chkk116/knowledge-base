@@ -58,6 +58,14 @@ public class Department {
     @Transient
     private String path;
 
+    /** 负责人显示名（N165：500 人时前端拿不到全量用户，负责人只能显示「用户 #id」；服务层注入，不入库） */
+    @Transient
+    private String leaderName;
+
+    /** 负责人账号（同上，服务层注入，不入库） */
+    @Transient
+    private String leaderUsername;
+
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -91,6 +99,12 @@ public class Department {
 
     public String getPath() { return path; }
     public void setPath(String path) { this.path = path; }
+
+    public String getLeaderName() { return leaderName; }
+    public void setLeaderName(String leaderName) { this.leaderName = leaderName; }
+
+    public String getLeaderUsername() { return leaderUsername; }
+    public void setLeaderUsername(String leaderUsername) { this.leaderUsername = leaderUsername; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

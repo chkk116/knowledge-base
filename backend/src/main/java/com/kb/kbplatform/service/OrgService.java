@@ -126,24 +126,35 @@ public class OrgService {
     private static final int MAX_DEPT_DEPTH = 5;
 
     /**
-     * 批量导入用户用：一次查出全部启用部门，构建「名称 / 编码（归一化）→ 部门 id」索引。
-     * 名称或编码出现重复时都不放进索引（避免误匹配、静默把用户分到任意一个部门），
-     * 调用方会把这种输入报成「部门不存在或已停用」，由管理员改用唯一标识；停用部门不参与。
+     * 批量导入用户用：一次查出全部部门，构建「编码 / 层级路径（如 研发中心/后端组）/ 名称 → 部门 id」索引。
+     * 名称或编码出现重复时都不放进索引（避免误匹配、静默把用户分到任意一个部门），但完整层级路径天然可区分不同中心下的同名组；
+     * 调用方会把未命中的输入报成「部门不存在或已停用」，由管理员改用编码或完整路径；停用部门（及上级已停用的子部门）不参与。
      * 调用方在循环外取一次即可，避免逐行查库。
      */
     public Map<String, Long> departmentLookup() {
+        List<Department> all = departmentRepo.findAllByOrderBySortOrderAsc();
+        Map<Long, Department> allById = new LinkedHashMap<>();
+        for (Department d : all) if (d.getId() != null) allById.put(d.getId(), d);
+
         Map<String, Long> byName = new LinkedHashMap<>();
         Map<String, Long> byCode = new LinkedHashMap<>();
+        Map<String, Long> byPath = new LinkedHashMap<>();
         Map<String, Long> out = new LinkedHashMap<>();
         Set<String> ambiguousNames = new HashSet<>();
         Set<String> ambiguousCodes = new HashSet<>();
-        for (Department d : departmentRepo.findAllByOrderBySortOrderAsc()) {
-            if (d.getId() == null || !"ACTIVE".equalsIgnoreCase(String.valueOf(d.getStatus()))) continue;
+        Set<String> ambiguousPaths = new HashSet<>();
+        for (Department d : all) {
+            if (d.getId() == null || !isDeptChainActive(d, allById)) continue;
             String name = lookupKey(d.getName());
             String code = lookupKey(d.getCode());
+            String path = lookupKey(buildPath(d, allById));
             if (!name.isEmpty()) {
                 if (byName.containsKey(name)) ambiguousNames.add(name);
                 else byName.put(name, d.getId());
+            }
+            if (!path.isEmpty()) {
+                if (byPath.containsKey(path)) ambiguousPaths.add(path);
+                else byPath.put(path, d.getId());
             }
             // Department.code 没有唯一约束，两个部门可能共用编码；重复时同样剔除，
             // 否则导入会静默选 sortOrder 最后一个，用户被错分部门且没有任何提示
@@ -152,18 +163,44 @@ public class OrgService {
                 else byCode.put(code, d.getId());
             }
         }
-        for (Map.Entry<String, Long> e : byCode.entrySet()) {   // 编码优先
+        for (Map.Entry<String, Long> e : byCode.entrySet()) {   // 1. 编码优先
             if (!ambiguousCodes.contains(e.getKey())) out.put(e.getKey(), e.getValue());
         }
-        for (Map.Entry<String, Long> e : byName.entrySet()) {
+        for (Map.Entry<String, Long> e : byPath.entrySet()) {   // 2. 层级路径（如 研发中心/后端组）
+            if (!ambiguousPaths.contains(e.getKey())) out.putIfAbsent(e.getKey(), e.getValue());
+        }
+        for (Map.Entry<String, Long> e : byName.entrySet()) {   // 3. 无重名的单级名称
             if (!ambiguousNames.contains(e.getKey())) out.putIfAbsent(e.getKey(), e.getValue());
         }
         return out;
     }
 
-    /** 部门名/编码与导入文件里的写法归一化：去首尾空白、忽略大小写 */
+    private boolean isDeptChainActive(Department d, Map<Long, Department> byId) {
+        Department cur = d;
+        Set<Long> guard = new HashSet<>();
+        while (cur != null && guard.add(cur.getId())) {
+            if (!"ACTIVE".equalsIgnoreCase(String.valueOf(cur.getStatus()))) return false;
+            cur = cur.getParentId() == null ? null : byId.get(cur.getParentId());
+        }
+        return true;
+    }
+
+    /** 部门名/路径/编码与导入文件里的写法归一化：去首尾空白、忽略大小写，斜杠分隔的路径统一消去斜杠两侧空白 */
     public static String lookupKey(String raw) {
-        return raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (raw == null) return "";
+        String s = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (s.indexOf('/') >= 0) {
+            String[] parts = s.split("/");
+            StringBuilder sb = new StringBuilder();
+            for (String p : parts) {
+                String t = p.trim();
+                if (t.isEmpty()) continue;
+                if (sb.length() > 0) sb.append('/');
+                sb.append(t);
+            }
+            return sb.toString();
+        }
+        return s;
     }
 
     /**
@@ -181,9 +218,22 @@ public class OrgService {
         }
         Map<Long, Department> byId = new LinkedHashMap<>();
         for (Department d : all) byId.put(d.getId(), d);
+        // N165：负责人显示名（前端拿不到全量用户时只能显示「用户 #id」）
+        Set<Long> leaderIds = new LinkedHashSet<>();
+        for (Department d : all) if (d.getLeaderId() != null) leaderIds.add(d.getLeaderId());
+        Map<Long, User> leaders = new LinkedHashMap<>();
+        if (!leaderIds.isEmpty()) {
+            for (User u : userRepo.findAllById(leaderIds)) leaders.put(u.getId(), u);
+        }
         for (Department d : all) {
             d.setDirectCount(direct.getOrDefault(d.getId(), 0));
             d.setPath(buildPath(d, byId));
+            User lu = d.getLeaderId() == null ? null : leaders.get(d.getLeaderId());
+            if (lu != null) {
+                String dn = lu.getDisplayName();
+                d.setLeaderName(dn != null && !dn.isBlank() ? dn : lu.getUsername());
+                d.setLeaderUsername(lu.getUsername());
+            }
         }
         // 含下级人数：自底向上累加（parentId 邻接表，按 id 遍历一次即可，深度有限不会栈溢出）
         for (Department d : all) {
@@ -248,31 +298,98 @@ public class OrgService {
     @Transactional(rollbackFor = Exception.class)
     public Department createDepartment(DeptReq r) {
         if (r.name == null || r.name.isBlank()) throw new IllegalArgumentException("部门名称不能为空");
+        String name = r.name.trim();
+        List<Department> all = departmentRepo.findAllByOrderBySortOrderAsc();
+        Map<Long, Department> byId = new LinkedHashMap<>();
+        for (Department x : all) byId.put(x.getId(), x);
+        // N167：create 侧原先几乎不校验（move 的防环/深度校验只在拖拽时生效）
+        if (r.parentId != null) {
+            Department parent = byId.get(r.parentId);
+            if (parent == null) throw new IllegalArgumentException("上级部门不存在");
+            if (depthOf(parent.getId(), byId) + 1 > MAX_DEPT_DEPTH) {
+                throw new IllegalArgumentException("层级将超过 " + MAX_DEPT_DEPTH + " 层，请调整上级部门");
+            }
+        }
+        if (r.leaderId != null && !userRepo.existsById(r.leaderId)) {
+            throw new IllegalArgumentException("指定的部门负责人不存在");
+        }
+        checkSiblingName(all, null, r.parentId, name);
+        String code = normalizeCode(r.code);
+        if (code != null) checkCodeUnique(all, null, code);
         Department d = new Department();
-        d.setName(r.name.trim());
+        d.setName(name);
         d.setParentId(r.parentId);
         d.setLeaderId(r.leaderId);
-        d.setCode(normalizeCode(r.code));
+        d.setCode(code);
         d.setStatus(normalizeStatus(r.status));
         d.setDescription(r.description == null ? "" : r.description.trim());
         d.setSortOrder(r.sortOrder == null ? 0 : r.sortOrder);
         return departmentRepo.save(d);
     }
 
+    /** 同一父部门下不允许重名（N167）；selfId 非空时排除自己（改名/改父） */
+    private void checkSiblingName(List<Department> all, Long selfId, Long parentId, String name) {
+        for (Department x : all) {
+            if (selfId != null && selfId.equals(x.getId())) continue;
+            boolean sameParent = parentId == null ? x.getParentId() == null : parentId.equals(x.getParentId());
+            if (sameParent && x.getName() != null && x.getName().trim().equalsIgnoreCase(name)) {
+                throw new IllegalArgumentException("同级下已存在同名部门「" + name + "」");
+            }
+        }
+    }
+
+    /** 部门编码全局唯一（忽略大小写，N167）；selfId 非空时排除自己 */
+    private void checkCodeUnique(List<Department> all, Long selfId, String code) {
+        for (Department x : all) {
+            if (selfId != null && selfId.equals(x.getId())) continue;
+            if (x.getCode() != null && x.getCode().trim().equalsIgnoreCase(code)) {
+                throw new IllegalArgumentException("部门编码「" + code + "」已被「" + x.getName() + "」占用");
+            }
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public Department updateDepartment(Long id, DeptReq r) {
         Department d = getDepartment(id);
-        if (r.name != null && !r.name.isBlank()) d.setName(r.name.trim());
-        if (r.parentId != null) {
+        List<Department> all = departmentRepo.findAllByOrderBySortOrderAsc();
+        Map<Long, Department> byId = new LinkedHashMap<>();
+        for (Department x : all) byId.put(x.getId(), x);
+        boolean clearingParent = Boolean.TRUE.equals(r.clearParent) && r.parentId == null;
+        Long targetParent = clearingParent ? null : (r.parentId != null ? r.parentId : d.getParentId());
+        String targetName = (r.name != null && !r.name.isBlank()) ? r.name.trim() : d.getName();
+        boolean parentChanged = !java.util.Objects.equals(targetParent, d.getParentId());
+        if ((r.name != null && !r.name.isBlank()) || parentChanged) {
+            checkSiblingName(all, id, targetParent, targetName);
+        }
+        if (r.name != null && !r.name.isBlank()) {
+            d.setName(targetName);
+        }
+        if (clearingParent) {
+            d.setParentId(null);
+        } else if (r.parentId != null) {
             if (id.equals(r.parentId)) throw new IllegalArgumentException("不能将部门挂到自身");
             if (isDescendant(r.parentId, id)) throw new IllegalArgumentException("不能将部门挂到其下属部门下");
+            if (!byId.containsKey(r.parentId)) throw new IllegalArgumentException("上级部门不存在");
+            int parentDepth = depthOf(r.parentId, byId);
+            if (parentDepth + subtreeDepth(id, all) > MAX_DEPT_DEPTH) {
+                throw new IllegalArgumentException("调整后层级将超过 " + MAX_DEPT_DEPTH + " 层，请调整上级部门");
+            }
             d.setParentId(r.parentId);
         }
-        if (r.leaderId != null) d.setLeaderId(r.leaderId);
+        if (Boolean.TRUE.equals(r.clearLeader) && r.leaderId == null) {
+            d.setLeaderId(null);
+        } else if (r.leaderId != null) {
+            if (!userRepo.existsById(r.leaderId)) throw new IllegalArgumentException("指定的部门负责人不存在");
+            d.setLeaderId(r.leaderId);
+        }
         if (r.description != null) d.setDescription(r.description.trim());
         if (r.sortOrder != null) d.setSortOrder(r.sortOrder);
         // 编码与状态允许显式清空 / 切换（传空串即清空编码，状态仅接受 ACTIVE / DISABLED）
-        if (r.code != null) d.setCode(normalizeCode(r.code));
+        if (r.code != null) {
+            String code = normalizeCode(r.code);
+            if (code != null) checkCodeUnique(all, id, code);
+            d.setCode(code);
+        }
         if (r.status != null) d.setStatus(normalizeStatus(r.status));
         return departmentRepo.save(d);
     }
@@ -299,6 +416,7 @@ public class OrgService {
         if (parentDepth + subtree > MAX_DEPT_DEPTH) {
             throw new IllegalArgumentException("移动后层级将超过 " + MAX_DEPT_DEPTH + " 层，请调整目标位置");
         }
+        checkSiblingName(all, id, newParentId, d.getName());
 
         d.setParentId(newParentId);
         d.setSortOrder(newSortOrder == null ? 0 : newSortOrder);
@@ -332,10 +450,128 @@ public class OrgService {
         if (!departmentRepo.findByParentIdOrderBySortOrderAsc(id).isEmpty()) {
             throw new IllegalArgumentException("该部门下存在子部门，无法删除（请先移除子部门）");
         }
+        // N168：界面/接口注释都说「仍有成员时无法删除」，实际却把成员静默置无部门后删掉。
+        // 统一为拒绝：先把成员移出（或调到别的部门）再删。
         List<User> members = userRepo.findByDepartmentId(id);
-        for (User u : members) u.setDepartmentId(null);
-        userRepo.saveAll(members);
+        if (!members.isEmpty()) {
+            throw new IllegalArgumentException("该部门仍有 " + members.size() + " 名成员，无法删除（请先移出成员）");
+        }
         departmentRepo.deleteById(id);
+    }
+
+    /** 该用户是否是某个部门的负责人（任意层级） */
+    public boolean isDeptLeader(Long userId) {
+        if (userId == null) return false;
+        for (Department d : departmentRepo.findAllByOrderBySortOrderAsc()) {
+            if (userId.equals(d.getLeaderId())) return true;
+        }
+        return false;
+    }
+
+    /** 用户能否管理该部门成员：本部门负责人或任一上级部门负责人（只限本部门及下级） */
+    public boolean canManageDept(Long userId, Long deptId) {
+        if (userId == null || deptId == null) return false;
+        Department cur = departmentRepo.findById(deptId).orElse(null);
+        Set<Long> guard = new HashSet<>();
+        while (cur != null && guard.add(cur.getId())) {
+            if (userId.equals(cur.getLeaderId())) return true;
+            cur = cur.getParentId() == null ? null : departmentRepo.findById(cur.getParentId()).orElse(null);
+        }
+        return false;
+    }
+
+    /** 部门负责人可见的部门范围：他负责的部门及其全部下级（不能动全公司结构） */
+    public List<Department> listDepartmentsForLeader(Long userId) {
+        List<Department> all = listDepartments();
+        if (userId == null) return List.of();
+        Map<Long, Department> byId = new LinkedHashMap<>();
+        for (Department d : all) byId.put(d.getId(), d);
+        List<Department> out = new ArrayList<>();
+        for (Department d : all) {
+            for (Department root : all) {
+                if (userId.equals(root.getLeaderId())
+                        && (d.getId().equals(root.getId()) || isDescendantOf(d, root.getId(), byId))) {
+                    out.add(d);
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 某部门的直属成员（N166：部门管理页按需拉取，不再一次性拉全量用户；过滤软删除注销账号） */
+    public List<User> listDepartmentMembers(Long deptId) {
+        getDepartment(deptId);
+        List<User> list = new ArrayList<>();
+        for (User u : userRepo.findByDepartmentId(deptId)) {
+            if (u.getUsername() != null && u.getUsername().startsWith("deleted_")) continue;
+            list.add(u);
+        }
+        list.sort(java.util.Comparator.comparing(u -> u.getId() == null ? 0L : u.getId()));
+        return list;
+    }
+
+    /** 部门直属成员安全视图（供管理员与部门负责人共用，避免把 aiPersona/tokenVersion/permissions 等敏感字段直接序列化出去） */
+    public List<Map<String, Object>> listDepartmentMemberViews(Long deptId) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (User u : listDepartmentMembers(deptId)) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", u.getId());
+            m.put("username", u.getUsername());
+            m.put("displayName", u.getDisplayName());
+            m.put("avatar", u.getAvatar());
+            m.put("role", u.getRole());
+            m.put("enabled", u.isEnabled());
+            m.put("departmentId", u.getDepartmentId());
+            m.put("position", u.getPosition());
+            m.put("employeeNo", u.getEmployeeNo());
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** 部门负责人所辖的全部部门 id 集合（含其负责的部门及所有子孙部门） */
+    public Set<Long> managedDepartmentIds(Long leaderUserId) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (Department d : listDepartmentsForLeader(leaderUserId)) {
+            if (d.getId() != null) ids.add(d.getId());
+        }
+        return ids;
+    }
+
+    /**
+     * 添加部门成员时的候选用户检索：
+     * - 持有 USER_MANAGE 的管理员：可在全公司启用且未注销账号中检索；
+     * - 普通部门负责人（deptLeader）：仅可检索「无部门（未分配）」或「本人所辖部门及子部门内」的启用账号，
+     *   防止越权枚举或强行划转其他部门成员。
+     */
+    public List<Map<String, Object>> searchCandidates(Long targetDeptId, String keyword,
+                                                      Long actorUserId, boolean hasUserManage) {
+        getDepartment(targetDeptId);
+        String kw = keyword == null ? "" : keyword.trim();
+        org.springframework.data.domain.Pageable limit = org.springframework.data.domain.PageRequest.of(
+                0, 50, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt"));
+        List<User> users;
+        if (hasUserManage) {
+            users = userRepo.search(kw, null, true, null, true, limit).getContent();
+        } else {
+            Set<Long> managedIds = managedDepartmentIds(actorUserId);
+            if (managedIds.isEmpty()) return List.of();
+            users = userRepo.searchDeptCandidates(kw, managedIds, limit);
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (User u : users) {
+            if (u.getUsername() != null && u.getUsername().startsWith("deleted_")) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", u.getId());
+            m.put("username", u.getUsername());
+            m.put("displayName", u.getDisplayName());
+            m.put("departmentId", u.getDepartmentId());
+            m.put("position", u.getPosition());
+            m.put("employeeNo", u.getEmployeeNo());
+            out.add(m);
+        }
+        return out;
     }
 
     /** 判断 candidateId 是否为 ancestorId 的子孙（防止部门树出现环） */
@@ -358,17 +594,34 @@ public class OrgService {
 
     // ==================== 部门成员 ====================
 
-    /** 批量把用户加入部门（若原属其他部门则移动过去）；返回实际分配人数 */
+    /** 批量把用户加入部门（兼容内部全权调用） */
     @Transactional(rollbackFor = Exception.class)
     public int assignMembers(Long deptId, List<Long> userIds) {
+        return assignMembers(deptId, userIds, null, true);
+    }
+
+    /**
+     * 批量把用户加入部门；返回实际分配人数。
+     * - 持 USER_MANAGE 的管理员可将任意部门用户调入；
+     * - 普通部门负责人仅可分配「当前无部门」或「已在本负责人所辖部门子树内」的成员，禁止直接跨部门抢人。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int assignMembers(Long deptId, List<Long> userIds, Long actorUserId, boolean hasUserManage) {
         getDepartment(deptId);
+        if (userIds == null || userIds.isEmpty()) return 0;
+        Set<Long> managedIds = hasUserManage ? Set.of() : managedDepartmentIds(actorUserId);
         int n = 0;
-        if (userIds == null) return 0;
         for (Long uid : userIds) {
             if (uid == null) continue;
             User u = userRepo.findById(uid).orElse(null);
             if (u == null) continue;
+            if (u.getUsername() != null && u.getUsername().startsWith("deleted_")) continue;
             if (deptId.equals(u.getDepartmentId())) continue;
+            if (!hasUserManage && u.getDepartmentId() != null && !managedIds.contains(u.getDepartmentId())) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.FORBIDDEN,
+                        "不能直接调入其他部门成员「" + u.getUsername() + "」，请先由原部门移出或联系管理员调整");
+            }
             u.setDepartmentId(deptId);
             userRepo.save(u);
             n++;
@@ -476,6 +729,8 @@ public class OrgService {
         public String name;
         public Long parentId;
         public Long leaderId;
+        public Boolean clearParent;  // 显式清空上级部门（升为顶级部门）
+        public Boolean clearLeader;  // 显式清空部门负责人
         public String description;
         public Integer sortOrder;
         public String code;

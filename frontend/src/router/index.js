@@ -94,7 +94,8 @@ const routes = [
   // 管理后台：RBAC 细粒度权限（ADMIN 隐式拥有全部，普通用户需对应权限码）
   { path: '/admin/users', component: () => import('../views/admin/UserManage.vue'), meta: { admin: true, perm: 'USER_MANAGE', title: '用户管理' } },
   { path: '/admin/roles', component: () => import('../views/admin/RoleManage.vue'), meta: { admin: true, perm: 'USER_MANAGE', title: '角色管理' } },
-  { path: '/admin/departments', component: () => import('../views/admin/DepartmentManage.vue'), meta: { admin: true, perm: 'USER_MANAGE', title: '部门管理' } },
+  // 部门负责人（deptLeader）也可进：只读结构 + 管本部门及下级成员（不能新建/编辑/删除/拖动）
+  { path: '/admin/departments', component: () => import('../views/admin/DepartmentManage.vue'), meta: { admin: true, perm: 'USER_MANAGE', allowDeptLeader: true, title: '部门管理' } },
   // 批量导入用户：CSV/XLSX → 前端解析 → 逐行创建（先校验后导入）
   { path: '/admin/user-import', component: () => import('../views/admin/UserImport.vue'), meta: { admin: true, perm: 'USER_MANAGE', title: '批量导入用户' } },
   { path: '/admin/docs', component: () => import('../views/admin/DocManage.vue'), meta: { admin: true, perm: 'POST_MANAGE', title: '帖子管理' } },
@@ -215,7 +216,8 @@ router.beforeEach(async (to) => {
     return { path: '/' }
   }
   if (to.meta.admin && to.meta.perm && !auth.hasPerm(to.meta.perm)) {
-    return { path: '/' }
+    // 部门管理对部门负责人放开（后端仍按「本部门及下级」把关）
+    if (!(to.meta.allowDeptLeader && auth.user?.deptLeader)) return { path: '/' }
   }
   // 仅管理员可见的页：
   //   · 配了 anyPerm 的（操作审计/登录日志）= 严格按专用只读码判定，不回退 ADMIN_VIEW

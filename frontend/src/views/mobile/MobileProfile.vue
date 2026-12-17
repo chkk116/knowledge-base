@@ -31,7 +31,16 @@ const planDue = ref(0)      // 待复习的学习计划数（角标用）
 const dark = ref(document.documentElement.classList.contains('dark'))
 
 const name = computed(() => auth.user?.displayName || auth.user?.username || '未登录')
-const roleText = computed(() => (auth.isAdmin ? '管理员' : '普通用户'))
+const roleText = computed(() => {
+  if (auth.isAdmin) return '管理员'
+  if (auth.user?.deptLeader) return '部门负责人'
+  return '普通用户'
+})
+const orgLine = computed(() => {
+  const u = auth.user
+  if (!u) return ''
+  return [u.departmentName, u.position, u.employeeNo ? '工号 ' + u.employeeNo : ''].filter(Boolean).join(' · ')
+})
 
 function fmtSize(n) {
   if (n == null) return '—'
@@ -132,6 +141,7 @@ const ADMIN_ITEMS = [
   { label: '文章审核', icon: 'CircleCheckFilled', color: 'green', perm: 'DOC_REVIEW', to: '/manage/review' },
   { label: '公告管理', icon: 'Bell', color: 'red', perm: 'ANNOUNCEMENT_MANAGE', to: '/manage/announce' },
   { label: '用户管理', icon: 'UserFilled', color: 'blue', perm: 'USER_MANAGE', to: '/manage/users' },
+  { label: '部门管理', icon: 'OfficeBuilding', color: 'blue', perm: 'USER_MANAGE', allowLeader: true, to: '/embed/admindepts' },
   { label: '角色管理', icon: 'Avatar', color: 'blue', perm: 'USER_MANAGE', to: '/manage/roles' },
   { label: 'AI 模型管理', icon: 'MagicStick', color: 'green', perm: 'AI_MANAGE', to: '/manage/ai' }
 ]
@@ -154,7 +164,7 @@ const HIDDEN_IN_APP = [
 ]
 
 const open = ref({})   // 折叠区展开状态（按标题存）
-const byPerm = (list) => (auth.isAdmin ? list : list.filter((it) => auth.hasPerm(it.perm)))
+const byPerm = (list) => (auth.isAdmin ? list : list.filter((it) => auth.hasPerm(it.perm) || (it.allowLeader && auth.user?.deptLeader)))
 const adminItems = computed(() => byPerm(ADMIN_ITEMS))
 const maintainItems = computed(() => byPerm(MAINTAIN_ITEMS))
 
@@ -184,6 +194,7 @@ const groups = computed(() => {
           <span class="m-chip" :class="auth.isAdmin ? 'orange' : 'gray'">{{ roleText }}</span>
           <span class="prof-id">@{{ auth.user?.username }}</span>
         </div>
+        <div v-if="orgLine" class="prof-org">{{ orgLine }}</div>
       </div>
       <el-icon class="prof-arrow"><Right /></el-icon>
     </div>
@@ -298,6 +309,7 @@ html.dark .prof { background: var(--m-primary-deep); }
 .prof-meta { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
 .prof-meta .m-chip { background: rgba(255, 255, 255, .22); color: #fff; }
 .prof-id { font-size: 12.5px; opacity: .78; }
+.prof-org { font-size: 12px; opacity: .86; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prof-arrow { flex: none; opacity: .7; }
 
 .stats {

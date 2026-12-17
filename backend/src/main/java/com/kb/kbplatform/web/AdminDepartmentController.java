@@ -31,11 +31,22 @@ public class AdminDepartmentController {
         }
     }
 
-    /** 部门列表（按排序号升序，前端按 parentId 自组装成树） */
+    /** 部门负责人（非 USER_MANAGE）只能管自己部门及下级的成员，不能动全公司结构 */
+    private void requireUserManageOrLeader(TokenClaims c, Long deptId) {
+        if (c != null && c.hasPerm("USER_MANAGE")) return;
+        if (c != null && orgService.canManageDept(c.userId(), deptId)) return;
+        throw new ResponseStatusException(FORBIDDEN, "需要「USER_MANAGE」权限或是该部门的负责人");
+    }
+
+    /** 部门列表（按排序号升序，前端按 parentId 自组装成树）。
+     *  部门负责人只能看到自己负责的部门及其下级。 */
     @GetMapping
     public List<Department> list(@RequestAttribute("kbUser") TokenClaims c) {
-        requirePerm(c, "USER_MANAGE");
-        return orgService.listDepartments();
+        if (c != null && c.hasPerm("USER_MANAGE")) return orgService.listDepartments();
+        if (c != null && orgService.isDeptLeader(c.userId())) {
+            return orgService.listDepartmentsForLeader(c.userId());
+        }
+        throw new ResponseStatusException(FORBIDDEN, "需要「USER_MANAGE」权限");
     }
 
     /** 新建部门 */
@@ -88,13 +99,34 @@ public class AdminDepartmentController {
         try { return Integer.valueOf(String.valueOf(o).trim()); } catch (NumberFormatException e) { return null; }
     }
 
-    /** 批量加入成员：{ userIds: [..] }（原属其他部门的用户会被移动过来） */
+    /** 某部门的直属成员列表（N166：部门管理页按需拉取，返回安全脱敏视图） */
+    @GetMapping("/{id}/members")
+    public List<java.util.Map<String, Object>> members(@RequestAttribute("kbUser") TokenClaims c,
+                                                       @PathVariable Long id) {
+        requireUserManageOrLeader(c, id);
+        return orgService.listDepartmentMemberViews(id);
+    }
+
+    /** 加成员时的候选用户搜索（部门负责人没有 USER_MANAGE，不能走 /admin/users）：
+     *  只返回选人需要的字段；部门负责人仅能检索未分配部门或所辖部门子树内的启用用户。 */
+    @GetMapping("/{id}/candidates")
+    public List<java.util.Map<String, Object>> candidates(@RequestAttribute("kbUser") TokenClaims c,
+                                                           @PathVariable Long id,
+                                                           @RequestParam(required = false, defaultValue = "") String keyword) {
+        requireUserManageOrLeader(c, id);
+        boolean fullManage = c != null && c.hasPerm("USER_MANAGE");
+        return orgService.searchCandidates(id, keyword, c == null ? null : c.userId(), fullManage);
+    }
+
+    /** 批量加入成员：{ userIds: [..] }（管理员可跨部门调配；部门负责人仅可调配无部门或所辖部门子树内的成员） */
     @PostMapping("/{id}/members")
     public java.util.Map<String, Object> addMembers(@RequestAttribute("kbUser") TokenClaims c,
                                                     @PathVariable Long id,
                                                     @RequestBody java.util.Map<String, List<Long>> body) {
-        requirePerm(c, "USER_MANAGE");
-        int n = orgService.assignMembers(id, body == null ? null : body.get("userIds"));
+        requireUserManageOrLeader(c, id);
+        boolean fullManage = c != null && c.hasPerm("USER_MANAGE");
+        int n = orgService.assignMembers(id, body == null ? null : body.get("userIds"),
+                c == null ? null : c.userId(), fullManage);
         return java.util.Map.of("ok", true, "count", n);
     }
 
@@ -103,7 +135,7 @@ public class AdminDepartmentController {
     public java.util.Map<String, Object> removeMember(@RequestAttribute("kbUser") TokenClaims c,
                                                       @PathVariable Long id,
                                                       @PathVariable Long userId) {
-        requirePerm(c, "USER_MANAGE");
+        requireUserManageOrLeader(c, id);
         orgService.removeMember(id, userId);
         return java.util.Map.of("ok", true);
     }

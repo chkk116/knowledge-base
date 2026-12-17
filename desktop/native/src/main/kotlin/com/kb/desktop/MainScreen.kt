@@ -103,18 +103,19 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var jumpDocId by remember { mutableStateOf<Long?>(null) }
     // 通知未读：60s 轮询（后端另有 SSE，桌面端用简单轮询即可，零额外依赖）
     var notiUnread by remember { mutableStateOf(0) }
-    // 是否显示「管理」入口：普通 USER 不再看到（点进去满屏 403，走查 12-17）
-    var canAdmin by remember(session) { mutableStateOf(false) }
+    // 是否显示「管理」入口：管理员、持后台权限码者或部门负责人可见；普通 USER 不再看到（走查 12-17）
+    var adminAccess by remember(session) { mutableStateOf(AdminAccess()) }
+    val canAdmin = adminAccess.canSeeAdmin
     LaunchedEffect(session) {
         // 网络抖动/5xx 时重试一次，别因为一次失败就把真管理员的「管理」入口藏掉到重登
         var ok = false
         repeat(2) {
             if (ok) return@repeat
-            val r = runCatching { ApiClient(session.server).canSeeAdmin(session.token) }
-            if (r.isSuccess) { canAdmin = r.getOrDefault(false); ok = true }
+            val r = runCatching { ApiClient(session.server).adminAccess(session.token) }
+            if (r.isSuccess) { adminAccess = r.getOrDefault(AdminAccess()); ok = true }
             else kotlinx.coroutines.delay(1500)
         }
-        if (!canAdmin && selected == MenuKind.ADMIN) selected = MenuKind.HOME
+        if (!adminAccess.canSeeAdmin && selected == MenuKind.ADMIN) selected = MenuKind.HOME
     }
     LaunchedEffect(session) {
         val api = ApiClient(session.server)
@@ -208,7 +209,11 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             MenuKind.FILES -> FilesPanel(session)
                             MenuKind.MAIL -> MailPanel(session)
                             MenuKind.SOFTWARE -> SoftwarePanel(session)
-                            MenuKind.ADMIN -> AdminPanel(session, onOpenDoc = { id -> jumpDocId = id; selected = MenuKind.DOCS })
+                            MenuKind.ADMIN -> AdminPanel(
+                                session = session,
+                                access = adminAccess,
+                                onOpenDoc = { id -> jumpDocId = id; selected = MenuKind.DOCS },
+                            )
                             MenuKind.SETTINGS -> SettingsPanel(session, onLogout = onLogout)
                             MenuKind.NOTIFICATIONS -> NotificationsPanel(
                                 session = session,

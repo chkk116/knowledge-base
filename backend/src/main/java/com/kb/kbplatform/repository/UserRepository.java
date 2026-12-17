@@ -43,8 +43,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** 按部门查询成员（清理部门前解绑用） */
     List<User> findByDepartmentId(Long departmentId);
 
-    /** 每个部门的成员数聚合（部门管理页展示直属人数用），返回 [departmentId, count] */
-    @Query("SELECT u.departmentId, COUNT(u) FROM User u WHERE u.departmentId IS NOT NULL GROUP BY u.departmentId")
+    /** 每个部门的成员数聚合（部门管理页展示直属人数用），返回 [departmentId, count]；排除软删除注销账号 */
+    @Query("SELECT u.departmentId, COUNT(u) FROM User u WHERE u.departmentId IS NOT NULL AND LOCATE('deleted_', u.username) <> 1 GROUP BY u.departmentId")
     List<Object[]> countGroupedByDepartmentId();
 
     /** 选人搜索空关键词场景：仅取前 N 个启用用户（DB LIMIT 分页），避免全表加载 */
@@ -62,14 +62,34 @@ public interface UserRepository extends JpaRepository<User, Long> {
             + "OR LOWER(u.displayName) LIKE LOWER(CONCAT('%', :kw, '%')))")
     List<User> searchEnabledUsers(@org.springframework.data.repository.query.Param("kw") String kw, Pageable pageable);
 
-    /** 管理员用户检索：用户名或昵称模糊匹配（keyword 为空时返回全部），可按角色 / 启用态过滤；
+    /** 管理员用户检索：用户名、昵称或工号模糊匹配（keyword 为空时返回全部），可按角色 / 启用态 / 部门过滤；
      *  role 为 null 不过滤角色，enabled 为 null 不过滤启用态；排序/分页由 Pageable 控制 */
-    @Query("SELECT u FROM User u WHERE (:kw IS NULL OR :kw = '' OR LOWER(u.username) LIKE LOWER(CONCAT('%', :kw, '%')) OR LOWER(u.displayName) LIKE LOWER(CONCAT('%', :kw, '%'))) " +
+    @Query("SELECT u FROM User u WHERE (:kw IS NULL OR :kw = '' " +
+            "OR LOWER(u.username) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+            "OR LOWER(u.displayName) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+            "OR (u.employeeNo IS NOT NULL AND LOWER(u.employeeNo) LIKE LOWER(CONCAT('%', :kw, '%')))) " +
             "AND (:role IS NULL OR u.role = :role) AND (:enabled IS NULL OR u.enabled = :enabled) " +
+            // N166：按部门筛选（传了 departmentId 就只回该部门直属成员）
+            "AND (:deptId IS NULL OR u.departmentId = :deptId) " +
             // 自助注销会把用户名改成 deleted_<id>_<ts>（软删除）：默认不混进列表，否则默认排序首屏全是注销账号
             "AND (:hideDeleted = false OR LOCATE('deleted_', u.username) <> 1 OR (:kw IS NOT NULL AND :kw <> ''))")
     Page<User> search(@Param("kw") String kw, @Param("role") String role, @Param("enabled") Boolean enabled,
+                      @Param("deptId") Long deptId,
                       @Param("hideDeleted") boolean hideDeleted, Pageable pageable);
+
+    /**
+     * 部门负责人添加成员候选检索：仅限启用且未注销账号，且所属部门必须为「未分配（null）」或「负责人所辖部门子树（deptIds）」，
+     * 防止非 USER_MANAGE 的部门负责人跨部门检索或强行划转其他部门成员。
+     */
+    @Query("SELECT u FROM User u WHERE u.enabled = true AND LOCATE('deleted_', u.username) <> 1 " +
+            "AND (u.departmentId IS NULL OR u.departmentId IN :deptIds) " +
+            "AND (:kw IS NULL OR :kw = '' " +
+            "OR LOWER(u.username) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+            "OR LOWER(u.displayName) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+            "OR (u.employeeNo IS NOT NULL AND LOWER(u.employeeNo) LIKE LOWER(CONCAT('%', :kw, '%'))))")
+    List<User> searchDeptCandidates(@Param("kw") String kw,
+                                    @Param("deptIds") java.util.Collection<Long> deptIds,
+                                    Pageable pageable);
 
     /** 看板统计：按角色 / 禁用态计数 */
     long countByRole(String role);

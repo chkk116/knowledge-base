@@ -44,6 +44,8 @@ export const unpinDoc = (id) => api.post('/admin/docs/' + id + '/unpin')
 
 // ---- 部门成员 ----
 // 批量把用户加入部门（原属其他部门的用户会被移动过来）
+export const listDepartmentMembers = (id) => api.get('/admin/departments/' + id + '/members')
+export const getDeptCandidates = (id, keyword) => api.get('/admin/departments/' + id + '/candidates', { params: { keyword } })
 export const assignDepartmentMembers = (id, userIds) => api.post('/admin/departments/' + id + '/members', { userIds })
 // 把单个用户移出部门
 export const removeDepartmentMember = (id, userId) => api.delete('/admin/departments/' + id + '/members/' + userId)

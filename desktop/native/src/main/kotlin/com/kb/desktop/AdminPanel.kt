@@ -124,12 +124,23 @@ private suspend fun nOf(block: suspend () -> Int): Int = try {
 }
 
 @Composable
-fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
-    var tab by remember { mutableStateOf("review") }
+fun AdminPanel(
+    session: Session,
+    access: AdminAccess = AdminAccess(canSeeAdmin = true, isAdmin = true),
+    onOpenDoc: (Long) -> Unit = {},
+) {
+    var tab by remember(access.pureDeptLeader) {
+        mutableStateOf(if (access.pureDeptLeader) "depts" else "review")
+    }
 
-    // 侧栏待办角标：进管理台与切换页签时并发刷新（审核完成后切回即可立刻清零），失败/无权限静默忽略
+    // 侧栏待办角标：进管理台与切换页签时并发刷新（审核完成后切回即可立刻清零），失败/无权限静默忽略；
+    // 纯部门负责人无任何审核权限，直接跳过三次无谓请求
     var pendingBadges by remember(session) { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    LaunchedEffect(session, tab) {
+    LaunchedEffect(session, tab, access.pureDeptLeader) {
+        if (access.pureDeptLeader) {
+            pendingBadges = emptyMap()
+            return@LaunchedEffect
+        }
         val api = ApiClient(session.server)
         // 三个角标互不依赖：并发取，侧栏总延迟 = 最慢那个而不是三者相加。
         // 每个都单独兜异常（没权限的接口会 403），但 CancellationException 必须往外抛，
@@ -190,7 +201,12 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                 )
                 val query = q.trim()
                 var anyShown = false
-                for ((group, keys) in ADMIN_GROUPS) {
+                val visibleGroups = if (access.pureDeptLeader) {
+                    listOf("部门管理" to listOf("depts"))
+                } else {
+                    ADMIN_GROUPS
+                }
+                for ((group, keys) in visibleGroups) {
                     val shown = keys.filter { k -> query.isEmpty() || (LABEL_OF[k] ?: k).contains(query, ignoreCase = true) }
                     if (shown.isEmpty()) continue
                     anyShown = true
@@ -302,7 +318,7 @@ fun AdminPanel(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     "download" -> DownloadTab(session)
                     "mail" -> MailTab(session)
                     "sso" -> SsoTab(session)
-                    "depts" -> DepartmentsTab(session)
+                    "depts" -> DepartmentsTab(session, canManageStructure = access.canManageDeptStructure)
                     "announce" -> AnnouncementsTab(session)
                     "banned" -> BannedWordsTab(session)
                     "blacklist" -> BlacklistTab(session)

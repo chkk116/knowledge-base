@@ -125,7 +125,7 @@ internal fun UsersTab(session: Session) {
     Column(Modifier.fillMaxSize()) {
         AdminHeader("用户", "共 $total 人", onRefresh = { tick++ })
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            SearchBox(q, { q = it; page = 0 }, Modifier.weight(1f))
+            SearchBox(q, { q = it; page = 0 }, Modifier.weight(1f), "搜索用户名 / 姓名 / 工号")
         }
         Spacer(Modifier.height(6.dp))
         if (selected.isNotEmpty()) {
@@ -182,8 +182,13 @@ internal fun UsersTab(session: Session) {
                                     }
                                 }
                                 Spacer(Modifier.height(2.dp))
+                                val subMeta = buildString {
+                                    append("@").append(u.username)
+                                    if (u.position.isNotBlank()) append(" · ").append(u.position)
+                                    if (u.employeeNo.isNotBlank()) append(" · 工号 ").append(u.employeeNo)
+                                }
                                 Text(
-                                    u.username,
+                                    subMeta,
                                     fontSize = 10.5.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
@@ -408,7 +413,7 @@ private fun UserActionDialog(
 // ---------------- 部门（只读树） ----------------
 
 @Composable
-internal fun DepartmentsTab(session: Session) {
+internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
     var depts by remember { mutableStateOf<List<DeptItem>>(emptyList()) }
@@ -445,7 +450,7 @@ internal fun DepartmentsTab(session: Session) {
         }
     }
 
-    // 扁平 → 树（缺 parent 的孤儿挂到根，避免丢数据）
+    // 扁平 → 树（缺 parent 的孤儿挂到根，部门负责人子树也能直接作为顶层展示）
     val rows = remember(depts) {
         val byParent = depts.groupBy { it.parentId }
         val out = ArrayList<Pair<DeptItem, Int>>(depts.size)
@@ -463,25 +468,39 @@ internal fun DepartmentsTab(session: Session) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        AdminHeader("部门", "共 ${depts.size} 个", onRefresh = { tick++ })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-            AdminButton("新建部门", enabled = !busy) { editTarget = null; editOpen = true }
+        AdminHeader(
+            "部门",
+            if (canManageStructure) "共 ${depts.size} 个" else "部门负责人视图 · 共 ${depts.size} 个所辖部门",
+            onRefresh = { tick++ },
+        )
+        if (canManageStructure) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+                AdminButton("新建部门", enabled = !busy) { editTarget = null; editOpen = true }
+            }
         }
         Box(Modifier.weight(1f)) {
             when {
                 loading -> KbSkeletonList()
                 err != null -> AdminError(err ?: "", { tick++ })
-                depts.isEmpty() -> AdminHint("还没有部门\n点上方「新建部门」添加根部门")
+                depts.isEmpty() -> AdminHint(
+                    if (canManageStructure) "还没有部门\n点上方「新建部门」添加根部门"
+                    else "当前没有你负责的部门",
+                )
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(rows.size) { i ->
                         val (d, depth) = rows[i]
+                        val disabled = d.status.equals("DISABLED", ignoreCase = true)
                         Row(
                             Modifier.fillMaxWidth().padding(start = 18.dp + 18.dp * depth, end = 12.dp, top = 7.dp, bottom = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
                                 Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(
-                                    if (depth == 0) KbPrimary else Color(0xFFCBD5E1),
+                                    when {
+                                        disabled -> Color(0xFFCBD5E1)
+                                        depth == 0 -> KbPrimary
+                                        else -> Color(0xFF94A3B8)
+                                    },
                                 ),
                             )
                             Spacer(Modifier.width(8.dp))
@@ -489,40 +508,55 @@ internal fun DepartmentsTab(session: Session) {
                                 d.name.ifBlank { "（未命名）" },
                                 fontSize = if (depth == 0) 13.sp else 12.5.sp,
                                 fontWeight = if (depth == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                color = KbTextMain,
+                                color = if (disabled) KbTextSub else KbTextMain,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                             val code = d.code
                             if (!code.isNullOrBlank()) {
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(code, fontSize = 10.5.sp, color = KbTextSub)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            val countLabel = if (d.totalCount != d.directCount) "${d.directCount}/${d.totalCount}人" else "${d.directCount}人"
+                            AdminChip(countLabel, Color(0xFFE0F2FE), Color(0xFF0369A1))
+                            if (!d.leaderName.isNullOrBlank()) {
+                                Spacer(Modifier.width(6.dp))
+                                Text("负责人 ${d.leaderName}", fontSize = 10.5.sp, color = KbTextSub, maxLines = 1)
+                            }
+                            if (disabled) {
+                                Spacer(Modifier.width(6.dp))
+                                KbTag("已停用", KbTone.Neutral)
                             }
                             Spacer(Modifier.weight(1f))
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton("编辑", enabled = !busy) { editTarget = d; editOpen = true }
+                                if (canManageStructure) {
+                                    AdminButton("编辑", enabled = !busy) { editTarget = d; editOpen = true }
+                                }
                                 AdminButton("成员", enabled = !busy) { memberTarget = d }
-                                if (confirmDelete == d.id) {
-                                    AdminButton("确认删除", danger = true, enabled = !busy) {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                api.deleteDepartment(session.token, d.id)
-                                                confirmDelete = null
-                                                toast = "已删除「${d.name}」"
-                                                tick++
-                                            } catch (e: Exception) {
-                                                e.rethrowCancel()
-                                                toast = e.message ?: "删除失败"
-                                            } finally {
-                                                busy = false
+                                if (canManageStructure) {
+                                    if (confirmDelete == d.id) {
+                                        AdminButton("确认删除", danger = true, enabled = !busy) {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    api.deleteDepartment(session.token, d.id)
+                                                    confirmDelete = null
+                                                    toast = "已删除「${d.name}」"
+                                                    tick++
+                                                } catch (e: Exception) {
+                                                    e.rethrowCancel()
+                                                    toast = e.message ?: "删除失败"
+                                                } finally {
+                                                    busy = false
+                                                }
                                             }
                                         }
+                                        AdminButton("取消", enabled = !busy) { confirmDelete = null }
+                                    } else {
+                                        AdminButton("删除", danger = true, enabled = !busy) { confirmDelete = d.id }
                                     }
-                                    AdminButton("取消", enabled = !busy) { confirmDelete = null }
-                                } else {
-                                    AdminButton("删除", danger = true, enabled = !busy) { confirmDelete = d.id }
                                 }
                             }
                         }
@@ -531,13 +565,14 @@ internal fun DepartmentsTab(session: Session) {
             }
         }
         Text(
-            "层级调整（挂到哪个上级下）请在 Web 端拖拽；这里做增删改与成员加入。",
+            if (canManageStructure) "层级拖拽与修改负责人请在 Web 端「部门管理」操作；这里支持增删改与成员调配。"
+            else "部门负责人视图：可在所辖部门范围内查看、调入或移出成员。",
             fontSize = 10.sp,
             color = KbTextSub,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
         )
     }
-    if (editOpen) {
+    if (editOpen && canManageStructure) {
         DeptEditDialog(
             session = session,
             target = editTarget,
@@ -549,6 +584,8 @@ internal fun DepartmentsTab(session: Session) {
         DeptMemberDialog(
             session = session,
             dept = d,
+            allDepts = depts,
+            canManageStructure = canManageStructure,
             onClose = { memberTarget = null },
             onSaved = { msg -> toast = msg; memberTarget = null; tick++ },
         )
@@ -660,88 +697,183 @@ private fun DeptEditDialog(
 }
 
 /**
- * 把用户加入部门。
- *
- * 只做「加入」不做「移除」：后端没有按部门查成员的 GET 接口（只有 POST/DELETE members），
- * 无法列出当前成员给用户挑，做半套反而误导。移除在 Web 端「部门管理」里。
+ * 部门成员管理：支持「当前直属成员查看 / 移出」与「按需搜索候选用户并调入」（管理员与部门负责人同源可用）。
  */
 @Composable
 private fun DeptMemberDialog(
     session: Session,
     dept: DeptItem,
+    allDepts: List<DeptItem>,
+    canManageStructure: Boolean,
     onClose: () -> Unit,
     onSaved: (String) -> Unit,
 ) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
+    val deptNameMap = remember(allDepts) { allDepts.associate { it.id to it.name } }
+    var mode by remember { mutableStateOf(0) }   // 0=当前成员, 1=添加成员
     var q by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(true) }
+    var loadingMembers by remember { mutableStateOf(true) }
+    var loadingCandidates by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
-    var users by remember { mutableStateOf<List<AdminUserItem>>(emptyList()) }
+    var members by remember { mutableStateOf<List<DeptMemberItem>>(emptyList()) }
+    var candidates by remember { mutableStateOf<List<DeptMemberItem>>(emptyList()) }
+    var memberTick by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    var added by remember { mutableStateOf<Long?>(null) }
+    var changed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(session.server, session.token, q) {
-        loading = true
+    LaunchedEffect(session.server, session.token, dept.id, memberTick) {
+        loadingMembers = true
         err = null
-        kotlinx.coroutines.delay(300)
         try {
-            users = api.adminUsersPage(session.token, q.trim(), 0, 20).items
+            members = api.deptMembers(session.token, dept.id)
         } catch (e: Exception) {
             e.rethrowCancel()
-            err = e.message ?: "加载失败"
+            err = e.message ?: "成员加载失败"
         } finally {
-            loading = false
+            loadingMembers = false
+        }
+    }
+
+    LaunchedEffect(session.server, session.token, dept.id, mode, q, memberTick) {
+        if (mode != 1) return@LaunchedEffect
+        loadingCandidates = true
+        err = null
+        kotlinx.coroutines.delay(250)
+        try {
+            candidates = api.deptCandidates(session.token, dept.id, q.trim())
+                .filter { it.departmentId != dept.id }
+        } catch (e: Exception) {
+            e.rethrowCancel()
+            err = e.message ?: "候选用户加载失败"
+        } finally {
+            loadingCandidates = false
         }
     }
 
     KbDialog(
-        onDismissRequest = onClose,
-        title = { Text("加入成员 · ${dept.name}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+        onDismissRequest = { if (changed) onSaved("部门成员已更新") else onClose() },
+        title = { Text("部门成员 · ${dept.name}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.width(440.dp)) {
-                Text(
-                    "点用户即加入该部门；移除成员请在 Web 端操作。",
-                    fontSize = 11.sp,
-                    color = KbTextSub,
-                )
+            Column(Modifier.width(480.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdminButton("当前成员（${members.size}）", enabled = mode != 0) { mode = 0; q = "" }
+                    AdminButton("＋ 添加成员", enabled = mode != 1) { mode = 1; q = "" }
+                }
                 Spacer(Modifier.height(8.dp))
-                SearchBox(q, { q = it }, Modifier.fillMaxWidth(), "搜索用户名 / 昵称")
+                SearchBox(
+                    q,
+                    { q = it },
+                    Modifier.fillMaxWidth(),
+                    if (mode == 0) "筛选本部门成员（姓名 / 账号 / 职位 / 工号）" else "搜索姓名 / 账号 / 工号",
+                )
+                if (mode == 1) {
+                    Text(
+                        if (canManageStructure) "已在其他部门的用户将被调入本部门"
+                        else "可调入无部门（未分配）或你所辖下级部门内的成员",
+                        fontSize = 10.5.sp,
+                        color = KbTextSub,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 if (err != null) {
                     Text(err ?: "", fontSize = 11.5.sp, color = AdminErrRed, modifier = Modifier.padding(top = 6.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                Box(Modifier.heightIn(max = 320.dp)) {
-                    when {
-                        loading -> KbSkeletonList(rows = 4)
-                        users.isEmpty() -> AdminHint("没有匹配的用户")
-                        else -> LazyColumn(Modifier.fillMaxWidth()) {
-                            items(users, key = { it.id }) { u ->
-                                KbTableRow {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            u.displayName.ifBlank { u.username },
-                                            fontSize = 12.5.sp,
-                                            color = KbTextMain,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(u.username, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1)
+                Box(Modifier.heightIn(min = 200.dp, max = 340.dp)) {
+                    if (mode == 0) {
+                        val filtered = remember(members, q) {
+                            val kw = q.trim().lowercase()
+                            if (kw.isEmpty()) members else members.filter {
+                                it.username.lowercase().contains(kw) ||
+                                    it.displayName.lowercase().contains(kw) ||
+                                    it.position.lowercase().contains(kw) ||
+                                    it.employeeNo.lowercase().contains(kw)
+                            }
+                        }
+                        when {
+                            loadingMembers -> KbSkeletonList(rows = 4)
+                            filtered.isEmpty() -> AdminHint(if (q.isBlank()) "该部门暂无直属成员" else "没有匹配的成员")
+                            else -> LazyColumn(Modifier.fillMaxWidth()) {
+                                items(filtered, key = { it.id }) { u ->
+                                    KbTableRow {
+                                        Column(Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    u.displayName.ifBlank { u.username },
+                                                    fontSize = 12.5.sp,
+                                                    color = KbTextMain,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                if (dept.leaderId != null && dept.leaderId == u.id) {
+                                                    Spacer(Modifier.width(6.dp))
+                                                    KbTag("负责人", KbTone.Primary)
+                                                }
+                                            }
+                                            val meta = buildString {
+                                                append("@").append(u.username)
+                                                if (u.position.isNotBlank()) append(" · ").append(u.position)
+                                                if (u.employeeNo.isNotBlank()) append(" · ").append(u.employeeNo)
+                                            }
+                                            Text(meta, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        AdminButton("移出", danger = true, enabled = !busy) {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    api.removeDeptMember(session.token, dept.id, u.id)
+                                                    changed = true
+                                                    memberTick++
+                                                } catch (e: Exception) {
+                                                    e.rethrowCancel()
+                                                    err = e.message ?: "移出失败"
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        }
                                     }
-                                    AdminButton(
-                                        if (added == u.id) "已加入" else "加入",
-                                        enabled = !busy && added != u.id,
-                                    ) {
-                                        busy = true
-                                        scope.launch {
-                                            try {
-                                                api.addDeptMembers(session.token, dept.id, listOf(u.id))
-                                                added = u.id
-                                            } catch (e: Exception) {
-                                                e.rethrowCancel()
-                                                err = e.message ?: "加入失败"
-                                            } finally {
-                                                busy = false
+                                }
+                            }
+                        }
+                    } else {
+                        when {
+                            loadingCandidates -> KbSkeletonList(rows = 4)
+                            candidates.isEmpty() -> AdminHint("没有可调入的匹配用户")
+                            else -> LazyColumn(Modifier.fillMaxWidth()) {
+                                items(candidates, key = { it.id }) { u ->
+                                    KbTableRow {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                u.displayName.ifBlank { u.username },
+                                                fontSize = 12.5.sp,
+                                                color = KbTextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val curDept = u.departmentId?.let { deptNameMap[it] }
+                                            val meta = buildString {
+                                                append("@").append(u.username)
+                                                if (u.position.isNotBlank()) append(" · ").append(u.position)
+                                                if (u.employeeNo.isNotBlank()) append(" · ").append(u.employeeNo)
+                                                append(" · ").append(if (curDept.isNullOrBlank()) "无部门" else "现属：$curDept")
+                                            }
+                                            Text(meta, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        AdminButton("加入", enabled = !busy) {
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    api.addDeptMembers(session.token, dept.id, listOf(u.id))
+                                                    changed = true
+                                                    memberTick++
+                                                } catch (e: Exception) {
+                                                    e.rethrowCancel()
+                                                    err = e.message ?: "加入失败"
+                                                } finally {
+                                                    busy = false
+                                                }
                                             }
                                         }
                                     }
@@ -752,6 +884,10 @@ private fun DeptMemberDialog(
                 }
             }
         },
-        dismissButton = { AdminButton("完成") { onSaved("成员已更新") } },
+        dismissButton = {
+            AdminButton("完成") {
+                if (changed) onSaved("部门成员已更新") else onClose()
+            }
+        },
     )
 }

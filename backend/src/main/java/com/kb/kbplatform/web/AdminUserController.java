@@ -81,9 +81,11 @@ public class AdminUserController {
                            @RequestParam(required = false, defaultValue = "0") int page,
                            @RequestParam(required = false, defaultValue = "15") int size,
                            // 自助注销的账号默认不混进列表（否则默认排序首屏全是它们），要看就 includeDeleted=true
-                           @RequestParam(required = false, defaultValue = "false") boolean includeDeleted) {
+                           @RequestParam(required = false, defaultValue = "false") boolean includeDeleted,
+                           // N166：按部门筛选（部门管理页按需拉成员用，不再一次性拉全量用户）
+                           @RequestParam(required = false) Long departmentId) {
         requirePerm(c, "USER_MANAGE");
-        return svc.searchUsers(keyword, role, enabled, sort, page, size, includeDeleted);
+        return svc.searchUsers(keyword, role, enabled, sort, page, size, includeDeleted, departmentId);
     }
 
     /** 用户详情（安全视图，不含密码），含已分配角色 id 列表，供编辑表单预填 */
@@ -121,6 +123,9 @@ public class AdminUserController {
         User u = svc.createUser(r);
         audit.log(c.userId(), c.username(), "CREATE_USER", "USER", u.getId(), u.getUsername(), "创建用户 " + u.getUsername());
         spaceAccess.joinDefaultSpace(u.getId(), u.getUsername());
+        if (!Boolean.FALSE.equals(u.getPersonalSpaceEnabled())) {
+            docShareSvc.ensurePersonalSpaceFor(u.getId());
+        }
         return u;
     }
 
@@ -161,13 +166,17 @@ public class AdminUserController {
         // 否则持有 USER_MANAGE 的子管理员可直接给自己写满权限码（含 CORE_MAINTAIN、DOC_REVIEW）完成越权升级。
         if (id.equals(c.userId()) && !"ADMIN".equals(c.role())) {
             if (r.role != null || r.permissions != null || r.enabled != null
-                    || r.roleIds != null || r.departmentId != null || r.storageQuota != null) {
+                    || r.roleIds != null || r.departmentId != null || Boolean.TRUE.equals(r.clearDepartment)
+                    || r.storageQuota != null) {
                 throw new ResponseStatusException(FORBIDDEN, "不能修改自身的角色、权限、部门、配额或启用状态");
             }
         }
         User before = svc.requireUser(id);
         Long oldQuota = before.getStorageQuota();
         User u = svc.updateUser(id, r);
+        if (Boolean.TRUE.equals(r.personalSpaceEnabled)) {
+            docShareSvc.ensurePersonalSpaceFor(u.getId());
+        }
         Long newQuota = u.getStorageQuota();
         if (r.storageQuota != null) {
             audit.log(c.userId(), c.username(), "UPDATE_USER_QUOTA", "USER", id, u.getUsername(),
@@ -329,6 +338,8 @@ public class AdminUserController {
             throw new ResponseStatusException(BAD_REQUEST, "单次最多导入 1000 行，请拆分文件");
         }
         boolean dry = Boolean.TRUE.equals(req.dryRun);
+        // 是否给导入用户建个人空间：默认不建（500 人导入不刷 500 个空空间），勾了才建
+        boolean createSpace = Boolean.TRUE.equals(req.createPersonalSpace);
         String defaultPwd = req.defaultPassword == null ? "" : req.defaultPassword.trim();
         boolean operatorAdmin = "ADMIN".equals(c.role());
 
@@ -365,8 +376,13 @@ public class AdminUserController {
                 Long deptId = null;
                 if (!dept.isEmpty()) {
                     deptId = deptIndex.get(OrgService.lookupKey(dept));
+                    // 兼容企微/钉钉/飞书多部门导出（如 "研发中心/后端组;项目组"）：整体未命中时取首个主部门再匹配
+                    if (deptId == null && (dept.indexOf(';') >= 0 || dept.indexOf('；') >= 0)) {
+                        String primary = dept.split("[;；]")[0].trim();
+                        if (!primary.isEmpty()) deptId = deptIndex.get(OrgService.lookupKey(primary));
+                    }
                     if (deptId == null) {
-                        throw new IllegalArgumentException("部门不存在或已停用：" + dept + "（请填部门编码或已建好的部门名称）");
+                        throw new IllegalArgumentException("部门不存在或已停用：" + dept + "（支持填部门编码、完整路径如 研发中心/后端组 或无重名的部门名称）");
                     }
                     res.put("department", dept);
                 }
@@ -379,9 +395,13 @@ public class AdminUserController {
                     cr.email = r.email;
                     cr.role = role;
                     cr.departmentId = deptId;
+                    cr.position = r.position;
+                    cr.employeeNo = r.employeeNo;
+                    cr.personalSpaceEnabled = createSpace;
                     User u = svc.createUser(cr);
                     res.put("userId", u.getId());
                     spaceAccess.joinDefaultSpace(u.getId(), u.getUsername());
+                    if (createSpace) docShareSvc.ensurePersonalSpaceFor(u.getId());
                 }
                 res.put("status", dry ? "ok" : "created");
                 created++;
@@ -417,6 +437,8 @@ public class AdminUserController {
         public List<ImportRow> rows;
         public String defaultPassword;
         public Boolean dryRun;
+        /** 是否给导入用户创建个人空间：默认不建（避免 500 人导入刷出 500 个空空间） */
+        public Boolean createPersonalSpace;
     }
 
     /** 一行用户数据（前端已按表头映射好） */
@@ -427,6 +449,8 @@ public class AdminUserController {
         public String password;
         public String role;
         public String department;   // 部门名称或编码（可选，手动组织架构同步用）
+        public String position;     // 职位（可选）
+        public String employeeNo;   // 工号（可选）
     }
 
     private static String formatQuota(Long bytes) {

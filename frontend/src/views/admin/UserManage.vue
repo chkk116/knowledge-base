@@ -20,7 +20,7 @@ const users = ref([])
 const dialog = ref(false)
 const editing = ref(null)
 const saving = ref(false)
-const form = ref({ username: '', displayName: '', email: '', gender: '', role: 'USER', password: '', enabled: true, storageQuotaGb: null, roleIds: [], departmentId: null })
+const form = ref({ username: '', displayName: '', email: '', gender: '', role: 'USER', password: '', enabled: true, personalSpaceEnabled: true, storageQuotaGb: null, roleIds: [], departmentId: null, position: '', employeeNo: '' })
 const storageInfo = ref(null)   // 编辑时拉取的当前用量 { used, quota }
 
 // 角色 / 部门（编辑表单下拉用；部门树由 parentId 自组装）
@@ -68,6 +68,7 @@ const roleTab = ref('all')   // all | ADMIN | USER | disabled
 
 // 检索 / 排序 / 分页（角色 / 状态 Tab 走后端过滤，对全量生效，不再前端按当前页过滤）
 const keyword = ref('')
+const filterDeptId = ref(null)
 const sort = ref('newest')
 const page = ref(1)
 const size = ref(15)
@@ -85,6 +86,7 @@ const load = async () => {
   loading.value = true
   try {
     const params = { keyword: keyword.value, sort: sort.value, page: page.value - 1, size: size.value }
+    if (filterDeptId.value) params.departmentId = filterDeptId.value
     // 角色 / 状态 Tab → 后端过滤（对全量生效，解决大数据量下前端只筛当前页的缺陷）
     if (roleTab.value === 'ADMIN') params.role = 'ADMIN'
     else if (roleTab.value === 'USER') params.role = 'USER'
@@ -100,6 +102,7 @@ const load = async () => {
 }
 
 const onSearch = () => { page.value = 1; load() }
+const onDeptFilter = () => { page.value = 1; load() }
 const onSort = () => { page.value = 1; load() }
 const onPage = (p) => { page.value = p; load() }
 const onSize = (s) => { size.value = s; page.value = 1; load() }
@@ -107,7 +110,7 @@ const onTab = () => { page.value = 1; load() }
 
 const openAdd = () => {
   editing.value = null
-  form.value = { username: '', displayName: '', role: 'USER', password: '', enabled: true, storageQuotaGb: null, roleIds: [], departmentId: null }
+  form.value = { username: '', displayName: '', email: '', gender: '', role: 'USER', password: '', enabled: true, personalSpaceEnabled: true, storageQuotaGb: null, roleIds: [], departmentId: filterDeptId.value || null, position: '', employeeNo: '' }
   storageInfo.value = null
   dialog.value = true
 }
@@ -122,9 +125,12 @@ const openEdit = (u) => {
     role: u.role,
     password: '',
     enabled: u.enabled,
+    personalSpaceEnabled: u.personalSpaceEnabled !== false,
     storageQuotaGb: u.storageQuota ? Number((u.storageQuota / GB).toFixed(2)) : null,
     roleIds: [],
     departmentId: u.departmentId || null,
+    position: u.position || '',
+    employeeNo: u.employeeNo || '',
   }
   storageInfo.value = null
   // 拉取该用户当前存储用量，便于在弹窗内对照
@@ -133,6 +139,8 @@ const openEdit = (u) => {
   getUserDetail(u.id).then(({ data }) => {
     form.value.roleIds = Array.isArray(data.roleIds) ? data.roleIds : []
     form.value.departmentId = data.departmentId || null
+    if (data.gender !== undefined) form.value.gender = data.gender || ''
+    if (data.personalSpaceEnabled !== undefined) form.value.personalSpaceEnabled = data.personalSpaceEnabled !== false
   }).catch(() => {})
   dialog.value = true
 }
@@ -144,7 +152,19 @@ const save = async () => {
     const roleIds = (form.value.roleIds || []).map(Number).filter(Boolean)
     const departmentId = form.value.departmentId ? Number(form.value.departmentId) : null
     if (editing.value) {
-      const r = { displayName: form.value.displayName, email: form.value.email || '', gender: form.value.gender || '', role: form.value.role, enabled: form.value.enabled, roleIds, departmentId }
+      const r = {
+        displayName: form.value.displayName,
+        email: form.value.email || '',
+        gender: form.value.gender || '',
+        role: form.value.role,
+        enabled: form.value.enabled,
+        personalSpaceEnabled: form.value.personalSpaceEnabled !== false,
+        roleIds,
+        departmentId,
+        clearDepartment: !departmentId,
+        position: form.value.position || '',
+        employeeNo: form.value.employeeNo || '',
+      }
       if (form.value.password) r.password = form.value.password
       // 存储配额：填了 GB 转字节；0/空表示恢复系统默认 200MB
       r.storageQuota = form.value.storageQuotaGb ? Math.round(form.value.storageQuotaGb * GB) : 0
@@ -153,7 +173,21 @@ const save = async () => {
       const full = isFullAdminPerms([...unionRolePerms(roleIds.map((id) => roleMap.value[id]))])
       ElMessage.success(full ? '已更新（所选角色合计为完全管理员权限，该用户视同 ADMIN）' : '已更新')
     } else {
-      await createUser({ username: form.value.username, displayName: form.value.displayName, email: form.value.email || '', gender: form.value.gender || '', role: form.value.role, password: form.value.password, enabled: form.value.enabled, storageQuota: form.value.storageQuotaGb ? Math.round(form.value.storageQuotaGb * GB) : null, roleIds, departmentId })
+      await createUser({
+        username: form.value.username,
+        displayName: form.value.displayName,
+        email: form.value.email || '',
+        gender: form.value.gender || '',
+        role: form.value.role,
+        password: form.value.password,
+        enabled: form.value.enabled,
+        personalSpaceEnabled: form.value.personalSpaceEnabled !== false,
+        storageQuota: form.value.storageQuotaGb ? Math.round(form.value.storageQuotaGb * GB) : null,
+        roleIds,
+        departmentId,
+        position: form.value.position || '',
+        employeeNo: form.value.employeeNo || '',
+      })
       const full2 = isFullAdminPerms([...unionRolePerms(roleIds.map((id) => roleMap.value[id]))])
       ElMessage.success(full2 ? '已创建（所选角色合计为完全管理员权限，该用户视同 ADMIN）' : '已创建')
     }
@@ -295,7 +329,12 @@ const loadOrg = async () => {
           </button>
         </div>
         <div class="tool-right">
-          <el-input v-model="keyword" placeholder="搜索用户名 / 昵称" clearable
+          <el-tree-select v-if="departments.length"
+                          v-model="filterDeptId" :data="deptTreeData" clearable check-strictly
+                          :render-after-expand="false" default-expand-all
+                          placeholder="按部门筛选" filterable :filter-node-method="filterDept"
+                          class="dept-filter-select" @change="onDeptFilter" />
+          <el-input v-model="keyword" placeholder="搜索用户名 / 姓名 / 工号" clearable
                     :prefix-icon="Search" class="search-input"
                     @keyup.enter="onSearch" @clear="onSearch" />
           <el-select v-model="sort" class="sort-select" @change="onSort">
@@ -332,6 +371,11 @@ const loadOrg = async () => {
               {{ row.role === 'ADMIN' ? '管理员' : '普通用户' }}
             </span>
             <div class="u-dept u-dept-inline">{{ deptName(row.departmentId) }}</div>
+            <div v-if="row.position || row.employeeNo" class="u-dept u-dept-inline">
+              <template v-if="row.position">{{ row.position }}</template>
+              <template v-if="row.position && row.employeeNo"> · </template>
+              <template v-if="row.employeeNo">工号 {{ row.employeeNo }}</template>
+            </div>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="90">
@@ -418,6 +462,12 @@ const loadOrg = async () => {
             <el-form-item label="邮箱">
               <el-input v-model="form.email" placeholder="选填，用于通知与找回" :prefix-icon="Message" clearable />
             </el-form-item>
+            <el-form-item label="职位">
+              <el-input v-model="form.position" placeholder="如：后端工程师 / 组长" clearable />
+            </el-form-item>
+            <el-form-item label="工号">
+              <el-input v-model="form.employeeNo" placeholder="如：HX1001" clearable />
+            </el-form-item>
           </div>
         </div>
 
@@ -442,6 +492,14 @@ const loadOrg = async () => {
                 <el-input-number v-model="form.storageQuotaGb" :min="0" :max="1024" :step="1" :precision="1"
                                  controls-position="right" style="width: 150px" />
                 <span class="hint">GB · 0 或留空 = 默认 200MB；已用 {{ storageInfo ? formatGb(storageInfo.used) : '—' }}</span>
+              </div>
+            </el-form-item>
+            <el-form-item label="个人空间">
+              <div class="status-cell">
+                <el-switch v-model="form.personalSpaceEnabled" :active-value="true" :inactive-value="false" />
+                <span class="status-text" :class="{ off: !form.personalSpaceEnabled }">
+                  {{ form.personalSpaceEnabled ? '允许自动创建「我的空间」' : '不自动建个人空间（导入默认）' }}
+                </span>
               </div>
             </el-form-item>
             <el-form-item label="分配角色（权限来源）" class="span-3">
@@ -551,6 +609,7 @@ const loadOrg = async () => {
   box-shadow: 0 2px 6px rgba(79, 70, 229, .3);
 }
 .tool-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dept-filter-select { width: 170px; }
 .search-input { width: 210px; }
 .sort-select { width: 118px; }
 
@@ -638,7 +697,7 @@ html.dark .role.user { color: #a5b4fc; }
 
 @media (max-width: 640px) {
   /* 搜索框 / 排序下拉占满整行 */
-  .search-input, .sort-select { width: 100% !important; }
+  .search-input, .sort-select, .dept-filter-select { width: 100% !important; }
   .tool-right { width: 100%; }
   .tool-right :deep(.el-select) { width: 100% !important; }
   /* 细粒度权限：两列 → 单列，避免勾选框文字被压成竖排 */

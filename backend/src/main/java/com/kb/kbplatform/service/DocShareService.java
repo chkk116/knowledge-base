@@ -510,9 +510,17 @@ public class DocShareService {
         s.setMemberCount((long) ps.size());
     }
 
+    /** 给指定用户补建个人空间（批量导入时勾了「创建个人空间」直接调用） */
+    public void ensurePersonalSpaceFor(Long userId) {
+        ensurePersonalSpace(userId);
+    }
+
     /** 每个普通用户保证存在唯一个人空间（type=PERSONAL）；已存在则跳过。
      *  synchronized：查询-再插入是 TOCTOU，并发首请求会建出两份个人空间（单实例部署，进程内锁足够）。 */
     private synchronized void ensurePersonalSpace(Long userId) {
+        // 批量导入默认不建个人空间（personalSpaceEnabled=false）：否则 500 人导入会刷出 500 个空空间
+        User u = userId == null ? null : userRepo.findById(userId).orElse(null);
+        if (u != null && Boolean.FALSE.equals(u.getPersonalSpaceEnabled())) return;
         List<DocShare> existing = shareRepo.findByOwnerIdAndTypeOrderByUpdatedAtDesc(userId, "PERSONAL");
         if (!existing.isEmpty()) return;
         DocShare s = new DocShare();

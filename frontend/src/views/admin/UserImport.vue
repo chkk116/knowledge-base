@@ -15,6 +15,8 @@ const defaultPwd = ref('')
 const checking = ref(false)
 const importing = ref(false)
 const result = ref(null)
+// 是否给导入用户创建个人空间：默认不建（500 人导入不刷 500 个空空间）
+const createSpace = ref(false)
 
 const preview = computed(() => rows.value.slice(0, 100))
 
@@ -56,6 +58,8 @@ async function onFile(e) {
       role: pick(r, ['角色', 'role']),
       // 企微 / 钉钉 / 飞书导出的成员表常见部门列名，统一映射到部门名称或编码
       department: pick(r, ['部门', '所属部门', '部门名称', '部门编码', 'department', 'dept']),
+      position: pick(r, ['职位', '岗位', '职务', 'position', 'title']),
+      employeeNo: pick(r, ['工号', '员工编号', '编号', 'employeeNo', 'employee_no', 'empno']),
     })).filter((r) => r.username)
     if (!rows.value.length) ElMessage.warning('没有解析到有效行（至少要有「用户名」列）')
     else ElMessage.success(`已解析 ${rows.value.length} 行`)
@@ -69,7 +73,7 @@ async function onFile(e) {
 
 async function run(dryRun) {
   if (!rows.value.length) return ElMessage.warning('请先选择文件')
-  const payload = { rows: rows.value, defaultPassword: defaultPwd.value || undefined, dryRun }
+  const payload = { rows: rows.value, defaultPassword: defaultPwd.value || undefined, dryRun, createPersonalSpace: createSpace.value }
   const setBusy = dryRun ? checking : importing
   setBusy.value = true
   try {
@@ -89,7 +93,7 @@ async function run(dryRun) {
 }
 
 function downloadTemplate() {
-  const csv = '\uFEFF用户名,姓名,邮箱,密码,角色,部门\nzhangsan,张三,zhangsan@example.com,Init@123456,USER,\n'
+  const csv = '\uFEFF用户名,姓名,邮箱,密码,角色,部门,职位,工号\nzhangsan,张三,zhangsan@example.com,Init@123456,USER,研发中心/后端组,后端工程师,HX1001\n'
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -117,9 +121,9 @@ const statusMeta = (s) => STATUS_META[s] || { text: s || '-', type: 'info' }
     <!-- 1. 选择文件 -->
     <section class="card">
       <div class="steps">
-        <span class="step on">1 选择文件</span>
-        <span class="step">2 预览校验</span>
-        <span class="step">3 确认导入</span>
+        <span class="step" :class="{ on: !rows.length && !result }">1 选择文件</span>
+        <span class="step" :class="{ on: rows.length > 0 }">2 预览校验</span>
+        <span class="step" :class="{ on: !!(result && !result.dryRun) }">3 确认导入</span>
       </div>
 
       <div class="row">
@@ -134,7 +138,11 @@ const statusMeta = (s) => STATUS_META[s] || { text: s || '-', type: 'info' }
       <div class="row opts">
         <span class="lab">默认密码</span>
         <el-input v-model="defaultPwd" size="small" placeholder="留空则要求每行都填密码" style="max-width: 280px" show-password />
-        <span class="hint">列名需包含「用户名」，可选「姓名 / 邮箱 / 密码 / 角色 / 部门」；部门填系统里已建好的名称或编码</span>
+        <span class="hint">列名需包含「用户名」，可选「姓名 / 邮箱 / 密码 / 角色 / 部门 / 职位 / 工号」；部门支持填编码、完整路径（如 研发中心/后端组）或无重名的部门名称</span>
+      </div>
+      <div class="row opts">
+        <el-checkbox v-model="createSpace">同时为导入用户创建个人空间</el-checkbox>
+        <span class="hint">默认不建：避免大批量导入刷出大量空个人空间；勾选后每人立即有一个「我的空间」</span>
       </div>
     </section>
 
@@ -158,6 +166,8 @@ const statusMeta = (s) => STATUS_META[s] || { text: s || '-', type: 'info' }
         <el-table-column label="部门" min-width="110">
           <template #default="{ row }">{{ row.department || '未分配' }}</template>
         </el-table-column>
+        <el-table-column prop="position" label="职位" min-width="110" />
+        <el-table-column prop="employeeNo" label="工号" width="100" />
       </el-table>
 
       <div class="acts">
@@ -215,9 +225,10 @@ const statusMeta = (s) => STATUS_META[s] || { text: s || '-', type: 'info' }
 .p-sub { font-size: 12.5px; font-weight: 400; color: #94a3b8; }
 .acts { display: flex; gap: 10px; margin-top: 14px; }
 
-:deep(html.dark) .card { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .p-hd { color: #e5e7f0; }
-:deep(html.dark) .step { background: #26263e; color: #8b8da6; }
-:deep(html.dark) .step.on { background: #2a2a46; color: #a9c2ff; }
-:deep(html.dark) .file-name { color: #d5d7e5; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .p-hd, html.dark .hd h1 { color: #e5e7f0; }
+html.dark .step { background: #26263e; color: #8b8da6; }
+html.dark .step.on { background: #2a2a46; color: #a9c2ff; }
+html.dark .file-name, html.dark .opts .lab { color: #d5d7e5; }
+html.dark .file-cnt { background: #2a2a46; color: #a9c2ff; }
 </style>

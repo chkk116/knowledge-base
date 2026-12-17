@@ -53,7 +53,8 @@ export const useAuthStore = defineStore('auth', () => {
   const user = ref((() => {
     try {
       const raw = localStorage.getItem('kb_user_cache')
-      return raw ? JSON.parse(raw) : null
+      // 统一过 toUser：老缓存没有 position/employeeNo/deptLeader 等新字段，直接塞进去会让页面读 undefined
+      return raw ? toUser(JSON.parse(raw)) : null
     } catch { return null }
   })())
   const loggedIn = ref(!!token.value)
@@ -138,6 +139,9 @@ export const useAuthStore = defineStore('auth', () => {
       points: data.points || 0,
       departmentId: data.departmentId || null,
       departmentName: data.departmentName || '',
+      position: data.position || '',
+      employeeNo: data.employeeNo || '',
+      deptLeader: !!data.deptLeader,
       aiPersona: data.aiPersona || '',
       displayBadge: data.displayBadge || '',
       // 佩戴的勋章 id 列表（最多 3 枚）；优先取后端 wornBadges 数组，旧字段 displayBadge 单值/逗号串兜底
@@ -217,7 +221,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const raw = localStorage.getItem('kb_user_cache')
       if (!raw) return
-      user.value = JSON.parse(raw)
+      user.value = toUser(JSON.parse(raw))
       // 只有确实持有 token 才算登录态：否则多标签页登出/残留缓存会渲染成假登录，所有请求 401
       loggedIn.value = !!token.value
     } catch { /* 忽略 */ }

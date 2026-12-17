@@ -401,6 +401,10 @@ public class AuthController {
         m.put("wornBadges", wornBadges);
         m.put("departmentId", u.isPresent() ? u.get().getDepartmentId() : null);
         m.put("departmentName", u.isPresent() ? authService.departmentNameOf(u.get().getDepartmentId()) : "");
+        m.put("position", u.isPresent() && u.get().getPosition() != null ? u.get().getPosition() : "");
+        m.put("employeeNo", u.isPresent() && u.get().getEmployeeNo() != null ? u.get().getEmployeeNo() : "");
+        // 部门负责人标记：前端据此放开「部门管理」入口（只读结构 + 管本部门及下级成员）
+        m.put("deptLeader", u.isPresent() && authService.isDeptLeader(u.get().getId()));
         return m;
     }
 
@@ -446,6 +450,9 @@ public class AuthController {
         m.put("wornBadges", u.getWornList());
         m.put("departmentId", u.getDepartmentId());
         m.put("departmentName", authService.departmentNameOf(u.getDepartmentId()));
+        m.put("position", u.getPosition() != null ? u.getPosition() : "");
+        m.put("employeeNo", u.getEmployeeNo() != null ? u.getEmployeeNo() : "");
+        m.put("deptLeader", authService.isDeptLeader(u.getId()));
         return m;
     }
 
