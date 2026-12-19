@@ -82,8 +82,10 @@ const pointsForm = ref({ delta: 0, reason: '' })
 
 // 加载中标记：首帧 total 还是 0，直接渲染会闪一下「0 用户」
 const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
+const loadFailed = ref(false)   // 加载失败不能显示成「暂无数据」
 const load = async () => {
   loading.value = true
+  loadFailed.value = false
   try {
     const params = { keyword: keyword.value, sort: sort.value, page: page.value - 1, size: size.value }
     if (filterDeptId.value) params.departmentId = filterDeptId.value
@@ -95,6 +97,7 @@ const load = async () => {
     users.value = data.content || []
     total.value = data.totalElements || 0
   } catch (e) {
+    loadFailed.value = true
     ElMessage.error('加载失败')
   } finally {
     loading.value = false
@@ -346,7 +349,8 @@ const loadOrg = async () => {
         </div>
       </div>
 
-      <el-table v-stack-table :data="users" class="user-table">
+      <el-table v-stack-table :data="users" class="user-table" v-loading="loading"
+                :empty-text="loading ? '加载中…' : (loadFailed ? '加载失败，请稍后重试' : '暂无数据')">
         <!-- 用户：头像 + 用户名 + 昵称 合并展示（手机上信息密度更友好） -->
         <el-table-column label="用户" min-width="200">
           <template #default="{ row }">

@@ -11,6 +11,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const docs = ref([])
+const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」
 const statusTab = ref('all')   // all | PUBLISHED | PENDING_REVIEW | DRAFT | BLOCKED
 
 const keyword = ref('')
@@ -71,12 +72,15 @@ const visibleDocs = computed(() =>
 )
 
 const load = async () => {
+  loading.value = true
   try {
     const { data } = await listDocsAdmin({ keyword: keyword.value, sort: sort.value, dir: dir.value, page: page.value - 1, size: size.value })
     docs.value = data.content || []
     total.value = data.totalElements || 0
   } catch (e) {
     ElMessage.error('加载失败')
+  } finally {
+    loading.value = false
   }
 }
 const onSearch = () => { page.value = 1; syncQuery(); load() }
@@ -178,7 +182,8 @@ onMounted(load)
       </el-select>
     </div>
 
-    <el-table v-stack-table :data="visibleDocs" border stripe @sort-change="onSortChange">
+    <el-table v-stack-table :data="visibleDocs" border stripe v-loading="loading"
+              :empty-text="loading ? '加载中…' : '暂无数据'" @sort-change="onSortChange">
       <!-- ID：手机卡片里隐藏（次要字段，标题/分类/状态才是筛选依据） -->
       <el-table-column prop="id" label="ID" width="70" sortable="custom" :sort-orders="['ascending','descending']" class-name="stack-hide" />
       <el-table-column label="标题">

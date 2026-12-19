@@ -624,6 +624,8 @@ public class OrgService {
             }
             u.setDepartmentId(deptId);
             userRepo.save(u);
+            // N170：部门变更后旧令牌立即失效；用 DB 侧自增，别读改写覆盖并发 bump（改密码/改角色）
+            userRepo.bumpTokenVersionByIds(java.util.List.of(uid));
             n++;
         }
         return n;
@@ -637,7 +639,9 @@ public class OrgService {
             throw new IllegalArgumentException("该用户不属于此部门");
         }
         u.setDepartmentId(null);
+        // N170：移出部门 → 旧令牌失效（DB 侧原子自增）
         userRepo.save(u);
+        userRepo.bumpTokenVersionByIds(java.util.List.of(userId));
     }
 
     /** 调动成员：把某部门的一名成员调到另一个部门（源部门与目标部门须存在且不同、目标部门须启用） */
@@ -661,6 +665,8 @@ public class OrgService {
         // 先读后写有竞态（并发调动/移出会都通过上面的检查）：用带条件的 UPDATE，影响 0 行就说明已被改动
         int moved = userRepo.moveDepartmentIfIn(userId, sourceDeptId, targetDeptId);
         if (moved == 0) throw new IllegalArgumentException("成员所属部门已变化，请刷新后重试");
+        // N170：调动部门 → 旧令牌失效（条件更新后再 bump，避免被后续 save 覆盖）
+        userRepo.bumpTokenVersionByIds(java.util.List.of(userId));
     }
 
     // ==================== 用户 - 角色 / 部门 ====================

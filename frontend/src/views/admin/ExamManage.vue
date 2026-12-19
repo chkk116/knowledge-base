@@ -17,7 +17,7 @@
           <input ref="importInput" type="file" accept=".xlsx,.xls" style="display:none" @change="doImport" />
         </div>
         <el-table v-stack-table :data="questions" border stripe v-loading="loadingQ"
-                   @selection-change="(rows) => qSel = rows.map(r => r.id)">
+                   @selection-change="(rows) => qSel = rows.map(r => r.id)" :empty-text="loadingQ ? '加载中…' : '暂无数据'">
           <el-table-column type="selection" width="46" />
           <el-table-column prop="id" label="ID" width="70"  class-name="stack-hide" />
           <el-table-column label="题型" width="90">
@@ -45,7 +45,7 @@
           <span class="mock-hint">「模拟卷」开关：全站学员的「模拟练习」固定用这份卷，同时只能有一份</span>
         </div>
         <el-table v-stack-table :data="papers" border stripe v-loading="loadingP"
-                   @selection-change="(rows) => pSel = rows.map(r => r.id)">
+                   @selection-change="(rows) => pSel = rows.map(r => r.id)" :empty-text="loadingP ? '加载中…' : '暂无数据'">
           <el-table-column type="selection" width="46" />
           <el-table-column prop="id" label="ID" width="70"  class-name="stack-hide" />
           <el-table-column prop="title" label="标题" min-width="160" />
@@ -205,7 +205,7 @@
       <p class="mock-hint" style="margin:0 0 10px">
         删除试卷不再清除考生的考试记录，历史成绩仍可查询。恢复后试卷为「草稿」状态，确认题目后再发布。
       </p>
-      <el-table v-loading="deletedLoading" :data="deletedPapers" border stripe size="small">
+      <el-table v-loading="deletedLoading" :data="deletedPapers" border stripe size="small" :empty-text="deletedLoading ? '加载中…' : '暂无数据'">
         <el-table-column prop="id" label="ID" width="70" />
         <el-table-column prop="title" label="标题" min-width="180" />
         <el-table-column prop="questionCount" label="题量" width="70" />
@@ -239,14 +239,14 @@ import {
 const tab = ref('bank')
 const qCat = ref('')
 const questions = ref([])
-const loadingQ = ref(false)
+const loadingQ = ref(true)   // 挂载即请求，初值 true 避免首帧闪「暂无数据」
 const papers = ref([])
 // 已删除试卷（N147：删卷只打标记，成绩保留，可从这里恢复）
 const deletedPapers = ref([])
 const deletedDlg = ref(false)
 const deletedLoading = ref(false)
 const restoringId = ref(null)
-const loadingP = ref(false)
+const loadingP = ref(true)
 // 多选删除
 const qSel = ref([])
 const pSel = ref([])

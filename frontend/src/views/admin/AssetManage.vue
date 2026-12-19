@@ -96,7 +96,7 @@
 
     <!-- 台账表 -->
     <el-table ref="tableRef" v-stack-table :data="rows" v-loading="loading" stripe border style="width:100%"
-              @selection-change="onSelectionChange">
+              @selection-change="onSelectionChange" :empty-text="loading ? '加载中…' : '暂无数据'">
       <el-table-column type="selection" width="46" />
       <el-table-column prop="code" label="编号" width="120" />
       <el-table-column label="名称" min-width="180" show-overflow-tooltip>

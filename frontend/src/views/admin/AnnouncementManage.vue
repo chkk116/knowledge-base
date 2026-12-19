@@ -158,7 +158,7 @@ onMounted(load)
       <el-tab-pane label="禁用" name="disabled" />
     </el-tabs>
 
-    <el-table v-stack-table :data="items" border style="width: 100%" row-key="id" :row-class-name="rowClass" v-loading="loading">
+    <el-table v-stack-table :data="items" border style="width: 100%" row-key="id" :row-class-name="rowClass" v-loading="loading" :empty-text="loading ? '加载中…' : '暂无数据'">
       <el-table-column prop="id" label="ID" width="70"  class-name="stack-hide" />
       <el-table-column label="标题" min-width="160" show-overflow-tooltip>
         <template #default="{ row }">

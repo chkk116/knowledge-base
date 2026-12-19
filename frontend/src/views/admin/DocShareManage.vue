@@ -252,7 +252,7 @@ const doRestore = async (row) => {
             <el-option label="全部" value="" />
           </el-select>
         </div>
-        <el-table v-stack-table :data="shares" border stripe v-loading="loading">
+        <el-table v-stack-table :data="shares" border stripe v-loading="loading" :empty-text="loading ? '加载中…' : '暂无数据'">
           <el-table-column prop="id" label="ID" width="70"  class-name="stack-hide" />
           <el-table-column label="空间名称" min-width="180">
             <template #default="{ row }">
@@ -344,7 +344,7 @@ const doRestore = async (row) => {
         <p class="hint" style="margin:0 0 10px">
           删除的空间会在这里保留 30 天，期间可随时恢复（文档、版本、权限都还在）；超期由系统自动彻底删除。
         </p>
-        <el-table v-loading="trashLoading" :data="trash" border stripe>
+        <el-table v-loading="trashLoading" :data="trash" border stripe :empty-text="trashLoading ? '加载中…' : '暂无数据'">
           <el-table-column prop="id" label="ID" width="70" />
           <el-table-column prop="name" label="空间名" min-width="180" />
           <el-table-column label="所有者" width="130">

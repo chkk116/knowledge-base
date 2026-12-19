@@ -179,7 +179,7 @@ onMounted(load)
         v-loading="loading"
         style="width: 100%"
         @selection-change="onSelectionChange"
-      >
+       :empty-text="loading ? '加载中…' : '暂无数据'">
         <el-table-column type="selection" width="48" />
         <el-table-column label="类型" width="80" align="center">
           <template #default="{ row }">

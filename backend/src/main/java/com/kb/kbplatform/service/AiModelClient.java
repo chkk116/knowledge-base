@@ -59,6 +59,12 @@ public class AiModelClient {
     @org.springframework.beans.factory.annotation.Value("${kb.ai.first-token-timeout-sec:90}")
     private long firstTokenTimeoutSec = 90;
 
+    /** 单次流式调用整体时长上限（秒），可用 kb.ai.stream-timeout-sec 覆盖。
+     *  之前只有 600s 的 HTTP 请求超时：模型限流/卡顿但偶尔吐字时，请求会一直挂着，
+     *  前端 60s 先超时、后端还在占线程（12-19 走查「KB 限流 + 60 秒客户端超时」）。 */
+    @org.springframework.beans.factory.annotation.Value("${kb.ai.stream-timeout-sec:120}")
+    private long streamTimeoutSec = 120;
+
     /**
      * 模型失败冷却（modelId → 冷却截止毫秒）。
      * 线上曾出现三个候选模型全挂却每次问答都要白撞一遍：deepseek/mimo 欠费（402）、
@@ -286,7 +292,7 @@ public class AiModelClient {
 
                 java.net.http.HttpRequest req = java.net.http.HttpRequest
                         .newBuilder(java.net.URI.create(baseUrlOf(m) + "/chat/completions"))
-                        .timeout(Duration.ofSeconds(600))
+                        .timeout(Duration.ofSeconds(Math.max(30, streamTimeoutSec)))
                         .header("Authorization", "Bearer " + key.trim())
                         .header("Content-Type", "application/json")
                         .header("Accept", "text/event-stream")
@@ -311,8 +317,15 @@ public class AiModelClient {
                         try { resp.body().close(); } catch (Exception ignore) { }
                     }
                 }, Math.max(10, firstTokenTimeoutSec), java.util.concurrent.TimeUnit.SECONDS);
+                // 整体时长看门狗：到点关流，避免模型限流/卡顿让请求挂满 10 分钟
+                final java.util.concurrent.ScheduledFuture<?> hardCap = FIRST_TOKEN_WATCHDOG.schedule(() -> {
+                    try { resp.body().close(); } catch (Exception ignore) { }
+                }, Math.max(15, streamTimeoutSec), java.util.concurrent.TimeUnit.SECONDS);
+                boolean timedOut = false;
+                try {
                 try (var lines2 = resp.body()) {
                     var it = lines2.iterator();
+                    try {
                     while (it.hasNext()) {
                         String line = it.next();
                         if (line == null || !line.startsWith("data:")) continue;   // 忽略心跳/空行
@@ -340,9 +353,22 @@ public class AiModelClient {
                             break;
                         }
                     }
+                    } catch (Exception readEx) {
+                        // 整体时长到点被看门狗关流（或网络中断）：已产出的内容照常返回，没产出才算失败
+                        if (acc.isEmpty()) throw readEx;
+                        timedOut = true;
+                    }
                 }
-                guard.cancel(false);
+                } finally {
+                    // 正常结束、抛出、客户端中断都要把两个定时任务取消，否则会一直挂在单线程调度器里
+                    guard.cancel(false);
+                    hardCap.cancel(false);
+                }
                 long ms = System.currentTimeMillis() - t0;
+                if (timedOut) {
+                    log.warn("AI 流式输出达到整体时长上限（{}s，模型 {}），返回已产出的 {} 字",
+                            streamTimeoutSec, m.getName(), acc.length());
+                }
                 if (acc.isEmpty()) throw new IllegalStateException("模型未返回任何内容" + (sinkError == null ? "" : "（客户端中断）"));
                 recordUsage(m, "chat", true, usage, ms, null);
                 modelLastFail.remove(m.getId());   // 成功即清除失败记忆

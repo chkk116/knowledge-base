@@ -150,7 +150,15 @@ public class AuthFilter implements Filter {
                 // need 支持「A|B」形式（任一命中即通过）：用于新旧权限码兼容过渡
                 boolean permOk = need != null
                         && java.util.Arrays.stream(need.split("\\|")).anyMatch(claims::hasPerm);
-                if (!roleOk && !permOk) {
+                // N169：部门负责人（deptLeader）没有 USER_MANAGE，但按设计要能管本部门及下级成员。
+                // 这里放行 /api/admin/departments/** 到控制器，由控制器按「所辖部门范围」逐接口校验
+                // （新建/编辑/删除/移动部门等结构操作控制器仍只认 USER_MANAGE，会返回 403）。
+                boolean deptLeaderOk = need != null && need.contains("USER_MANAGE")
+                        && path.startsWith("/api/admin/departments")
+                        // 通过 API key 调用的不走这条旁路：作用域收窄后的密钥只保留交集权限，不能借账号的负责人身份绕过
+                        && req.getAttribute("kbApiKey") == null
+                        && orgService.isDeptLeader(claims.userId());
+                if (!roleOk && !permOk && !deptLeaderOk) {
                     send403(res);
                     return;
                 }

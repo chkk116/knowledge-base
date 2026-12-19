@@ -53,7 +53,7 @@ onMounted(load)
       :closable="false"
       style="margin-bottom: 12px;"
     />
-    <el-table v-stack-table v-else :data="docs" border stripe v-loading="loading">
+    <el-table v-stack-table v-else :data="docs" border stripe v-loading="loading" :empty-text="loading ? '加载中…' : '暂无数据'">
       <el-table-column prop="id" label="ID" width="70"  class-name="stack-hide" />
       <el-table-column label="标题">
         <template #default="{ row }">

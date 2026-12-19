@@ -144,7 +144,7 @@ onMounted(load)
       <el-button @click="onReset">重置</el-button>
     </div>
 
-    <el-table v-stack-table :data="logs" border stripe v-loading="loading" style="width: 100%">
+    <el-table v-stack-table :data="logs" border stripe v-loading="loading" style="width: 100%" :empty-text="loading ? '加载中…' : '暂无数据'">
       <el-table-column type="expand" width="44">
         <template #default="{ row }">
           <div class="expand">
