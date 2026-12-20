@@ -468,8 +468,8 @@ onMounted(load)
             </div>
           </template>
         </el-tree>
-        <el-empty v-if="!departments.length" description="暂无部门，点击右上角新建" :image-size="70" />
-        <div v-else class="tree-hint">人数：直属/含下级（鼠标悬停看明细）</div>
+        <el-empty v-if="!loading && !departments.length" description="暂无部门，点击右上角新建" :image-size="70" />
+        <div v-else-if="!loading" class="tree-hint">人数：直属/含下级（鼠标悬停看明细）</div>
       </el-card>
 
       <!-- 右：部门详情 + 成员 -->
@@ -544,7 +544,7 @@ onMounted(load)
             </el-button>
           </div>
         </template>
-        <el-empty v-else description="点击左侧部门节点，查看和管理该部门成员" :image-size="90" class="member-empty" />
+        <el-empty v-else-if="!loading" description="点击左侧部门节点，查看和管理该部门成员" :image-size="90" class="member-empty" />
       </el-card>
     </div>
 
@@ -656,9 +656,10 @@ onMounted(load)
 .node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #1e293b; }
 .node-name.off { color: #94a3b8; text-decoration: line-through; }
 .node-count { font-size: 12px; color: #0369a1; background: rgba(14,165,233,.12); border-radius: 999px; padding: 1px 8px; flex-shrink: 0; }
-.node-ops { display: none; align-items: center; flex-shrink: 0; }
-.tree-node:hover .node-ops { display: inline-flex; }
-.tree-node:hover .node-count { display: none; }
+/* N171：操作图标不能和人数徽标抢同一位置——之前 hover 时徽标隐藏、图标顶上来，
+   点徽标原位置直接落到「删除」上。改为常驻占位（默认不可见，占位不消失），徽标始终在位。 */
+.node-ops { display: inline-flex; align-items: center; flex-shrink: 0; visibility: hidden; opacity: 0; transition: opacity .12s; }
+.tree-node:hover .node-ops { visibility: visible; opacity: 1; }
 :deep(.el-tree-node__content) { height: 34px; border-radius: 8px; }
 
 /* 右侧部门详情 */

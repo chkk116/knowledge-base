@@ -147,11 +147,11 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
 
     <!-- QQ 式双维度切换：同一输入分别按文档 / 作者匹配，各自计数 -->
     <div class="tabs" v-if="hasSearched">
-      <button type="button" class="tab" :class="{ on: tab === 'doc' }" @click="tab = 'doc'">文档 ({{ docTotal }})</button>
-      <button type="button" class="tab" :class="{ on: tab === 'author' }" @click="tab = 'author'">按作者 ({{ authorTotal }})</button>
+      <button type="button" class="tab" :class="{ on: tab === 'doc' }" @click="tab = 'doc'">文档 ({{ loading ? '…' : docTotal }})</button>
+      <button type="button" class="tab" :class="{ on: tab === 'author' }" @click="tab = 'author'">按作者 ({{ loading ? '…' : authorTotal }})</button>
     </div>
 
-    <div class="author-banner" v-if="tab === 'author' && list.length">
+    <div class="author-banner" v-if="tab === 'author' && list.length && !loading">
       按作者「<b>{{ q }}</b>」找到 <b>{{ authorTotal }}</b> 篇文档
     </div>
 

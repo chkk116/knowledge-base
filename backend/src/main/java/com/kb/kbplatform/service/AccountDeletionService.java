@@ -61,6 +61,7 @@ public class AccountDeletionService {
     private final CommentRepository commentRepo;
     private final DocSharePermissionRepository docSharePermissionRepo;
     private final SharedDocPermissionRepository sharedDocPermissionRepo;
+    private final com.kb.kbplatform.repository.DocShareRepository docShareRepo;
     private final FileService fileService;
     private final TransactionTemplate tx;
 
@@ -84,6 +85,7 @@ public class AccountDeletionService {
                                   CommentRepository commentRepo,
                                   DocSharePermissionRepository docSharePermissionRepo,
                                   SharedDocPermissionRepository sharedDocPermissionRepo,
+                                  com.kb.kbplatform.repository.DocShareRepository docShareRepo,
                                   FileService fileService,
                                   TransactionTemplate tx) {
         this.userRepo = userRepo;
@@ -103,6 +105,7 @@ public class AccountDeletionService {
         this.docRepo = docRepo;
         this.docSharePermissionRepo = docSharePermissionRepo;
         this.sharedDocPermissionRepo = sharedDocPermissionRepo;
+        this.docShareRepo = docShareRepo;
         this.commentRepo = commentRepo;
         this.fileService = fileService;
         this.tx = tx;
@@ -206,6 +209,19 @@ public class AccountDeletionService {
         // 共享空间授权：账号已注销，授权条目删除（username 快照随条目消失）
         docSharePermissionRepoAnonymize(uid);
         sharedDocPermissionRepoAnonymize(uid);
+        // 关掉个人空间开关：否则清理任务 30 天后彻底删掉空间，ensurePersonalSpace 可能按「无 PERSONAL 行」再建一个
+        u.setPersonalSpaceEnabled(false);
+        // C3：注销后其自动创建的个人空间（type=PERSONAL）仍 ACTIVE、owner 指向已注销账号 → 软删掉
+        try {
+            for (com.kb.kbplatform.domain.DocShare s : docShareRepo.findByOwnerIdAndTypeOrderByUpdatedAtDesc(uid, "PERSONAL")) {
+                if (s.getDeletedAt() == null) {
+                    s.setDeletedAt(java.time.LocalDateTime.now());
+                    docShareRepo.save(s);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[注销] 个人空间清理失败（继续注销流程）", e);
+        }
 
         // ---- 账号软删除：role 重置 + PII 清除 + 不可登录 + 令牌全失效 ----
         u.setRole("USER");                          // 注销后不再计入管理员（配套 countByRoleAndEnabled）

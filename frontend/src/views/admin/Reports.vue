@@ -3,7 +3,7 @@
     <div class="hd">
       <div>
         <h1>举报与反馈</h1>
-        <p class="sub">待处理 {{ pending }} 条</p>
+        <p class="sub">待处理 {{ loading ? '—' : pending }} 条</p>
       </div>
       <el-radio-group v-model="status" size="small" @change="load">
         <el-radio-button value="PENDING">待处理</el-radio-button>
