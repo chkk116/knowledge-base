@@ -235,6 +235,24 @@ fun ProfileScreen(
                         )
                     }
                 }
+                // 组织信息（后端 /auth/me 已返回）：职位 · 工号 · 部门负责人
+                val position = me?.str("position").orEmpty()
+                val employeeNo = me?.str("employeeNo").orEmpty()
+                val isDeptLeader = me?.optBoolean("deptLeader", false) == true
+                val orgLine = buildList {
+                    val deptName = me?.str("departmentName").orEmpty()
+                    if (deptName.isNotBlank()) add(deptName)
+                    if (position.isNotBlank()) add(position)
+                    if (employeeNo.isNotBlank()) add("工号 $employeeNo")
+                    if (isDeptLeader) add("部门负责人")
+                }.joinToString(" · ")
+                if (orgLine.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        orgLine, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Spacer(Modifier.width(8.dp))
             HeaderActionBubble(

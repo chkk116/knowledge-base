@@ -35,7 +35,12 @@ import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Icon
 
 import com.kb.kbplatform.shell.str
+import com.kb.kbplatform.shell.data.objects
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +70,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,7 +93,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.KbApi
-import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.kbItemEnter
 import com.kb.kbplatform.shell.ui.common.kbPress
@@ -446,6 +451,7 @@ fun AdminUsersScreen(onBack: () -> Unit) {
     var pointsReason by remember { mutableStateOf("") }
     var pointsTip by remember { mutableStateOf("") }
     var profileTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var showImport by remember { mutableStateOf(false) }
 
     fun load(p: Int) {
         loading = true
@@ -469,6 +475,7 @@ fun AdminUsersScreen(onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "用户管理", onBack = onBack) {
+            TextButton(onClick = { showImport = true }) { Text("导入", fontSize = 13.sp) }
             TextButton(onClick = { showCreate = true }) { Text("新建", fontSize = 13.sp) }
         }
         OutlinedTextField(
@@ -517,9 +524,11 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                                         fontSize = 14.sp, fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        listOf(
+                                        listOfNotNull(
                                             roleCn(u.optString("role")),
                                             if (enabled) "正常" else "已禁用",
+                                            u.optString("position").takeIf { it.isNotBlank() },
+                                            u.optString("employeeNo").takeIf { it.isNotBlank() }?.let { "工号 $it" },
                                             "积分 ${u.optInt("points", 0)}",
                                             formatDateTime(u.optString("createdAt"))
                                         ).joinToString(" · "),
@@ -547,24 +556,20 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                                     }
                                 })
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { profileTarget = u }, enabled = enabled) {
-                                    Text("资料", fontSize = 12.sp)
-                                }
-                                OutlinedButton(onClick = { roleTarget = u }, enabled = enabled) {
-                                    Text("改角色", fontSize = 12.sp)
-                                }
-                                OutlinedButton(onClick = {
+                            // 等宽小胶囊：四个操作一排不挤（360dp 窄屏也不会折行/溢出）
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                UserActionChip("资料", Modifier.weight(1f), enabled = enabled) { profileTarget = u }
+                                UserActionChip("改角色", Modifier.weight(1f), enabled = enabled) { roleTarget = u }
+                                UserActionChip("调积分", Modifier.weight(1f), enabled = id != myId) {
                                     pointsTarget = u
                                     pointsDelta = ""
                                     pointsReason = ""
                                     pointsTip = ""
-                                }, enabled = id != myId) {
-                                    Text("调积分", fontSize = 12.sp)
                                 }
-                                TextButton(onClick = { resetTarget = u }) {
-                                    Text("重置密码", fontSize = 12.sp)
-                                }
+                                UserActionChip("重置密码", Modifier.weight(1f)) { resetTarget = u }
                             }
                         }
                     }
@@ -658,6 +663,14 @@ fun AdminUsersScreen(onBack: () -> Unit) {
         )
     }
 
+    // 批量导入用户（CSV → 解析 → dryRun 校验 → 导入）
+    if (showImport) {
+        ImportUsersDialog(
+            onDismiss = { showImport = false },
+            onDone = { showImport = false; actionMsg = ""; load(0) },
+        )
+    }
+
     // 编辑用户资料（昵称/邮箱/职位/工号/个人空间开关）：不动角色与密码
     profileTarget?.let { u ->
         UserProfileDialog(
@@ -675,6 +688,10 @@ fun AdminUsersScreen(onBack: () -> Unit) {
         var np by remember { mutableStateOf("") }
         var nrole by remember { mutableStateOf("USER") }
         var nEnabled by remember { mutableStateOf(true) }
+        var nPosition by remember { mutableStateOf("") }
+        var nEmployeeNo by remember { mutableStateOf("") }
+        var nEmail by remember { mutableStateOf("") }
+        var nPersonalSpace by remember { mutableStateOf(true) }
         var tip by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         AlertDialog(
@@ -702,6 +719,30 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = nEmail, onValueChange = { nEmail = it },
+                        label = { Text("邮箱（可选）", fontSize = 11.sp) },
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = nPosition, onValueChange = { nPosition = it },
+                            label = { Text("职位（可选）", fontSize = 11.sp) },
+                            singleLine = true, modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = nEmployeeNo, onValueChange = { nEmployeeNo = it },
+                            label = { Text("工号（可选）", fontSize = 11.sp) },
+                            singleLine = true, modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("创建个人空间", fontSize = 12.sp)
+                            Text("新用户首次登录自动建一个只属于自己的协作空间", fontSize = 10.5.sp, color = KbTextDim)
+                        }
+                        Switch(checked = nPersonalSpace, onCheckedChange = { nPersonalSpace = it })
+                    }
                     Text("角色", fontSize = 11.sp, color = KbTextDim)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("USER" to "普通用户", "ADMIN" to "管理员").forEach { (v, label) ->
@@ -738,14 +779,17 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                         busy = true
                         scope.launch {
                             val r = runCatching {
-                                KbApi.adminCreateUser(
-                                    JSONObject()
-                                        .put("username", nu)
-                                        .put("displayName", nn.trim().ifBlank { nu })
-                                        .put("password", np)
-                                        .put("role", nrole)
-                                        .put("enabled", nEnabled)
-                                )
+                                val body = JSONObject()
+                                    .put("username", nu)
+                                    .put("displayName", nn.trim().ifBlank { nu })
+                                    .put("password", np)
+                                    .put("role", nrole)
+                                    .put("enabled", nEnabled)
+                                    .put("personalSpaceEnabled", nPersonalSpace)
+                                if (nEmail.isNotBlank()) body.put("email", nEmail.trim())
+                                if (nPosition.isNotBlank()) body.put("position", nPosition.trim())
+                                if (nEmployeeNo.isNotBlank()) body.put("employeeNo", nEmployeeNo.trim())
+                                KbApi.adminCreateUser(body)
                             }
                             busy = false
                             if (r.isSuccess) {
@@ -1583,6 +1627,12 @@ private fun UserProfileDialog(
     var personalSpace by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
+    // 组织归属与配额（与资料字段分开提交）
+    var depts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var deptId by remember { mutableStateOf(0L) }
+    var origDeptId by remember { mutableStateOf(0L) }
+    var quotaGb by remember { mutableStateOf("") }
+    var deptPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(userId) {
         loading = true
@@ -1594,6 +1644,20 @@ private fun UserProfileDialog(
             position = u.str("position")
             employeeNo = u.str("employeeNo")
             personalSpace = u.optBoolean("personalSpaceEnabled", true)
+            deptId = if (u.isNull("departmentId")) 0L else u.optLong("departmentId", 0L)
+            origDeptId = deptId
+            val quota = u.optLong("storageQuota", 0L)
+            // 0 表示系统默认，展示为空（不填即不改）
+            quotaGb = if (quota > 0) String.format(java.util.Locale.US, "%.2f", quota / 1024.0 / 1024.0 / 1024.0)
+                .trimEnd('0').trimEnd('.') else ""
+            try {
+                depts = KbApi.adminDepartments().objects()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // 部门列表拉不到却显示「未分配」，会诱导管理员误清空部门
+                err = "部门列表加载失败，请稍后再试"
+                loadFailed = true
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             err = e.message ?: "加载失败"
@@ -1645,6 +1709,25 @@ private fun UserProfileDialog(
                         }
                         Switch(checked = personalSpace, onCheckedChange = { personalSpace = it })
                     }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("所属部门", fontSize = 13.sp)
+                            val dn = depts.firstOrNull { it.optLong("id", 0) == deptId }?.str("name").orEmpty()
+                            Text(
+                                if (deptId > 0L && dn.isNotBlank()) dn else "未分配",
+                                fontSize = 11.sp, color = KbTextDim,
+                            )
+                        }
+                        TextButton(onClick = { deptPicker = true }) { Text("选择", fontSize = 12.sp) }
+                    }
+                    OutlinedTextField(
+                        value = quotaGb,
+                        onValueChange = { quotaGb = it.filter { c -> c.isDigit() || c == '.' } },
+                        singleLine = true,
+                        label = { Text("存储配额 GB（留空不改，0 = 系统默认）", fontSize = 11.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     if (err.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Text(err, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
@@ -1660,14 +1743,28 @@ private fun UserProfileDialog(
                     err = ""
                     scope.launch {
                         try {
-                            KbApi.adminUpdateUserProfile(
-                                id = userId,
-                                displayName = displayName.trim(),
-                                email = email.trim(),
-                                position = position.trim(),
-                                employeeNo = employeeNo.trim(),
-                                personalSpaceEnabled = personalSpace,
-                            )
+                            val body = JSONObject()
+                                .put("displayName", displayName.trim())
+                                .put("email", email.trim())
+                                .put("position", position.trim())
+                                .put("employeeNo", employeeNo.trim())
+                                .put("personalSpaceEnabled", personalSpace)
+                            // 部门只在变化时带（0 视为移出部门）
+                            if (deptId != origDeptId) {
+                                if (deptId > 0L) body.put("departmentId", deptId)
+                                else body.put("clearDepartment", true)
+                            }
+                            // 配额：留空不改；0 = 系统默认；其它按 GB 换算字节
+                            val gb = quotaGb.trim()
+                            if (gb.isNotEmpty()) {
+                                val parsed = gb.toDoubleOrNull()
+                                if (parsed == null || parsed < 0) {
+                                    err = "存储配额填写不合法"; return@launch
+                                }
+                                body.put("storageQuota", (parsed * 1024.0 * 1024.0 * 1024.0).toLong())
+                            }
+                            // 一次 PUT 提交：只产生一条 UPDATE_USER 审计
+                            KbApi.adminUpdateUser(userId, body)
                             onSaved()
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1681,4 +1778,295 @@ private fun UserProfileDialog(
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } },
     )
+
+    // 选择所属部门（扁平列表；未分配 = 0）
+    if (deptPicker) {
+        AlertDialog(
+            onDismissRequest = { deptPicker = false },
+            title = { Text("选择所属部门") },
+            text = {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { deptId = 0L; deptPicker = false }.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = deptId == 0L, onClick = { deptId = 0L; deptPicker = false })
+                        Text("未分配", fontSize = 13.sp)
+                    }
+                    depts.forEach { d ->
+                        val did = d.optLong("id", 0)
+                        Row(
+                            Modifier.fillMaxWidth().clickable { deptId = did; deptPicker = false }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = deptId == did, onClick = { deptId = did; deptPicker = false })
+                            Text(d.str("name").ifBlank { "未命名部门" }, fontSize = 13.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { deptPicker = false }) { Text("完成") } },
+        )
+    }
+}
+
+/**
+ * CSV 批量导入用户：选文件 → 本地解析 → 先 dryRun 校验 → 再正式导入。
+ * 后端只收「解析好的行」，Excel 请先另存为 CSV。
+ */
+@Composable
+private fun ImportUsersDialog(
+    onDismiss: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var fileName by remember { mutableStateOf("") }
+    // 密码策略要求 ≥8 位且至少两类字符，原来预填的 123456 必然被后端拒绝
+    var defaultPwd by remember { mutableStateOf("Kb@123456") }
+    var createSpace by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<JSONObject?>(null) }
+    var importDone by remember { mutableStateOf<JSONObject?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        // SAF 提供端可能是远程文档，readBytes 放 IO 线程，避免主线程卡死触发 ANR
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                // Excel 在中文 Windows 上默认存 GBK/GB18030：按 UTF-8 解出大量替换字符时改用 GB18030
+                var text = String(bytes, Charsets.UTF_8)
+                if (text.contains('\uFFFD')) text = String(bytes, java.nio.charset.Charset.forName("GB18030"))
+                rows = parseUserCsv(text)
+                preview = null
+                importDone = null
+                err = ""
+                fileName = uri.lastPathSegment?.substringAfterLast('/') ?: "已选择文件"
+            } catch (e: Exception) {
+                rows = emptyList()
+                err = "读取失败：" + (e.message ?: "")
+            }
+        }
+    }
+
+    fun submit(dry: Boolean) {
+        if (busy || rows.isEmpty()) return
+        busy = true
+        err = ""
+        scope.launch {
+            try {
+                val arr = org.json.JSONArray()
+                rows.forEach { arr.put(it) }
+                val r = KbApi.adminImportUsers(arr, dry, defaultPwd, createSpace)
+                if (dry) {
+                    preview = r
+                } else {
+                    // 后端真实导入也返回逐行结果：先展示成功/跳过/失败，别直接关窗让人以为全成功
+                    importDone = r
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                err = (if (dry) "校验失败：" else "导入失败：") + (e.message ?: "")
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("批量导入用户（CSV）") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "表头需有 username / 用户名；可选：昵称、邮箱、密码、角色、部门（名称或编码）、职位、工号。Excel 请先另存为 CSV。",
+                    fontSize = 11.sp, color = KbTextDim,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            picker.launch(arrayOf("text/*", "text/csv", "application/csv", "application/vnd.ms-excel"))
+                        },
+                    ) { Text("选择 CSV 文件", fontSize = 12.sp) }
+                    Text(
+                        if (fileName.isBlank()) "未选择" else "$fileName（${rows.size} 行）",
+                        fontSize = 11.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 6.dp),
+                    )
+                }
+                OutlinedTextField(
+                    value = defaultPwd, onValueChange = { defaultPwd = it; preview = null; importDone = null }, singleLine = true,
+                    label = { Text("默认密码（行内没填密码时用）", fontSize = 11.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("为导入用户创建个人空间", fontSize = 12.sp)
+                        Text("默认不建，避免批量导入刷出大量空空间", fontSize = 10.5.sp, color = KbTextDim)
+                    }
+                    Switch(checked = createSpace, onCheckedChange = { createSpace = it; preview = null; importDone = null })
+                }
+                preview?.let { p ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "校验：共 ${p.optInt("total")} · 可导入 ${p.optInt("created")} · 跳过 ${p.optInt("skipped")} · 失败 ${p.optInt("failed")}",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                    )
+                    val results = p.optJSONArray("results")
+                    if (results != null) {
+                        var shown = 0
+                        for (i in 0 until results.length()) {
+                            val row = results.optJSONObject(i) ?: continue
+                            if (row.optString("status") == "failed") {
+                                if (shown < 6) {
+                                    Text("第 ${row.optInt("line")} 行：${row.optString("message")}",
+                                        fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error)
+                                }
+                                shown++
+                            }
+                        }
+                        if (shown > 6) {
+                            Text("…还有 ${shown - 6} 条失败，请修文件后重新校验", fontSize = 10.5.sp, color = KbTextDim)
+                        }
+                    }
+                }
+                importDone?.let { p ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "导入完成：成功 ${p.optInt("created")} · 跳过 ${p.optInt("skipped")} · 失败 ${p.optInt("failed")}",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (err.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(err, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = rows.isNotEmpty() && !busy && importDone == null,
+                onClick = { if (preview == null) submit(true) else submit(false) },
+            ) {
+                Text(
+                    if (busy) "处理中…"
+                    else if (importDone != null) "已完成"
+                    else if (preview == null) "校验"
+                    else "确认导入（${rows.size} 行）"
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = { if (importDone != null) onDone() else onDismiss() }) {
+                Text(if (importDone != null) "完成" else "取消")
+            }
+        },
+    )
+}
+
+/** 极简 CSV 解析：支持双引号包裹、"" 转义、CRLF；空行忽略。 */
+private fun parseCsvRows(text: String): List<List<String>> {
+    val out = ArrayList<List<String>>()
+    var cur = ArrayList<String>()
+    val sb = StringBuilder()
+    var inQuotes = false
+    var i = 0
+    fun endCell() { cur.add(sb.toString()); sb.setLength(0) }
+    fun endRow() {
+        endCell()
+        if (cur.any { it.isNotBlank() }) out.add(cur)
+        cur = ArrayList()
+    }
+    while (i < text.length) {
+        val c = text[i]
+        when {
+            inQuotes && c == '"' && i + 1 < text.length && text[i + 1] == '"' -> { sb.append('"'); i++ }
+            inQuotes && c == '"' -> inQuotes = false
+            inQuotes -> sb.append(c)
+            c == '"' -> inQuotes = true
+            c == ',' -> endCell()
+            c == '\r' -> {}
+            c == '\n' -> endRow()
+            else -> sb.append(c)
+        }
+        i++
+    }
+    if (sb.isNotEmpty() || cur.isNotEmpty()) endRow()
+    return out
+}
+
+/** 把 CSV 映射成后端 ImportRow 列表（username 必填，其余列为空就不传）。 */
+private fun parseUserCsv(text: String): List<JSONObject> {
+    val table = parseCsvRows(text)
+    if (table.isEmpty()) throw IllegalArgumentException("文件是空的")
+    val header = table.first().map { it.trim().trimStart('\uFEFF').lowercase() }
+    fun idx(vararg keys: String): Int {
+        // 精确匹配优先；只包含匹配时排除「备用邮箱」「部门ID」这类限定列，防止把错列当成目标字段
+        val exact = header.indexOfFirst { h -> keys.any { h == it } }
+        if (exact >= 0) return exact
+        return header.indexOfFirst { h ->
+            keys.any { h.contains(it) } && !h.startsWith("备用") && !h.endsWith("id")
+        }
+    }
+    val iUser = idx("username", "用户名", "账号", "登录名")
+    if (iUser < 0) throw IllegalArgumentException("表头缺少用户名列（username / 用户名）")
+    val iName = idx("displayname", "昵称", "姓名")
+    val iEmail = idx("email", "邮箱")
+    val iPwd = idx("password", "密码")
+    val iRole = idx("role", "角色")
+    val iDept = idx("department", "部门")
+    val iPos = idx("position", "职位", "岗位")
+    val iNo = idx("employeeno", "工号")
+    return table.drop(1).mapNotNull { cells ->
+        fun cell(pos: Int) = if (pos >= 0 && pos < cells.size) cells[pos].trim() else ""
+        val username = cell(iUser)
+        if (username.isBlank()) return@mapNotNull null
+        JSONObject().apply {
+            put("username", username)
+            if (iName >= 0 && cell(iName).isNotEmpty()) put("displayName", cell(iName))
+            if (iEmail >= 0 && cell(iEmail).isNotEmpty()) put("email", cell(iEmail))
+            if (iPwd >= 0 && cell(iPwd).isNotEmpty()) put("password", cell(iPwd))
+            if (iRole >= 0 && cell(iRole).isNotEmpty()) put("role", cell(iRole).uppercase())
+            if (iDept >= 0 && cell(iDept).isNotEmpty()) put("department", cell(iDept))
+            if (iPos >= 0 && cell(iPos).isNotEmpty()) put("position", cell(iPos))
+            if (iNo >= 0 && cell(iNo).isNotEmpty()) put("employeeNo", cell(iNo))
+        }
+    }
+}
+
+/** 用户卡片底部操作：等宽小胶囊（比 OutlinedButton 更矮更紧凑，四个一排不溢出）。 */
+@Composable
+private fun UserActionChip(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .border(
+                1.dp,
+                if (enabled) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                RoundedCornerShape(9.dp),
+            )
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            fontSize = 11.5.sp,
+            color = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            maxLines = 1,
+        )
+    }
 }

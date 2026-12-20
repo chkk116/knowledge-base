@@ -2115,6 +2115,46 @@ class ApiClient(private val base: String) {
         }
     }
 
+    /** GET /api/admin/users/{id} → 单个用户完整信息（含 email / personalSpaceEnabled） */
+    suspend fun adminUserDetail(token: String, id: Long): JsonObject? = withContext(Dispatchers.IO) {
+        parse(getAuth("/api/admin/users/$id", token))
+    }
+
+    /** PUT /api/admin/users/{id}：只更新资料字段（昵称/邮箱/职位/工号/个人空间），不碰角色密码 */
+    suspend fun updateUserProfile(
+        token: String,
+        id: Long,
+        displayName: String,
+        email: String,
+        position: String,
+        employeeNo: String,
+        personalSpaceEnabled: Boolean,
+        departmentId: Long? = null,
+        clearDepartment: Boolean = false,
+        storageQuota: Long? = null,
+    ) {
+        withContext(Dispatchers.IO) {
+            val body = buildString {
+                append("{")
+                append("\"displayName\":").append(jsonStr(displayName)).append(',')
+                append("\"email\":").append(jsonStr(email)).append(',')
+                append("\"position\":").append(jsonStr(position)).append(',')
+                append("\"employeeNo\":").append(jsonStr(employeeNo)).append(',')
+                append("\"personalSpaceEnabled\":").append(personalSpaceEnabled)
+                // 0 就表示清空部门（调用方常不记得同时传 clearDepartment），别静默丢掉这个意图
+                if (departmentId != null) {
+                    if (departmentId > 0L) append(",\"departmentId\":").append(departmentId)
+                    else append(",\"clearDepartment\":true")
+                } else if (clearDepartment) {
+                    append(",\"clearDepartment\":true")
+                }
+                if (storageQuota != null) append(",\"storageQuota\":").append(storageQuota)
+                append("}")
+            }
+            authReq("PUT", "/api/admin/users/$id", token, body)
+        }
+    }
+
     /** POST /api/admin/users/{id}/points {delta,reason} → 调积分（可正可负，后端写一条 ADJUST 明细） */
     suspend fun adjustUserPoints(token: String, id: Long, delta: Int, reason: String) {
         withContext(Dispatchers.IO) {

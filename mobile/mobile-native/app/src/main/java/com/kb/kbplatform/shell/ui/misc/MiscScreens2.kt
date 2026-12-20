@@ -5,6 +5,7 @@
 package com.kb.kbplatform.shell.ui.misc
 
 import com.kb.kbplatform.shell.str
+import com.kb.kbplatform.shell.TokenStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -568,20 +571,78 @@ fun VersionsScreen(shareId: Long, docId: Long, onBack: () -> Unit) {
     }
 }
 
+/** 权限码分组（与桌面/Web 同一套中文标签；后端会再按「只能授予自身拥有」校验） */
+private val ROLE_PERM_GROUPS: List<Pair<String, List<Pair<String, String>>>> = listOf(
+    "内容与审核" to listOf(
+        "DOC_REVIEW" to "文章审核",
+        "POST_MANAGE" to "帖子管理",
+        "TAXONOMY_MANAGE" to "分类标签管理",
+        "BANNED_WORDS_MANAGE" to "违禁词管理",
+        "AVATAR_REVIEW" to "头像审核",
+    ),
+    "共享文档" to listOf(
+        "SHARE_CREATE" to "创建团队空间",
+        "SHARE_VIEW" to "共享空间（查看）",
+        "SHARE_DELETE" to "共享空间（删除）",
+        "SHARE_CAPACITY" to "共享空间（容量分配）",
+    ),
+    "培训与考核" to listOf(
+        "COURSE_MANAGE" to "培训管理",
+        "EXAM_MANAGE" to "考试管理",
+    ),
+    "站点设置" to listOf(
+        "SITE_FEATURE_MANAGE" to "功能开关",
+        "SITE_SETTINGS_MANAGE" to "站点配置",
+        "SSO_MANAGE" to "企业登录",
+        "SYSTEM_STATUS_VIEW" to "系统状态",
+    ),
+    "系统与运营" to listOf(
+        "USER_MANAGE" to "用户管理",
+        "STATS_VIEW" to "数据看板",
+        "ANNOUNCEMENT_MANAGE" to "公告管理",
+        "DOC_EXPORT" to "文档导出",
+        "ASSET_MANAGE" to "资产管理",
+        "SOFTWARE_MANAGE" to "软件库管理",
+        "BLACKLIST_MANAGE" to "黑名单管理",
+        "CORE_MAINTAIN" to "站点设置（全部）",
+        "AI_MANAGE" to "AI 模型管理",
+        "AUDIT_VIEW" to "操作审计",
+        "LOGIN_LOG_VIEW" to "登录日志",
+    ),
+    "演示与约束" to listOf(
+        "ADMIN_VIEW" to "后台只读浏览",
+        "DEMO_MODE" to "演示权限（只读）",
+    ),
+)
+
 // ============ 角色管理（对标 MobileAdminRoles）============
 
 @Composable
 fun AdminRolesScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
-    LaunchedEffect(Unit) {
+    var reload by remember { mutableStateOf(0) }
+    var memberCounts by remember { mutableStateOf<JSONObject?>(null) }
+    var createOpen by remember { mutableStateOf(false) }
+    var editTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var deleteTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var actionMsg by remember { mutableStateOf("") }
+    LaunchedEffect(reload) {
         try {
             items = simpleList(KbApi.adminRoles())
+            memberCounts = runCatching { KbApi.adminRoleMemberCounts() }.getOrNull()
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(title = "角色管理", onBack = onBack)
+        TopBar(title = "角色管理", onBack = onBack) {
+            TextButton(onClick = { createOpen = true }) { Text("＋ 新建", fontSize = 13.sp) }
+        }
+        if (actionMsg.isNotEmpty()) {
+            Text(actionMsg, fontSize = 12.sp, color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+        }
         when (state) {
             L2.Loading -> KbLoading()
             L2.Empty -> KbEmpty("👤", "暂无自定义角色")
@@ -589,7 +650,22 @@ fun AdminRolesScreen(onBack: () -> Unit) {
                 items(items, key = { it.optLong("id", 0) }) { r ->
                     KbCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
-                            Text(r.optString("name").ifBlank { "角色" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            val builtin = r.optBoolean("builtin", false)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(r.optString("name").ifBlank { "角色" }, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f))
+                                val cnt = memberCounts?.optInt(r.optLong("id", 0).toString(), 0) ?: 0
+                                if (cnt > 0) {
+                                    Text("$cnt 人", fontSize = 10.sp, color = KbTextDim,
+                                        modifier = Modifier.padding(end = 6.dp))
+                                }
+                                if (builtin) {
+                                    Text("内置", fontSize = 10.sp, color = KbTextDim,
+                                        modifier = Modifier
+                                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
                             if (r.str("description").isNotEmpty()) {
                                 Text(r.str("description"), fontSize = 12.sp, color = KbTextDim, maxLines = 2)
                             }
@@ -601,12 +677,167 @@ fun AdminRolesScreen(onBack: () -> Unit) {
                                     fontSize = 11.sp, color = KbTextDim
                                 )
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(enabled = !builtin, onClick = { editTarget = r }) {
+                                    Text("编辑", fontSize = 12.sp)
+                                }
+                                if (!builtin) {
+                                    TextButton(onClick = { deleteTarget = r }) {
+                                        Text("删除", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    if (createOpen) {
+        RoleEditDialog(
+            role = null,
+            onDismiss = { createOpen = false },
+            onSaved = { createOpen = false; actionMsg = ""; reload++ },
+        )
+    }
+    editTarget?.let { r ->
+        RoleEditDialog(
+            role = r,
+            onDismiss = { editTarget = null },
+            onSaved = { editTarget = null; actionMsg = ""; reload++ },
+        )
+    }
+    deleteTarget?.let { r ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("删除角色") },
+            text = { Text("确定删除「${r.optString("name")}」吗？仍有用户使用的角色后端会拒绝。", fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = r.optLong("id", 0)
+                    deleteTarget = null
+                    scope.launch {
+                        try {
+                            KbApi.adminDeleteRole(id)
+                            actionMsg = ""
+                            reload++
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            actionMsg = "删除失败：" + (e.message ?: "")
+                        }
+                    }
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } },
+        )
+    }
+}
+
+/** 新建/编辑角色：名称、编码（编辑时不可改）、描述、权限多选。内置角色后端拒绝修改，入口已隐藏。 */
+@Composable
+private fun RoleEditDialog(
+    role: JSONObject?,
+    onDismiss: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val editing = role != null
+    var name by remember { mutableStateOf(role?.optString("name").orEmpty()) }
+    var code by remember { mutableStateOf(role?.optString("code").orEmpty()) }
+    var desc by remember { mutableStateOf(role?.optString("description").orEmpty()) }
+    var perms by remember {
+        mutableStateOf(
+            role?.optString("permissions").orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+        )
+    }
+    val sortOrder = role?.optInt("sortOrder", 0) ?: 0
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (editing) "编辑角色" else "新建角色") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it }, singleLine = true,
+                    label = { Text("名称", fontSize = 12.sp) }, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = code, onValueChange = { code = it }, singleLine = true,
+                    enabled = !editing,
+                    label = { Text(if (editing) "编码（不可修改）" else "编码（英文，如 CONTENT_AUDITOR）", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = desc, onValueChange = { desc = it }, singleLine = true,
+                    label = { Text("描述（可选）", fontSize = 12.sp) }, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("权限（只能授予自己拥有的）", fontSize = 11.sp, color = KbTextDim)
+                val isAdmin = TokenStore.info.value?.str("role") == "ADMIN"
+                ROLE_PERM_GROUPS.forEach { (group, list) ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(group, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    list.forEach { (permCode, label) ->
+                        val checked = permCode in perms
+                        // 非 ADMIN 只能授予自己拥有的权限；已勾上的保留（否则没法取消），其余灰掉
+                        val allowed = isAdmin || TokenStore.hasPerm(permCode) || checked
+                        Row(
+                            Modifier.fillMaxWidth().clickable(enabled = allowed) {
+                                perms = if (checked) perms - permCode else perms + permCode
+                            }.padding(vertical = 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = checked, enabled = allowed, onCheckedChange = {
+                                perms = if (it) perms + permCode else perms - permCode
+                            })
+                            Text(label, fontSize = 12.sp, color = if (allowed) MaterialTheme.colorScheme.onSurface else KbTextDim)
+                            if (!allowed) {
+                                Text("（自身无此权限）", fontSize = 10.sp, color = KbTextDim,
+                                    modifier = Modifier.padding(start = 4.dp))
+                            }
+                        }
+                    }
+                }
+                if (err.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(err, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank() && (editing || code.isNotBlank()) && !busy,
+                onClick = {
+                    busy = true
+                    err = ""
+                    scope.launch {
+                        try {
+                            val body = JSONObject()
+                                .put("name", name.trim())
+                                .put("description", desc.trim())
+                                .put("permissions", perms.joinToString(","))
+                                .put("sortOrder", sortOrder)
+                            if (code.isNotBlank()) body.put("code", code.trim())
+                            if (editing) KbApi.adminUpdateRole(role?.optLong("id", 0) ?: 0L, body)
+                            else KbApi.adminCreateRole(body)
+                            onSaved()
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            err = "保存失败：" + (e.message ?: "")
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (busy) "保存中…" else "保存") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 // ============ 内容管理（对标 MobileAdminDocs）============

@@ -535,6 +535,7 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
         DeptMembersDialog(
             deptId = d.optLong("id", 0),
             deptName = d.str("name"),
+            otherDepts = raw.filter { it.optLong("id", 0) != d.optLong("id", 0) },
             onDismiss = { membersDept = null },
             onAdd = { membersDept = null; memberDept = d },
             onChanged = { load() },
@@ -751,6 +752,7 @@ private fun AddMembersDialog(
 private fun DeptMembersDialog(
     deptId: Long,
     deptName: String,
+    otherDepts: List<JSONObject>,
     onDismiss: () -> Unit,
     onAdd: () -> Unit,
     onChanged: () -> Unit,
@@ -761,6 +763,11 @@ private fun DeptMembersDialog(
     var err by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
     var removingId by remember { mutableStateOf(0L) }
+    // 调动：选人 + 目标部门
+    var transferUser by remember { mutableStateOf<JSONObject?>(null) }
+    var targetDeptId by remember { mutableStateOf(0L) }
+    var transferBusy by remember { mutableStateOf(false) }
+    var transferErr by remember { mutableStateOf("") }
 
     LaunchedEffect(deptId, reload) {
         loading = true
@@ -816,6 +823,10 @@ private fun DeptMembersDialog(
                                 }
                                 TextButton(
                                     enabled = removingId == 0L,
+                                    onClick = { transferUser = u; targetDeptId = 0L; transferErr = "" },
+                                ) { Text("调动", fontSize = 11.sp) }
+                                TextButton(
+                                    enabled = removingId == 0L,
                                     onClick = {
                                         removingId = uid
                                         scope.launch {
@@ -840,6 +851,64 @@ private fun DeptMembersDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+
+    // 调动成员：选目标部门（源/目标都需要管理权限，后端会再校验一次）
+    transferUser?.let { u ->
+        val uid = u.optLong("id", 0)
+        val name = u.str("displayName").ifBlank { u.str("username") }
+        AlertDialog(
+            onDismissRequest = { if (!transferBusy) transferUser = null },
+            title = { Text("调动「$name」") },
+            text = {
+                Column {
+                    Text("选择目标部门", fontSize = 12.sp, color = KbTextDim)
+                    if (otherDepts.isEmpty()) {
+                        Text("没有其它部门可选", fontSize = 12.sp, color = KbTextDim,
+                            modifier = Modifier.padding(vertical = 12.dp))
+                    } else {
+                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                            otherDepts.forEach { d ->
+                                val did = d.optLong("id", 0)
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { targetDeptId = did }.padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(selected = targetDeptId == did, onClick = { targetDeptId = did })
+                                    Text(d.str("name").ifBlank { "未命名部门" }, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                    if (transferErr.isNotEmpty()) {
+                        Text(transferErr, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = targetDeptId > 0L && !transferBusy,
+                    onClick = {
+                        transferBusy = true
+                        transferErr = ""
+                        scope.launch {
+                            try {
+                                KbApi.adminTransferDeptMember(deptId, uid, targetDeptId)
+                                transferUser = null
+                                reload++
+                                onChanged()
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                transferErr = "调动失败：" + (e.message ?: "")
+                            } finally {
+                                transferBusy = false
+                            }
+                        }
+                    },
+                ) { Text(if (transferBusy) "调动中…" else "调动") }
+            },
+            dismissButton = { TextButton(enabled = !transferBusy, onClick = { transferUser = null }) { Text("取消") } },
+        )
+    }
 }
 
 /** 设置部门负责人：从该部门的合法候选用户里单选，或清除负责人。 */

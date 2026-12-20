@@ -21,8 +21,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +73,8 @@ internal fun UsersTab(session: Session) {
     var toast by remember { mutableStateOf<String?>(null) }
     // 「管理」对话框的目标用户（改角色 / 调积分 / 重置密码）
     var acting by remember { mutableStateOf<AdminUserItem?>(null) }
+    // 「资料」对话框：昵称/邮箱/职位/工号/个人空间
+    var profileTarget by remember { mutableStateOf<AdminUserItem?>(null) }
     // 批量启用 / 停用：后端只有单个 toggle，逐个调用后汇总
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var batchBusy by remember { mutableStateOf(false) }
@@ -217,6 +222,7 @@ internal fun UsersTab(session: Session) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Row(Modifier.weight(1.7f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AdminButton("资料", enabled = !busy) { profileTarget = u }
                                 AdminButton("管理", enabled = !busy) { acting = u }
                                 AdminButton(if (u.enabled) "停用" else "启用", danger = u.enabled, enabled = !busy) {
                                     scope.launch {
@@ -260,6 +266,14 @@ internal fun UsersTab(session: Session) {
             user = u,
             onClose = { acting = null },
             onChanged = { tick++ },
+        )
+    }
+    profileTarget?.let { u ->
+        UserProfileDialog(
+            session = session,
+            user = u,
+            onClose = { profileTarget = null },
+            onSaved = { tick++; toast = "已更新 ${u.username} 的资料" },
         )
     }
     AdminToast(toast)
@@ -950,4 +964,190 @@ private fun DeptMemberDialog(
             dismissButton = { AdminButton("取消", enabled = !busy) { transferUser = null } },
         )
     }
+}
+
+/**
+ * 编辑用户资料：昵称 / 邮箱 / 职位 / 工号 / 个人空间。与 App「编辑资料」同一后端字段口径。
+ * 只走 PUT /admin/users/{id} 的资料字段，不碰角色、密码、部门。
+ */
+@Composable
+private fun UserProfileDialog(
+    session: Session,
+    user: AdminUserItem,
+    onClose: () -> Unit,
+    onSaved: () -> Unit,
+) {
+    val api = remember(session) { ApiClient(session.server) }
+    val scope = rememberCoroutineScope()
+    var displayName by remember { mutableStateOf(user.displayName) }
+    var email by remember { mutableStateOf("") }
+    var position by remember { mutableStateOf(user.position) }
+    var employeeNo by remember { mutableStateOf(user.employeeNo) }
+    var personalSpace by remember { mutableStateOf(true) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    // 组织归属与配额
+    var depts by remember { mutableStateOf<List<DeptItem>>(emptyList()) }
+    var deptId by remember { mutableStateOf(user.departmentId ?: 0L) }
+    var origDeptId by remember { mutableStateOf(user.departmentId ?: 0L) }
+    var quotaGb by remember { mutableStateOf("") }
+    var origQuotaGb by remember { mutableStateOf("") }
+    var deptMenu by remember { mutableStateOf(false) }
+    var loadFailed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(user.id) {
+        try {
+            val d = api.adminUserDetail(session.token, user.id)
+            loadFailed = d == null
+            if (d == null) note = "读取资料失败，未保存任何修改"
+            if (d != null) {
+                email = (d["email"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                personalSpace = (d["personalSpaceEnabled"] as? kotlinx.serialization.json.JsonPrimitive)
+                    ?.content?.toBooleanStrictOrNull() ?: true
+                val did = (d["departmentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                deptId = did
+                origDeptId = did
+                val quota = (d["storageQuota"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                quotaGb = if (quota > 0) String.format(java.util.Locale.US, "%.2f", quota / 1024.0 / 1024.0 / 1024.0)
+                    .trimEnd('0').trimEnd('.') else ""
+                origQuotaGb = quotaGb
+            }
+            depts = runCatching { api.adminDepartments(session.token) }.getOrDefault(emptyList())
+        } catch (e: Exception) {
+            e.rethrowCancel()
+            loadFailed = true
+            note = e.message ?: "读取资料失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    KbDialog(
+        onDismissRequest = onClose,
+        title = {
+            Text("资料 · ${user.displayName.ifBlank { user.username }}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        },
+        text = {
+            Column(Modifier.width(440.dp)) {
+                if (loading) {
+                    Text("加载中…", fontSize = 11.5.sp, color = KbTextSub)
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = displayName, onValueChange = { displayName = it }, singleLine = true,
+                            label = { Text("昵称", fontSize = 11.sp) }, modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = email, onValueChange = { email = it }, singleLine = true,
+                            label = { Text("邮箱（留空即清空）", fontSize = 11.sp) }, modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = position, onValueChange = { position = it }, singleLine = true,
+                            label = { Text("职位", fontSize = 11.sp) }, modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = employeeNo, onValueChange = { employeeNo = it }, singleLine = true,
+                            label = { Text("工号", fontSize = 11.sp) }, modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("个人空间", fontSize = 12.5.sp)
+                            Text("开启后自动创建只属于自己的协作空间", fontSize = 10.5.sp, color = KbTextSub)
+                        }
+                        Switch(checked = personalSpace, onCheckedChange = { personalSpace = it })
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("所属部门", fontSize = 12.5.sp)
+                            val dn = depts.firstOrNull { it.id == deptId }?.name.orEmpty()
+                            Text(
+                                if (deptId > 0L && dn.isNotBlank()) dn else "未分配",
+                                fontSize = 10.5.sp, color = KbTextSub,
+                            )
+                        }
+                        Box {
+                            AdminButton("选择") { deptMenu = true }
+                            DropdownMenu(expanded = deptMenu, onDismissRequest = { deptMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("未分配", fontSize = 12.sp) },
+                                    onClick = { deptId = 0L; deptMenu = false },
+                                )
+                                depts.forEach { d ->
+                                    DropdownMenuItem(
+                                        text = { Text(d.name, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        onClick = { deptId = d.id; deptMenu = false },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = quotaGb,
+                        onValueChange = { quotaGb = it.filter { c -> c.isDigit() || c == '.' } },
+                        singleLine = true,
+                        label = { Text("存储配额 GB（留空不改，0 = 系统默认）", fontSize = 11.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (note.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(note, fontSize = 11.sp, color = Color(0xFFB91C1C))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                AdminButton("取消", enabled = !busy) { onClose() }
+                Spacer(Modifier.width(8.dp))
+                AdminButton(if (busy) "保存中…" else "保存", enabled = !busy && !loading && !loadFailed) {
+                    busy = true
+                    note = ""
+                    scope.launch {
+                        try {
+                            val deptChanged = deptId != origDeptId
+                            val gb = quotaGb.trim()
+                            // 只有用户改过配额才提交；解析失败不能当 0（会被后端当「恢复系统默认」）
+                            val parsedGb = gb.toDoubleOrNull()
+                            if (gb != origQuotaGb.trim() && (parsedGb == null || parsedGb < 0)) {
+                                note = "存储配额填写不合法"; return@launch
+                            }
+                            val mail = email.trim()
+                            if (mail.isNotEmpty() && !mail.matches(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))) {
+                                note = "邮箱格式不正确"; return@launch
+                            }
+                            val quotaBytes = if (gb == origQuotaGb.trim()) null
+                            else ((parsedGb ?: 0.0) * 1024.0 * 1024.0 * 1024.0).toLong()
+                            api.updateUserProfile(
+                                token = session.token,
+                                id = user.id,
+                                displayName = displayName.trim(),
+                                email = mail,
+                                position = position.trim(),
+                                employeeNo = employeeNo.trim(),
+                                personalSpaceEnabled = personalSpace,
+                                departmentId = if (deptChanged) deptId else null,
+                                clearDepartment = deptChanged && deptId == 0L,
+                                storageQuota = quotaBytes,
+                            )
+                            onSaved()
+                            onClose()
+                        } catch (e: Exception) {
+                            e.rethrowCancel()
+                            note = e.message ?: "保存失败"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }
+            }
+        },
+    )
 }

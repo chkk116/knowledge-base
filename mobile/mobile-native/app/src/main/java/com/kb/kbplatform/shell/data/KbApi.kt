@@ -331,6 +331,26 @@ object KbApi {
     /** GET /admin/roles → 角色列表 */
     suspend fun adminRoles(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/admin/roles") }
 
+    /** GET /admin/roles/members → {roleId: 人数}（角色卡片显示占用人数） */
+    suspend fun adminRoleMemberCounts(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/admin/roles/members")
+    }
+
+    /** POST /admin/roles {name,code,description,permissions(逗号分隔),sortOrder} */
+    suspend fun adminCreateRole(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/admin/roles", body)
+    }
+
+    /** PUT /admin/roles/{id}：内置角色后端会拒绝修改 */
+    suspend fun adminUpdateRole(id: Long, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.put("/api/admin/roles/$id", body)
+    }
+
+    /** DELETE /admin/roles/{id}：内置角色/仍被用户使用的角色后端会拒绝 */
+    suspend fun adminDeleteRole(id: Long): Unit = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/admin/roles/$id")
+    }
+
     // ---------- 团队空间成员（仅 OWNER/ADMIN 可增删改，后端二次校验）----------
 
     /** GET /doc-shares/{sid}/members → 成员列表（不含所有者行；权限 READ/WRITE/ADMIN） */
@@ -1379,24 +1399,13 @@ object KbApi {
     }
 
     /**
-     * PUT /admin/users/{id}：只改资料字段（昵称/邮箱/职位/工号/个人空间开关）。
-     * 不动角色、权限、密码、部门，避免误触提权链路。
+     * PUT /admin/users/{id}：按字段局部更新（资料 + 组织 + 配额一次提交）。
+     * - 不传的字段保持原值；要清部门传 `clearDepartment=true`，配额 `0` = 系统默认。
+     * - 一次请求只写一条 UPDATE_USER 审计，避免资料/组织拆两次各写一条。
+     * - 不动角色/权限/密码（那几条走各自接口，防止误触提权链路）。
      */
-    suspend fun adminUpdateUserProfile(
-        id: Long,
-        displayName: String? = null,
-        email: String? = null,
-        position: String? = null,
-        employeeNo: String? = null,
-        personalSpaceEnabled: Boolean? = null,
-    ): Unit = withContext(Dispatchers.IO) {
-        val b = JSONObject()
-        if (displayName != null) b.put("displayName", displayName)
-        if (email != null) b.put("email", email)
-        if (position != null) b.put("position", position)
-        if (employeeNo != null) b.put("employeeNo", employeeNo)
-        if (personalSpaceEnabled != null) b.put("personalSpaceEnabled", personalSpaceEnabled)
-        ApiClient.put("/api/admin/users/$id", b)
+    suspend fun adminUpdateUser(id: Long, body: JSONObject): Unit = withContext(Dispatchers.IO) {
+        ApiClient.put("/api/admin/users/$id", body)
     }
 
     /** GET /admin/ai/models → 模型全字段列表 */
@@ -1543,6 +1552,15 @@ object KbApi {
         ApiClient.delete("/api/admin/departments/$id/members/$userId")
     }
 
+    /** POST /admin/departments/{id}/members/{userId}/transfer {targetDeptId}：调动成员（源/目标部门都要有管理权限） */
+    suspend fun adminTransferDeptMember(id: Long, userId: Long, targetDeptId: Long): Unit =
+        withContext(Dispatchers.IO) {
+            ApiClient.post(
+                "/api/admin/departments/$id/members/$userId/transfer",
+                JSONObject().put("targetDeptId", targetDeptId),
+            )
+        }
+
     /**
      * PUT /admin/departments/{id}：改负责人等字段（name 为空则不改名）。
      * 清空负责人用 clearLeader=true（后端规定 clearLeader 与 leaderId 不能同时给）。
@@ -1618,9 +1636,26 @@ object KbApi {
             ApiClient.put("/api/admin/announcements/$id", JSONObject().put("title", title).put("content", content))
         }
 
-    /** POST /admin/users → 新建用户（username/displayName/password/role/enabled） */
+    /** POST /admin/users → 新建用户（username/displayName/password/role/enabled，可选 email/position/employeeNo/personalSpaceEnabled） */
     suspend fun adminCreateUser(body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.post("/api/admin/users", body)
+    }
+
+    /** POST /admin/users/import {rows,dryRun,defaultPassword,createPersonalSpace} → {total,created,skipped,failed,results} */
+    suspend fun adminImportUsers(
+        rows: JSONArray,
+        dryRun: Boolean,
+        defaultPassword: String,
+        createPersonalSpace: Boolean,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post(
+            "/api/admin/users/import",
+            JSONObject()
+                .put("rows", rows)
+                .put("dryRun", dryRun)
+                .put("defaultPassword", defaultPassword)
+                .put("createPersonalSpace", createPersonalSpace),
+        )
     }
 
     /** POST /admin/users/{id}/reset-password → 重置为随机初始密码（返回体里带新密码） */
