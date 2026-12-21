@@ -139,23 +139,23 @@ function reset() {
 .color-val { font-size: 12px; color: #94a3b8; }
 .host-hint { margin: -4px 0 6px; font-size: 12px; color: #64748b; line-height: 1.6; }
 .host-hint code { font-size: 12px; color: var(--el-color-primary); background: #eef2ff; padding: 1px 6px; border-radius: 4px; }
-:deep(html.dark) .host-hint { color: #a5a7bd; }
-:deep(html.dark) .host-hint code { background: #23234a; color: #a5b4fc; }
+html.dark .host-hint { color: #a5a7bd; }
+html.dark .host-hint code { background: #23234a; color: #a5b4fc; }
 .actions { margin-top: 18px; display: flex; gap: 12px; }
 /* 暗色适配：标题/副标题/标签文字改用 Element Plus 变量，随主题自动翻转 */
-:deep(html.dark) .page-head h2,
-:deep(html.dark) .card-title { color: var(--el-text-color-primary); }
-:deep(html.dark) .sub,
-:deep(html.dark) .label,
-:deep(html.dark) .host-hint { color: var(--el-text-color-regular); }
-:deep(html.dark) .hint,
-:deep(html.dark) .color-val { color: var(--el-text-color-secondary); }
+html.dark .page-head h2,
+html.dark .card-title { color: var(--el-text-color-primary); }
+html.dark .sub,
+html.dark .label,
+html.dark .host-hint { color: var(--el-text-color-regular); }
+html.dark .hint,
+html.dark .color-val { color: var(--el-text-color-secondary); }
 .preview-doc { height: 320px; overflow: auto; padding: 16px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #fff; }
 .preview-doc h3 { margin-top: 0; color: #1e293b; }
 .preview-doc p { color: #475569; line-height: 1.8; font-size: 14px; }
-:deep(html.dark) .preview-doc { background: #1b1b2e; border-color: #2b2c4d; }
-:deep(html.dark) .preview-doc h3 { color: #e2e8f0; }
-:deep(html.dark) .preview-doc p { color: #a5a7bd; }
+html.dark .preview-doc { background: #1b1b2e; border-color: #2b2c4d; }
+html.dark .preview-doc h3 { color: #e2e8f0; }
+html.dark .preview-doc p { color: #a5a7bd; }
 
 /* 响应式：窄屏单列，避免配置项与预览区各挤到 ~45vw 相互压扁 */
 @media (max-width: 1024px) {

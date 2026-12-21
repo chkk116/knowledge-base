@@ -265,15 +265,15 @@ onMounted(() => loadList())
   .items { max-height: 260px; }
 }
 
-:deep(html.dark) .side,
-:deep(html.dark) .main { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .side-hd,
-:deep(html.dark) .m-title,
-:deep(html.dark) .i-user,
-:deep(html.dark) .q-content { color: #e5e7f0; }
-:deep(html.dark) .item { border-bottom-color: #26263e; }
-:deep(html.dark) .item:hover { background: #23233a; }
-:deep(html.dark) .item.on { background: #2a2a46; }
-:deep(html.dark) .q-card { background: #202034; border-color: #2c2c44; }
-:deep(html.dark) .b-ans { background: #23233a; border-color: #2c2c44; color: #d5d7e5; }
+html.dark .side,
+html.dark .main { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .side-hd,
+html.dark .m-title,
+html.dark .i-user,
+html.dark .q-content { color: #e5e7f0; }
+html.dark .item { border-bottom-color: #26263e; }
+html.dark .item:hover { background: #23233a; }
+html.dark .item.on { background: #2a2a46; }
+html.dark .q-card { background: #202034; border-color: #2c2c44; }
+html.dark .b-ans { background: #23233a; border-color: #2c2c44; color: #d5d7e5; }
 </style>

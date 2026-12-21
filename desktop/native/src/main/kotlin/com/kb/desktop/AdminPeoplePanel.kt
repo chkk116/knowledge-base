@@ -774,9 +774,36 @@ private fun DeptMemberDialog(
         title = { Text("部门成员 · ${dept.name}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
         text = {
             Column(Modifier.width(480.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AdminButton("当前成员（${members.size}）", enabled = mode != 0) { mode = 0; q = "" }
-                    AdminButton("＋ 添加成员", enabled = mode != 1) { mode = 1; q = "" }
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFF1F5F9))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    listOf(0 to "当前成员（${members.size}）", 1 to "＋ 添加成员").forEach { (idx, label) ->
+                        val active = mode == idx
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (active) Color.White else Color.Transparent)
+                                .border(
+                                    width = if (active) 0.5.dp else 0.dp,
+                                    color = if (active) KbBorder else Color.Transparent,
+                                    shape = RoundedCornerShape(6.dp),
+                                )
+                                .clickable { if (!active) { mode = idx; q = "" } }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                label,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) KbPrimary else KbTextSub,
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 SearchBox(

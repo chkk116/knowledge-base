@@ -186,9 +186,9 @@ onMounted(load)
 .sec-foot .warn { color: #b45309; }
 .tip { margin: 6px 0 0; font-size: 12px; color: #94a3b8; }
 
-:deep(html.dark) .card { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .sec.divided { border-top-color: #26263e; }
-:deep(html.dark) .t { color: #e5e7f0; }
-:deep(html.dark) .ic { background: #2a2a46; color: #a9c2ff; }
-:deep(html.dark) .grid label { color: #a5a7bd; }
+html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .sec.divided { border-top-color: #26263e; }
+html.dark .t { color: #e5e7f0; }
+html.dark .ic { background: #2a2a46; color: #a9c2ff; }
+html.dark .grid label { color: #a5a7bd; }
 </style>

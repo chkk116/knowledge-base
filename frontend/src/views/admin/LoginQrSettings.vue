@@ -285,10 +285,11 @@ async function save() {
 }
 .qr-cap { font-size: 12px; color: #6b7a99; text-align: center; max-width: 140px; }
 
-:deep(html.dark) .page-head h2, :deep(html.dark) .card-title { color: var(--el-text-color-primary); }
-:deep(html.dark) .sub, :deep(html.dark) .label, :deep(html.dark) .qr-cap { color: var(--el-text-color-regular); }
-:deep(html.dark) .hint { color: var(--el-text-color-secondary); }
-:deep(html.dark) .item-card { border-color: var(--el-border-color); }
+html.dark .page-head h2, html.dark .card-title { color: var(--el-text-color-primary); }
+html.dark .sub, html.dark .label, html.dark .qr-cap { color: var(--el-text-color-regular); }
+html.dark .hint { color: var(--el-text-color-secondary); }
+html.dark .item-card { border-color: var(--el-border-color); }
+html.dark .qr-empty { background: #1f2438; color: #94a3b8; }
 
 @media (max-width: 1024px) {
   .lq-grid { grid-template-columns: 1fr; }

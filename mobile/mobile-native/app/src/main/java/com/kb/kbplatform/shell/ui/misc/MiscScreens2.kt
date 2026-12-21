@@ -629,6 +629,9 @@ private val ROLE_PERM_GROUPS: List<Pair<String, List<Pair<String, String>>>> = l
     ),
 )
 
+private val ROLE_PERM_LABELS: Map<String, String> =
+    ROLE_PERM_GROUPS.flatMap { it.second }.toMap()
+
 // ============ 角色管理（对标 MobileAdminRoles）============
 
 @Composable
@@ -666,12 +669,15 @@ fun AdminRolesScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(14.dp)) {
                             val builtin = r.optBoolean("builtin", false)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(r.optString("name").ifBlank { "角色" }, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                Text(r.optString("name").ifBlank { "角色" }, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f))
                                 val cnt = memberCounts?.optInt(r.optLong("id", 0).toString(), 0) ?: 0
                                 if (cnt > 0) {
-                                    Text("$cnt 人", fontSize = 10.sp, color = KbTextDim,
-                                        modifier = Modifier.padding(end = 6.dp))
+                                    Text("$cnt 人", fontSize = 10.5.sp, color = KbBlue,
+                                        modifier = Modifier
+                                            .padding(end = 6.dp)
+                                            .background(KbBlue.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                                 if (builtin) {
                                     Text("内置", fontSize = 10.sp, color = KbTextDim,
@@ -680,15 +686,22 @@ fun AdminRolesScreen(onBack: () -> Unit) {
                                             .padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                             }
+                            val rCode = r.str("code")
+                            if (rCode.isNotEmpty()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(rCode, fontSize = 11.sp, color = KbTextDim)
+                            }
                             if (r.str("description").isNotEmpty()) {
+                                Spacer(Modifier.height(3.dp))
                                 Text(r.str("description"), fontSize = 12.sp, color = KbTextDim, maxLines = 2)
                             }
                             val perms = r.optString("permissions").split(',').filter { it.isNotBlank() }
                             if (perms.isNotEmpty()) {
-                                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(5.dp))
+                                val labels = perms.map { p -> ROLE_PERM_LABELS[p.trim()] ?: p.trim() }
                                 Text(
-                                    "${perms.size} 项权限：${perms.take(5).joinToString("、")}${if (perms.size > 5) "…" else ""}",
-                                    fontSize = 11.sp, color = KbTextDim
+                                    "${perms.size} 项权限：${labels.take(5).joinToString("、")}${if (labels.size > 5) "…" else ""}",
+                                    fontSize = 11.5.sp, color = KbTextDim
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -794,8 +807,13 @@ private fun RoleEditDialog(
                 Text("权限（只能授予自己拥有的）", fontSize = 11.sp, color = KbTextDim)
                 val isAdmin = TokenStore.info.value?.str("role") == "ADMIN"
                 ROLE_PERM_GROUPS.forEach { (group, list) ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(group, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        group,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     list.forEach { (permCode, label) ->
                         val checked = permCode in perms
                         // 非 ADMIN 只能授予自己拥有的权限；已勾上的保留（否则没法取消），其余灰掉
@@ -1092,9 +1110,17 @@ fun StatsScreen(onBack: () -> Unit) {
                 if (quotaBytes > 0) {
                     KbCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp)) {
-                            Text("个人存储", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.height(8.dp))
                             val pct = (usedBytes * 100 / quotaBytes).toInt().coerceIn(0, 100)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("个人存储", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(
+                                    "$pct%",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (pct > 85) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
                             Box(
                                 Modifier.fillMaxWidth().height(8.dp)
                                     .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))
@@ -1108,8 +1134,8 @@ fun StatsScreen(onBack: () -> Unit) {
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
-                            Text("已用 $pct%（${usedBytes / 1048576}MB / ${quotaBytes / 1048576}MB）",
-                                fontSize = 11.sp, color = KbTextDim)
+                            Text("已用 ${usedBytes / 1048576} MB / 总配额 ${quotaBytes / 1048576} MB",
+                                fontSize = 11.5.sp, color = KbTextDim)
                         }
                     }
                 }

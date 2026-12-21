@@ -130,7 +130,12 @@ onMounted(async () => { await load(); await loadMembers() })
             <el-tag v-if="row.builtin" size="small" type="info" effect="plain" class="builtin-tag">内置</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="code" label="编码" width="150" />
+        <el-table-column prop="code" label="编码" width="160">
+          <template #default="{ row }">
+            <span v-if="row.code" class="role-code">{{ row.code }}</span>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
         <el-table-column label="权限" min-width="280">
           <template #default="{ row }">
             <el-tag v-for="p in (row.permissions || '').split(',').filter(Boolean)" :key="p"
@@ -202,6 +207,15 @@ onMounted(async () => { await load(); await loadMembers() })
 .head-text h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--el-text-color-primary); }
 .head-text p { margin: 4px 0 0; font-size: 13px; color: var(--el-text-color-secondary); }
 .role-name { font-weight: 600; color: var(--el-text-color-primary); }
+.role-code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light, #f1f5f9);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+html.dark .role-code { background: #26263e; color: #cbd5e1; }
 .builtin-tag { margin-left: 6px; }
 .perm-tag { margin: 2px 4px 2px 0; }
 .muted { color: var(--el-text-color-secondary); font-size: 13px; }

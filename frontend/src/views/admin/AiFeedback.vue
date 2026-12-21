@@ -369,20 +369,20 @@ onMounted(() => { pullActions(); load() })
   .ops { flex-direction: column; align-items: flex-end; gap: 0; }
 }
 
-:deep(html.dark) .card,
-:deep(html.dark) .panel { background: #1b1b2e; border-color: #2c2c44; }
-:deep(html.dark) .card .v,
-:deep(html.dark) .p-hd { color: #e5e7f0; }
-:deep(html.dark) .card .k { color: #b7b8cd; }
-:deep(html.dark) .missed li,
-:deep(html.dark) .neg li,
-:deep(html.dark) .row { border-bottom-color: #2a2a40; }
-:deep(html.dark) .missed .q,
-:deep(html.dark) .n-q,
-:deep(html.dark) .r-q { color: #d5d7e5; }
-:deep(html.dark) .missed .idx { background: #26263e; color: #a5a7bd; }
-:deep(html.dark) .st.done,
-:deep(html.dark) .st.verified { color: #4ade80; background: rgba(74, 222, 128, .12); }
-:deep(html.dark) .st.ignored { color: #a5a7bd; background: #26263e; }
-:deep(html.dark) .st.warn { color: #fbbf24; background: rgba(251, 191, 36, .12); }
+html.dark .card,
+html.dark .panel { background: #1b1b2e; border-color: #2c2c44; }
+html.dark .card .v,
+html.dark .p-hd { color: #e5e7f0; }
+html.dark .card .k { color: #b7b8cd; }
+html.dark .missed li,
+html.dark .neg li,
+html.dark .row { border-bottom-color: #2a2a40; }
+html.dark .missed .q,
+html.dark .n-q,
+html.dark .r-q { color: #d5d7e5; }
+html.dark .missed .idx { background: #26263e; color: #a5a7bd; }
+html.dark .st.done,
+html.dark .st.verified { color: #4ade80; background: rgba(74, 222, 128, .12); }
+html.dark .st.ignored { color: #a5a7bd; background: #26263e; }
+html.dark .st.warn { color: #fbbf24; background: rgba(251, 191, 36, .12); }
 </style>
