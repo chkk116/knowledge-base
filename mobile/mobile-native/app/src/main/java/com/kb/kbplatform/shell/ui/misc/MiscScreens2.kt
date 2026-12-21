@@ -1071,7 +1071,11 @@ fun StatsScreen(onBack: () -> Unit) {
         try {
             coroutineScope {
                 val ovJob = async { KbApi.overview() }
-                val stJob = async { runCatching { KbApi.storage() }.getOrNull() }
+                val stJob = async {
+                    try { KbApi.storage() }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { null }
+                }
                 ov = ovJob.await()
                 stJob.await()?.let { s ->
                     usedBytes = s.optLong("used", s.optLong("usedBytes", 0))

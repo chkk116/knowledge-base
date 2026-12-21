@@ -438,6 +438,7 @@ onMounted(load)
         <el-tree
           ref="treeRef"
           :data="tree"
+          :empty-text="loading ? '加载中…' : '暂无数据'"
           node-key="id"
           :props="{ label: 'name', children: 'children' }"
           :expand-on-click-node="false"

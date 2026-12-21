@@ -1152,7 +1152,7 @@ private fun UserProfileDialog(
                             val gb = quotaGb.trim()
                             // 只有用户改过配额才提交；留空或填 0 均视作恢复系统默认（0L），非法小数拦截
                             val parsedGb = if (gb.isEmpty()) 0.0 else gb.toDoubleOrNull()
-                            if (gb != origQuotaGb.trim() && (parsedGb == null || parsedGb < 0)) {
+                            if (gb != origQuotaGb.trim() && parsedGb == null) {
                                 note = "存储配额填写不合法"; return@launch
                             }
                             val mail = email.trim()

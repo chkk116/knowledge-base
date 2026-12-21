@@ -148,9 +148,10 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
         val out = ArrayList<Pair<JSONObject, Int>>()
         val seen = HashSet<Long>()
         fun walk(d: JSONObject, depth: Int) {
-            val id = d.optLong("id", 0)
-            if (id > 0L && !seen.add(id)) return
             if (depth > 20) return
+            val id = d.optLong("id", 0)
+            // 先判深度再记 seen：超深层节点不该被标记成「见过」，否则尾部兜底也补不回来
+            if (id > 0L && !seen.add(id)) return
             out.add(d to depth)
             if (id !in collapsed) {
                 for (c in childrenOf(id)) walk(c, depth + 1)
@@ -744,6 +745,7 @@ private fun AddMembersDialog(
                             " · 仅前 50 个，可按关键词精确查找",
                             fontSize = 11.sp,
                             color = KbTextDim,
+                            modifier = Modifier.weight(1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

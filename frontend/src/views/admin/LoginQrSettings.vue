@@ -289,6 +289,7 @@ html.dark .page-head h2, html.dark .card-title { color: var(--el-text-color-prim
 html.dark .sub, html.dark .label, html.dark .qr-cap { color: var(--el-text-color-regular); }
 html.dark .hint { color: var(--el-text-color-secondary); }
 html.dark .item-card { border-color: var(--el-border-color); }
+html.dark .qr-box { background: #1f2438; box-shadow: 0 8px 18px -8px rgba(0,0,0,.5), 0 0 0 1px #2e3040 inset; }
 html.dark .qr-empty { background: #1f2438; color: #94a3b8; }
 
 @media (max-width: 1024px) {
