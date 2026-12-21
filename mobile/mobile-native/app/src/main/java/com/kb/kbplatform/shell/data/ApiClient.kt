@@ -78,6 +78,8 @@ object ApiClient {
                 val text = runCatching { r.body?.string() ?: "" }.getOrDefault("")
                 throw ApiError(r.code, parseError(text, r.code))
             }
+            val len = r.body?.contentLength() ?: -1L
+            if (len > 20L * 1024 * 1024) throw ApiError(413, "响应过大（超过 20MB）")
             return r.body?.bytes() ?: ByteArray(0)
         }
     }

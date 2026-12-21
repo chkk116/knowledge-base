@@ -25,12 +25,12 @@ class MainActivity : ComponentActivity() {
         TokenStore.init(applicationContext)
         AppLock.init(applicationContext)
         enableEdgeToEdge()
-        // 显式声明边到边：部分 ROM/模拟器上 enableEdgeToEdge 后仍按「系统栏占位」布局，
-        // 表现为状态栏一条白底、头图顶不上去。Compose 侧再用 statusBarsPadding 让开内容。
-        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        // enableEdgeToEdge() 内部已 setDecorFitsSystemWindows(false)，这里重复调用是冗余的；
+        // Compose 侧各页用 statusBarsPadding 让开内容。
         // 挖孔/刘海屏：允许内容延伸进 cutout（默认模式下 cutout 区域会露出窗口底色，看起来
         // 就是状态栏上方一条「白边」）。控件本身仍由各页 statusBarsPadding 让开，不会被镜头挡。
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
+        // 非全屏 Activity 的 SHORT_EDGES 在 API 28 不被支持，29 起才生效
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode =
                     android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

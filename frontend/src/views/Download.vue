@@ -190,7 +190,8 @@ onMounted(load)
 .dc-title { flex: 1; min-width: 0; }
 .dc-title h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--el-text-color-primary); }
 .dc-sub { font-size: 12px; color: var(--el-text-color-secondary); }
-.dc-note { margin: 14px 0; font-size: 13px; line-height: 1.7; color: var(--el-text-color-regular); }
+/* 两张卡的说明文案来自后台配置，行数可能不同：给两行高度占位，SHA 行/按钮才不会上下错位 */
+.dc-note { margin: 14px 0; min-height: 44px; font-size: 13px; line-height: 1.7; color: var(--el-text-color-regular); }
 /* 两张卡片结构对齐：都走 .dc-body > .dc-info，顶部对齐（之前只有 Android 有 .dc-body 且 flex-end，
    导致两张卡的 SHA 行/下载按钮一高一低）。 */
 .dc-body { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }

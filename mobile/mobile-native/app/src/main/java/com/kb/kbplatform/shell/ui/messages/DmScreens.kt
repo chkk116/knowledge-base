@@ -514,7 +514,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
     LaunchedEffect(peerId) { load(silent = false) }
 
     // 统一处理「本地图片 Uri → 压缩 → 上传 → 发送 IMAGE」，解码与压缩放 IO 线程防大图卡顿/ANR，临时文件必清理
-    fun sendImageUri(uri: android.net.Uri?) {
+    fun sendImageUri(uri: android.net.Uri?, sourceFile: java.io.File? = null) {
         if (uri == null || sendingImage) return
         sendingImage = true
         err = ""
@@ -539,6 +539,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                 err = e.message ?: "发送图片失败"
             } finally {
                 tmp?.let { runCatching { it.delete() } }
+                sourceFile?.let { runCatching { it.delete() } }   // 拍照原图用完即删，别在 cache 里堆积
                 sendingImage = false
             }
         }
@@ -550,15 +551,19 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
 
     // 拍照：写 FileProvider 的 cache/web_capture，交给系统相机 App（不自己开 Camera API）
     var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<java.io.File?>(null) }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val u = pendingCameraUri
+        val camFile = pendingCameraFile
         pendingCameraUri = null
-        if (ok) sendImageUri(u)
+        pendingCameraFile = null
+        if (ok) sendImageUri(u, camFile) else camFile?.let { runCatching { it.delete() } }
     }
     fun launchCamera() {
         runCatching {
             val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
             val f = File(dir, "dm_cam_${System.currentTimeMillis()}.jpg")
+            pendingCameraFile = f
             val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
             pendingCameraUri = u
             takePicture.launch(u)
@@ -589,7 +594,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             try {
                 val bytes = KbApi.dmAttachment(ref)
                 val bmp = withContext(Dispatchers.IO) { ImageDecode.decodeScaled(bytes, 1400) }
-                if (bmp != null) imageMap = imageMap + (id to bmp)
+                if (bmp != null) imageMap = putBoundedImage(imageMap, id, bmp)
                 else failedImgIds = failedImgIds + id
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -1121,6 +1126,19 @@ private suspend fun shareDmImage(ctx: android.content.Context, bmp: Bitmap) {
     }
 }
 
+/** 图片位图缓存有上限：每张解码后可达数 MB，无界 remember 会在长会话里把内存吃满 */
+private fun putBoundedImage(
+    map: Map<Long, android.graphics.Bitmap>,
+    id: Long,
+    bmp: android.graphics.Bitmap,
+    max: Int = 20,
+): Map<Long, android.graphics.Bitmap> {
+    val m = map.toMutableMap()
+    if (id !in m && m.size >= max) m.remove(m.keys.first())
+    m[id] = bmp
+    return m
+}
+
 /** 保存到相册：在 IO 线程写 MediaStore / Pictures，主线程提示结果。 */
 private suspend fun saveDmImage(ctx: android.content.Context, bmp: Bitmap) {
     val name = "kb_dm_${System.currentTimeMillis()}.jpg"
@@ -1144,7 +1162,9 @@ private suspend fun saveDmImage(ctx: android.content.Context, bmp: Bitmap) {
         }
     }
     result.onSuccess {
-        android.widget.Toast.makeText(ctx, "已保存到相册", android.widget.Toast.LENGTH_SHORT).show()
+        // API<29 只能写应用私有 Pictures 目录，系统相册看不到，别误报「已保存到相册」
+        val msg = if (android.os.Build.VERSION.SDK_INT >= 29) "已保存到相册" else "已保存到应用图片目录（系统相册不可见）"
+        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show()
     }.onFailure {
         android.widget.Toast.makeText(ctx, "保存失败：" + (it.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
     }

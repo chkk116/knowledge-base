@@ -90,7 +90,7 @@ fun QuickNoteScreen(onDone: () -> Unit) {
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                // 外层已 imePadding()：IME insets 在边到边模式下已含底部导航栏，再叠一次会留大空白
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {

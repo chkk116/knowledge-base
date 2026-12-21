@@ -111,9 +111,12 @@ fun DocsScreen(
     // 换空间时清空检索关键字（排序偏好保留）
     LaunchedEffect(selectedSpace) { query = "" }
 
+    var lastRefreshKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(refreshKey, selectedSpace) {
         val sp = selectedSpace
-        val isRefresh = refreshKey > 0
+        // refreshKey 只增不减，不能拿 >0 判断「本次是下拉刷新」；和上次处理过的值比
+        val isRefresh = refreshKey > lastRefreshKey
+        lastRefreshKey = refreshKey
         if (isRefresh) {
             refreshing = true
             loading = if (sp == null) spaces.isEmpty() else docs.isEmpty()
@@ -236,7 +239,7 @@ fun DocsScreen(
                     ) {
                         items(spaces, key = { it.optLong("id", 0) }) { s ->
                             val id = s.optLong("id", 0)
-                            val tint = SpaceTints[(kotlin.math.abs(id) % SpaceTints.size).toInt()]
+                            val tint = SpaceTints[Math.floorMod(id, SpaceTints.size.toLong()).toInt()]
                             KbCard(
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
