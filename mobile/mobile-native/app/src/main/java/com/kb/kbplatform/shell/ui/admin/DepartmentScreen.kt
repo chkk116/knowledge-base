@@ -725,8 +725,30 @@ private fun AddMembersDialog(
                     TextButton(onClick = { search() }) { Text("搜索", fontSize = 12.sp) }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("已选 ${selected.size} 人" + if (usersTruncated) " · 只显示前 50 个，可输入关键词精确查找" else "",
-                    fontSize = 11.sp, color = KbTextDim)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "已选 ${selected.size} 人",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (selected.isNotEmpty()) KbBlue else KbTextDim,
+                        modifier = Modifier
+                            .background(
+                                if (selected.isNotEmpty()) KbBlue.copy(alpha = 0.12f)
+                                else MaterialTheme.colorScheme.surfaceVariant,
+                                RoundedCornerShape(6.dp),
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    if (usersTruncated) {
+                        Text(
+                            " · 仅前 50 个，可按关键词精确查找",
+                            fontSize = 11.sp,
+                            color = KbTextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 when {
                     loading -> Text("加载中…", fontSize = 12.sp, color = KbTextDim,
@@ -822,7 +844,16 @@ private fun DeptMembersDialog(
         text = {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("共 ${members.size} 人", fontSize = 11.sp, color = KbTextDim, modifier = Modifier.weight(1f))
+                    Text(
+                        "共 ${members.size} 人",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KbBlue,
+                        modifier = Modifier
+                            .background(KbBlue.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    Spacer(Modifier.weight(1f))
                     TextButton(onClick = onAdd) { Text("＋ 添加成员", fontSize = 12.sp) }
                 }
                 if (err.isNotEmpty()) {

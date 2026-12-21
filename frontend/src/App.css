@@ -474,4 +474,4 @@ html.dark .help-content code { background: #23234a; }
 }
 
 .menu-dot { margin-left: 5px; }
-.menu-dot :deep(.el-badge__content) { position: static; transform: none; display: inline-block; vertical-align: middle; }
+.menu-dot .el-badge__content { position: static; transform: none; display: inline-block; vertical-align: middle; }

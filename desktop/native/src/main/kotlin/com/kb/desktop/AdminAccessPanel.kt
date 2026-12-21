@@ -82,6 +82,7 @@ private val PERM_GROUPS: List<Pair<String, List<Pair<String, String>>>> = listOf
         "ANNOUNCEMENT_MANAGE" to "公告管理",
         "DOC_EXPORT" to "文档导出",
         "ASSET_MANAGE" to "资产管理",
+        "SOFTWARE_MANAGE" to "软件库管理",
         "BLACKLIST_MANAGE" to "黑名单管理",
         "CORE_MAINTAIN" to "站点设置（全部）",
         "AI_MANAGE" to "AI 模型管理",
@@ -686,19 +687,49 @@ internal fun UserImportTab(session: Session) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Column(
-                    Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(8.dp))
-                        .background(AdminRailBg).padding(6.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                        .background(Color.White),
                 ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(AdminRailBg)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("用户名", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(110.dp))
+                        Text("姓名", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(84.dp))
+                        Text("角色", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(64.dp))
+                        Text("部门", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.weight(1.3f))
+                        Text("职位", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.weight(1f))
+                        Text("工号", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(84.dp))
+                    }
+                    HorizontalDivider(color = KbBorder)
                     LazyColumn(Modifier.fillMaxSize()) {
                         items(rows.take(20)) { r ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(r.username, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(110.dp), maxLines = 1)
-                                Text(r.displayName.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(80.dp), maxLines = 1)
-                                Text(r.role.ifBlank { "USER" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(62.dp))
-                                Text(r.department.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(130.dp), maxLines = 1)
-                                Text(r.position.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(100.dp), maxLines = 1)
-                                Text(r.employeeNo.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(r.username, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.width(110.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(r.displayName.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Box(Modifier.width(64.dp)) {
+                                    KbTag(
+                                        r.role.ifBlank { "USER" }.uppercase(),
+                                        if (r.role.equals("ADMIN", ignoreCase = true)) KbTone.Primary else KbTone.Neutral,
+                                    )
+                                }
+                                Text(r.department.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.weight(1.3f).padding(end = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(r.position.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.weight(1f).padding(end = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(r.employeeNo.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(84.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                            HorizontalDivider(color = Color(0xFFF1F5F9))
                         }
                     }
                 }
