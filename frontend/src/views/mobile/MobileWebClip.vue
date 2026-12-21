@@ -203,7 +203,7 @@ onMounted(async () => {
 
 .switch { position: relative; display: inline-flex; }
 .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
-.track { width: 44px; height: 26px; border-radius: 999px; background: #d8dade; display: inline-flex; align-items: center; padding: 3px; transition: background .18s; }
+.track { width: 44px; height: 26px; border-radius: 999px; background: var(--m-border); display: inline-flex; align-items: center; padding: 3px; transition: background .18s; }
 .thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .18s; }
 .switch input:checked + .track { background: var(--m-primary, #1677ff); }
 .switch input:checked + .track .thumb { transform: translateX(18px); }

@@ -366,7 +366,7 @@ onUnmounted(() => {
 .lb { flex: 1 1 auto; font-size: 15.5px; color: var(--m-text); }
 .lb.danger { color: var(--m-danger); }
 .val { flex: none; font-size: 14px; color: var(--m-text-dim); max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chev { flex: none; color: #c8c9cc; }
+.chev { flex: none; color: var(--m-text-dim); opacity: .7; }
 /* 「关于」入口的更新红点（后台有新版本时亮） */
 .dot-upd { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ff375f;
   box-shadow: 0 0 0 2px var(--m-card); }

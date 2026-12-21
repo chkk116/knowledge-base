@@ -1891,7 +1891,7 @@ private fun ImportUsersDialog(
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    "表头需有 username / 用户名；可选：昵称、邮箱、密码、角色、部门（名称或编码）、职位、工号。Excel 请先另存为 CSV。",
+                    "表头需有 username / 用户名；可选：昵称、邮箱、密码、角色、部门（编码、路径如 研发中心/后端组 或名称）、职位、工号。Excel 请先另存为 CSV。",
                     fontSize = 11.sp, color = KbTextDim,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1923,34 +1923,58 @@ private fun ImportUsersDialog(
                 }
                 preview?.let { p ->
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "校验：共 ${p.optInt("total")} · 可导入 ${p.optInt("created")} · 跳过 ${p.optInt("skipped")} · 失败 ${p.optInt("failed")}",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                    )
-                    val results = p.optJSONArray("results")
-                    if (results != null) {
-                        var shown = 0
-                        for (i in 0 until results.length()) {
-                            val row = results.optJSONObject(i) ?: continue
-                            if (row.optString("status") == "failed") {
-                                if (shown < 6) {
-                                    Text("第 ${row.optInt("line")} 行：${row.optString("message")}",
-                                        fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            "校验：共 ${p.optInt("total")} · 可导入 ${p.optInt("created")} · 跳过 ${p.optInt("skipped")} · 失败 ${p.optInt("failed")}",
+                            fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary,
+                        )
+                        val results = p.optJSONArray("results")
+                        if (results != null) {
+                            var shown = 0
+                            for (i in 0 until results.length()) {
+                                val row = results.optJSONObject(i) ?: continue
+                                if (row.optString("status") == "failed") {
+                                    if (shown < 6) {
+                                        Text("第 ${row.optInt("line")} 行：${row.optString("message")}",
+                                            fontSize = 10.5.sp, color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.padding(top = 2.dp))
+                                    }
+                                    shown++
                                 }
-                                shown++
                             }
-                        }
-                        if (shown > 6) {
-                            Text("…还有 ${shown - 6} 条失败，请修文件后重新校验", fontSize = 10.5.sp, color = KbTextDim)
+                            if (shown > 6) {
+                                Text("…还有 ${shown - 6} 条失败，请修文件后重新校验", fontSize = 10.5.sp, color = KbTextDim,
+                                    modifier = Modifier.padding(top = 2.dp))
+                            }
                         }
                     }
                 }
                 importDone?.let { p ->
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        "导入完成：成功 ${p.optInt("created")} · 跳过 ${p.optInt("skipped")} · 失败 ${p.optInt("failed")}",
-                        fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                    )
+                    val failCnt = p.optInt("failed")
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                (if (failCnt > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                                    .copy(alpha = 0.10f)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            "导入完成：成功 ${p.optInt("created")} · 跳过 ${p.optInt("skipped")} · 失败 $failCnt",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (failCnt > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 if (err.isNotEmpty()) {
                     Spacer(Modifier.height(6.dp))

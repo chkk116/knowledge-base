@@ -941,20 +941,26 @@ fun AdminDocsScreen(onBack: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     d.optString("title").ifBlank { "未命名" },
-                                    fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f), maxLines = 2
+                                    fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2
                                 )
+                                val sColor = when (status) {
+                                    "PUBLISHED" -> KbGreen
+                                    "PENDING" -> KbWarn
+                                    "BLOCKED" -> KbRed
+                                    else -> KbTextDim
+                                }
                                 Text(
                                     statusCn(status),
-                                    fontSize = 11.sp,
-                                    color = when (status) {
-                                        "PUBLISHED" -> KbGreen
-                                        "PENDING" -> KbWarn
-                                        "BLOCKED" -> KbRed
-                                        else -> KbTextDim
-                                    }
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = sColor,
+                                    modifier = Modifier
+                                        .background(sColor.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }
+                            Spacer(Modifier.height(3.dp))
                             Text(
                                 listOfNotNull(
                                     d.str("ownerName").takeIf { it.isNotEmpty() },

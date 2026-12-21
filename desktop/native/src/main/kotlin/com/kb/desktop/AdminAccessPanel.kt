@@ -305,7 +305,7 @@ internal fun RolesTab(session: Session) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("权限", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                     Spacer(Modifier.width(8.dp))
-                    Text("已选 ${perms.size} 项", fontSize = 10.5.sp, color = KbTextSub)
+                    KbTag("已选 ${perms.size} 项", if (perms.isNotEmpty()) KbTone.Primary else KbTone.Neutral)
                 }
                 Text(
                     "「完全管理员」不需要勾权限（ADMIN 角色隐式全权）；CORE_MAINTAIN 已含站点设置三项。",
