@@ -23,10 +23,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
+import com.kb.kbplatform.shell.ui.common.KbError
+import com.kb.kbplatform.shell.ui.theme.KbToneKind
+import com.kb.kbplatform.shell.ui.theme.kbIconGradient
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -86,13 +95,15 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
     val cachedMsg = remember { AppSwrCache.get<MsgTabSnap>("tab-messages") }
     var items by remember { mutableStateOf(cachedMsg?.items ?: emptyList()) }
     var loading by remember { mutableStateOf(cachedMsg == null) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var refreshKey by remember { mutableIntStateOf(0) }
     var dmUnread by remember { mutableIntStateOf(cachedMsg?.dmUnread ?: 0) }
 
-    suspend fun load() {
+    suspend fun load(userRefresh: Boolean = false) {
+        if (userRefresh) refreshing = true
         // 已有列表（切回 Tab 或 SSE 推送增量到达）时静默刷新，不再整页清成骨架屏闪烁
-        loading = items.isEmpty()
+        loading = !userRefresh && items.isEmpty()
         error = ""
         try {
             // 通知列表、未读总数、私信未读数互不依赖：并发拉取少等 2 个 RTT
@@ -110,17 +121,18 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
             if (items.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
+            refreshing = false
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(false) }
 
     // SSE 新通知：刷列表（refreshKey 触发重载）
     LaunchedEffect(Unit) {
         SseClient.events.collect { refreshKey++ }
     }
     LaunchedEffect(refreshKey) {
-        if (refreshKey > 0) load()
+        if (refreshKey > 0) load(userRefresh = false)
     }
 
     // 标已读：乐观更新（先改 UI 再发请求），失败也不回滚——下次刷新会以服务端为准
@@ -166,60 +178,89 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
                 Icon(Icons.Filled.Refresh, contentDescription = "刷新")
             }
         }
-        // 私信入口：通知流之外单独一条，带未读角标（性能上就是一次 /dm/unread）
-        KbCard(
+        // 私信 & 邮箱双列快捷入口卡（矢量渐变徽章，压缩纵向占位，给通知流留更多首屏空间）
+        Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-                .clickable { openRoute("dm") }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("💬", fontSize = 18.sp)
-                Spacer(Modifier.size(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("私信", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (dmUnread > 0) "$dmUnread 条未读" else "与作者的私密对话",
-                        fontSize = 12.sp, color = KbTextDim
-                    )
-                }
-                if (dmUnread > 0) {
-                    Box(
-                        Modifier.background(KbRed, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp)
-                    ) { Text("$dmUnread", fontSize = 10.sp, color = Color.White) }
-                }
-            }
-        }
-
-        // 邮箱入口：收件箱 / 草稿箱 / 写邮件都在原生页里（后端 /api/mail）
-        KbCard(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp)
-                .clickable { openRoute("mail") }
-        ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("📮", fontSize = 18.sp)
-                Spacer(Modifier.size(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("邮箱", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("收件箱 / 草稿箱 / 写邮件", fontSize = 12.sp, color = KbTextDim)
-                }
-            }
-        }
-
-        if (loading && items.isEmpty()) {
-            // 骨架屏：消息列表版式先出来（原来转圈，切 Tab 时一片空白）
-            com.kb.kbplatform.shell.ui.common.KbSkeletonList(count = 6)
-        } else if (error.isNotEmpty() && items.isEmpty()) {
-            com.kb.kbplatform.shell.ui.common.KbEmpty("⚠️", error)
-        } else if (items.isEmpty()) {
-            com.kb.kbplatform.shell.ui.common.KbEmpty("🔔", "暂无消息，有人 @ 你时会出现在这里")
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            KbCard(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { openRoute("dm") }
             ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Brush.linearGradient(kbIconGradient(KbToneKind.Blue))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("私信", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(
+                            if (dmUnread > 0) "$dmUnread 条未读" else "私密对话",
+                            fontSize = 11.5.sp,
+                            color = if (dmUnread > 0) KbRed else KbTextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (dmUnread > 0) {
+                        Box(
+                            Modifier.background(KbRed, CircleShape).padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) { Text(if (dmUnread > 99) "99+" else "$dmUnread", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
+            KbCard(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { openRoute("mail") }
+            ) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Brush.linearGradient(kbIconGradient(KbToneKind.Cyan))),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Email, contentDescription = null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(Modifier.size(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("邮箱", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text("收发与草稿", fontSize = 11.5.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { if (!refreshing) scope.launch { load(userRefresh = true) } },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            if (loading && items.isEmpty()) {
+                com.kb.kbplatform.shell.ui.common.KbSkeletonList(count = 6)
+            } else if (error.isNotEmpty() && items.isEmpty()) {
+                KbError(error, onRetry = { scope.launch { load(userRefresh = true) } })
+            } else if (items.isEmpty()) {
+                com.kb.kbplatform.shell.ui.common.KbEmpty("🔔", "暂无消息，有人 @ 你时会出现在这里")
+            } else {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                 items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { n ->
                     val id = n.optLong("id", 0)
                     val read = n.optBoolean("read", true)
@@ -316,6 +357,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
                     }
                 }
             }
+        }
         }
     }
 }

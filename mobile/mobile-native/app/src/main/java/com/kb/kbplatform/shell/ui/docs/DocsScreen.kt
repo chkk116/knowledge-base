@@ -30,7 +30,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.kb.kbplatform.shell.ui.common.KbError
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -73,6 +76,7 @@ private val SpaceTints = listOf(
  */
 private data class SpaceDocsSnap(val docs: List<JSONObject>, val storage: JSONObject?)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DocsScreen(
     openWeb: (path: String, title: String) -> Unit,
@@ -83,6 +87,7 @@ fun DocsScreen(
     var selectedSpace by remember { mutableStateOf<JSONObject?>(null) }
     var docs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(cachedSpaces == null) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var offline by remember { mutableStateOf(false) }
     var offlineAt by remember { mutableStateOf(0L) }
@@ -108,11 +113,15 @@ fun DocsScreen(
 
     LaunchedEffect(refreshKey, selectedSpace) {
         val sp = selectedSpace
-        if (sp == null) {
+        val isRefresh = refreshKey > 0
+        if (isRefresh) {
+            refreshing = true
+            loading = if (sp == null) spaces.isEmpty() else docs.isEmpty()
+        } else if (sp == null) {
             loading = spaces.isEmpty()
         } else {
             val sid = sp.optLong("id", 0)
-            val snap = if (refreshKey == 0) AppSwrCache.get<SpaceDocsSnap>("tab-docs-space:$sid") else null
+            val snap = AppSwrCache.get<SpaceDocsSnap>("tab-docs-space:$sid")
             if (snap != null) {
                 docs = snap.docs
                 spaceStorage = snap.storage
@@ -167,6 +176,7 @@ fun DocsScreen(
             }
         } finally {
             loading = false
+            refreshing = false
         }
     }
 
@@ -206,56 +216,64 @@ fun DocsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
         }
-        if (loading) {
-            // 骨架屏替掉转圈：版式先出来，数据到了直接填，视觉上不「跳」
-            com.kb.kbplatform.shell.ui.common.KbSkeletonList(count = 5)
-        } else if (error.isNotEmpty()) {
-            com.kb.kbplatform.shell.ui.common.KbEmpty("⚠️", error)
-        } else if (space == null) {
-            if (spaces.isEmpty()) {
-                com.kb.kbplatform.shell.ui.common.KbEmpty("📂", "还没有空间，去 Web 端创建一个吧")
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(spaces, key = { it.optLong("id", 0) }) { s ->
-                        val id = s.optLong("id", 0)
-                        KbCard(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 新条目淡入 + 位置变化平滑（增删时不再「啪」一下重排）
-                                .animateItem()
-                                .clickable { selectedSpace = s }
-                        ) {
-                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    Modifier
-                                        .size(38.dp)
-                                        .background(SpaceTints[(id % SpaceTints.size).toInt()].copy(alpha = 0.16f), CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        s.optString("name").ifBlank { "空" }.take(1),
-                                        color = SpaceTints[(id % SpaceTints.size).toInt()],
-                                        fontWeight = FontWeight.Bold, fontSize = 16.sp
-                                    )
-                                }
-                                Spacer(Modifier.size(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(s.optString("name").ifBlank { "未命名空间" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        listOf(
-                                            s.optString("type").ifBlank { "TEAM" },
-                                            s.optLong("memberCount", 0).toString() + " 名成员"
-                                        ).joinToString(" · "),
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { if (!refreshing) refreshKey++ },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        ) {
+            if (loading) {
+                com.kb.kbplatform.shell.ui.common.KbSkeletonList(count = 5)
+            } else if (error.isNotEmpty()) {
+                KbError(error, onRetry = { refreshKey++ })
+            } else if (space == null) {
+                if (spaces.isEmpty()) {
+                    com.kb.kbplatform.shell.ui.common.KbEmpty("📂", "还没有空间，点右上角「＋」创建一个吧")
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(spaces, key = { it.optLong("id", 0) }) { s ->
+                            val id = s.optLong("id", 0)
+                            val tint = SpaceTints[(kotlin.math.abs(id) % SpaceTints.size).toInt()]
+                            KbCard(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem()
+                                    .clickable { selectedSpace = s }
+                            ) {
+                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .size(38.dp)
+                                            .background(tint.copy(alpha = 0.16f), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            s.optString("name").ifBlank { "空" }.take(1),
+                                            color = tint,
+                                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.size(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(s.optString("name").ifBlank { "未命名空间" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.height(2.dp))
+                                        val typeCn = when (s.optString("type").uppercase()) {
+                                            "PUBLIC" -> "公开空间"
+                                            "PERSONAL" -> "个人空间"
+                                            "TEAM" -> "团队空间"
+                                            else -> s.optString("type").ifBlank { "团队空间" }
+                                        }
+                                        Text(
+                                            "$typeCn · ${s.optLong("memberCount", 0)} 名成员",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 IconButton(onClick = { settingsSpace = s }) {
                                     Icon(
                                         Icons.Filled.MoreVert,
@@ -274,6 +292,7 @@ fun DocsScreen(
                 }
             }
         } else {
+            Column(Modifier.fillMaxSize()) {
             // 空间内检索与排序（纯本地，口径与桌面端 SharesPanel 一致：标题过滤 + 更新时间/标题/创建时间）
             val q = query.trim()
             val shown = docs
@@ -384,6 +403,8 @@ fun DocsScreen(
                     }
                 }
             }
+        }
+        }
         }
     }
 

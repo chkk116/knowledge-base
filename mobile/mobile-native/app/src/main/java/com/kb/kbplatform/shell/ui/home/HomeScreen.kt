@@ -49,8 +49,21 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Email
+import com.kb.kbplatform.shell.ui.common.KbError
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -121,6 +134,7 @@ private data class HomeTabSnap(
     val spaces: List<JSONObject>,
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     openWeb: (path: String, title: String) -> Unit,
@@ -145,7 +159,24 @@ fun HomeScreen(
     var recent by remember { mutableStateOf(cachedHome?.recent ?: emptyList()) }
     var spaces by remember { mutableStateOf(cachedHome?.spaces ?: emptyList()) }
     var loading by remember { mutableStateOf(cachedHome == null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf("") }
+    // 状态栏色/图标跟随首页本身（展开 Hero 与收起蓝条均需要白图标，避免收起后黑字压蓝底）
+    val homeView = androidx.compose.ui.platform.LocalView.current
+    val homePrimary = MaterialTheme.colorScheme.primary.toArgb()
+    androidx.compose.runtime.DisposableEffect(homePrimary) {
+        val win = (homeView.context as? android.app.Activity)?.window
+        val ctrl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, homeView) }
+        val prevLight = ctrl?.isAppearanceLightStatusBars
+        val prevColor = win?.statusBarColor
+        ctrl?.isAppearanceLightStatusBars = false
+        runCatching { win?.statusBarColor = homePrimary }
+        onDispose {
+            if (prevLight != null) ctrl?.isAppearanceLightStatusBars = prevLight
+            if (prevColor != null) runCatching { win?.statusBarColor = prevColor }
+        }
+    }
     // 骨架屏防闪：有 30s 内存缓存时首帧直出内容不进骨架；首次冷加载且超过 150ms 才淡入骨架
     var showSkeleton by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
@@ -160,8 +191,10 @@ fun HomeScreen(
     var annDetail by remember { mutableStateOf<JSONObject?>(null) }
     LaunchedEffect(Unit) { draftCount = com.kb.kbplatform.shell.data.DraftStore.list(draftCtx).size }
 
-    LaunchedEffect(Unit) {
-        loading = cachedHome == null && overview == null
+    LaunchedEffect(refreshTick) {
+        val isUserRefresh = refreshTick > 0
+        if (isUserRefresh) refreshing = true
+        loading = !isUserRefresh && cachedHome == null && overview == null
         error = ""
         try {
             coroutineScope {
@@ -187,6 +220,7 @@ fun HomeScreen(
             }
         } finally {
             loading = false
+            refreshing = false
         }
     }
 
@@ -195,52 +229,65 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (heroCollapsed) {
-            // 收起态：一条 24dp 左右的细条，随时点回展开；其余空间全给下方内容
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primary)
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 2.dp)
-                    .kbPress(scaleDown = 0.99f) {
-                        heroCollapsed = false
-                        homePrefs.edit().putBoolean("hero_collapsed", false).apply()
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Filled.ExpandMore, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.size(4.dp))
-                Text("显示顶部搜索栏", fontSize = 11.sp, color = Color.White.copy(alpha = 0.9f))
-            }
-        } else {
-            Hero(
-                onAvatar = { switchTab(3) },
-                onSearch = { openRoute("search") },
-                onAi = { openRoute("ai") },
-                onClose = {
-                    heroCollapsed = true
-                    homePrefs.edit().putBoolean("hero_collapsed", true).apply()
+        AnimatedContent(
+            targetState = heroCollapsed,
+            transitionSpec = {
+                (fadeIn(tween(180)) + expandVertically(tween(200)))
+                    .togetherWith(fadeOut(tween(130)) + shrinkVertically(tween(180)))
+            },
+            label = "homeHeroToggle"
+        ) { collapsed ->
+            if (collapsed) {
+                // 收起态：细条随时点回展开；其余空间全给下方内容
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.primary)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .kbPress(scaleDown = 0.99f) {
+                            heroCollapsed = false
+                            homePrefs.edit().putBoolean("hero_collapsed", false).apply()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Filled.ExpandMore, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(4.dp))
+                    Text("显示顶部搜索栏", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.92f))
                 }
-            )
+            } else {
+                Hero(
+                    onAvatar = { switchTab(3) },
+                    onSearch = { openRoute("search") },
+                    onAi = { openRoute("ai") },
+                    onClose = {
+                        heroCollapsed = true
+                        homePrefs.edit().putBoolean("hero_collapsed", true).apply()
+                    }
+                )
+            }
         }
 
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { if (!refreshing) refreshTick++ },
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
-            if (loading) {
-                // 骨架屏：先把问候语/九宫格/统计条的版式画出来，数据到了直接填（原来是一个转圈）
-                if (showSkeleton) {
-                    item {
-                        Box(Modifier.kbItemEnter(index = 0, fromBottom = 0)) { KbSkeletonHome() }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (loading) {
+                    if (showSkeleton) {
+                        item {
+                            Box(Modifier.kbItemEnter(index = 0, fromBottom = 0)) { KbSkeletonHome() }
+                        }
                     }
-                }
-            } else if (error.isNotEmpty()) {
-                item { KbEmpty("⚠️", error) }
-            } else {
+                } else if (error.isNotEmpty()) {
+                    item { KbError(error, onRetry = { refreshTick++ }) }
+                } else {
                 if (sharePending.isNotEmpty()) {
                     item {
                         NoticeCard(
@@ -283,6 +330,9 @@ fun HomeScreen(
                         Quick("我的文档", Icons.Filled.FolderOpen, KbToneKind.Blue, "all-docs"),
                         Quick("AI 问答", Icons.Filled.AutoAwesome, KbToneKind.Cyan, "ai"),
                         Quick("发现文章", Icons.Filled.Explore, KbToneKind.Green, "discover"),
+                        Quick("私信", Icons.AutoMirrored.Filled.Chat, KbToneKind.Blue, "dm"),
+                        Quick("邮箱", Icons.Filled.Email, KbToneKind.Cyan, "mail"),
+                        Quick("软件库", Icons.Filled.Apps, KbToneKind.Purple, "software"),
                         Quick("搜索", Icons.Filled.Search, KbToneKind.Gray, "search"),
                         Quick("我的收藏", Icons.Filled.Star, KbToneKind.Orange, "favorites"),
                         Quick("课程", Icons.Filled.MenuBook, KbToneKind.Blue, "courses"),
@@ -290,13 +340,16 @@ fun HomeScreen(
                         Quick("我的数据", Icons.Filled.Insights, KbToneKind.Red, "stats")
                     )
                     Column(
-                        Modifier.padding(top = 16.dp).kbItemEnter(3),
+                        Modifier.padding(top = 12.dp).kbItemEnter(3),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         quicks.chunked(4).forEach { row ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 row.forEach { q ->
                                     QuickTile(q, Modifier.weight(1f)) { openRoute(q.route!!) }
+                                }
+                                repeat(4 - row.size) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -478,6 +531,7 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
 
     annDetail?.let { a ->
@@ -517,24 +571,6 @@ private fun greet(): String {
 @Composable
 private fun Hero(onAvatar: () -> Unit, onSearch: () -> Unit, onAi: () -> Unit, onClose: () -> Unit) {
     val me = TokenStore.info.value
-    // 蓝色头图延伸到状态栏后，状态栏图标必须切成白色（浅色主题默认是深色，压在蓝底上看不清）。
-    // 离开首页时恢复，避免影响白底页面。
-    val heroView = androidx.compose.ui.platform.LocalView.current
-    val heroPrimary = MaterialTheme.colorScheme.primary.toArgb()
-    androidx.compose.runtime.DisposableEffect(heroPrimary) {
-        val win = (heroView.context as? android.app.Activity)?.window
-        val ctrl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, heroView) }
-        val prevLight = ctrl?.isAppearanceLightStatusBars
-        val prevColor = win?.statusBarColor
-        ctrl?.isAppearanceLightStatusBars = false
-        // 部分 ROM/模拟器不真正 edge-to-edge，状态栏会单独占一条白底：
-        // 直接把状态栏底色刷成主色，保证看上去头图顶到屏幕顶部；真正全屏时这行无副作用。
-        runCatching { win?.statusBarColor = heroPrimary }
-        onDispose {
-            if (prevLight != null) ctrl?.isAppearanceLightStatusBars = prevLight
-            if (prevColor != null) runCatching { win?.statusBarColor = prevColor }
-        }
-    }
     Column(
         Modifier
             .fillMaxWidth()
