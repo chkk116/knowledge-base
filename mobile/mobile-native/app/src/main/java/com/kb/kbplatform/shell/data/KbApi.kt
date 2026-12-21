@@ -1056,6 +1056,20 @@ object KbApi {
         ApiClient.post("/api/dm/read", JSONObject().put("peerId", peerId)).optInt("read", 0)
     }
 
+    /** POST /dm/attachment (multipart file) → {ok,ref:"dm:<name>"}：私信图片先上传拿引用，再随消息发送 */
+    suspend fun dmUploadAttachment(file: java.io.File, mime: String): JSONObject = withContext(Dispatchers.IO) {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", file.name, file.asRequestBody(mime.toMediaType()))
+            .build()
+        ApiClient.postBody("/api/dm/attachment", body)
+    }
+
+    /** GET /dm/attachment?key=<dm:...> → 图片字节（后端校验当前用户是该消息的发送方/接收方） */
+    suspend fun dmAttachment(ref: String): ByteArray = withContext(Dispatchers.IO) {
+        ApiClient.getBytes("/api/dm/attachment?key=" + java.net.URLEncoder.encode(ref, "UTF-8"))
+    }
+
     /** GET /dm/unread → 私信总未读 */
     suspend fun dmUnread(): Int = withContext(Dispatchers.IO) {
         ApiClient.get("/api/dm/unread").optInt("unread", 0)

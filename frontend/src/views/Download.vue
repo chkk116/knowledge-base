@@ -112,16 +112,20 @@ onMounted(load)
           <el-tag v-if="desktop && desktop.versionName" size="small" effect="plain" round>v{{ desktop.versionName }}</el-tag>
         </div>
         <p class="dc-note">{{ (desktop && desktop.notes) || '原生桌面客户端：登录、文章阅读、我的文件与更新检查。' }}</p>
-        <div v-if="desktop && desktop.checksum" class="dc-hash">
-          <span class="hash-label">SHA-256</span>
-          <code>{{ desktop.checksum.slice(0, 16) }}…</code>
-          <el-button link :icon="CopyDocument" @click="copyChecksum(desktop)">复制</el-button>
-        </div>
-        <div class="dc-actions">
-          <el-button v-if="hasDesktop" type="primary" size="large" :icon="Download" @click="openUrl(desktop.url)">
-            下载桌面端
-          </el-button>
-          <el-button v-else disabled size="large">安装包暂未上传</el-button>
+        <div class="dc-body">
+          <div class="dc-info">
+            <div v-if="desktop && desktop.checksum" class="dc-hash">
+              <span class="hash-label">SHA-256</span>
+              <code>{{ desktop.checksum.slice(0, 16) }}…</code>
+              <el-button link :icon="CopyDocument" @click="copyChecksum(desktop)">复制</el-button>
+            </div>
+            <div class="dc-actions">
+              <el-button v-if="hasDesktop" type="primary" size="large" :icon="Download" @click="openUrl(desktop.url)">
+                下载桌面端
+              </el-button>
+              <el-button v-else disabled size="large">安装包暂未上传</el-button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -187,7 +191,9 @@ onMounted(load)
 .dc-title h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--el-text-color-primary); }
 .dc-sub { font-size: 12px; color: var(--el-text-color-secondary); }
 .dc-note { margin: 14px 0; font-size: 13px; line-height: 1.7; color: var(--el-text-color-regular); }
-.dc-body { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+/* 两张卡片结构对齐：都走 .dc-body > .dc-info，顶部对齐（之前只有 Android 有 .dc-body 且 flex-end，
+   导致两张卡的 SHA 行/下载按钮一高一低）。 */
+.dc-body { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 .dc-info { flex: 1; min-width: 200px; }
 .dc-hash { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--el-text-color-secondary); margin-bottom: 12px; flex-wrap: wrap; }
 .dc-hash code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; background: var(--el-fill-color-light); padding: 2px 6px; border-radius: 5px; }

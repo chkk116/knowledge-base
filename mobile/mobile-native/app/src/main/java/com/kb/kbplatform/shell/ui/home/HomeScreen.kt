@@ -78,6 +78,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -516,6 +517,24 @@ private fun greet(): String {
 @Composable
 private fun Hero(onAvatar: () -> Unit, onSearch: () -> Unit, onAi: () -> Unit, onClose: () -> Unit) {
     val me = TokenStore.info.value
+    // 蓝色头图延伸到状态栏后，状态栏图标必须切成白色（浅色主题默认是深色，压在蓝底上看不清）。
+    // 离开首页时恢复，避免影响白底页面。
+    val heroView = androidx.compose.ui.platform.LocalView.current
+    val heroPrimary = MaterialTheme.colorScheme.primary.toArgb()
+    androidx.compose.runtime.DisposableEffect(heroPrimary) {
+        val win = (heroView.context as? android.app.Activity)?.window
+        val ctrl = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, heroView) }
+        val prevLight = ctrl?.isAppearanceLightStatusBars
+        val prevColor = win?.statusBarColor
+        ctrl?.isAppearanceLightStatusBars = false
+        // 部分 ROM/模拟器不真正 edge-to-edge，状态栏会单独占一条白底：
+        // 直接把状态栏底色刷成主色，保证看上去头图顶到屏幕顶部；真正全屏时这行无副作用。
+        runCatching { win?.statusBarColor = heroPrimary }
+        onDispose {
+            if (prevLight != null) ctrl?.isAppearanceLightStatusBars = prevLight
+            if (prevColor != null) runCatching { win?.statusBarColor = prevColor }
+        }
+    }
     Column(
         Modifier
             .fillMaxWidth()

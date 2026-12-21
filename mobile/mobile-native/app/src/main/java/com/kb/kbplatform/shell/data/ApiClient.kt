@@ -69,6 +69,19 @@ object ApiClient {
         }
     }
 
+    /** GET 二进制响应（私信图片等需要登录鉴权的附件） */
+    fun getBytes(path: String): ByteArray {
+        val req = newBuilder("GET", path, null).build()
+        http.newCall(req).execute().use { r ->
+            if (r.code == 401) onUnauthorized(tokenOf(req))
+            if (!r.isSuccessful) {
+                val text = runCatching { r.body?.string() ?: "" }.getOrDefault("")
+                throw ApiError(r.code, parseError(text, r.code))
+            }
+            return r.body?.bytes() ?: ByteArray(0)
+        }
+    }
+
     /** POST JSON 对象体，解析 JSON 对象响应 */
     fun post(path: String, body: JSONObject = JSONObject()): JSONObject =
         call(newBuilder("POST", path, body))

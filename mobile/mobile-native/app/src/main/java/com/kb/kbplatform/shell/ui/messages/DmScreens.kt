@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,9 +32,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -48,7 +54,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,8 +65,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.TokenStore
+import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Image
+import androidx.core.content.FileProvider
+import android.graphics.Bitmap
+import java.io.File
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
@@ -68,8 +87,10 @@ import com.kb.kbplatform.shell.ui.misc.L2
 import com.kb.kbplatform.shell.ui.theme.KbBlue
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
@@ -280,9 +301,11 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
                                         }
                                         Spacer(Modifier.height(4.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val rawLast = c.optString("lastMessage")
+                                            val previewLast = if (rawLast.startsWith("dm:")) "[图片]"
+                                                else foldDmEmoji(rawLast).replace("\n", " ")
                                             Text(
-                                                (if (c.optBoolean("lastFromMe", false)) "我：" else "") +
-                                                    foldDmEmoji(c.optString("lastMessage")).replace("\n", " "),
+                                                (if (c.optBoolean("lastFromMe", false)) "我：" else "") + previewLast,
                                                 fontSize = 12.5.sp,
                                                 color = if (unread > 0) MaterialTheme.colorScheme.onSurface else KbTextDim,
                                                 maxLines = 1,
@@ -431,6 +454,7 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
 
 // ============ 单会话聊天 ============
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -448,6 +472,15 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
     var menuTarget by remember { mutableStateOf<JSONObject?>(null) }
     var recallTarget by remember { mutableStateOf<JSONObject?>(null) }
     val listState = rememberLazyListState()
+    val ctx = LocalContext.current
+    // 已在手机上展示的私信图片（msgId → Bitmap）；鉴权图片只能带 token 拉字节，不能直接给 Coil URL
+    var imageMap by remember { mutableStateOf<Map<Long, Bitmap>>(emptyMap()) }
+    var loadingImgIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var failedImgIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var previewImg by remember { mutableStateOf<Bitmap?>(null) }
+    var sendingImage by remember { mutableStateOf(false) }
+    var attachMenu by remember { mutableStateOf(false) }
+    var savingOrSharing by remember { mutableStateOf(false) }
 
     fun load(silent: Boolean = false) {
         if (!silent) state = L2.Loading
@@ -479,11 +512,103 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
         }
     }
     LaunchedEffect(peerId) { load(silent = false) }
+
+    // 统一处理「本地图片 Uri → 压缩 → 上传 → 发送 IMAGE」，解码与压缩放 IO 线程防大图卡顿/ANR，临时文件必清理
+    fun sendImageUri(uri: android.net.Uri?) {
+        if (uri == null || sendingImage) return
+        sendingImage = true
+        err = ""
+        scope.launch {
+            var tmp: File? = null
+            try {
+                val fileToUpload = withContext(Dispatchers.IO) {
+                    val bmp = ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it, 1600) }
+                        ?: throw IllegalStateException("图片读取失败（可能格式不支持）")
+                    val f = File(ctx.cacheDir, "dm_up_${System.currentTimeMillis()}.jpg")
+                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    f
+                }
+                tmp = fileToUpload
+                val up = KbApi.dmUploadAttachment(fileToUpload, "image/jpeg")
+                val ref = up.optString("ref")
+                if (ref.trim().isEmpty()) throw IllegalStateException("上传失败")
+                KbApi.dmSend(peerId, ref, kind = "IMAGE")
+                load(silent = true)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                err = e.message ?: "发送图片失败"
+            } finally {
+                tmp?.let { runCatching { it.delete() } }
+                sendingImage = false
+            }
+        }
+    }
+
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        sendImageUri(uri)
+    }
+
+    // 拍照：写 FileProvider 的 cache/web_capture，交给系统相机 App（不自己开 Camera API）
+    var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = pendingCameraUri
+        pendingCameraUri = null
+        if (ok) sendImageUri(u)
+    }
+    fun launchCamera() {
+        runCatching {
+            val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
+            val f = File(dir, "dm_cam_${System.currentTimeMillis()}.jpg")
+            val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            pendingCameraUri = u
+            takePicture.launch(u)
+        }.onFailure { err = "无法启动相机：" + (it.message ?: "") }
+    }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) err = "没有相机权限，无法拍照" else launchCamera()
+    }
+
+    fun startCamera() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx, android.Manifest.permission.CAMERA,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) launchCamera() else askCamera.launch(android.Manifest.permission.CAMERA)
+    }
     // 新消息到来自动滚到底（列表是升序，末条即最新）
     // 只在「来了新消息」时滚到底；按 msgs.size 会让 loadMore 翻更早消息时也被拽回底部
     val newestId = msgs.lastOrNull()?.optLong("id", -1L) ?: -1L
     LaunchedEffect(newestId) {
         if (msgs.isNotEmpty()) runCatching { listState.animateScrollToItem(msgs.size - 1) }
+    }
+
+    fun fetchImage(id: Long, ref: String) {
+        if (id <= 0L || imageMap.containsKey(id) || id in loadingImgIds) return
+        loadingImgIds = loadingImgIds + id
+        failedImgIds = failedImgIds - id
+        scope.launch {
+            try {
+                val bytes = KbApi.dmAttachment(ref)
+                val bmp = withContext(Dispatchers.IO) { ImageDecode.decodeScaled(bytes, 1400) }
+                if (bmp != null) imageMap = imageMap + (id to bmp)
+                else failedImgIds = failedImgIds + id
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failedImgIds = failedImgIds + id
+            } finally {
+                loadingImgIds = loadingImgIds - id
+            }
+        }
+    }
+
+    // 图片消息按需拉取（带登录态；后端只允许会话双方读；去重在途请求并支持失败点击重试）
+    LaunchedEffect(msgs) {
+        msgs.forEach { m ->
+            if (m.optString("kind") != "IMAGE") return@forEach
+            val id = m.optLong("id", 0)
+            if (id <= 0L || imageMap.containsKey(id) || id in loadingImgIds || id in failedImgIds) return@forEach
+            fetchImage(id, m.optString("content"))
+        }
     }
 
     fun loadMore() {
@@ -502,7 +627,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(title = peerName.ifBlank { "私信" }, onBack = onBack, actions = {
             TextButton(onClick = { load(silent = true) }) { Text("刷新", fontSize = 13.sp) }
         })
@@ -589,19 +714,24 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                     val replyId = m.optLong("replyId", 0L)
                                     val replyFrom = m.optLong("replyFrom", 0L)
                                     val replyText = m.optString("replyText")
-                                    val displayText = when (kind) {
-                                        "IMAGE" -> "[图片消息（请在 Web 端查看）]"
-                                        else -> foldDmEmoji(m.optString("content"))
-                                    }
+                                    val hasReplyQuote = replyId > 0L && replyText.trim().isNotEmpty()
+                                    val pureImage = kind == "IMAGE" && !hasReplyQuote
+                                    val displayText = foldDmEmoji(m.optString("content"))
                                     Column(
                                         Modifier
                                             .widthIn(max = 280.dp)
                                             .clip(bubbleShape)
                                             .background(if (mine) KbBlue else MaterialTheme.colorScheme.surfaceVariant)
-                                            .clickable { menuTarget = m }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            .combinedClickable(
+                                                onClick = { menuTarget = m },
+                                                onLongClick = { menuTarget = m },
+                                            )
+                                            .padding(
+                                                horizontal = if (pureImage) 4.dp else 12.dp,
+                                                vertical = if (pureImage) 4.dp else 8.dp,
+                                            ),
                                     ) {
-                                        if (replyId > 0L && replyText.isNotBlank()) {
+                                        if (hasReplyQuote) {
                                             Column(
                                                 Modifier.fillMaxWidth()
                                                     .clip(RoundedCornerShape(6.dp))
@@ -627,12 +757,74 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                             }
                                             Spacer(Modifier.height(6.dp))
                                         }
-                                        Text(
-                                            displayText,
-                                            fontSize = 14.sp,
-                                            lineHeight = 21.sp,
-                                            color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        )
+                                        if (kind == "IMAGE") {
+                                            val imgId = m.optLong("id", 0)
+                                            val bmp = imageMap[imgId]
+                                            val imgFailed = imgId in failedImgIds
+                                            if (bmp != null) {
+                                                Image(
+                                                    bitmap = bmp.asImageBitmap(),
+                                                    contentDescription = "图片消息",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .widthIn(max = 220.dp)
+                                                        .heightIn(max = 280.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .combinedClickable(
+                                                            onClick = { previewImg = bmp },
+                                                            onLongClick = { menuTarget = m },
+                                                        ),
+                                                )
+                                            } else {
+                                                Box(
+                                                    Modifier
+                                                        .width(180.dp)
+                                                        .height(120.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(
+                                                            if (mine) Color.White.copy(alpha = 0.18f)
+                                                            else MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                                                        )
+                                                        .combinedClickable(
+                                                            onClick = {
+                                                                if (imgFailed) fetchImage(imgId, m.optString("content"))
+                                                                else menuTarget = m
+                                                            },
+                                                            onLongClick = { menuTarget = m },
+                                                        ),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    if (imgFailed) {
+                                                        Text(
+                                                            "加载失败，点击重试", fontSize = 11.5.sp,
+                                                            color = if (mine) Color.White.copy(alpha = 0.92f) else MaterialTheme.colorScheme.error,
+                                                        )
+                                                    } else {
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        ) {
+                                                            CircularProgressIndicator(
+                                                                modifier = Modifier.size(14.dp),
+                                                                strokeWidth = 2.dp,
+                                                                color = if (mine) Color.White.copy(alpha = 0.85f) else KbBlue,
+                                                            )
+                                                            Text(
+                                                                "图片加载中…", fontSize = 11.sp,
+                                                                color = if (mine) Color.White.copy(alpha = 0.85f) else KbTextDim,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Text(
+                                                displayText,
+                                                fontSize = 14.sp,
+                                                lineHeight = 21.sp,
+                                                color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
                                     }
                                     Spacer(Modifier.height(3.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -657,7 +849,8 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Surface(color = MaterialTheme.colorScheme.surface) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // navigationBarsPadding：输入框与发送键要让开手势条/小白条，否则点不到
+            Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
                 Row(
                     Modifier
                         .widthIn(max = 720.dp)
@@ -665,24 +858,48 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.Bottom,
                 ) {
+                    IconButton(
+                        enabled = !inputBlocked && !sendingImage,
+                        onClick = { attachMenu = true },
+                    ) {
+                        if (sendingImage) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = KbBlue)
+                        } else {
+                            Icon(
+                                Icons.Filled.Image,
+                                contentDescription = "发送图片",
+                                tint = if (inputBlocked) KbTextDim else KbBlue,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = input,
                         onValueChange = { input = it },
                         enabled = !inputBlocked,
                         placeholder = { Text(if (inputBlocked) "当前不可发送消息" else "发消息…", fontSize = 14.sp) },
                         maxLines = 4,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = KbBlue,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            disabledBorderColor = Color.Transparent,
+                        ),
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Button(
+                    Spacer(Modifier.width(6.dp))
+                    FilledIconButton(
                         enabled = input.isNotBlank() && !sending && !inputBlocked,
-                        shape = RoundedCornerShape(18.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = KbBlue, contentColor = Color.White),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = KbBlue, contentColor = Color.White,
+                        ),
                         onClick = {
+                            if (sending) return@FilledIconButton
                             val text = input.trim()
-                            if (text.isEmpty()) return@Button
+                            if (text.isEmpty()) return@FilledIconButton
                             sending = true
                             scope.launch {
                                 runCatching { KbApi.dmSend(peerId, text) }
@@ -695,7 +912,17 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                 sending = false
                             }
                         },
-                    ) { Text(if (sending) "…" else "发送", fontSize = 13.5.sp) }
+                    ) {
+                        if (sending) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        } else {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "发送",
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -720,6 +947,40 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("复制文本", modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    if (kind == "IMAGE") {
+                        val bmp = imageMap[m.optLong("id", 0)]
+                        if (bmp != null) {
+                            TextButton(
+                                enabled = !savingOrSharing,
+                                onClick = {
+                                    menuTarget = null
+                                    savingOrSharing = true
+                                    scope.launch {
+                                        try { shareDmImage(ctx, bmp) } finally { savingOrSharing = false }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("分享图片", modifier = Modifier.fillMaxWidth())
+                            }
+                            TextButton(
+                                enabled = !savingOrSharing,
+                                onClick = {
+                                    menuTarget = null
+                                    savingOrSharing = true
+                                    scope.launch {
+                                        try { saveDmImage(ctx, bmp) } finally { savingOrSharing = false }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("保存到相册", modifier = Modifier.fillMaxWidth())
+                            }
+                        } else if (!canRecall) {
+                            Text("图片尚未加载完成", fontSize = 12.sp, color = KbTextDim,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
                     }
                     if (canRecall) {
@@ -757,5 +1018,134 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = { recallTarget = null }) { Text("取消") } },
         )
+    }
+
+    // 图片来源：相册 / 拍照
+    if (attachMenu) {
+        AlertDialog(
+            onDismissRequest = { attachMenu = false },
+            title = { Text("发送图片") },
+            text = {
+                Column {
+                    TextButton(
+                        onClick = {
+                            attachMenu = false
+                            pickImage.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("从相册选择", modifier = Modifier.fillMaxWidth()) }
+                    TextButton(
+                        onClick = { attachMenu = false; startCamera() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("拍照", modifier = Modifier.fillMaxWidth()) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { attachMenu = false }) { Text("取消") } },
+        )
+    }
+
+    // 图片预览：可分享到系统其它 App（微信/相册等）或保存到相册
+    previewImg?.let { bmp ->
+        AlertDialog(
+            onDismissRequest = { previewImg = null },
+            title = null,
+            text = {
+                Column {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "图片预览",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 460.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            enabled = !savingOrSharing,
+                            onClick = {
+                                savingOrSharing = true
+                                scope.launch {
+                                    try { shareDmImage(ctx, bmp) } finally { savingOrSharing = false }
+                                }
+                            },
+                        ) { Text("分享") }
+                        TextButton(
+                            enabled = !savingOrSharing,
+                            onClick = {
+                                savingOrSharing = true
+                                scope.launch {
+                                    try { saveDmImage(ctx, bmp) } finally { savingOrSharing = false }
+                                }
+                            },
+                        ) { Text("保存到相册") }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { previewImg = null }) { Text("关闭") } },
+        )
+    }
+}
+
+/** 系统分享私信图片：在 IO 线程写 cache/web_capture，主线程唤起系统分享面板（失败有 Toast 提示）。 */
+private suspend fun shareDmImage(ctx: android.content.Context, bmp: Bitmap) {
+    val result = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
+            val f = File(dir, "dm_${System.currentTimeMillis()}.jpg")
+            f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+        }
+    }
+    result.onSuccess { uri ->
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
+            .setType("image/jpeg")
+            .putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching {
+            ctx.startActivity(android.content.Intent.createChooser(intent, "分享图片"))
+        }.onFailure {
+            android.widget.Toast.makeText(ctx, "分享失败：" + (it.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }.onFailure {
+        android.widget.Toast.makeText(ctx, "准备图片失败：" + (it.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 保存到相册：在 IO 线程写 MediaStore / Pictures，主线程提示结果。 */
+private suspend fun saveDmImage(ctx: android.content.Context, bmp: Bitmap) {
+    val name = "kb_dm_${System.currentTimeMillis()}.jpg"
+    val result = withContext(Dispatchers.IO) {
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/知识库")
+                }
+                val uri = ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("无法创建相册条目")
+                ctx.contentResolver.openOutputStream(uri)?.use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+                    ?: throw IllegalStateException("无法写入相册")
+            } else {
+                val dir = File(ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "知识库")
+                    .apply { mkdirs() }
+                File(dir, name).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            }
+        }
+    }
+    result.onSuccess {
+        android.widget.Toast.makeText(ctx, "已保存到相册", android.widget.Toast.LENGTH_SHORT).show()
+    }.onFailure {
+        android.widget.Toast.makeText(ctx, "保存失败：" + (it.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
     }
 }
