@@ -455,6 +455,9 @@ async function doExport() {
           <el-tag v-if="auth.user?.departmentName" size="small" effect="plain" type="primary">
             {{ auth.user.departmentName }}
           </el-tag>
+          <el-tag v-if="auth.user?.deptLeader" size="small" effect="plain" type="warning">
+            部门负责人
+          </el-tag>
         </div>
 
         <!-- 积分 / 等级 -->

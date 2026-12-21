@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.str
@@ -82,6 +83,8 @@ import org.json.JSONObject
 @Composable
 fun AdminDepartmentScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    // 部门负责人（无 USER_MANAGE）仅可查看所辖子树并管理成员，不可新建/改名/删除/设负责人/拖拽调层级
+    val canManageStructure = TokenStore.hasPerm("USER_MANAGE")
     var raw by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -134,17 +137,31 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
 
     fun childrenOf(id: Long): List<JSONObject> = raw.filter { pid(it) == id }
 
-    // 展平树：collapsed 记录被折叠的节点，折叠时跳过其子树
+    // 展平树：collapsed 记录被折叠的节点，折叠时跳过其子树。
+    // 部门负责人拿到的只是自己负责的子树，其根节点 parentId 不在 raw 中，必须同样视为顶层渲染。
     fun flatten(): List<Pair<JSONObject, Int>> {
+        val idSet = raw.mapNotNull { it.optLong("id", 0L).takeIf { id -> id > 0L } }.toSet()
+        val roots = raw.filter {
+            val p = pid(it)
+            p == 0L || p !in idSet
+        }
         val out = ArrayList<Pair<JSONObject, Int>>()
-        fun walk(parent: Long, depth: Int) {
-            for (d in childrenOf(parent)) {
-                out.add(d to depth)
-                val id = d.optLong("id", 0)
-                if (id !in collapsed && childrenOf(id).isNotEmpty()) walk(id, depth + 1)
+        val seen = HashSet<Long>()
+        fun walk(d: JSONObject, depth: Int) {
+            val id = d.optLong("id", 0)
+            if (id > 0L && !seen.add(id)) return
+            if (depth > 20) return
+            out.add(d to depth)
+            if (id !in collapsed) {
+                for (c in childrenOf(id)) walk(c, depth + 1)
             }
         }
-        walk(0L, 0)
+        for (r in roots) walk(r, 0)
+        // 兜底：异常成环时补在末尾，避免丢节点
+        for (d in raw) {
+            val id = d.optLong("id", 0)
+            if (id > 0L && id !in seen) out.add(d to 0)
+        }
         return out
     }
 
@@ -178,14 +195,24 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("共 ${raw.size} 个部门 · 长按拖动可调层级", fontSize = 12.sp, color = KbTextDim)
+            Text(
+                if (canManageStructure) "共 ${raw.size} 个部门 · 长按拖动可调层级"
+                else "部门负责人视图 · 共 ${raw.size} 个所辖部门",
+                fontSize = 12.sp,
+                color = KbTextDim
+            )
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { openCreate(null) }) { Text("＋ 新建部门", fontSize = 13.sp) }
+            if (canManageStructure) {
+                TextButton(onClick = { openCreate(null) }) { Text("＋ 新建部门", fontSize = 13.sp) }
+            }
         }
         when {
             loading -> KbSkeletonPage(count = 6)
             error.isNotEmpty() -> CenterHint(error)
-            raw.isEmpty() -> CenterHint("还没有部门，点右上「新建部门」开始")
+            raw.isEmpty() -> CenterHint(
+                if (canManageStructure) "还没有部门，点右上「新建部门」开始"
+                else "当前没有你负责的部门"
+            )
             else -> {
                 val nodes = flatten()
                 // 拖动中：根据指针位置算落点（落在哪一行、是否作为子部门）
@@ -299,7 +326,7 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                             dragging = dragging,
                             dragOffsetY = if (dragging) dragOffsetY else 0f,
                             dropHint = dropHint,
-                            dragModifier = Modifier.pointerInput(deptId) {
+                            dragModifier = if (canManageStructure) Modifier.pointerInput(deptId) {
                                 if (deptId <= 0L) return@pointerInput
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { offset ->
@@ -333,7 +360,7 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                                         dropAsChild = false
                                     },
                                 )
-                            },
+                            } else Modifier,
                             onToggle = {
                                 if (deptId in collapsed) collapsed.remove(deptId) else collapsed.add(deptId)
                             },
@@ -363,19 +390,25 @@ fun AdminDepartmentScreen(onBack: () -> Unit) {
                             modifier = Modifier.padding(top = 2.dp))
                     }
                     Spacer(Modifier.height(6.dp))
-                    DeptAction("新建子部门") { menuDept = null; openCreate(d) }
-                    DeptAction("成员列表") { menuDept = null; membersDept = d }
-                    DeptAction(if (leader.isBlank()) "设置负责人" else "更换 / 清除负责人") {
-                        menuDept = null
-                        leaderDept = d
+                    if (canManageStructure) {
+                        DeptAction("新建子部门") { menuDept = null; openCreate(d) }
                     }
-                    DeptAction("重命名") {
-                        menuDept = null
-                        renameId = id
-                        renameName = d.str("name")
+                    DeptAction("成员列表") { menuDept = null; membersDept = d }
+                    if (canManageStructure) {
+                        DeptAction(if (leader.isBlank()) "设置负责人" else "更换 / 清除负责人") {
+                            menuDept = null
+                            leaderDept = d
+                        }
+                        DeptAction("重命名") {
+                            menuDept = null
+                            renameId = id
+                            renameName = d.str("name")
+                        }
                     }
                     DeptAction("添加成员") { menuDept = null; memberDept = d }
-                    DeptAction("删除部门", danger = true) { menuDept = null; deleteTarget = d }
+                    if (canManageStructure) {
+                        DeptAction("删除部门", danger = true) { menuDept = null; deleteTarget = d }
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { menuDept = null }) { Text("关闭") } }

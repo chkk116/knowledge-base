@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 // 管理模块（2026-11-16）：看板 / 审核 / 用户 / 部门 / 公告 / 审计 / 登录日志
 //   权限全部由后端判定（ADMIN 或细粒度码），403 文案原样透出；
@@ -149,7 +151,7 @@ internal fun UsersTab(session: Session) {
                 AdminButton("取消选择", enabled = !batchBusy) { selected = emptySet() }
             }
         }
-        KbTableHead(listOf("" to 0.4f, "用户" to 3f, "角色" to 1f, "积分" to 0.9f, "注册时间" to 1.5f, "操作" to 1.7f))
+        KbTableHead(listOf("" to 0.4f, "用户" to 2.6f, "角色" to 0.9f, "积分" to 0.8f, "注册时间" to 1.4f, "操作" to 2.3f))
         Box(Modifier.weight(1f)) {
             when {
                 loading -> KbSkeletonList()
@@ -172,7 +174,7 @@ internal fun UsersTab(session: Session) {
                             ) {
                                 if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
                             }
-                            Column(Modifier.weight(3f)) {
+                            Column(Modifier.weight(2.6f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         u.displayName.ifBlank { u.username },
@@ -200,7 +202,7 @@ internal fun UsersTab(session: Session) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Box(Modifier.weight(1f)) {
+                            Box(Modifier.weight(0.9f)) {
                                 KbTag(
                                     if (u.role.equals("ADMIN", true)) "管理员" else "用户",
                                     if (u.role.equals("ADMIN", true)) KbTone.Primary else KbTone.Neutral,
@@ -208,20 +210,20 @@ internal fun UsersTab(session: Session) {
                             }
                             Text(
                                 "${u.points}",
-                                modifier = Modifier.weight(0.9f),
+                                modifier = Modifier.weight(0.8f),
                                 fontSize = 12.sp,
                                 color = KbTextMain,
                                 maxLines = 1,
                             )
                             Text(
                                 fmtAdminTime(u.createdAt),
-                                modifier = Modifier.weight(1.5f),
+                                modifier = Modifier.weight(1.4f),
                                 fontSize = 11.sp,
                                 color = KbTextSub,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(Modifier.weight(1.7f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.weight(2.3f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AdminButton("资料", enabled = !busy) { profileTarget = u }
                                 AdminButton("管理", enabled = !busy) { acting = u }
                                 AdminButton(if (u.enabled) "停用" else "启用", danger = u.enabled, enabled = !busy) {
@@ -254,7 +256,7 @@ internal fun UsersTab(session: Session) {
             onSize = { size = it; page = 0 },
         )
         Text(
-            "改角色 / 重置密码 / 调积分请在 Web 端「用户管理」操作",
+            "「资料」可改昵称/邮箱/职位/工号/部门/配额/个人空间；「管理」可改角色/调积分/重置密码。分配自定义角色与细粒度权限请前往「角色管理」或 Web 端。",
             fontSize = 10.sp,
             color = KbTextSub,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
@@ -994,6 +996,7 @@ private fun UserProfileDialog(
     var quotaGb by remember { mutableStateOf("") }
     var origQuotaGb by remember { mutableStateOf("") }
     var deptMenu by remember { mutableStateOf(false) }
+    var deptLoadFailed by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(user.id) {
@@ -1002,18 +1005,20 @@ private fun UserProfileDialog(
             loadFailed = d == null
             if (d == null) note = "读取资料失败，未保存任何修改"
             if (d != null) {
-                email = (d["email"] as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
-                personalSpace = (d["personalSpaceEnabled"] as? kotlinx.serialization.json.JsonPrimitive)
-                    ?.content?.toBooleanStrictOrNull() ?: true
-                val did = (d["departmentId"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                email = (d["email"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                personalSpace = (d["personalSpaceEnabled"] as? JsonPrimitive)
+                    ?.contentOrNull?.toBooleanStrictOrNull() ?: true
+                val did = (d["departmentId"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
                 deptId = did
                 origDeptId = did
-                val quota = (d["storageQuota"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+                val quota = (d["storageQuota"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
                 quotaGb = if (quota > 0) String.format(java.util.Locale.US, "%.2f", quota / 1024.0 / 1024.0 / 1024.0)
                     .trimEnd('0').trimEnd('.') else ""
                 origQuotaGb = quotaGb
             }
-            depts = runCatching { api.adminDepartments(session.token) }.getOrDefault(emptyList())
+            val deptRes = runCatching { api.adminDepartments(session.token) }
+            deptLoadFailed = deptRes.isFailure
+            depts = deptRes.getOrDefault(emptyList())
         } catch (e: Exception) {
             e.rethrowCancel()
             loadFailed = true
@@ -1068,12 +1073,16 @@ private fun UserProfileDialog(
                             Text("所属部门", fontSize = 12.5.sp)
                             val dn = depts.firstOrNull { it.id == deptId }?.name.orEmpty()
                             Text(
-                                if (deptId > 0L && dn.isNotBlank()) dn else "未分配",
+                                when {
+                                    deptLoadFailed -> if (deptId > 0L) "部门 #$deptId（列表加载失败）" else "部门列表加载失败"
+                                    deptId > 0L && dn.isNotBlank() -> dn
+                                    else -> "未分配"
+                                },
                                 fontSize = 10.5.sp, color = KbTextSub,
                             )
                         }
                         Box {
-                            AdminButton("选择") { deptMenu = true }
+                            AdminButton("选择", enabled = !deptLoadFailed) { deptMenu = true }
                             DropdownMenu(expanded = deptMenu, onDismissRequest = { deptMenu = false }) {
                                 DropdownMenuItem(
                                     text = { Text("未分配", fontSize = 12.sp) },
@@ -1093,7 +1102,7 @@ private fun UserProfileDialog(
                         value = quotaGb,
                         onValueChange = { quotaGb = it.filter { c -> c.isDigit() || c == '.' } },
                         singleLine = true,
-                        label = { Text("存储配额 GB（留空不改，0 = 系统默认）", fontSize = 11.sp) },
+                        label = { Text("存储配额 GB（留空或填 0 = 恢复系统默认）", fontSize = 11.sp) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (note.isNotEmpty()) {
@@ -1114,8 +1123,8 @@ private fun UserProfileDialog(
                         try {
                             val deptChanged = deptId != origDeptId
                             val gb = quotaGb.trim()
-                            // 只有用户改过配额才提交；解析失败不能当 0（会被后端当「恢复系统默认」）
-                            val parsedGb = gb.toDoubleOrNull()
+                            // 只有用户改过配额才提交；留空或填 0 均视作恢复系统默认（0L），非法小数拦截
+                            val parsedGb = if (gb.isEmpty()) 0.0 else gb.toDoubleOrNull()
                             if (gb != origQuotaGb.trim() && (parsedGb == null || parsedGb < 0)) {
                                 note = "存储配额填写不合法"; return@launch
                             }

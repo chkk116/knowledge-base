@@ -139,6 +139,7 @@ fun AdminHomeScreen(
         runCatching { KbApi.me() }.onSuccess { TokenStore.setInfo(it) }
     }
     val isAdmin = info?.optString("role") == "ADMIN"
+    val isDeptLeader = info?.optBoolean("deptLeader", false) == true
     fun perm(p: String) = TokenStore.hasPerm(p)
     // 「待我处理」角标：后台首页最该给的信息。只有能读看板时才拉，403 静默忽略。
     var pendingReview by remember { mutableIntStateOf(0) }
@@ -202,7 +203,14 @@ fun AdminHomeScreen(
             },
             "用户与权限" to buildList {
                 if (perm("USER_MANAGE")) add(AdminEntrySpec("用户管理", "账号 / 角色 / 启停", KbBlue, "admin/users"))
-                if (perm("USER_MANAGE")) add(AdminEntrySpec("部门管理", "组织架构 / 建部门 / 加成员", Color(0xFF0EA5E9), "admin-depts"))
+                if (perm("USER_MANAGE") || isDeptLeader) add(
+                    AdminEntrySpec(
+                        "部门管理",
+                        if (perm("USER_MANAGE")) "组织架构 / 建部门 / 加成员" else "所辖部门 / 成员调配",
+                        Color(0xFF0EA5E9),
+                        "admin-depts"
+                    )
+                )
             },
             "AI" to buildList {
                 if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 模型管理", "启停 / 默认模型 / 连通测试", Color(0xFF8B5CF6), "admin/ai"))

@@ -63,6 +63,8 @@ import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import com.kb.kbplatform.shell.ui.theme.KbWarn
 import com.kb.kbplatform.shell.ui.theme.KbRed
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -141,6 +143,7 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
     var chapters by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var doneIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var expandedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var msg by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
@@ -209,13 +212,24 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
                                 Spacer(Modifier.height(8.dp))
                                 // 章节正文解析一次即可，别在每次重组（点赞/消息变化）时重解析
                                 val chapterText = remember(ch.optString("content")) {
-                                    android.text.Html.fromHtml(ch.optString("content"), android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                                    android.text.Html.fromHtml(ch.optString("content"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
                                 }
+                                val expanded = chId in expandedIds
                                 Text(
                                     chapterText,
                                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 6
+                                    maxLines = if (expanded) Int.MAX_VALUE else 6
                                 )
+                                if (chapterText.length > 160 || chapterText.count { it == '\n' } >= 5) {
+                                    TextButton(
+                                        onClick = {
+                                            expandedIds = if (expanded) expandedIds - chId else expandedIds + chId
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(if (expanded) "收起" else "展开全文", fontSize = 12.sp)
+                                    }
+                                }
                             }
                             if (!done) {
                                 Spacer(Modifier.height(8.dp))
@@ -1025,22 +1039,35 @@ fun StatsScreen(onBack: () -> Unit) {
     var usedBytes by remember { mutableLongStateOf(0L) }
     var quotaBytes by remember { mutableLongStateOf(0L) }
     var state by remember { mutableStateOf(L2.Loading) }
-    LaunchedEffect(Unit) {
+    var err by remember { mutableStateOf("") }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tick) {
+        state = L2.Loading
+        err = ""
         try {
-            ov = KbApi.overview()
-            runCatching {
-                val s = KbApi.storage()
-                usedBytes = s.optLong("used", s.optLong("usedBytes", 0))
-                quotaBytes = s.optLong("quota", s.optLong("quotaBytes", 0))
+            coroutineScope {
+                val ovJob = async { KbApi.overview() }
+                val stJob = async { runCatching { KbApi.storage() }.getOrNull() }
+                ov = ovJob.await()
+                stJob.await()?.let { s ->
+                    usedBytes = s.optLong("used", s.optLong("usedBytes", 0))
+                    quotaBytes = s.optLong("quota", s.optLong("quotaBytes", 0))
+                }
             }
             state = L2.Ok
-        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            err = e.message ?: "加载失败"
+            state = L2.Empty
+        }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "我的数据", onBack = onBack)
         when (state) {
             L2.Loading -> KbLoading()
-            L2.Empty -> KbEmpty("📊", "暂无统计数据")
+            L2.Empty -> if (err.isNotEmpty()) {
+                com.kb.kbplatform.shell.ui.common.KbError("统计加载失败：$err", onRetry = { tick++ })
+            } else KbEmpty("📊", "暂无统计数据")
             L2.Ok -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
                 KbCard(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {

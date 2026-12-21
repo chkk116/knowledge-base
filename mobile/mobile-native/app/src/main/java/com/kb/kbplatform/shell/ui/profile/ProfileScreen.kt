@@ -155,7 +155,7 @@ fun ProfileScreen(
         AppUpdater.check(ctx)
     }
 
-    val showAdmin = listOf(
+    val showAdmin = (me?.optBoolean("deptLeader", false) == true) || listOf(
         "USER_MANAGE", "AI_MANAGE", "DOC_REVIEW", "ANNOUNCEMENT_MANAGE",
         "POST_MANAGE", "STATS_VIEW", "BANNED_WORDS_MANAGE", "TAXONOMY_MANAGE",
         "AUDIT_VIEW", "LOGIN_LOG_VIEW", "EXAM_MANAGE", "CORE_MAINTAIN",
