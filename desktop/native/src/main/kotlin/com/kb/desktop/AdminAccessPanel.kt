@@ -3,6 +3,11 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -209,45 +214,70 @@ internal fun RolesTab(session: Session) {
     }
 
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(190.dp).fillMaxHeight().background(AdminRailBg)) {
+        Column(Modifier.width(204.dp).fillMaxHeight().background(AdminRailBg)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("角色", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Text("角色列表", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { startCreate() }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("新建", fontSize = 11.sp)
-                }
+                AdminButton("+ 新建", primary = true, enabled = !busy) { startCreate() }
             }
-            HorizontalDivider(color = KbBorder)
+            HorizontalDivider(color = KbBorder.copy(alpha = 0.8f))
             Box(Modifier.weight(1f)) {
                 when {
                     loading -> KbSkeletonList(rows = 5)
                     err != null -> AdminError(err ?: "", { tick++ })
                     roles.isEmpty() -> AdminHint("还没有角色")
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         items(roles, key = { it.id }) { r ->
                             val sel = r.id == selectedId
-                            KbSelectCard(
-                                selected = sel,
-                                onClick = { selectedId = r.id; creating = false },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp),
+                            val interaction = remember { MutableInteractionSource() }
+                            val hovered by interaction.collectIsHoveredAsState()
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        when {
+                                            sel -> KbPrimary.copy(alpha = 0.09f)
+                                            hovered -> Color(0xFF111827).copy(alpha = 0.04f)
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                                    .hoverable(interaction)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { selectedId = r.id; creating = false },
                             ) {
-                                Column(Modifier.fillMaxWidth()) {
+                                if (sel) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.CenterStart)
+                                            .width(2.5.dp)
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(KbPrimary),
+                                    )
+                                }
+                                Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             r.name.ifBlank { r.code },
-                                            fontSize = 12.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            color = if (sel) KbAccent else KbTextMain,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (sel) KbPrimary else KbTextMain,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
                                         if (r.builtin) KbTag("内置", KbTone.Neutral)
                                     }
-                                    Text(r.code, fontSize = 9.5.sp, color = KbTextSub, maxLines = 1)
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(r.code, fontSize = 10.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -256,111 +286,145 @@ internal fun RolesTab(session: Session) {
             }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-        Column(Modifier.weight(1f).fillMaxHeight()) {
+        Column(Modifier.weight(1f).fillMaxHeight().background(KbBg)) {
             AdminHeader(
                 if (creating) "新建角色" else (selected?.name ?: "角色管理"),
-                if (creating) "保存后立即生效" else "权限只能授予自己拥有的（后端二次校验）",
+                if (creating) "配置名称、编码与权限后保存生效" else "权限只能授予自己拥有的（后端二次校验）",
                 onRefresh = { tick++ },
             )
             if (!creating && selected == null && !loading) {
-                AdminHint("左侧选择角色，或点「新建」创建自定义角色")
+                AdminHint("左侧选择角色，或点「+ 新建」创建自定义角色")
                 return@Column
             }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // 基础信息白卡
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("基础信息", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text("名称", fontSize = 11.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = code,
+                            onValueChange = { code = it },
+                            label = { Text("编码（唯一，如 CONTENT_AUDITOR）", fontSize = 11.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            enabled = !(selected?.builtin == true),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = order,
+                            onValueChange = { order = it.filter { c -> c.isDigit() || c == '-' } },
+                            label = { Text("排序", fontSize = 11.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.width(84.dp),
+                        )
+                    }
                     OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("名称", fontSize = 11.sp) },
+                        value = desc,
+                        onValueChange = { desc = it },
+                        label = { Text("描述", fontSize = 11.sp) },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it },
-                        label = { Text("编码（唯一，如 CONTENT_AUDITOR）", fontSize = 11.sp) },
-                        singleLine = true,
-                        enabled = !(selected?.builtin == true),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = order,
-                        onValueChange = { order = it.filter { c -> c.isDigit() || c == '-' } },
-                        label = { Text("排序", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.width(80.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                OutlinedTextField(
-                    value = desc,
-                    onValueChange = { desc = it },
-                    label = { Text("描述", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
 
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("权限", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                    Spacer(Modifier.width(8.dp))
-                    KbTag("已选 ${perms.size} 项", if (perms.isNotEmpty()) KbTone.Primary else KbTone.Neutral)
-                }
-                Text(
-                    "「完全管理员」不需要勾权限（ADMIN 角色隐式全权）；CORE_MAINTAIN 已含站点设置三项。",
-                    fontSize = 10.sp,
-                    color = KbTextSub,
-                )
-                Spacer(Modifier.height(6.dp))
-                PERM_GROUPS.forEach { (groupTitle, items) ->
-                    Spacer(Modifier.height(6.dp))
-                    Text(groupTitle, fontSize = 10.5.sp, color = KbAccent, fontWeight = FontWeight.Medium)
-                    items.forEach { (permCode, label) ->
-                        val checked = permCode in perms
-                        Row(
+                // 权限配置白卡
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("权限配置", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.width(8.dp))
+                        KbTag("已选 ${perms.size} 项", if (perms.isNotEmpty()) KbTone.Primary else KbTone.Neutral)
+                    }
+                    Text(
+                        "「完全管理员」无需勾选权限（ADMIN 角色隐式全权）；CORE_MAINTAIN 已含站点设置三项。",
+                        fontSize = 11.sp,
+                        color = KbTextSub,
+                    )
+                    PERM_GROUPS.forEach { (groupTitle, items) ->
+                        Column(
                             Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    perms = if (checked) perms - permCode else perms + permCode
-                                }
-                                .padding(vertical = 4.dp, horizontal = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(AdminRailBg)
+                                .border(1.dp, KbBorder.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Box(
-                                Modifier
-                                    .widthIn(min = 16.dp)
-                                    .height(16.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (checked) KbAccent else Color.Transparent)
-                                    .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                            Text(groupTitle, fontSize = 11.sp, color = KbPrimary, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(2.dp))
+                            items.forEach { (permCode, label) ->
+                                val checked = permCode in perms
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable {
+                                            perms = if (checked) perms - permCode else perms + permCode
+                                        }
+                                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .widthIn(min = 16.dp)
+                                            .height(16.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (checked) KbPrimary else Color.White)
+                                            .border(1.dp, if (checked) KbPrimary else KbBorder, RoundedCornerShape(4.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(label, fontSize = 12.sp, color = KbTextMain, modifier = Modifier.weight(1f))
+                                    AdminChip(permCode, Color(0xFFF1F5F9), Color(0xFF475569))
+                                }
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Text(label, fontSize = 12.sp, color = KbTextMain)
-                            Spacer(Modifier.width(6.dp))
-                            Text(permCode, fontSize = 9.5.sp, color = KbTextSub)
                         }
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
                 if (note.isNotEmpty()) {
                     Text(
                         note,
                         fontSize = 11.5.sp,
                         color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
-                        modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    KbPrimaryAction(if (busy) "保存中…" else (if (creating) "创建" else "保存"), enabled = !busy) { save() }
+                    AdminButton(if (busy) "保存中…" else (if (creating) "创建角色" else "保存修改"), primary = true, enabled = !busy) { save() }
                     if (!creating && selected != null) {
                         Spacer(Modifier.width(8.dp))
-                        KbGhostAction("删除角色", enabled = !busy && !selected.builtin) { remove() }
+                        AdminButton("删除角色", danger = true, enabled = !busy && !selected.builtin) { remove() }
                     }
                 }
                 Spacer(Modifier.height(20.dp))

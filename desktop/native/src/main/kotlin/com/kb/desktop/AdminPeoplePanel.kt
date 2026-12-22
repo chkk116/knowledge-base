@@ -139,19 +139,40 @@ internal fun UsersTab(session: Session) {
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2400); toast = null } }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("用户", "共 $total 人", onRefresh = { tick++ })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            SearchBox(q, { q = it; page = 0 }, Modifier.weight(1f), "搜索用户名 / 姓名 / 工号")
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader("用户管理", "共 $total 人 · 支持资料编辑、角色积分调整与批量启停", onRefresh = { tick++ })
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchBox(q, { q = it; page = 0 }, Modifier.width(280.dp), "搜索用户名 / 姓名 / 工号")
+            Spacer(Modifier.weight(1f))
+            if (selected.isEmpty() && users.isNotEmpty()) {
+                val adminOnPage = users.count { it.role.equals("ADMIN", true) }
+                val disabledOnPage = users.count { !it.enabled }
+                AdminChip("本页 ${users.size} 人", KbBg, KbTextSub)
+                if (adminOnPage > 0) AdminChip("管理员 $adminOnPage", KbPrimary.copy(alpha = 0.1f), KbPrimary)
+                if (disabledOnPage > 0) AdminChip("已停用 $disabledOnPage", Color(0xFFFEF2F2), Color(0xFFB91C1C))
+            }
         }
-        Spacer(Modifier.height(6.dp))
+        HorizontalDivider(color = KbBorder)
         if (selected.isNotEmpty()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KbPrimary.copy(alpha = 0.08f))
+                    .border(1.dp, KbPrimary.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("已选 ${selected.size} 人", fontSize = 11.5.sp, color = KbTextMain)
-                Spacer(Modifier.width(10.dp))
+                Text("已选 ${selected.size} 人", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+                Spacer(Modifier.width(12.dp))
                 AdminButton("全选本页", enabled = !batchBusy) { selected = users.map { it.id }.toSet() }
                 Spacer(Modifier.width(6.dp))
                 AdminButton(if (batchBusy) "处理中…" else "批量停用", danger = true, enabled = !batchBusy) { runBatch(false) }
@@ -161,93 +182,130 @@ internal fun UsersTab(session: Session) {
                 AdminButton("取消选择", enabled = !batchBusy) { selected = emptySet() }
             }
         }
-        KbTableHead(listOf("" to 0.4f, "用户" to 2.6f, "角色" to 0.9f, "积分" to 0.8f, "注册时间" to 1.4f, "操作" to 2.3f))
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList()
-                err != null -> AdminError(err ?: "", { tick++ })
-                users.isEmpty() -> AdminHint("没有匹配的用户")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(users, key = { it.id }) { u ->
-                        KbTableRow {
-                            val checked = u.id in selected
-                            Box(
-                                Modifier
-                                    .size(16.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (checked) KbAccent else Color.Transparent)
-                                    .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
-                                    .clickable {
-                                        selected = if (checked) selected - u.id else selected + u.id
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
-                            }
-                            Column(Modifier.weight(2.6f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        u.displayName.ifBlank { u.username },
-                                        fontSize = 13.sp,
-                                        color = if (u.enabled) KbTextMain else Color(0xFF9CA3AF),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (!u.enabled) {
-                                        Spacer(Modifier.width(6.dp))
-                                        KbTag("已停用", KbTone.Danger)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = if (selected.isNotEmpty()) 0.dp else 12.dp, bottom = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+        ) {
+            KbTableHead(listOf("" to 0.4f, "用户" to 2.7f, "角色" to 0.85f, "积分" to 0.75f, "注册时间" to 1.35f, "操作" to 2.25f))
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList()
+                    err != null -> AdminError(err ?: "", { tick++ })
+                    users.isEmpty() -> AdminHint("没有匹配的用户")
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(users, key = { it.id }) { u ->
+                            KbTableRow {
+                                val checked = u.id in selected
+                                Box(
+                                    Modifier
+                                        .size(16.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(if (checked) KbAccent else Color.Transparent)
+                                        .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable {
+                                            selected = if (checked) selected - u.id else selected + u.id
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                                }
+                                Row(Modifier.weight(2.7f), verticalAlignment = Alignment.CenterVertically) {
+                                    val isAdminUser = u.role.equals("ADMIN", true)
+                                    val avatarTint = when {
+                                        !u.enabled -> Color(0xFF94A3B8)
+                                        isAdminUser -> KbPrimary
+                                        else -> Color(0xFF2563EB)
+                                    }
+                                    val nameLabel = u.displayName.ifBlank { u.username }
+                                    Box(
+                                        Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(avatarTint.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            nameLabel.take(1).uppercase(),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = avatarTint,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                nameLabel,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (u.enabled) KbTextMain else Color(0xFF9CA3AF),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (!u.enabled) {
+                                                Spacer(Modifier.width(6.dp))
+                                                KbTag("已停用", KbTone.Danger)
+                                            }
+                                        }
+                                        Spacer(Modifier.height(1.dp))
+                                        val subMeta = buildString {
+                                            append("@").append(u.username)
+                                            if (u.position.isNotBlank()) append(" · ").append(u.position)
+                                            if (u.employeeNo.isNotBlank()) append(" · 工号 ").append(u.employeeNo)
+                                        }
+                                        Text(
+                                            subMeta,
+                                            fontSize = 10.5.sp,
+                                            color = KbTextSub,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
                                 }
-                                Spacer(Modifier.height(2.dp))
-                                val subMeta = buildString {
-                                    append("@").append(u.username)
-                                    if (u.position.isNotBlank()) append(" · ").append(u.position)
-                                    if (u.employeeNo.isNotBlank()) append(" · 工号 ").append(u.employeeNo)
+                                Box(Modifier.weight(0.85f)) {
+                                    KbTag(
+                                        if (u.role.equals("ADMIN", true)) "管理员" else "用户",
+                                        if (u.role.equals("ADMIN", true)) KbTone.Primary else KbTone.Neutral,
+                                    )
                                 }
                                 Text(
-                                    subMeta,
-                                    fontSize = 10.5.sp,
+                                    "${u.points}",
+                                    modifier = Modifier.weight(0.75f),
+                                    fontSize = 12.sp,
+                                    color = KbTextMain,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    fmtAdminTime(u.createdAt),
+                                    modifier = Modifier.weight(1.35f),
+                                    fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                            }
-                            Box(Modifier.weight(0.9f)) {
-                                KbTag(
-                                    if (u.role.equals("ADMIN", true)) "管理员" else "用户",
-                                    if (u.role.equals("ADMIN", true)) KbTone.Primary else KbTone.Neutral,
-                                )
-                            }
-                            Text(
-                                "${u.points}",
-                                modifier = Modifier.weight(0.8f),
-                                fontSize = 12.sp,
-                                color = KbTextMain,
-                                maxLines = 1,
-                            )
-                            Text(
-                                fmtAdminTime(u.createdAt),
-                                modifier = Modifier.weight(1.4f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(Modifier.weight(2.3f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton("资料", enabled = !busy) { profileTarget = u }
-                                AdminButton("管理", enabled = !busy) { acting = u }
-                                AdminButton(if (u.enabled) "停用" else "启用", danger = u.enabled, enabled = !busy) {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            api.setUserEnabled(session.token, u.id, !u.enabled)
-                                            users = users.map { if (it.id == u.id) it.copy(enabled = !u.enabled) else it }
-                                            toast = if (u.enabled) "已停用 ${u.username}" else "已启用 ${u.username}"
-                                        } catch (e: Exception) {
-                                            e.rethrowCancel()
-                                            toast = e.message ?: "操作失败"
-                                        } finally {
-                                            busy = false
+                                Row(Modifier.weight(2.25f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton("资料", enabled = !busy) { profileTarget = u }
+                                    AdminButton("管理", enabled = !busy) { acting = u }
+                                    AdminButton(if (u.enabled) "停用" else "启用", danger = u.enabled, enabled = !busy) {
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                api.setUserEnabled(session.token, u.id, !u.enabled)
+                                                users = users.map { if (it.id == u.id) it.copy(enabled = !u.enabled) else it }
+                                                toast = if (u.enabled) "已停用 ${u.username}" else "已启用 ${u.username}"
+                                            } catch (e: Exception) {
+                                                e.rethrowCancel()
+                                                toast = e.message ?: "操作失败"
+                                            } finally {
+                                                busy = false
+                                            }
                                         }
                                     }
                                 }
@@ -256,21 +314,21 @@ internal fun UsersTab(session: Session) {
                     }
                 }
             }
+            HorizontalDivider(color = KbBorder)
+            KbPager(
+                total = total,
+                page = page,
+                size = size,
+                onPage = { page = it },
+                onSize = { size = it; page = 0 },
+            )
+            Text(
+                "提示：「资料」可改昵称/邮箱/职位/工号/部门/配额/个人空间；「管理」可改角色/调积分/重置密码。自定义角色请前往「角色管理」。",
+                fontSize = 10.5.sp,
+                color = KbTextSub,
+                modifier = Modifier.fillMaxWidth().background(AdminRailBg).padding(horizontal = 16.dp, vertical = 7.dp),
+            )
         }
-        HorizontalDivider(color = KbBorder)
-        KbPager(
-            total = total,
-            page = page,
-            size = size,
-            onPage = { page = it },
-            onSize = { size = it; page = 0 },
-        )
-        Text(
-            "「资料」可改昵称/邮箱/职位/工号/部门/配额/个人空间；「管理」可改角色/调积分/重置密码。分配自定义角色与细粒度权限请前往「角色管理」或 Web 端。",
-            fontSize = 10.sp,
-            color = KbTextSub,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-        )
     }
     acting?.let { u ->
         UserActionDialog(

@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -125,74 +127,107 @@ internal fun ReviewTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("审核队列", "共 ${docs.size} 篇待审核", onRefresh = { tick++ })
-        KbTableHead(listOf("标题" to 3f, "分类" to 1f, "作者" to 1f, "更新时间" to 1.1f, "操作" to 1.8f))
-        Box(Modifier.weight(1f)) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader("审核队列", "共 ${docs.size} 篇待审核 · 通过即发布，驳回将退回作者草稿", onRefresh = { tick++ })
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                loading -> KbSkeletonList()
+                loading -> Box(Modifier.padding(20.dp)) { KbSkeletonList() }
                 err != null -> AdminError(err ?: "", { tick++ })
-                docs.isEmpty() -> AdminHint("没有待审核的文章")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                docs.isEmpty() -> AdminHint("待审队列已清空\n暂无需要审核的文章")
+                else -> LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     items(docs, key = { it.id }) { d ->
-                        KbTableRow(vertical = 10) {
-                            Column(Modifier.weight(3f)) {
-                                Text(
-                                    d.title.ifBlank { "（无标题）" },
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (rejecting == d.id) {
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = reason,
-                                        onValueChange = { reason = it },
-                                        placeholder = { Text("驳回理由（作者可见）", fontSize = 11.5.sp, color = KbTextSub) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = KbPrimary,
-                                            unfocusedBorderColor = KbBorder,
-                                        ),
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                        AdminButton("确认驳回", danger = true, enabled = !busy) { reject(d.id) }
-                                        AdminButton("取消", enabled = !busy) { rejecting = null; reason = "" }
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(
+                                Modifier
+                                    .widthIn(max = 960.dp)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            val cat = d.category?.takeIf { it.isNotBlank() }
+                                            if (cat != null) KbTag(cat, KbTone.Primary)
+                                            KbTag("待审核", KbTone.Warning)
+                                            Text(
+                                                d.title.ifBlank { "（无标题）" },
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = KbTextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            val author = d.ownerName.ifBlank { "成员" }
+                                            Box(
+                                                Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(KbPrimary.copy(alpha = 0.12f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(author.take(1).uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = KbPrimary)
+                                            }
+                                            Text(
+                                                "$author · 更新于 ${fmtAdminTime(d.updatedAt)}",
+                                                fontSize = 11.5.sp,
+                                                color = KbTextSub,
+                                            )
+                                        }
+                                    }
+                                    if (rejecting != d.id) {
+                                        Spacer(Modifier.width(12.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            AdminButton("通过并发布", primary = true, enabled = !busy) { approve(d.id) }
+                                            AdminButton("驳回", danger = true, enabled = !busy) { rejecting = d.id; reason = "" }
+                                        }
                                     }
                                 }
-                            }
-                            Text(
-                                d.category?.takeIf { it.isNotBlank() } ?: "—",
-                                modifier = Modifier.weight(1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                d.ownerName.ifBlank { "—" },
-                                modifier = Modifier.weight(1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                fmtAdminTime(d.updatedAt),
-                                modifier = Modifier.weight(1.1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(Modifier.weight(1.8f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (rejecting != d.id) {
-                                    AdminButton("通过", enabled = !busy) { approve(d.id) }
-                                    AdminButton("驳回", danger = true, enabled = !busy) { rejecting = d.id; reason = "" }
+                                if (rejecting == d.id) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(Color(0xFFFEF2F2))
+                                            .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(9.dp))
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = reason,
+                                            onValueChange = { reason = it },
+                                            placeholder = { Text("请填写驳回理由（作者可见）", fontSize = 12.sp, color = KbTextSub) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            singleLine = true,
+                                            shape = RoundedCornerShape(8.dp),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = AdminErrRed,
+                                                unfocusedBorderColor = Color(0xFFFCA5A5),
+                                                focusedContainerColor = Color.White,
+                                                unfocusedContainerColor = Color.White,
+                                            ),
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            AdminButton("确认驳回", danger = true, enabled = !busy) { reject(d.id) }
+                                            AdminButton("取消", enabled = !busy) { rejecting = null; reason = "" }
+                                        }
+                                    }
                                 }
                             }
                         }
