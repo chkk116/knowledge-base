@@ -1,8 +1,18 @@
 package com.kb.desktop
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
@@ -12,35 +22,42 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -158,47 +175,52 @@ fun AdminPanel(
         // 36 个页签按 6 大分组可折叠收起（搜索时自动展开命中组，折叠时组头汇总待办角标）
         var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
 
-        Column(Modifier.width(174.dp).fillMaxHeight().background(AdminRailBg)) {
+        Column(Modifier.width(184.dp).fillMaxHeight().background(AdminRailBg)) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "管理与系统设置",
+                    "管理控制台",
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = KbTextMain,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    if (collapsedGroups.size >= ADMIN_GROUPS.size) "展开" else "收起",
-                    fontSize = 10.5.sp,
-                    color = KbAccent,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable {
-                            collapsedGroups = if (collapsedGroups.size >= ADMIN_GROUPS.size) emptySet()
-                            else ADMIN_GROUPS.map { it.first }.toSet()
-                        }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                )
+                if (!access.pureDeptLeader) {
+                    Text(
+                        if (collapsedGroups.size >= ADMIN_GROUPS.size) "展开" else "收起",
+                        fontSize = 10.5.sp,
+                        color = KbPrimary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                collapsedGroups = if (collapsedGroups.size >= ADMIN_GROUPS.size) emptySet()
+                                else ADMIN_GROUPS.map { it.first }.toSet()
+                            }
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
             }
-            HorizontalDivider(color = KbBorder)
+            var q by remember { mutableStateOf("") }
+            if (!access.pureDeptLeader) {
+                SearchBox(
+                    value = q,
+                    onValue = { q = it },
+                    placeholder = "搜索管理项…",
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+                Spacer(Modifier.height(4.dp))
+            }
+            HorizontalDivider(color = KbBorder.copy(alpha = 0.8f))
             Column(
                 Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                var q by remember { mutableStateOf("") }
-                SearchBox(
-                    value = q,
-                    onValue = { q = it },
-                    placeholder = "搜索模块或设置",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp),
-                )
                 val query = q.trim()
                 var anyShown = false
                 val visibleGroups = if (access.pureDeptLeader) {
@@ -212,40 +234,37 @@ fun AdminPanel(
                     anyShown = true
                     val isCollapsed = query.isEmpty() && group in collapsedGroups
                     val groupBadge = shown.sumOf { pendingBadges[it] ?: 0 }
+                    val chevronDeg by animateFloatAsState(
+                        targetValue = if (isCollapsed) -90f else 0f,
+                        animationSpec = tween(150),
+                        label = "admin-group-chevron-$group",
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = 6.dp, bottom = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            // 搜索时组被强制展开，点了折叠也没有可见效果；等清空搜索词再允许折叠
                             .pointerHoverIcon(if (query.isEmpty()) PointerIcon.Hand else PointerIcon.Default)
                             .clickable(enabled = query.isEmpty()) {
                                 collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
                             }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             group,
                             fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = KbTextSub,
+                            fontWeight = FontWeight.Medium,
+                            color = KbTextSub.copy(alpha = 0.9f),
                             modifier = Modifier.weight(1f),
                         )
                         if (isCollapsed && groupBadge > 0) {
-                            Box(
-                                Modifier
-                                    .padding(end = 4.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(AdminErrRed)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                            ) {
-                                Text("$groupBadge", fontSize = 9.sp, fontWeight = FontWeight.Medium, color = Color.White)
-                            }
-                        } else {
-                            Text("${shown.size}", fontSize = 9.5.sp, color = KbTextSub, modifier = Modifier.padding(end = 3.dp))
+                            AdminCountPill(groupBadge, danger = true)
+                            Spacer(Modifier.width(4.dp))
+                        } else if (isCollapsed) {
+                            Text("${shown.size}", fontSize = 9.5.sp, color = KbTextSub.copy(alpha = 0.7f), modifier = Modifier.padding(end = 4.dp))
                         }
-                        Text(if (isCollapsed) "▸" else "▾", fontSize = 10.sp, color = KbTextSub)
+                        AdminChevron(KbTextSub.copy(alpha = 0.7f), Modifier.size(10.dp).rotate(chevronDeg))
                     }
                     val displayKeys = when {
                         !isCollapsed -> shown
@@ -255,45 +274,22 @@ fun AdminPanel(
                     for (key in displayKeys) {
                         val label = LABEL_OF[key] ?: key
                         val sel = tab == key
-                        KbSelectCard(
+                        val badge = pendingBadges[key] ?: 0
+                        AdminNavItem(
+                            label = label,
                             selected = sel,
+                            badge = badge,
                             onClick = { tab = key },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 7.dp),
-                        ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    label,
-                                    fontSize = 12.sp,
-                                    color = if (sel) KbAccent else KbTextMain,
-                                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                val badge = pendingBadges[key] ?: 0
-                                if (badge > 0) {
-                                    Box(
-                                        Modifier
-                                            .padding(start = 4.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(AdminErrRed)
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    ) {
-                                        Text(
-                                            "$badge",
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color.White,
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        )
                     }
                 }
                 if (!anyShown && query.isNotEmpty()) {
-                    Text("没有匹配的页签", fontSize = 11.sp, color = KbTextSub,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp))
+                    Text(
+                        "没有匹配的页签",
+                        fontSize = 11.sp,
+                        color = KbTextSub,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                    )
                 }
             }
         }
@@ -348,27 +344,132 @@ fun AdminPanel(
 // ---------------- 小件 ----------------
 
 @Composable
-internal fun AdminHeader(title: String, subtitle: String, onRefresh: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+internal fun AdminChevron(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.22f, h * 0.36f)
+            lineTo(w * 0.50f, h * 0.66f)
+            lineTo(w * 0.78f, h * 0.36f)
+        }
+        drawPath(path, color, style = Stroke(width = w * 0.14f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun AdminCountPill(count: Int, danger: Boolean = false) {
+    val fg = if (danger) AdminErrRed else KbTextSub
+    val bg = if (danger) AdminErrRed.copy(alpha = 0.12f) else KbBg
+    Box(
+        Modifier
+            .height(17.dp)
+            .widthIn(min = 17.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = 5.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Column {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-            if (subtitle.isNotBlank()) {
-                Text(subtitle, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+        Text(
+            if (count > 99) "99+" else "$count",
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = fg,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            lineHeight = 11.sp,
+        )
+    }
+}
+
+@Composable
+private fun AdminNavItem(label: String, selected: Boolean, badge: Int = 0, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        selected -> KbPrimary.copy(alpha = 0.09f)
+        hovered -> Color(0xFF111827).copy(alpha = 0.04f)
+        else -> Color.Transparent
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(31.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(bg)
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+    ) {
+        if (selected) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .width(2.5.dp)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(KbPrimary),
+            )
+        }
+        Row(
+            Modifier.fillMaxSize().padding(start = 11.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                fontSize = 12.sp,
+                color = if (selected) KbPrimary else if (hovered) KbTextMain else KbTextSub,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (badge > 0) {
+                Spacer(Modifier.width(4.dp))
+                AdminCountPill(badge, danger = true)
             }
         }
-        Spacer(Modifier.weight(1f))
-        // 原来是一个 24dp 的纯图标 ↻，外部测试反馈「点了不重载」——
-        // 实测是命中区域太小（同一环境还有鼠标坐标漂移），加上点击后没有任何反馈，
-        // 用户无法判断是没点上还是没刷新。改成带文字的小按钮 + 更大点击区。
-        TextButton(
-            onClick = onRefresh,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            Text("↻ 刷新", fontSize = 11.5.sp, color = KbAccent)
+    }
+}
+
+@Composable
+internal fun AdminHeader(
+    title: String,
+    subtitle: String,
+    onRefresh: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color.White)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
+        actions()
+        val refreshInteraction = remember { MutableInteractionSource() }
+        val refreshHovered by refreshInteraction.collectIsHoveredAsState()
+        Text(
+            "↻ 刷新",
+            fontSize = 11.5.sp,
+            color = if (refreshHovered) KbPrimary else KbTextSub,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (refreshHovered) KbPrimary.copy(alpha = 0.08f) else KbBg)
+                .border(1.dp, if (refreshHovered) KbPrimary.copy(alpha = 0.3f) else KbBorder, RoundedCornerShape(7.dp))
+                .hoverable(refreshInteraction)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onRefresh)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        )
     }
     HorizontalDivider(color = KbBorder)
 }
@@ -377,30 +478,59 @@ internal fun AdminHeader(title: String, subtitle: String, onRefresh: () -> Unit)
 internal fun AdminChip(text: String, bg: Color, fg: Color) {
     Text(
         text,
-        fontSize = 9.5.sp,
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.Medium,
         color = fg,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(bg)
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .padding(horizontal = 7.dp, vertical = 2.dp),
     )
 }
 
 @Composable
-internal fun AdminButton(label: String, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
-    val fg = if (danger) Color(0xFFB91C1C) else KbPrimary
+internal fun AdminButton(
+    label: String,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val fg = when {
+        !enabled -> Color(0xFF9CA3AF)
+        primary -> Color.White
+        danger -> Color(0xFFB91C1C)
+        else -> KbPrimary
+    }
+    val bg = when {
+        !enabled -> Color(0xFFF3F4F6)
+        primary -> if (hovered) KbAccentHover else KbPrimary
+        danger -> if (hovered) Color(0xFFFEE2E2) else Color(0xFFFEF2F2)
+        else -> if (hovered) Color(0xFFE0E7FF) else Color(0xFFEEF2FF)
+    }
+    val borderColor = when {
+        !enabled -> KbBorder
+        primary -> KbPrimary
+        danger -> Color(0xFFDC2626).copy(alpha = 0.28f)
+        else -> KbPrimary.copy(alpha = 0.28f)
+    }
     Text(
         label,
         fontSize = 11.5.sp,
-        color = if (enabled) fg else Color(0xFF9CA3AF),
+        fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal,
+        color = fg,
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(if (!enabled) Color(0xFFF3F4F6) else if (danger) Color(0xFFFEF2F2) else Color(0xFFEEF2FF))
-            .border(1.dp, if (enabled) fg.copy(alpha = 0.3f) else KbBorder, RoundedCornerShape(7.dp))
+            .background(bg)
+            .border(1.dp, borderColor, RoundedCornerShape(7.dp))
+            .hoverable(interaction)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.5.dp),
     )
 }
 

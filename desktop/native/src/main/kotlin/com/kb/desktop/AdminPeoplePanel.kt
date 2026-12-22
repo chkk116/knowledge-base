@@ -1,8 +1,18 @@
 package com.kb.desktop
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -442,6 +452,9 @@ internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true
     var confirmDelete by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var deptQ by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf("all") }   // all / enabled / disabled
+    var collapsedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     LaunchedEffect(toast) { if (toast != null) { delay(2400); toast = null } }
 
     // 切换服务器/账号：部门树与各个弹窗目标都属于上一个会话，清掉后再拉（旧部门 id 不能带着删除）
@@ -466,127 +479,317 @@ internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true
         }
     }
 
-    // 扁平 → 树（缺 parent 的孤儿挂到根，部门负责人子树也能直接作为顶层展示）
-    val rows = remember(depts) {
-        val byParent = depts.groupBy { it.parentId }
+    // 扁平 → 树（记录是否有子部门、支持折叠与关键词筛选）
+    val childMap = remember(depts) { depts.groupBy { it.parentId } }
+    val roots = remember(depts) {
+        depts.filter { it.parentId == null || depts.none { p -> p.id == it.parentId } }
+    }
+    val rootCount = roots.size
+    val disabledCount = remember(depts) { depts.count { it.status.equals("DISABLED", ignoreCase = true) } }
+    val totalPeople = remember(roots) { roots.sumOf { it.totalCount } }
+
+    val rows = remember(depts, childMap, roots, deptQ, statusFilter, collapsedIds) {
+        val kw = deptQ.trim().lowercase()
+        val filtering = kw.isNotEmpty() || statusFilter != "all"
         val out = ArrayList<Pair<DeptItem, Int>>(depts.size)
         val seen = HashSet<Long>()
-        val roots = depts.filter { it.parentId == null || depts.none { p -> p.id == it.parentId } }
+        fun matches(d: DeptItem): Boolean {
+            val isDis = d.status.equals("DISABLED", ignoreCase = true)
+            val okStatus = when (statusFilter) {
+                "enabled" -> !isDis
+                "disabled" -> isDis
+                else -> true
+            }
+            val okKw = kw.isEmpty() ||
+                d.name.lowercase().contains(kw) ||
+                (d.code?.lowercase()?.contains(kw) == true) ||
+                (d.leaderName?.lowercase()?.contains(kw) == true)
+            return okStatus && okKw
+        }
         fun walk(d: DeptItem, depth: Int) {
             if (!seen.add(d.id) || depth > 20) return
-            out.add(d to depth)
-            byParent[d.id].orEmpty().sortedBy { it.sortOrder }.forEach { walk(it, depth + 1) }
+            if (!filtering || matches(d)) out.add(d to depth)
+            if (filtering || d.id !in collapsedIds) {
+                childMap[d.id].orEmpty().sortedBy { it.sortOrder }.forEach { walk(it, depth + 1) }
+            }
         }
         roots.sortedBy { it.sortOrder }.forEach { walk(it, 0) }
-        // 兜底：循环引用等异常情况下把没走到的补在末尾
-        depts.filterNot { it.id in seen }.forEach { out.add(it to 0) }
+        depts.filterNot { it.id in seen }.forEach { if (!filtering || matches(it)) out.add(it to 0) }
         out
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader(
-            "部门",
-            if (canManageStructure) "共 ${depts.size} 个" else "部门负责人视图 · 共 ${depts.size} 个所辖部门",
+            "部门管理",
+            if (canManageStructure) "组织架构树 · 支持增删改与成员调配" else "部门负责人视图 · 所辖部门管理",
             onRefresh = { tick++ },
+            actions = {
+                if (canManageStructure) {
+                    AdminButton("+ 新建部门", enabled = !busy, primary = true) { editTarget = null; editOpen = true }
+                }
+            },
         )
-        if (canManageStructure) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-                AdminButton("新建部门", enabled = !busy) { editTarget = null; editOpen = true }
-            }
-        }
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                loading -> KbSkeletonList()
+                loading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 6) }
                 err != null -> AdminError(err ?: "", { tick++ })
                 depts.isEmpty() -> AdminHint(
-                    if (canManageStructure) "还没有部门\n点上方「新建部门」添加根部门"
+                    if (canManageStructure) "还没有部门\n点右上角「+ 新建部门」添加根部门"
                     else "当前没有你负责的部门",
                 )
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows.size) { i ->
-                        val (d, depth) = rows[i]
-                        val disabled = d.status.equals("DISABLED", ignoreCase = true)
+                else -> Column(
+                    Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // 顶部 KPI 概览卡：一眼掌握组织规模
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DeptKpiCard("全部部门", "${depts.size}", Color(0xFF4F46E5), Modifier.weight(1f))
+                        DeptKpiCard("一级部门", "$rootCount", Color(0xFF2563EB), Modifier.weight(1f))
+                        DeptKpiCard("在编人次", "$totalPeople", Color(0xFF059669), Modifier.weight(1f))
+                        DeptKpiCard(
+                            "已停用",
+                            "$disabledCount",
+                            if (disabledCount > 0) Color(0xFFD97706) else Color(0xFF6B7280),
+                            Modifier.weight(1f),
+                        )
+                    }
+
+                    // 筛选栏
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SearchBox(deptQ, { deptQ = it }, Modifier.width(240.dp), "搜索名称 / 编码 / 负责人")
                         Row(
-                            Modifier.fillMaxWidth().padding(start = 18.dp + 18.dp * depth, end = 12.dp, top = 7.dp, bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(KbBg)
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Box(
-                                Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(
-                                    when {
-                                        disabled -> Color(0xFFCBD5E1)
-                                        depth == 0 -> KbPrimary
-                                        else -> Color(0xFF94A3B8)
-                                    },
-                                ),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                d.name.ifBlank { "（未命名）" },
-                                fontSize = if (depth == 0) 13.sp else 12.5.sp,
-                                fontWeight = if (depth == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (disabled) KbTextSub else KbTextMain,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            val code = d.code
-                            if (!code.isNullOrBlank()) {
-                                Spacer(Modifier.width(6.dp))
-                                Text(code, fontSize = 10.5.sp, color = KbTextSub)
+                            SortChip("全部", statusFilter == "all") { statusFilter = "all" }
+                            SortChip("启用中", statusFilter == "enabled") { statusFilter = "enabled" }
+                            SortChip("已停用", statusFilter == "disabled") { statusFilter = "disabled" }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        val parentIds = depts.filter { !childMap[it.id].isNullOrEmpty() }.map { it.id }.toSet()
+                        if (parentIds.isNotEmpty() && deptQ.isBlank() && statusFilter == "all") {
+                            val allCollapsed = parentIds.all { it in collapsedIds }
+                            TextButton(
+                                onClick = { collapsedIds = if (allCollapsed) emptySet() else parentIds },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Text(if (allCollapsed) "展开全部" else "收起全部", fontSize = 11.5.sp, color = KbTextSub)
                             }
-                            Spacer(Modifier.width(8.dp))
-                            val countLabel = if (d.totalCount != d.directCount) "${d.directCount}/${d.totalCount}人" else "${d.directCount}人"
-                            AdminChip(countLabel, Color(0xFFE0F2FE), Color(0xFF0369A1))
-                            if (!d.leaderName.isNullOrBlank()) {
-                                Spacer(Modifier.width(6.dp))
-                                Text("负责人 ${d.leaderName}", fontSize = 10.5.sp, color = KbTextSub, maxLines = 1)
-                            }
-                            if (disabled) {
-                                Spacer(Modifier.width(6.dp))
-                                KbTag("已停用", KbTone.Neutral)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (canManageStructure) {
-                                    AdminButton("编辑", enabled = !busy) { editTarget = d; editOpen = true }
-                                }
-                                AdminButton("成员", enabled = !busy) { memberTarget = d }
-                                if (canManageStructure) {
-                                    if (confirmDelete == d.id) {
-                                        AdminButton("确认删除", danger = true, enabled = !busy) {
-                                            busy = true
-                                            scope.launch {
-                                                try {
-                                                    api.deleteDepartment(session.token, d.id)
-                                                    confirmDelete = null
-                                                    toast = "已删除「${d.name}」"
-                                                    tick++
-                                                } catch (e: Exception) {
-                                                    e.rethrowCancel()
-                                                    toast = e.message ?: "删除失败"
-                                                } finally {
-                                                    busy = false
+                        }
+                    }
+
+                    // 组织树白卡容器
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+                    ) {
+                        if (rows.isEmpty()) {
+                            AdminHint("没有符合筛选条件的部门")
+                        } else {
+                            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                                items(rows.size, key = { rows[it].first.id }) { i ->
+                                    val (d, depth) = rows[i]
+                                    val hasChildren = !childMap[d.id].isNullOrEmpty()
+                                    val isCollapsed = d.id in collapsedIds
+                                    val disabled = d.status.equals("DISABLED", ignoreCase = true)
+                                    val rowInteraction = remember { MutableInteractionSource() }
+                                    val rowHovered by rowInteraction.collectIsHoveredAsState()
+                                    if (i > 0) {
+                                        Box(
+                                            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                                .height(1.dp).background(KbBorder.copy(alpha = 0.65f)),
+                                        )
+                                    }
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                            .background(if (rowHovered) Color(0xFF111827).copy(alpha = 0.025f) else Color.Transparent)
+                                            .hoverable(rowInteraction)
+                                            .padding(start = 16.dp, end = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        // 缩进树形引导线（Canvas L 型连线）
+                                        if (depth > 0) {
+                                            val indentWidth = (depth * 22).dp
+                                            Canvas(Modifier.width(indentWidth).fillMaxHeight()) {
+                                                val step = 22.dp.toPx()
+                                                val lineX = (depth - 1) * step + step * 0.5f
+                                                val midY = size.height / 2f
+                                                val lineColor = Color(0xFFE2E8F0)
+                                                for (lvl in 0 until depth - 1) {
+                                                    val x = lvl * step + step * 0.5f
+                                                    drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.2f)
+                                                }
+                                                drawLine(lineColor, Offset(lineX, 0f), Offset(lineX, midY), strokeWidth = 1.2f)
+                                                drawLine(lineColor, Offset(lineX, midY), Offset(size.width - 2.dp.toPx(), midY), strokeWidth = 1.2f)
+                                            }
+                                        }
+                                        // 折叠箭头
+                                        Box(
+                                            Modifier
+                                                .size(20.dp)
+                                                .clip(RoundedCornerShape(5.dp))
+                                                .let { m ->
+                                                    if (hasChildren && deptQ.isBlank() && statusFilter == "all") {
+                                                        m.pointerHoverIcon(PointerIcon.Hand).clickable {
+                                                            collapsedIds = if (isCollapsed) collapsedIds - d.id else collapsedIds + d.id
+                                                        }
+                                                    } else m
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (hasChildren && deptQ.isBlank() && statusFilter == "all") {
+                                                AdminChevron(
+                                                    KbTextSub,
+                                                    Modifier.size(10.dp).rotate(if (isCollapsed) -90f else 0f),
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(4.dp))
+                                        // 部门节点色块徽章
+                                        val nodeColor = when {
+                                            disabled -> Color(0xFF94A3B8)
+                                            depth == 0 -> KbPrimary
+                                            depth == 1 -> Color(0xFF2563EB)
+                                            else -> Color(0xFF0891B2)
+                                        }
+                                        Box(
+                                            Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(nodeColor.copy(alpha = 0.11f)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                d.name.ifBlank { "部" }.take(1),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = nodeColor,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        // 名称 + 编码 + 状态 + 负责人
+                                        Column(Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            ) {
+                                                Text(
+                                                    d.name.ifBlank { "（未命名）" },
+                                                    fontSize = if (depth == 0) 13.5.sp else 13.sp,
+                                                    fontWeight = if (depth == 0) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (disabled) KbTextSub else KbTextMain,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                val code = d.code
+                                                if (!code.isNullOrBlank()) {
+                                                    AdminChip(code, Color(0xFFF1F5F9), Color(0xFF475569))
+                                                }
+                                                if (disabled) {
+                                                    KbTag("已停用", KbTone.Neutral)
+                                                }
+                                            }
+                                            if (!d.leaderName.isNullOrBlank()) {
+                                                Spacer(Modifier.height(2.dp))
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Box(
+                                                        Modifier
+                                                            .size(14.dp)
+                                                            .clip(CircleShape)
+                                                            .background(KbPrimary.copy(alpha = 0.14f)),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            d.leaderName.take(1).uppercase(),
+                                                            fontSize = 8.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = KbPrimary,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        "负责人：${d.leaderName}",
+                                                        fontSize = 11.sp,
+                                                        color = KbTextSub,
+                                                        maxLines = 1,
+                                                    )
                                                 }
                                             }
                                         }
-                                        AdminButton("取消", enabled = !busy) { confirmDelete = null }
-                                    } else {
-                                        AdminButton("删除", danger = true, enabled = !busy) { confirmDelete = d.id }
+                                        // 人数胶囊
+                                        val countLabel = if (d.totalCount != d.directCount) {
+                                            "直属 ${d.directCount} / 共 ${d.totalCount} 人"
+                                        } else {
+                                            "${d.directCount} 人"
+                                        }
+                                        AdminChip(countLabel, Color(0xFFEFF6FF), Color(0xFF1D4ED8))
+                                        Spacer(Modifier.width(12.dp))
+                                        // 右侧操作区
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            if (canManageStructure) {
+                                                AdminButton("编辑", enabled = !busy) { editTarget = d; editOpen = true }
+                                            }
+                                            AdminButton("成员", enabled = !busy) { memberTarget = d }
+                                            if (canManageStructure) {
+                                                if (confirmDelete == d.id) {
+                                                    AdminButton("确认删除", danger = true, enabled = !busy) {
+                                                        busy = true
+                                                        scope.launch {
+                                                            try {
+                                                                api.deleteDepartment(session.token, d.id)
+                                                                confirmDelete = null
+                                                                toast = "已删除「${d.name}」"
+                                                                tick++
+                                                            } catch (e: Exception) {
+                                                                e.rethrowCancel()
+                                                                toast = e.message ?: "删除失败"
+                                                            } finally {
+                                                                busy = false
+                                                            }
+                                                        }
+                                                    }
+                                                    AdminButton("取消", enabled = !busy) { confirmDelete = null }
+                                                } else {
+                                                    AdminButton("删除", danger = true, enabled = !busy) { confirmDelete = d.id }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder.copy(alpha = 0.7f)))
+                        Text(
+                            if (canManageStructure) "提示：层级拖拽调整与指派负责人请在 Web 端「部门管理」操作；此处支持增删改、搜索折叠与成员调配。"
+                            else "部门负责人视图：可在所辖部门范围内查看、调入或移出成员。",
+                            fontSize = 11.sp,
+                            color = KbTextSub,
+                            modifier = Modifier.fillMaxWidth().background(AdminRailBg).padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
                     }
                 }
             }
         }
-        Text(
-            if (canManageStructure) "层级拖拽与修改负责人请在 Web 端「部门管理」操作；这里支持增删改与成员调配。"
-            else "部门负责人视图：可在所辖部门范围内查看、调入或移出成员。",
-            fontSize = 10.sp,
-            color = KbTextSub,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
-        )
     }
     if (editOpen && canManageStructure) {
         DeptEditDialog(
@@ -607,6 +810,38 @@ internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true
         )
     }
     AdminToast(toast)
+}
+
+@Composable
+private fun DeptKpiCard(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(accent),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(label, fontSize = 11.sp, color = KbTextSub)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = KbTextMain,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
 }
 
 /**

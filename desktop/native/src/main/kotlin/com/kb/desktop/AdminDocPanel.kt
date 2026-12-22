@@ -122,23 +122,33 @@ internal fun DocManageTab(session: Session) {
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2400); toast = null } }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("帖子", "共 $total 篇", onRefresh = { tick++ })
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader("帖子管理", "共 $total 篇", onRefresh = { tick++ })
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SearchBox(q, { q = it; page = 0 }, Modifier.weight(1f), "搜索标题 / 正文")
         }
-        Spacer(Modifier.height(6.dp))
+        HorizontalDivider(color = KbBorder)
         if (selected.isNotEmpty()) {
-            // 批量栏：只在实际选中时出现，不占常驻空间
+            // 批量栏：以浅蓝浮动条突出当前已选数量与批量操作
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KbPrimary.copy(alpha = 0.08f))
+                    .border(1.dp, KbPrimary.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("已选 ${selected.size} 篇", fontSize = 11.5.sp, color = KbTextMain)
-                Spacer(Modifier.width(10.dp))
+                Text("已选 ${selected.size} 篇", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+                Spacer(Modifier.width(12.dp))
                 AdminButton("全选本页", enabled = !batchBusy) { selected = rows.map { it.id }.toSet() }
                 Spacer(Modifier.width(6.dp))
                 AdminButton(if (batchBusy) "处理中…" else "批量封禁", danger = true, enabled = !batchBusy) {
