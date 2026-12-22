@@ -785,16 +785,22 @@ private fun MenuItem(kind: MenuKind, sel: Boolean, rail: Boolean, badge: Int = 0
                         .background(KbPrimary),
                 )
             }
-            MenuGlyph(kind, tint = fg, secondary = fgSub, modifier = Modifier.size(18.dp))
-            if (badge > 0) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 6.dp, end = 8.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF53F3F)),
-                )
+            Box(contentAlignment = Alignment.Center) {
+                MenuGlyph(kind, tint = fg, secondary = fgSub, modifier = Modifier.size(18.dp))
+                if (badge > 0) {
+                    val ringColor = if (sel) Color(0xFFEEF0FC) else KbRailBg
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .offset(x = 3.dp, y = (-2).dp)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(ringColor)
+                            .padding(1.5.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFDC2626)),
+                    )
+                }
             }
         }
     } else {
@@ -838,13 +844,20 @@ private fun MenuItem(kind: MenuKind, sel: Boolean, rail: Boolean, badge: Int = 0
                 if (badge > 0) {
                     Box(
                         Modifier
+                            .height(18.dp)
+                            .widthIn(min = 18.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF53F3F))
-                            .padding(horizontal = 5.5.dp, vertical = 1.dp),
+                            .background(Color(0xFFDC2626).copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             if (badge > 99) "99+" else "$badge",
-                            fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Medium,
+                            fontSize = 10.sp,
+                            color = Color(0xFFDC2626),
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            lineHeight = 12.sp,
                         )
                     }
                 }
@@ -945,7 +958,7 @@ private fun HomePanel(
         val docsJob = async { runCatching { api.docs(session.token, size = 80, sort = "latest").items }.getOrDefault(emptyList()) }
         val freshOv = ovJob.await()
         if (freshOv != null) ov = freshOv
-        notices = noticesJob.await()
+        notices = noticesJob.await().sortedByDescending { it.pinned }
         val latest = docsJob.await()
         recent = latest.take(6)
         // 近 7 天更新趋势：每篇只解析一次日期再按天分桶。
@@ -1003,7 +1016,18 @@ private fun HomePanel(
                 Text(if (loading) "刷新中…" else "刷新", fontSize = 11.5.sp)
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+
+        // 置顶公告真正放在最顶部（问候语正下方、指标卡与图表之前）
+        val pinnedNotices = notices.filter { it.pinned }
+        val normalNotices = notices.filterNot { it.pinned }
+        if (pinnedNotices.isNotEmpty()) {
+            pinnedNotices.take(2).forEach { a ->
+                AnnouncementCard(a)
+                Spacer(Modifier.height(10.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+        }
 
         // 概览：已发布文档 / 本周新增 / 成员（+ 管理员待审核）；加载中显示「—」避免闪 0
         val o = ov
@@ -1061,9 +1085,9 @@ private fun HomePanel(
             Spacer(Modifier.height(18.dp))
         }
 
-        // 公告：只显示置顶优先的前两条，避免首页被公告挤满
-        if (notices.isNotEmpty()) {
-            notices.take(2).forEach { a ->
+        // 普通公告：放在图表下方避免挤占首屏指标，最多两条
+        if (normalNotices.isNotEmpty()) {
+            normalNotices.take(2).forEach { a ->
                 AnnouncementCard(a)
                 Spacer(Modifier.height(10.dp))
             }
