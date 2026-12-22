@@ -546,6 +546,27 @@ internal fun clearDocImageCache(): Int {
     return n
 }
 
+private val FIRST_IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+/** 从文章 HTML 提取第一张可用配图地址（列表封面缩略图用；复用 /api/thumb 缩略图逻辑） */
+internal fun extractFirstImgUrl(html: String?, server: String): String? {
+    if (html.isNullOrBlank()) return null
+    val raw = FIRST_IMG_SRC_RE.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return resolveDocImgUrl(raw, server)
+}
+
+/** 复用正文图 LRU 缓存加载图片（同步阻塞，调用方请放 IO 线程；失败返回 null 不抛异常） */
+internal fun loadDocImgCached(url: String): ImageBitmap? {
+    DocImgCache.map[url]?.let { return it }
+    return when (val r = fetchDocBitmap(url)) {
+        is DocImgResult.Ok -> {
+            DocImgCache.map[url] = r.bitmap
+            r.bitmap
+        }
+        is DocImgResult.Failed -> null
+    }
+}
+
 private val docImgHttp: HttpClient by lazy {
     // 必须跟随重定向：正文图上传后走 COS，nginx 对 /cos/ 是 302 到 COS 直链，
     // 默认 Redirect.NEVER 会把 302 响应当成图片体去解码，结果全站配图在桌面端一张都出不来（N135）

@@ -12,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,10 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -2102,6 +2107,7 @@ private fun DocsPanel(
     }
     var mineLoading by remember { mutableStateOf(false) }
     var mineErr by remember { mutableStateOf<String?>(null) }
+    var mineActionErr by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(session.server, session.token, mode, refresh) {
         if (mode == "sub") {
@@ -2286,255 +2292,49 @@ private fun DocsPanel(
         }
     }
 
-    Row(Modifier.fillMaxSize()) {
-        // 左：文章列表（浅底侧栏，与 ChatPanel 会话侧栏同款；与右侧已有 1dp 分隔线）
-        Column(Modifier.width(280.dp).fillMaxHeight().background(KbRailBg)) {
+    when {
+        // ── 编辑视图（全宽 WebView 编辑器） ──
+        editing -> Column(Modifier.fillMaxSize()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().height(42.dp).background(Color.White).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    when (mode) {
-                        "sub" -> "我的订阅"
-                        "mine" -> "我的帖子"
-                        else -> "文章"
-                    },
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain
-                )
-                val count = when {
-                    mode == "sub" -> subs.size.toLong()
-                    mode == "mine" -> mineItems.size.toLong()
-                    q.trim().isNotEmpty() -> results.size.toLong()
-                    else -> total
-                }
-                if (count > 0) {
-                    Spacer(Modifier.width(6.dp))
-                    Text("$count", fontSize = 10.5.sp, color = KbTextSub)
-                }
-                Spacer(Modifier.weight(1f))
-                if (mode == "all") {
-                    TextButton(onClick = { editing = true; editTarget = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("新建", fontSize = 11.sp)
-                    }
-                }
-                TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("刷新", fontSize = 11.sp)
-                }
+                TextButton(
+                    onClick = { editing = false; detailTick++; refresh++ },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text(if (selected != null) "← 返回阅读" else "← 返回文章列表", fontSize = 12.sp) }
+                Spacer(Modifier.width(8.dp))
+                Text("在页面内保存后点返回，列表会自动刷新", fontSize = 11.sp, color = KbTextSub)
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 切档时清掉搜索词：「我的」档没有搜索框，留着「全部」的关键词会把我的帖子静默过滤掉
-                ModeChip("全部", mode == "all") { mode = "all" }
-                Spacer(Modifier.width(6.dp))
-                ModeChip("订阅", mode == "sub") { mode = "sub"; q = "" }
-                Spacer(Modifier.width(6.dp))
-                ModeChip("我的", mode == "mine") { mode = "mine"; q = "" }
-                Spacer(Modifier.weight(1f))
-                if (mode == "all" && searching) Text("搜索中…", fontSize = 10.sp, color = KbTextSub)
-            }
-            if (mode == "all") {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SearchBox(q, { q = it }, Modifier.weight(1f))
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SortChip("最新", sort == "latest") { sort = "latest" }
-                    Spacer(Modifier.width(6.dp))
-                    SortChip("最热", sort == "hot") { sort = "hot" }
-                }
-                // 分类筛选（N83）：分类可能有十几项，横滑而不是换行，避免把列表挤下去
-                if (catList.isNotEmpty()) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ModeChip("全部分类", category.isEmpty()) { category = "" }
-                        catList.forEach { c ->
-                            Spacer(Modifier.width(6.dp))
-                            ModeChip(c, category == c) { category = if (category == c) "" else c }
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
             HorizontalDivider()
-            Box(Modifier.weight(1f)) {
-                val inSub = mode == "sub"
-                val inMine = mode == "mine"
-                // 「我的」档走 myOwnDocs，不参与服务端搜索 → 用标题本地过滤（测试报告 F5）
-                val mineShown = if (q.trim().isEmpty()) mineItems
-                else mineItems.filter { it.title.contains(q.trim(), ignoreCase = true) }
-                val shown = if (q.trim().isNotEmpty()) results else docs
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    inMine && mineLoading -> KbSkeletonList(rows = 5)
-                    inMine && mineErr != null -> Column(
-                        Modifier.fillMaxSize().padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(mineErr ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
-                    }
-                    inMine && mineItems.isEmpty() -> PanelHint("还没有写过文章\n可点上方「新建」在 Web 端编辑器里写")
-                    inMine && mineShown.isEmpty() -> PanelHint("没有匹配「${q.trim()}」的文章")
-                    inMine -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(mineShown, key = { it.id }) { m ->
-                            MineRow(
-                                item = m,
-                                sel = selected?.id == m.id,
-                                onOpen = {
-                                    if (m.status == "PUBLISHED" || m.status == "BLOCKED") {
-                                        selected = DocSummary(
-                                            id = m.id, title = m.title, ownerName = m.ownerName,
-                                            updatedAt = m.updatedAt, views = m.views,
-                                            category = m.category, snippet = null,
-                                        )
-                                    }
-                                },
-                                onSubmit = {
-                                    scope.launch {
-                                        runCatching { api.submitDocReview(session.token, m.id) }
-                                            .onFailure { detailError = it.message ?: "提交失败" }
-                                        refresh++
-                                    }
-                                },
-                                onWithdraw = {
-                                    scope.launch {
-                                        runCatching { api.withdrawDocReview(session.token, m.id) }
-                                            .onFailure { detailError = it.message ?: "撤回失败" }
-                                        refresh++
-                                    }
-                                },
-                                onDelete = {
-                                    scope.launch {
-                                        runCatching { api.deleteOwnDoc(session.token, m.id) }
-                                            .onFailure { detailError = it.message ?: "删除失败" }
-                                        refresh++
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    inSub && subLoading -> KbSkeletonList(rows = 5)
-                    inSub && subErr != null -> Column(
-                        Modifier.fillMaxSize().padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(subErr ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
-                    }
-                    inSub && subs.isEmpty() -> PanelHint("还没有订阅任何文章\n在文章页左侧点「订阅」")
-                    inSub -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(subs, key = { it.docId }) { s ->
-                            SubRow(s, sel = selected?.id == s.docId && s.docId != 0L) {
-                                if (!s.deleted) {
-                                    selected = DocSummary(
-                                        id = s.docId, title = s.title, ownerName = "", updatedAt = "",
-                                        views = 0, category = s.category, snippet = null,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    loading && q.trim().isEmpty() -> KbSkeletonList(rows = 5)
-                    error != null && shown.isEmpty() -> Column(
-                        Modifier.fillMaxSize().padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(error ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
-                    }
-                    shown.isEmpty() -> PanelHint(if (q.trim().isNotEmpty()) "没有匹配的文章" else "暂无文章")
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(shown, key = { it.id }) { d ->
-                            DocRow(d, sel = selected?.id == d.id) { selected = d }
-                        }
-                        if (q.trim().isEmpty() && docs.size < total) {
-                            item {
-                                Box(Modifier.fillMaxWidth().padding(10.dp), contentAlignment = Alignment.Center) {
-                                    when {
-                                        loadingMore -> Text("加载中…", fontSize = 11.sp, color = KbTextSub)
-                                        moreError != null -> TextButton(onClick = { loadMore() }) {
-                                            Text(moreError + "（点此重试）", fontSize = 11.5.sp, color = Color(0xFFDC2626))
-                                        }
-                                        else -> KbGhostAction("加载更多（还有 ${total - docs.size} 篇）") { loadMore() }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    wv2Ok == false -> PanelHint("缺少 WebView2 运行时：请安装微软 Edge WebView2 Evergreen Runtime 后重试")
+                    else -> WebView(webState, Modifier.fillMaxSize())
                 }
             }
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-        // 右：阅读视图 / 编辑视图（编辑加载 Web 端 SPA 页，token 由 initScript 注入）
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            when {
-                editing -> {
-                    Row(
-                        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            onClick = { editing = false; detailTick++; refresh++ },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) { Text("← 返回阅读", fontSize = 11.sp) }
-                        Text("在页面内保存后点返回，列表会自动刷新", fontSize = 10.5.sp, color = KbTextSub)
-                    }
-                    HorizontalDivider()
-                }
-                selected != null -> {
-                    Row(
-                        Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = { editing = true; editTarget = selected?.id },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) { Text("编辑", fontSize = 11.sp) }
-                    }
-                    HorizontalDivider()
-                }
+
+        // ── 阅读视图（全宽沉浸阅读，不再被左侧 5 层工具栏挤占） ──
+        selected != null -> Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().height(42.dp).background(Color.White).padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = { selected = null; detailError = null },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text("← 返回文章列表", fontSize = 12.sp) }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { editing = true; editTarget = selected?.id },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) { Text("编辑", fontSize = 12.sp) }
             }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                val s = selected
+            HorizontalDivider()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 val d = detail
                 when {
-                    !editing && s == null && detailError == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier
-                                    .size(52.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(KbIconGradient(KbTileViolet.first, KbTileViolet.second)),
-                                contentAlignment = Alignment.Center,
-                            ) { MenuGlyph(MenuKind.DOCS, Color.White, Modifier.size(26.dp)) }
-                            Spacer(Modifier.height(12.dp))
-                            Text("在左侧选择文章查看", fontSize = 13.sp, color = KbTextSub)
-                        }
-                    }
-                    // 未选中文章也要能显示「提交/撤回/删除失败」：这些操作在左侧列表点位触发，
-                    // 右侧通常正是空态，原来被上面的空态分支抢先匹配掉了
-                    editing -> when {
-                        wv2Ok == false -> PanelHint("缺少 WebView2 运行时：请安装微软 Edge WebView2 Evergreen Runtime 后重试")
-                        else -> WebView(webState, Modifier.fillMaxSize())
-                    }
                     detailError != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(detailError ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
@@ -2559,6 +2359,620 @@ private fun DocsPanel(
                     )
                     else -> KbSkeletonList(rows = 5)
                 }
+            }
+        }
+
+        // ── 浏览画廊（单行精简顶栏 + 全宽封面卡片网格，告别「叠叠乐」侧栏） ──
+        else -> Column(Modifier.fillMaxSize().background(KbBg)) {
+            val count = when {
+                mode == "sub" -> subs.size.toLong()
+                mode == "mine" -> mineItems.size.toLong()
+                q.trim().isNotEmpty() -> results.size.toLong()
+                else -> total
+            }
+            // 单行主工具栏：模式切换 + 搜索 + 排序 + 刷新 + 新建
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .padding(horizontal = 20.dp)
+                    .height(48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DocsUnderlineTab("全部文章", mode == "all", badge = if (mode == "all" && count > 0) count else null) {
+                    mode = "all"
+                }
+                DocsUnderlineTab("我的订阅", mode == "sub", badge = if (mode == "sub" && count > 0) count else null) {
+                    mode = "sub"; q = ""
+                }
+                DocsUnderlineTab("我的帖子", mode == "mine", badge = if (mode == "mine" && count > 0) count else null) {
+                    mode = "mine"; q = ""
+                }
+                Spacer(Modifier.weight(1f))
+                if (mode == "all") {
+                    if (searching) {
+                        Text("搜索中…", fontSize = 11.sp, color = KbTextSub)
+                    }
+                    SearchBox(q, { q = it }, Modifier.width(220.dp), placeholder = "搜索标题或正文")
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(KbBg)
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        SortChip("最新", sort == "latest") { sort = "latest" }
+                        SortChip("最热", sort == "hot") { sort = "hot" }
+                    }
+                } else if (mode == "mine") {
+                    SearchBox(q, { q = it }, Modifier.width(200.dp), placeholder = "按标题筛选")
+                }
+                TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("刷新", fontSize = 11.5.sp, color = KbTextSub)
+                }
+                KbPrimaryAction("+ 新建") { editing = true; editTarget = null }
+            }
+            HorizontalDivider()
+
+            // 分类筛选条（仅全部模式且有分类时显示，无重边框，轻盈横滑）
+            if (mode == "all" && catList.isNotEmpty() && q.trim().isEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(KbRailBg)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    QuietCatPill("全部", category.isEmpty()) { category = "" }
+                    catList.forEach { c ->
+                        QuietCatPill(c, category == c) { category = if (category == c) "" else c }
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder.copy(alpha = 0.7f)))
+            }
+
+            if (mode == "mine" && mineActionErr != null) {
+                Text(
+                    mineActionErr ?: "",
+                    fontSize = 11.5.sp,
+                    color = Color(0xFFDC2626),
+                    modifier = Modifier.fillMaxWidth().background(Color(0xFFFEF2F2)).padding(horizontal = 20.dp, vertical = 6.dp),
+                )
+            }
+
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val inSub = mode == "sub"
+                val inMine = mode == "mine"
+                val mineShown = if (q.trim().isEmpty()) mineItems
+                else mineItems.filter { it.title.contains(q.trim(), ignoreCase = true) }
+                val shown = if (q.trim().isNotEmpty()) results else docs
+                val cols = when {
+                    maxWidth >= 1120.dp -> 3
+                    maxWidth >= 680.dp -> 2
+                    else -> 1
+                }
+
+                when {
+                    inMine && mineLoading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 5) }
+                    inMine && mineErr != null -> Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(mineErr ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
+                    }
+                    inMine && mineItems.isEmpty() -> PanelHint("还没有写过文章\n点右上角「+ 新建」开始创作")
+                    inMine && mineShown.isEmpty() -> PanelHint("没有匹配「${q.trim()}」的文章")
+                    inMine -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(mineShown, key = { it.id }) { m ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                MineWideCard(
+                                    item = m,
+                                    modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
+                                    onOpen = {
+                                        if (m.status == "PUBLISHED" || m.status == "BLOCKED") {
+                                            selected = DocSummary(
+                                                id = m.id, title = m.title, ownerName = m.ownerName,
+                                                updatedAt = m.updatedAt, views = m.views,
+                                                category = m.category, snippet = null,
+                                            )
+                                        }
+                                    },
+                                    onEdit = { editing = true; editTarget = m.id },
+                                    onSubmit = {
+                                        mineActionErr = null
+                                        scope.launch {
+                                            runCatching { api.submitDocReview(session.token, m.id) }
+                                                .onFailure { mineActionErr = it.message ?: "提交失败" }
+                                            refresh++
+                                        }
+                                    },
+                                    onWithdraw = {
+                                        mineActionErr = null
+                                        scope.launch {
+                                            runCatching { api.withdrawDocReview(session.token, m.id) }
+                                                .onFailure { mineActionErr = it.message ?: "撤回失败" }
+                                            refresh++
+                                        }
+                                    },
+                                    onDelete = {
+                                        mineActionErr = null
+                                        scope.launch {
+                                            runCatching { api.deleteOwnDoc(session.token, m.id) }
+                                                .onFailure { mineActionErr = it.message ?: "删除失败" }
+                                            refresh++
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    inSub && subLoading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 5) }
+                    inSub && subErr != null -> Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(subErr ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
+                    }
+                    inSub && subs.isEmpty() -> PanelHint("还没有订阅任何文章\n打开文章后可在阅读页点「订阅」")
+                    inSub -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(subs, key = { it.docId }) { s ->
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                SubWideCard(
+                                    s = s,
+                                    modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
+                                ) {
+                                    if (!s.deleted) {
+                                        selected = DocSummary(
+                                            id = s.docId, title = s.title, ownerName = "", updatedAt = "",
+                                            views = 0, category = s.category, snippet = null,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    loading && q.trim().isEmpty() -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 6) }
+                    error != null && shown.isEmpty() -> Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(error ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
+                    }
+                    shown.isEmpty() -> PanelHint(if (q.trim().isNotEmpty()) "没有匹配「${q.trim()}」的文章" else "暂无文章")
+                    else -> {
+                        val rows = remember(shown, cols) { shown.chunked(cols) }
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            items(rows, key = { row -> row.joinToString("-") { it.id.toString() } }) { row ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    row.forEach { d ->
+                                        ArticleGridCard(
+                                            d = d,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { selected = d },
+                                        )
+                                    }
+                                    repeat(cols - row.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                            if (q.trim().isEmpty() && docs.size < total) {
+                                item {
+                                    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+                                        when {
+                                            loadingMore -> Text("加载中…", fontSize = 11.5.sp, color = KbTextSub)
+                                            moreError != null -> TextButton(onClick = { loadMore() }) {
+                                                Text(moreError + "（点此重试）", fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                                            }
+                                            else -> KbGhostAction("加载更多（还有 ${total - docs.size} 篇）") { loadMore() }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocsUnderlineTab(label: String, sel: Boolean, badge: Long? = null, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .fillMaxHeight()
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                label,
+                fontSize = 13.sp,
+                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (sel) KbPrimary else if (hovered) KbTextMain else KbTextSub,
+            )
+            if (badge != null) {
+                Text(
+                    "$badge",
+                    fontSize = 10.5.sp,
+                    color = if (sel) KbPrimary else KbTextSub,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (sel) KbPrimary.copy(alpha = 0.1f) else KbBg)
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                )
+            }
+        }
+        if (sel) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .width(26.dp)
+                    .height(2.5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(KbPrimary),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuietCatPill(label: String, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Text(
+        label,
+        fontSize = 11.5.sp,
+        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+        color = when {
+            sel -> KbPrimary
+            hovered -> KbTextMain
+            else -> KbTextSub
+        },
+        modifier = Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(
+                when {
+                    sel -> KbPrimary.copy(alpha = 0.11f)
+                    hovered -> Color(0xFF111827).copy(alpha = 0.05f)
+                    else -> Color.Transparent
+                }
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+/** 封面色调（克制浅色版画风，避免高饱和渐变刺眼） */
+private fun coverPalette(seed: String): Pair<Color, Color> {
+    val palettes = listOf(
+        Color(0xFFEEF2FF) to Color(0xFF4F46E5),
+        Color(0xFFECFDF5) to Color(0xFF059669),
+        Color(0xFFEFF6FF) to Color(0xFF2563EB),
+        Color(0xFFFFFBEB) to Color(0xFFD97706),
+        Color(0xFFF5F3FF) to Color(0xFF7C3AED),
+        Color(0xFFECFEFF) to Color(0xFF0891B2),
+    )
+    val idx = ((seed.hashCode() % palettes.size) + palettes.size) % palettes.size
+    return palettes[idx]
+}
+
+@Composable
+private fun ArticleGridCard(d: DocSummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var coverBmp by remember(d.coverUrl) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(d.coverUrl) {
+        val url = d.coverUrl ?: return@LaunchedEffect
+        coverBmp = withContext(Dispatchers.IO) { loadDocImgCached(url) }
+    }
+    val (coverBg, coverFg) = coverPalette(d.category?.takeIf { it.isNotBlank() } ?: d.id.toString())
+
+    Column(
+        modifier
+            .height(258.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White)
+            .border(
+                1.dp,
+                if (hovered) KbPrimary.copy(alpha = 0.45f) else KbBorder,
+                RoundedCornerShape(14.dp),
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+    ) {
+        // 顶部封面区：有正文首图直接展示真实缩略图，无图则呈现克制的排版封面
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(128.dp)
+                .background(coverBg),
+        ) {
+            val bmp = coverBmp
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp,
+                    contentDescription = d.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // 顶部轻压暗仅在有置顶/热门角标时衬托文字可读性
+                if (d.pinned || d.hot) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .background(Color.Black.copy(alpha = 0.14f)),
+                    )
+                }
+            } else {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = coverFg.copy(alpha = 0.08f),
+                        radius = size.height * 0.72f,
+                        center = Offset(size.width * 0.86f, size.height * 0.22f),
+                    )
+                    drawCircle(
+                        color = coverFg.copy(alpha = 0.05f),
+                        radius = size.height * 0.50f,
+                        center = Offset(size.width * 0.15f, size.height * 0.92f),
+                    )
+                }
+                Column(
+                    Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val badge = d.category?.takeIf { it.isNotBlank() }
+                    if (badge != null) {
+                        Text(
+                            badge,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = coverFg,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.White.copy(alpha = 0.72f))
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text(
+                        d.title.ifBlank { "无标题" }.take(12),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = coverFg.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            if (d.pinned || d.hot) {
+                Text(
+                    if (d.pinned) "置顶" else "热门",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (d.pinned) Color(0xFFD97706) else Color(0xFFDC2626))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+
+        // 正文摘要区
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                d.title.ifBlank { "（无标题）" },
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (hovered) KbPrimary else KbTextMain,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 20.sp,
+            )
+            if (!d.snippet.isNullOrBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    d.snippet,
+                    fontSize = 11.5.sp,
+                    color = KbTextSub,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 16.sp,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val author = d.ownerName.ifBlank { "成员" }
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(coverFg.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(author.take(1).uppercase(), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = coverFg)
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    listOfNotNull(
+                        d.ownerName.takeIf { it.isNotBlank() },
+                        fmtTime(d.updatedAt).take(10).takeIf { it.isNotBlank() },
+                    ).joinToString(" · "),
+                    fontSize = 10.5.sp,
+                    color = KbTextSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (d.views > 0) {
+                    Text("${d.views} 浏览", fontSize = 10.5.sp, color = KbTextSub)
+                }
+                if (d.likes > 0) {
+                    Spacer(Modifier.width(6.dp))
+                    Text("${d.likes} 赞", fontSize = 10.5.sp, color = KbTextSub)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubWideCard(s: SubscriptionItem, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, if (hovered && !s.deleted) KbPrimary.copy(alpha = 0.4f) else KbBorder, RoundedCornerShape(12.dp))
+            .hoverable(interaction)
+            .clickable(enabled = !s.deleted, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cat = s.category?.takeIf { it.isNotBlank() }
+                if (cat != null) KbTag(cat, KbTone.Primary)
+                Text(
+                    s.title.ifBlank { "（无标题）" },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (s.deleted) Color(0xFF9CA3AF) else KbTextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                listOfNotNull(
+                    "订阅于 ${fmtTime(s.subscribedAt)}".takeIf { s.subscribedAt.isNotBlank() },
+                    "文档已删除".takeIf { s.deleted },
+                ).joinToString(" · ").ifBlank { "已订阅" },
+                fontSize = 11.5.sp,
+                color = KbTextSub,
+            )
+        }
+        if (!s.deleted) {
+            Text("阅读 ›", fontSize = 12.sp, color = KbPrimary)
+        }
+    }
+}
+
+@Composable
+private fun MineWideCard(
+    item: AdminDocItem,
+    modifier: Modifier = Modifier,
+    onOpen: () -> Unit,
+    onEdit: () -> Unit,
+    onSubmit: () -> Unit,
+    onWithdraw: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val (statusText, tone) = when (item.status) {
+        "PUBLISHED" -> "已发布" to KbTone.Success
+        "PENDING" -> "待审核" to KbTone.Warning
+        "BLOCKED" -> "已封禁" to KbTone.Danger
+        "DRAFT" -> "草稿" to KbTone.Neutral
+        else -> (item.status.ifBlank { "—" }) to KbTone.Neutral
+    }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KbTag(statusText, tone)
+                Text(
+                    item.title.ifBlank { "（无标题）" },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = KbTextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                listOfNotNull(
+                    item.category?.takeIf { it.isNotBlank() },
+                    item.updatedAt.replace('T', ' ').take(16).takeIf { it.isNotBlank() }?.let { "更新 $it" },
+                    "${item.views} 浏览",
+                ).joinToString(" · "),
+                fontSize = 11.5.sp,
+                color = KbTextSub,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("编辑", fontSize = 11.5.sp)
+            }
+            if (item.status == "DRAFT") {
+                TextButton(onClick = onSubmit, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("提交审核", fontSize = 11.5.sp)
+                }
+            }
+            if (item.status == "PENDING") {
+                TextButton(onClick = onWithdraw, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text("撤回", fontSize = 11.5.sp)
+                }
+            }
+            TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("删除", fontSize = 11.5.sp, color = Color(0xFFDC2626))
             }
         }
     }
@@ -2666,146 +3080,6 @@ private fun ModeChip(label: String, sel: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 3.dp),
     )
-}
-
-@Composable
-private fun SubRow(s: SubscriptionItem, sel: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !s.deleted, onClick = onClick)
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-    ) {
-        Text(
-            s.title.ifBlank { "（无标题）" },
-            fontSize = 13.sp,
-            fontWeight = if (s.deleted) FontWeight.Normal else if (sel) FontWeight.SemiBold else FontWeight.Medium,
-            color = if (s.deleted) Color(0xFF9CA3AF) else KbTextMain,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            listOfNotNull(
-                s.category?.takeIf { it.isNotBlank() },
-                "订阅于 ${fmtTime(s.subscribedAt)}".takeIf { s.subscribedAt.isNotBlank() },
-                "文档已删除".takeIf { s.deleted },
-            ).joinToString(" · ").ifBlank { "已订阅" },
-            fontSize = 10.5.sp,
-            color = KbTextSub,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** 我的帖子行（作者视角）：状态徽标 + 草稿提交审核 / 待审撤回 / 删除 */
-@Composable
-private fun MineRow(
-    item: AdminDocItem,
-    sel: Boolean,
-    onOpen: () -> Unit,
-    onSubmit: () -> Unit,
-    onWithdraw: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val (statusText, statusColor) = when (item.status) {
-        "PUBLISHED" -> "已发布" to Color(0xFF059669)
-        "PENDING" -> "待审核" to Color(0xFFB45309)
-        "BLOCKED" -> "已封禁" to Color(0xFFDC2626)
-        "DRAFT" -> "草稿" to Color(0xFF6B7280)
-        else -> (item.status.ifBlank { "—" }) to Color(0xFF6B7280)
-    }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                item.title.ifBlank { "（无标题）" },
-                fontSize = 12.5.sp,
-                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                color = KbTextMain,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(statusText, fontSize = 10.sp, color = statusColor)
-        }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            listOfNotNull(
-                item.updatedAt.replace('T', ' ').take(16).takeIf { it.isNotBlank() }?.let { "更新 $it" },
-                "${item.views} 阅",
-            ).joinToString(" · "),
-            fontSize = 10.5.sp,
-            color = KbTextSub,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (item.status == "DRAFT") {
-                TextButton(onClick = onSubmit, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("提交审核", fontSize = 10.5.sp)
-                }
-            }
-            if (item.status == "PENDING") {
-                TextButton(onClick = onWithdraw, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("撤回", fontSize = 10.5.sp)
-                }
-            }
-            TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("删除", fontSize = 10.5.sp, color = Color(0xFFDC2626))
-            }
-        }
-    }
-}
-
-@Composable
-private fun DocRow(d: DocSummary, sel: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-    ) {
-        Text(
-            d.title.ifBlank { "（无标题）" },
-            fontSize = 13.sp,
-            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-            color = KbTextMain,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            listOfNotNull(
-                d.ownerName.takeIf { it.isNotBlank() },
-                fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
-                // 搜索结果不带浏览量，0 浏览不显示（避免搜索列表满屏「0 浏览」）
-                "${d.views} 浏览".takeIf { d.views > 0 },
-            ).joinToString(" · "),
-            fontSize = 10.5.sp,
-            color = KbTextSub,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (!d.snippet.isNullOrBlank()) {
-            Spacer(Modifier.height(3.dp))
-            Text(
-                d.snippet,
-                fontSize = 11.sp,
-                color = KbTextSub,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)

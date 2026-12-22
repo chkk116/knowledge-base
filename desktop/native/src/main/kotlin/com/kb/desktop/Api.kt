@@ -43,6 +43,10 @@ data class DocSummary(
     val views: Int,
     val category: String?,
     val snippet: String?,
+    val coverUrl: String? = null,
+    val pinned: Boolean = false,
+    val hot: Boolean = false,
+    val likes: Int = 0,
 )
 
 /** 文章分页（Spring Page 的 content/totalElements）。 */
@@ -851,6 +855,7 @@ class ApiClient(private val base: String) {
         val items = arr.mapNotNull { e ->
             val j = e as? JsonObject ?: return@mapNotNull null
             val id = j.long("id") ?: return@mapNotNull null
+            val rawContent = j.str("content")
             DocSummary(
                 id = id,
                 title = j.str("title").orEmpty(),
@@ -858,7 +863,11 @@ class ApiClient(private val base: String) {
                 updatedAt = j.str("updatedAt").orEmpty(),
                 views = j.int("views") ?: 0,
                 category = j.str("category"),
-                snippet = j.str("snippet") ?: j.str("content")?.let { plainText(it) },
+                snippet = j.str("snippet") ?: rawContent?.let { plainText(it) },
+                coverUrl = extractFirstImgUrl(rawContent, base),
+                pinned = j.bool("pinned") ?: false,
+                hot = j.bool("hot") ?: false,
+                likes = j.int("likes") ?: 0,
             )
         }
         DocPage(items, (o["totalElements"] as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull ?: items.size.toLong())
