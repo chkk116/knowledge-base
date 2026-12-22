@@ -4,8 +4,11 @@
  */
 package com.kb.kbplatform.shell.ui.offline
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,11 +16,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +50,7 @@ import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.kbItemEnter
+import com.kb.kbplatform.shell.ui.theme.KbBlue
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
 
 /**
@@ -53,6 +65,7 @@ fun OfflineDocsScreen(onBack: () -> Unit, openDoc: (Long, Long, String) -> Unit)
     var docs by remember { mutableStateOf<List<OfflineCache.CachedDoc>>(emptyList()) }
     var totalBytes by remember { mutableStateOf(0L) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmOne by remember { mutableStateOf<OfflineCache.CachedDoc?>(null) }
 
     fun reload() {
         docs = OfflineCache.listDocContents(ctx)
@@ -69,15 +82,26 @@ fun OfflineDocsScreen(onBack: () -> Unit, openDoc: (Long, Long, String) -> Unit)
             }
         })
 
-        Text(
-            "共 ${docs.size} 篇 · 占用 ${fmtBytes(totalBytes)}",
-            fontSize = 12.sp, color = KbTextDim,
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 16.dp, vertical = 6.dp)
-        )
+        if (docs.isNotEmpty()) {
+            Row(
+                Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KbBlue.copy(alpha = 0.08f))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.CloudDone, null, tint = KbBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "已缓存 ${docs.size} 篇文档 · 占用 ${fmtBytes(totalBytes)}（断网可离线阅读）",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
 
         if (docs.isEmpty()) {
             CenterHint("还没有离线文档；打开任意文档会自动缓存，断网也能读")
@@ -90,14 +114,24 @@ fun OfflineDocsScreen(onBack: () -> Unit, openDoc: (Long, Long, String) -> Unit)
                 itemsIndexed(docs, key = { i, d -> "${d.shareId}:${d.docId}".ifBlank { "off-$i" } }) { i, d ->
                     KbCard(
                         modifier = Modifier.kbItemEnter(i),
+                        border = androidx.compose.foundation.BorderStroke(
+                            0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                        ),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Row(
                             Modifier.fillMaxWidth()
                                 .clickable { openDoc(d.shareId, d.docId, d.title) }
-                                .padding(12.dp),
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(KbBlue.copy(alpha = 0.1f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Description, null, tint = KbBlue, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     d.title,
@@ -110,15 +144,30 @@ fun OfflineDocsScreen(onBack: () -> Unit, openDoc: (Long, Long, String) -> Unit)
                                     modifier = Modifier.padding(top = 2.dp)
                                 )
                             }
-                            TextButton(onClick = {
-                                OfflineCache.deleteDocContent(ctx, d.shareId, d.docId)
-                                reload()
-                            }) { Text("删除", fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+                            TextButton(onClick = { confirmOne = d }) {
+                                Text("删除", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    confirmOne?.let { d ->
+        AlertDialog(
+            onDismissRequest = { confirmOne = null },
+            title = { Text("删除离线缓存？") },
+            text = { Text("将移除「${d.title}」的本地缓存，联网后可重新打开。", fontSize = 13.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    OfflineCache.deleteDocContent(ctx, d.shareId, d.docId)
+                    confirmOne = null
+                    reload()
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmOne = null }) { Text("取消") } }
+        )
     }
 
     if (confirmClear) {

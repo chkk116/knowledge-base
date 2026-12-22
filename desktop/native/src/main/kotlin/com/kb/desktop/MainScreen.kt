@@ -3098,6 +3098,24 @@ private fun FilesPanel(session: Session) {
     var pendingDel by remember { mutableStateOf<Long?>(null) }
     // 右侧预览选中项
     var sel by remember(session.server, session.token) { mutableStateOf<FileItem?>(null) }
+    var fileQ by remember(session.server, session.token) { mutableStateOf("") }
+    var fileKind by remember(session.server, session.token) { mutableStateOf("all") }
+    val filteredFiles = remember(files, fileQ, fileKind) {
+        val kw = fileQ.trim().lowercase()
+        files.filter { f ->
+            val okKw = kw.isEmpty() || f.name.lowercase().contains(kw)
+            val ct = f.contentType.orEmpty().lowercase()
+            val ext = f.name.substringAfterLast('.', "").lowercase()
+            val okKind = when (fileKind) {
+                "img" -> ct.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "svg")
+                "pdf" -> ct == "application/pdf" || ext == "pdf"
+                "media" -> ct.startsWith("audio/") || ct.startsWith("video/") || ext in setOf("mp3", "wav", "m4a", "mp4", "mov", "webm")
+                else -> true
+            }
+            okKw && okKind
+        }
+    }
+    val totalFileBytes = remember(filteredFiles) { filteredFiles.sumOf { it.size ?: 0L } }
 
     LaunchedEffect(session.server, session.token, refresh) {
         loading = files.isEmpty()
@@ -3145,19 +3163,33 @@ private fun FilesPanel(session: Session) {
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("全部文件", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Text(
+                if (files.isEmpty()) "全部文件" else "共 ${filteredFiles.size} 个 · ${fmtMb(totalFileBytes)}",
+                fontSize = 11.5.sp,
+                color = KbTextSub,
+            )
             Spacer(Modifier.weight(1f))
-            TextButton(
-                enabled = !uploading,
-                onClick = { pickAndUpload() },
-                contentPadding = PaddingValues(horizontal = 6.dp),
-            ) { Text(if (uploading) "上传中…" else "上传", fontSize = 11.sp) }
-            TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("刷新", fontSize = 11.sp)
+            SearchBox(fileQ, { fileQ = it }, Modifier.width(200.dp), placeholder = "按文件名筛选")
+            KbPrimaryAction(if (uploading) "上传中…" else "+ 上传") {
+                if (!uploading) pickAndUpload()
             }
+            TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("刷新", fontSize = 11.5.sp, color = KbTextSub)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().background(KbRailBg).padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            QuietCatPill("全部", fileKind == "all") { fileKind = "all" }
+            QuietCatPill("图片", fileKind == "img") { fileKind = "img" }
+            QuietCatPill("PDF", fileKind == "pdf") { fileKind = "pdf" }
+            QuietCatPill("音视频", fileKind == "media") { fileKind = "media" }
         }
         if (msg.isNotEmpty()) {
             Text(
@@ -3182,9 +3214,10 @@ private fun FilesPanel(session: Session) {
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
                 }
-                files.isEmpty() -> KbEmptyState(glyph = "\uD83D\uDCC1", title = "暂无文件", desc = "上传的附件会出现在这里")
+                files.isEmpty() -> KbEmptyState(glyph = "文件", title = "暂无文件", desc = "上传的图片、PDF 与音视频会出现在这里")
+                filteredFiles.isEmpty() -> PanelHint("没有匹配的文件")
                 else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(files, key = { it.id }) { f ->
+                    items(filteredFiles, key = { it.id }) { f ->
                         FileRow(
                             session = session,
                             f = f,
@@ -3700,117 +3733,146 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 20.dp)
+                .height(48.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("收藏", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
-            Spacer(Modifier.width(8.dp))
-            Text("共 ${shown.size} 篇", fontSize = 11.5.sp, color = KbTextSub)
+            Text("共 ${shown.size} 篇", fontSize = 12.sp, color = KbTextSub)
             Spacer(Modifier.weight(1f))
-            SearchBox(q, { q = it }, Modifier.width(220.dp))
-            Spacer(Modifier.width(8.dp))
+            SearchBox(q, { q = it }, Modifier.width(220.dp), placeholder = "搜索收藏标题")
             TextButton(onClick = { tick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("刷新", fontSize = 12.sp)
+                Text("刷新", fontSize = 11.5.sp, color = KbTextSub)
             }
         }
+        HorizontalDivider()
         if (actErr != null) {
             Text(
                 actErr.orEmpty(),
                 fontSize = 11.5.sp,
                 color = AdminErrRed,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+                modifier = Modifier.fillMaxWidth().background(Color(0xFFFEF2F2)).padding(horizontal = 20.dp, vertical = 6.dp),
             )
         }
-        // 分组 chip 行（N84）：全部 / 未分组 / 各分组。分组多时横滑，不换行挤掉列表
+        // 分组筛选条：沿用文章页 QuietCatPill 轻胶囊风格
         if (groups.isNotEmpty() || rows.any { !groupMap[it.id].isNullOrBlank() }) {
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .background(KbRailBg)
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 4.dp),
+                    .padding(horizontal = 20.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                ModeChip("全部", activeGroup.isEmpty()) { activeGroup = "" }
-                Spacer(Modifier.width(6.dp))
-                ModeChip("未分组", activeGroup == GROUP_NONE) { activeGroup = GROUP_NONE }
+                QuietCatPill("全部", activeGroup.isEmpty()) { activeGroup = "" }
+                QuietCatPill("未分组", activeGroup == GROUP_NONE) { activeGroup = GROUP_NONE }
                 groups.forEach { (name, count) ->
-                    Spacer(Modifier.width(6.dp))
-                    ModeChip("$name $count", activeGroup == name) {
+                    QuietCatPill("$name $count", activeGroup == name) {
                         activeGroup = if (activeGroup == name) "" else name
                     }
                 }
             }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder.copy(alpha = 0.7f)))
         }
-        KbTableHead(listOf("标题" to 3f, "分类" to 1f, "作者" to 1f, "更新时间" to 1.3f, "操作" to 1.3f))
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
-                loading -> KbSkeletonList(rows = 6)
-                err != null -> KbEmptyState(glyph = "!", title = "加载失败", desc = err ?: "")
-                rows.isEmpty() -> KbEmptyState(
-                    glyph = "\u2605",
-                    title = "还没有收藏",
-                    desc = "在文章页点「收藏」后会出现在这里",
-                )
-                shown.isEmpty() -> KbEmptyState(
-                    glyph = "\u2315",
-                    title = "没有匹配的收藏",
-                    desc = "换个关键词试试",
-                )
-                else -> LazyColumn(Modifier.fillMaxSize()) {
+                loading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 6) }
+                err != null -> Column(
+                    Modifier.fillMaxSize().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("收藏加载失败：${err ?: ""}", fontSize = 12.5.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = { tick++ }) { Text("重试", fontSize = 12.sp) }
+                }
+                rows.isEmpty() -> PanelHint("还没有收藏\n打开文章后点「收藏」会出现在这里")
+                shown.isEmpty() -> PanelHint("没有匹配的收藏\n换个关键词试试")
+                else -> LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     items(shown, key = { it.id }) { d ->
-                        KbTableRow {
-                            Text(
-                                d.title.ifBlank { "（无标题）" },
-                                modifier = Modifier.weight(3f),
-                                fontSize = 13.sp,
-                                color = KbTextMain,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                d.category?.takeIf { it.isNotBlank() } ?: "—",
-                                modifier = Modifier.weight(1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
-                            Text(
-                                d.ownerName.ifBlank { "—" },
-                                modifier = Modifier.weight(1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                fmtTime(d.updatedAt),
-                                modifier = Modifier.weight(1.3f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
-                            Row(Modifier.weight(1.3f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton("打开") { onOpenDoc(d.id) }
-                                AdminButton(if (groupMap[d.id].isNullOrBlank()) "归组" else "改分组") {
-                                    groupInput = groupMap[d.id].orEmpty()
-                                    groupDlgFor = d
-                                }
-                                AdminButton("取消收藏", danger = true, enabled = busyId != d.id) {
-                                    busyId = d.id
-                                    scope.launch {
-                                        try {
-                                            api.unfavoriteDoc(session.token, d.id)
-                                            rows = rows.filterNot { it.id == d.id }
-                                            SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
-                                            actErr = null
-                                        } catch (e: Exception) {
-                                            if (!e.canceled()) actErr = e.message ?: "取消收藏失败"
-                                        } finally {
-                                            busyId = null
-                                        }
+                        val favGroup = groupMap[d.id]?.takeIf { it.isNotBlank() }
+                        val cat = d.category?.takeIf { it.isNotBlank() }
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Row(
+                                Modifier
+                                    .widthIn(max = 920.dp)
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                    .clickable { onOpenDoc(d.id) }
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        if (favGroup != null) KbTag(favGroup, KbTone.Primary)
+                                        if (cat != null) KbTag(cat, KbTone.Neutral)
+                                        Text(
+                                            d.title.ifBlank { "（无标题）" },
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = KbTextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
                                     }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        listOfNotNull(
+                                            d.ownerName.takeIf { it.isNotBlank() },
+                                            fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
+                                        ).joinToString(" · ").ifBlank { "—" },
+                                        fontSize = 11.5.sp,
+                                        color = KbTextSub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { onOpenDoc(d.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                        Text("打开", fontSize = 11.5.sp)
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            groupInput = groupMap[d.id].orEmpty()
+                                            groupDlgFor = d
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                    ) { Text(if (favGroup == null) "归组" else "改分组", fontSize = 11.5.sp) }
+                                    TextButton(
+                                        enabled = busyId != d.id,
+                                        onClick = {
+                                            busyId = d.id
+                                            scope.launch {
+                                                try {
+                                                    api.unfavoriteDoc(session.token, d.id)
+                                                    rows = rows.filterNot { it.id == d.id }
+                                                    SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
+                                                    actErr = null
+                                                } catch (e: Exception) {
+                                                    if (!e.canceled()) actErr = e.message ?: "取消收藏失败"
+                                                } finally {
+                                                    busyId = null
+                                                }
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                    ) { Text("取消收藏", fontSize = 11.5.sp, color = Color(0xFFDC2626)) }
                                 }
                             }
                         }
@@ -3820,11 +3882,18 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         }
     }
 
-    // 归组对话框（N84）：分组名是自由文本（与 Web 端一致），空串 = 移出分组
+    // 归组对话框（补齐白底圆角卡片与边框，修复原来透明背景浮字的问题）
     val dlgDoc = groupDlgFor
     if (dlgDoc != null) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { if (!groupBusy) groupDlgFor = null }) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Column(
+                Modifier
+                    .width(400.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White)
+                    .border(1.dp, KbBorder, RoundedCornerShape(14.dp))
+                    .padding(20.dp),
+            ) {
                 Text("归入分组", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                 Spacer(Modifier.height(4.dp))
                 Text(
