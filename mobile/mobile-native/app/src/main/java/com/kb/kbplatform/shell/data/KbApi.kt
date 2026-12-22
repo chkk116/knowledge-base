@@ -1286,6 +1286,22 @@ object KbApi {
     }
 
     /**
+     * POST /api/auth/qr/scan {ticket} → {ok, username, displayName, clientName, ip, createdAt, expireAt, code}。
+     * 扫码/输完短码后先调此接口：让发起端立刻切到「已扫描，等待确认」，并在 App 端展示发起端设备信息供用户核对。
+     */
+    suspend fun qrScan(ticketOrCode: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/auth/qr/scan", JSONObject().put("ticket", ticketOrCode))
+    }
+
+    /**
+     * POST /api/auth/qr/reject {ticket} → {ok}。
+     * 用户在确认页点「不是我，拒绝」：立即作废票据并通知发起端已拒绝。
+     */
+    suspend fun qrReject(ticketOrCode: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/auth/qr/reject", JSONObject().put("ticket", ticketOrCode))
+    }
+
+    /**
      * POST /api/auth/qr/confirm {ticket} → {ok, username}。
      * 网页 / 桌面端展示的一次性登录票据（`KBQR:<ticket>` 或 8 位短码），
      * App 已登录后把当前账号绑定上去，另一端轮询到 CONFIRMED 即自动登录。

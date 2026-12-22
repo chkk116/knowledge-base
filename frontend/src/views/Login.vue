@@ -75,7 +75,7 @@ async function startQrLogin() {
     })
     if (gen !== qrGen) return   // 生成图片期间又点了刷新：这张丢掉，别再起定时器
     qrImage.value = img
-    qrHint.value = '用 App 的「扫一扫」扫码，或在 App 里输入下方登录码'
+    qrHint.value = '用 App「扫一扫」扫码或输入登录码，扫完请在手机上确认登录'
     qrTimer = setInterval(pollQr, 1500)
   } catch (e) {
     qrHint.value = e.message || '获取登录码失败，请重试'
@@ -95,14 +95,20 @@ async function pollQr() {
       auth.applySession(d)
       ElMessage.success('扫码登录成功')
       afterLogin()
+    } else if (d.status === 'SCANNED') {
+      qrHint.value = '已在手机上扫描，请在手机上点击「确认登录」'
+    } else if (d.status === 'REJECTED') {
+      stopQrPolling()
+      qrTicket = ''
+      qrImage.value = ''
+      qrCode.value = ''
+      qrHint.value = '已在手机上拒绝本次登录，请点「刷新二维码」重新获取'
     } else if (d.status === 'EXPIRED' || d.status === 'UNKNOWN') {
       stopQrPolling()
       qrTicket = ''
       qrHint.value = '二维码已过期，点「刷新二维码」重新获取'
     } else {
-      // 「等待 App 确认」容易被理解成「已经扫过了在等确认」，实际是「还没扫，等你扫」。
-      // 这里把动作写清楚：不是状态播报，是给用户下一步该做什么。
-      qrHint.value = '用 App「扫一扫」扫上面的二维码（或输入登录码），扫完本页会自动登录'
+      qrHint.value = '用 App「扫一扫」扫上面的二维码（或输入登录码），扫完请在手机上确认登录'
     }
   } catch (e) { /* 网络抖动忽略，下一轮重试 */ }
 }

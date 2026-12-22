@@ -278,7 +278,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 qrTicket = t.ticket
                 qrSecret = t.secret
                 qrCode = t.code
-                qrHint = "用 App「我的 → 扫一扫登录网页」扫码；也可以把下面这串登录码输进 App"
+                qrHint = "用 App「扫一扫」扫码或输入下方登录码，扫完请在手机上确认登录"
                 // 浏览器只负责把二维码画出来（桌面端没有二维码库），会话仍然只落在桌面进程
                 // 480×480 的像素循环 + PNG 编码有几十毫秒，放到 IO 线程，别卡住登录页
                 val img = withContext(Dispatchers.IO) {
@@ -312,6 +312,16 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                         qrTicket = null
                         onLogin(Session(server, tk, name))
                     }
+                    return@LaunchedEffect
+                }
+                "SCANNED" -> {
+                    qrHint = "已在手机上扫描，请在手机上点击「确认登录」"
+                }
+                "REJECTED" -> {
+                    qrTicket = null
+                    qrImage = null
+                    qrCode = ""
+                    qrHint = "已在手机上拒绝本次登录，请点「重新获取」"
                     return@LaunchedEffect
                 }
                 "EXPIRED", "UNKNOWN" -> {

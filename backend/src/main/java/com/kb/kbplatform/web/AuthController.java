@@ -64,12 +64,37 @@ public class AuthController {
      * 免登录（AuthFilter.isPublic 已放行），所以这里必须自己限流。
      */
     @PostMapping("/qr/ticket")
-    public Map<String, Object> qrTicket(jakarta.servlet.http.HttpServletRequest request) {
+    public Map<String, Object> qrTicket(@RequestBody(required = false) Map<String, String> body,
+                                        jakarta.servlet.http.HttpServletRequest request) {
         String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
         if (!rateLimit.allow("qr:ticket:" + ip, 20, 60_000L)) {
             throw new BizException("请求过于频繁，请稍后再试");
         }
-        return qrLoginService.create(ip);
+        String client = body == null ? null : body.get("client");
+        String os = body == null ? null : body.get("os");
+        String label = describeQrClient(client, os, request.getHeader("User-Agent"));
+        return qrLoginService.create(ip, label);
+    }
+
+    /** 把发起端的客户端类型 / OS / User-Agent 转成简短可读名称，供 App 确认页展示 */
+    private static String describeQrClient(String client, String os, String ua) {
+        String safeOs = os == null ? "" : os.trim();
+        if ("desktop".equalsIgnoreCase(client)) {
+            return safeOs.isEmpty() ? "知识库桌面端" : "知识库桌面端 · " + safeOs;
+        }
+        String s = ua == null ? "" : ua;
+        String browser = s.contains("Edg/") ? "Edge"
+                : s.contains("Chrome/") ? "Chrome"
+                : s.contains("Firefox/") ? "Firefox"
+                : s.contains("Safari/") ? "Safari"
+                : "网页浏览器";
+        String sys = s.contains("Windows") ? "Windows"
+                : s.contains("Mac OS X") ? "macOS"
+                : s.contains("Android") ? "Android"
+                : (s.contains("iPhone") || s.contains("iPad")) ? "iOS"
+                : s.contains("Linux") ? "Linux"
+                : "";
+        return sys.isEmpty() ? browser : browser + " · " + sys;
     }
 
     /**
@@ -100,6 +125,36 @@ public class AuthController {
             throw new BizException("请求过于频繁，请稍后再试");
         }
         return qrLoginService.show(ticket, ip);
+    }
+
+    /** App 扫到二维码 / 输完短码：进入 SCANNED 待确认态，返回发起端设备/IP/时间（需登录） */
+    @PostMapping("/qr/scan")
+    public Map<String, Object> qrScan(@RequestAttribute("kbUser") TokenClaims c,
+                                      @RequestBody(required = false) Map<String, String> body,
+                                      jakarta.servlet.http.HttpServletRequest request) {
+        if (c == null) throw new BizException("请先登录 App 再扫码确认");
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        if (!rateLimit.allow("qr:scan:" + ip, 30, 60_000L)) {
+            throw new BizException("操作过于频繁，请稍后再试");
+        }
+        String raw = body == null ? null : (body.get("ticket") != null ? body.get("ticket") : body.get("code"));
+        return qrLoginService.scan(raw, c.userId());
+    }
+
+    /** App 用户在确认页点「拒绝」：立即拒绝并通知发起端（需登录） */
+    @PostMapping("/qr/reject")
+    public Map<String, Object> qrReject(@RequestAttribute("kbUser") TokenClaims c,
+                                        @RequestBody(required = false) Map<String, String> body,
+                                        jakarta.servlet.http.HttpServletRequest request) {
+        if (c == null) throw new BizException("请先登录 App");
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        if (!rateLimit.allow("qr:reject:" + ip, 20, 60_000L)) {
+            throw new BizException("操作过于频繁，请稍后再试");
+        }
+        String raw = body == null ? null : (body.get("ticket") != null ? body.get("ticket") : body.get("code"));
+        Map<String, Object> r = qrLoginService.reject(raw, c.userId());
+        loginLogService.record(c.userId(), c.username(), false, "扫码登录拒绝", request);
+        return r;
     }
 
     /** App 已登录后确认：把当前账号绑定到这张票据（需登录；ticket 或 8 位短码都可） */

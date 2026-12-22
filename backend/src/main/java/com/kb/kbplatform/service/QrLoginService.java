@@ -23,8 +23,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * <pre>
  *   Web/桌面（未登录）  POST /api/auth/qr/ticket    → { ticket, code, expireAt }
  *   展示二维码（内容 KBQR:&lt;ticket&gt;）或 8 位短码
- *   App（已登录）扫一扫 → POST /api/auth/qr/confirm  { ticket|code }
- *   Web/桌面轮询        GET /api/auth/qr/status?ticket=… → PENDING | CONFIRMED(带 token) | EXPIRED
+ *   App（已登录）扫一扫 → POST /api/auth/qr/scan     { ticket|code } → 返回发起端设备/IP/时间，状态切为 SCANNED
+ *   App 用户显式决策    → POST /api/auth/qr/confirm  { ticket|code } → CONFIRMED（下发一次性 token）
+ *                      → POST /api/auth/qr/reject   { ticket|code } → REJECTED（立即作废并通知发起端）
+ *   Web/桌面轮询        GET /api/auth/qr/status?ticket=… → PENDING | SCANNED | CONFIRMED(带 token) | REJECTED | EXPIRED
  * </pre>
  *
  * 为什么放内存而不是建表：本项目定位是单机 / 内网单实例部署，票据生命周期只有 2 分钟，
@@ -61,37 +63,54 @@ public class QrLoginService {
         this.userRepo = userRepo;
     }
 
-    /** 一张登录票据；userId 与 consumed 会被多个线程读写，用 volatile 保证可见性 */
+    /** 一张登录票据；并发字段用 Atomic 保证可见性与先到先得 */
     private static final class Ticket {
         final String ticket;
         final String code;
+        final long createdAt;
         final long expireAt;
         /** 只回给申请票据的那个客户端：光知道 ticket 不足以换取会话，截图/拍照都换不到 token */
         final String secret;
         /** 申请票据的出口 IP：桌面端把二维码交给浏览器渲染时，用它确认「同一个网络里的人」 */
         final String ip;
+        /** 发起登录的客户端/浏览器与系统描述（在 App 确认页展示给用户辨认是否本人操作） */
+        final String clientName;
+        /** 扫码人（进入 SCANNED 待确认态；仅提示用，真正签发看 userId） */
+        final java.util.concurrent.atomic.AtomicReference<Long> scannedBy = new java.util.concurrent.atomic.AtomicReference<>();
         /** 绑定的账号：并发确认时只有 CAS 成功的那一个生效，避免两个 App 同时确认后"后写覆盖" */
         final java.util.concurrent.atomic.AtomicReference<Long> userId = new java.util.concurrent.atomic.AtomicReference<>();
+        /** 用户在 App 上主动点了「拒绝」 */
+        final java.util.concurrent.atomic.AtomicBoolean rejected = new java.util.concurrent.atomic.AtomicBoolean(false);
         /** 一次性消费：并发轮询只有 CAS 成功的那一个能签发会话 */
         final java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean(false);
 
-        Ticket(String ticket, String code, long expireAt, String secret, String ip) {
+        Ticket(String ticket, String code, long createdAt, long expireAt, String secret, String ip, String clientName) {
             this.ticket = ticket;
             this.code = code;
+            this.createdAt = createdAt;
             this.expireAt = expireAt;
             this.secret = secret;
             this.ip = ip;
+            this.clientName = clientName;
         }
     }
 
     /** 申请一张票据：返回 ticket（二维码用）、code（手输用）、expireAt（毫秒时间戳） */
     public Map<String, Object> create(String creatorIp) {
+        return create(creatorIp, "网页 / 桌面端");
+    }
+
+    /** 申请一张票据（携带发起端客户端信息，便于 App 确认页对齐 Google Prompt 展示来源设备） */
+    public Map<String, Object> create(String creatorIp, String clientName) {
         purgeExpired();
         String ticket = randomToken();
         String code = randomCode();
-        long expireAt = System.currentTimeMillis() + TTL_MS;
+        long now = System.currentTimeMillis();
+        long expireAt = now + TTL_MS;
         String secret = randomToken();
-        byTicket.put(ticket, new Ticket(ticket, code, expireAt, secret, creatorIp == null ? "" : creatorIp));
+        String safeClient = (clientName == null || clientName.isBlank()) ? "网页 / 桌面端" : clientName.trim();
+        if (safeClient.length() > 64) safeClient = safeClient.substring(0, 64);
+        byTicket.put(ticket, new Ticket(ticket, code, now, expireAt, secret, creatorIp == null ? "" : creatorIp, safeClient));
         codeToTicket.put(code, ticket);
         purgeOverflow();
 
@@ -105,7 +124,7 @@ public class QrLoginService {
     }
 
     /**
-     * 轮询状态。第一次拿到 CONFIRMED 时下发会话并作废票据（一次性）。
+     * 轮询状态：PENDING / SCANNED / CONFIRMED（一次性下发会话）/ REJECTED（一次性通知）/ EXPIRED / UNKNOWN。
      * 返回 status 之外的会话字段与 `/api/auth/login` 完全一致，前端可以走同一个 applySession。
      */
     public Map<String, Object> status(String ticket, String secret) {
@@ -124,13 +143,21 @@ public class QrLoginService {
             m.put("status", "UNKNOWN");
             return m;
         }
+        if (t.rejected.get()) {
+            if (t.consumed.compareAndSet(false, true)) {
+                byTicket.remove(t.ticket);
+                codeToTicket.remove(t.code);
+            }
+            m.put("status", "REJECTED");
+            return m;
+        }
         if (t.consumed.get() || t.expireAt < System.currentTimeMillis()) {
             m.put("status", "EXPIRED");
             return m;
         }
         Long uid = t.userId.get();
         if (uid == null) {
-            m.put("status", "PENDING");
+            m.put("status", t.scannedBy.get() != null ? "SCANNED" : "PENDING");
             m.put("code", t.code);
             m.put("expireAt", t.expireAt);
             return m;
@@ -199,21 +226,77 @@ public class QrLoginService {
         return v4 || v6;
     }
 
-    /** App 确认：把当前登录用户绑定到票据（ticket 或短码都可） */
-    public Map<String, Object> confirm(String ticketOrCode, long userId) {
+    /** 统一解析二维码内容（KBQR:<ticket>）或 8 位短码到有效票据 */
+    private Ticket resolveActiveTicket(String ticketOrCode) {
         String raw = ticketOrCode == null ? "" : ticketOrCode.trim();
         if (raw.isEmpty()) throw new BizException("请提供登录码");
-        // 允许扫码内容直接是 KBQR:<ticket>
         if (raw.startsWith("KBQR:")) raw = raw.substring(5).trim();
         String ticket = raw.length() > 24 ? raw : codeToTicket.get(raw.toUpperCase());
         if (ticket == null) throw new BizException("登录码无效或已过期，请在网页 / 桌面端刷新后重试");
 
         Ticket t = byTicket.get(ticket);
-        if (t == null || t.consumed.get() || t.expireAt < System.currentTimeMillis()) {
-            byTicket.remove(ticket);
-            if (t != null) codeToTicket.remove(t.code);
-            throw new BizException("登录码已过期，请在网页 / 桌面端刷新后重试");
+        if (t == null || t.consumed.get() || t.rejected.get() || t.expireAt < System.currentTimeMillis()) {
+            if (t != null && !t.rejected.get()) {
+                byTicket.remove(ticket, t);
+                codeToTicket.remove(t.code);
+            }
+            throw new BizException("登录码已过期或已失效，请在网页 / 桌面端刷新后重试");
         }
+        return t;
+    }
+
+    /**
+     * App 扫到码/输完短码后先调这里：把票据置为 SCANNED（发起端立刻提示「已在手机上扫描，请确认」），
+     * 并返回发起端的设备/浏览器、IP、发起时间，供 App 展示类似 Google 的安全确认页。
+     */
+    public Map<String, Object> scan(String ticketOrCode, long userId) {
+        Ticket t = resolveActiveTicket(ticketOrCode);
+        User u = userRepo.findById(userId).orElse(null);
+        if (u == null || !u.isEnabled()) {
+            throw new BizException("账号已被禁用，请联系管理员");
+        }
+        if (!t.scannedBy.compareAndSet(null, userId)) {
+            Long prev = t.scannedBy.get();
+            if (prev == null || !prev.equals(userId)) {
+                throw new BizException("这张登录码正被其他账号处理，请刷新后重试");
+            }
+        }
+        if (t.userId.get() != null) {
+            throw new BizException("这张登录码已被使用，请刷新后重试");
+        }
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ok", true);
+        m.put("username", u.getUsername());
+        m.put("displayName", u.getDisplayName() == null ? "" : u.getDisplayName());
+        m.put("clientName", t.clientName);
+        m.put("ip", t.ip);
+        m.put("createdAt", t.createdAt);
+        m.put("expireAt", t.expireAt);
+        m.put("code", t.code);
+        return m;
+    }
+
+    /** App 用户在确认页点了「不是我，拒绝」：立即标记拒绝并通知发起端，阻止本次登录 */
+    public Map<String, Object> reject(String ticketOrCode, long userId) {
+        Ticket t = resolveActiveTicket(ticketOrCode);
+        Long prevScanner = t.scannedBy.get();
+        if (prevScanner != null && !prevScanner.equals(userId)) {
+            throw new BizException("无权操作此登录码");
+        }
+        if (t.userId.get() != null) {
+            throw new BizException("本次登录已被确认，请立即到个人中心修改密码或下线设备");
+        }
+        t.rejected.set(true);
+        codeToTicket.remove(t.code);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ok", true);
+        return m;
+    }
+
+    /** App 确认：把当前登录用户绑定到票据（ticket 或短码都可） */
+    public Map<String, Object> confirm(String ticketOrCode, long userId) {
+        Ticket t = resolveActiveTicket(ticketOrCode);
+        String ticket = t.ticket;
         User u = userRepo.findById(userId).orElse(null);
         if (u == null || !u.isEnabled()) {
             throw new BizException("账号已被禁用，请联系管理员");
@@ -225,14 +308,13 @@ public class QrLoginService {
                 throw new BizException("这张登录码已被其他账号使用，请刷新后重试");
             }
         }
-        // 上面的过期检查和这次 CAS 之间票据可能刚好到期（或被 purgeExpired / purgeOverflow 摘掉）：
-        // 那样发起端轮询只会拿到 EXPIRED 永远换不到令牌，App 却已经提示"确认成功"。
-        // 复查一次有效期，过期就撤回刚写进去的绑定并明确报错，别让用户对着两条矛盾的状态等。
-        if (t.expireAt < System.currentTimeMillis()) {
+        // 上面的过期检查和这次 CAS 之间票据可能刚好到期或被拒绝：
+        // 复查一次，避免发起端拿不到令牌而 App 误报成功。
+        if (t.rejected.get() || t.expireAt < System.currentTimeMillis()) {
             t.userId.compareAndSet(userId, null);
             byTicket.remove(ticket, t);
             codeToTicket.remove(t.code);
-            throw new BizException("登录码已过期，请在网页 / 桌面端刷新后重试");
+            throw new BizException("登录码已过期或已拒绝，请在网页 / 桌面端刷新后重试");
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("ok", true);

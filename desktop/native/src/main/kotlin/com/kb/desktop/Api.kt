@@ -3782,11 +3782,12 @@ class ApiClient(private val base: String) {
     /** App 扫一扫登录：一次性票据（`POST /api/auth/qr/ticket`，免登录） */
     data class QrTicket(val ticket: String, val code: String, val expireAt: Long, val secret: String)
 
-    /** 轮询结果：PENDING / CONFIRMED / EXPIRED / UNKNOWN；CONFIRMED 时带一次性 token */
+    /** 轮询结果：PENDING / SCANNED / CONFIRMED / REJECTED / EXPIRED / UNKNOWN；CONFIRMED 时带一次性 token */
     data class QrStatus(val status: String, val token: String?, val username: String?)
 
     suspend fun qrTicket(): QrTicket = withContext(Dispatchers.IO) {
-        val o = parse(post("/api/auth/qr/ticket", "{}")) ?: throw ApiError("获取登录码响应异常")
+        val os = System.getProperty("os.name").orEmpty()
+        val o = parse(post("/api/auth/qr/ticket", """{"client":"desktop","os":${jsonStr(os)}}""")) ?: throw ApiError("获取登录码响应异常")
         QrTicket(o.str("ticket").orEmpty(), o.str("code").orEmpty(), o.long("expireAt") ?: 0L, o.str("secret").orEmpty())
     }
 
