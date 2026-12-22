@@ -7,6 +7,7 @@ package com.kb.kbplatform.web;
 
 import com.kb.kbplatform.domain.Department;
 import com.kb.kbplatform.security.TokenClaims;
+import com.kb.kbplatform.service.AuditService;
 import com.kb.kbplatform.service.OrgService;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,9 +21,21 @@ import static org.springframework.http.HttpStatus.FORBIDDEN;
 public class AdminDepartmentController {
 
     private final OrgService orgService;
+    private final AuditService audit;
 
-    public AdminDepartmentController(OrgService orgService) {
+    public AdminDepartmentController(OrgService orgService, AuditService audit) {
         this.orgService = orgService;
+        this.audit = audit;
+    }
+
+    /** N173：部门与成员变更写操作审计（actor / 目标 / 明细），best-effort 不影响主流程 */
+    private void logAudit(TokenClaims c, String action, String targetType, Long targetId, String targetName, String detail) {
+        if (c == null) return;
+        audit.log(c.userId(), c.username(), action, targetType, targetId, targetName, detail);
+    }
+
+    private static String parentText(Long parentId) {
+        return parentId == null ? "顶级" : ("#" + parentId);
     }
 
     private void requirePerm(TokenClaims c, String code) {
@@ -54,7 +67,10 @@ public class AdminDepartmentController {
     public Department create(@RequestAttribute("kbUser") TokenClaims c,
                              @RequestBody OrgService.DeptReq r) {
         requirePerm(c, "USER_MANAGE");
-        return orgService.createDepartment(r);
+        Department d = orgService.createDepartment(r);
+        logAudit(c, "CREATE_DEPT", "DEPT", d.getId(), d.getName(),
+                "创建部门「" + d.getName() + "」（上级 " + parentText(d.getParentId()) + "）");
+        return d;
     }
 
     /** 修改部门 */
@@ -63,7 +79,9 @@ public class AdminDepartmentController {
                             @PathVariable Long id,
                             @RequestBody OrgService.DeptReq r) {
         requirePerm(c, "USER_MANAGE");
-        return orgService.updateDepartment(id, r);
+        Department d = orgService.updateDepartment(id, r);
+        logAudit(c, "UPDATE_DEPT", "DEPT", d.getId(), d.getName(), "更新部门「" + d.getName() + "」");
+        return d;
     }
 
     /** 删除部门（存在子部门或仍有成员时不可删） */
@@ -71,7 +89,10 @@ public class AdminDepartmentController {
     public java.util.Map<String, Object> delete(@RequestAttribute("kbUser") TokenClaims c,
                                                 @PathVariable Long id) {
         requirePerm(c, "USER_MANAGE");
+        String name = "";
+        try { name = orgService.getDepartment(id).getName(); } catch (Exception ignore) { }
         orgService.deleteDepartment(id);
+        logAudit(c, "DELETE_DEPT", "DEPT", id, name, "删除部门「" + name + "」(#" + id + ")");
         return java.util.Map.of("ok", true);
     }
 
@@ -86,7 +107,11 @@ public class AdminDepartmentController {
         requirePerm(c, "USER_MANAGE");
         Long parentId = lng(body == null ? null : body.get("parentId"));
         Integer sortOrder = intOf(body == null ? null : body.get("sortOrder"));
-        return orgService.moveDepartment(id, parentId, sortOrder);
+        Department d = orgService.moveDepartment(id, parentId, sortOrder);
+        logAudit(c, "MOVE_DEPT", "DEPT", d.getId(), d.getName(),
+                "移动部门「" + d.getName() + "」→ 上级 " + parentText(d.getParentId())
+                        + (sortOrder == null ? "" : "，排序 " + sortOrder));
+        return d;
     }
 
     private static Long lng(Object o) {
@@ -125,9 +150,26 @@ public class AdminDepartmentController {
                                                     @RequestBody java.util.Map<String, List<Long>> body) {
         requireUserManageOrLeader(c, id);
         boolean fullManage = c != null && c.hasPerm("USER_MANAGE");
-        int n = orgService.assignMembers(id, body == null ? null : body.get("userIds"),
-                c == null ? null : c.userId(), fullManage);
+        java.util.List<Long> ids = body == null ? null : body.get("userIds");
+        int n = orgService.assignMembers(id, ids, c == null ? null : c.userId(), fullManage);
+        String deptName = "";
+        try { deptName = orgService.getDepartment(id).getName(); } catch (Exception ignore) { }
+        logAudit(c, "ASSIGN_DEPT_MEMBERS", "DEPT", id, deptName,
+                "向部门「" + deptName + "」加入 " + n + " 名成员"
+                        + (ids == null || ids.isEmpty() ? "" : "：" + namesText(ids)));
         return java.util.Map.of("ok", true, "count", n);
+    }
+
+    private String namesText(java.util.List<Long> ids) {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (Long uid : ids) {
+            if (uid == null) continue;
+            if (n > 0) sb.append("、");
+            sb.append(orgService.usernameOf(uid)).append("(#").append(uid).append(")");
+            if (++n >= 20) { sb.append(" 等"); break; }
+        }
+        return sb.toString();
     }
 
     /** 调动成员：把本部门某成员调到 targetDeptId（源/目标部门都需有管理权限） */
@@ -143,7 +185,13 @@ public class AdminDepartmentController {
         }
         // 目标部门也要在管理范围内：负责人不能把人调到自己管不到的部门
         requireUserManageOrLeader(c, targetId);
+        String fromName = "", toName = "";
+        try { fromName = orgService.getDepartment(id).getName(); } catch (Exception ignore) { }
+        try { toName = orgService.getDepartment(targetId).getName(); } catch (Exception ignore) { }
         orgService.transferMember(id, userId, targetId);
+        logAudit(c, "TRANSFER_DEPT_MEMBER", "USER", userId, orgService.usernameOf(userId),
+                "调动成员「" + orgService.usernameOf(userId) + "」：部门「" + fromName + "」(#" + id
+                        + ") → 「" + toName + "」(#" + targetId + ")");
         return java.util.Map.of("ok", true);
     }
 
@@ -153,7 +201,11 @@ public class AdminDepartmentController {
                                                       @PathVariable Long id,
                                                       @PathVariable Long userId) {
         requireUserManageOrLeader(c, id);
+        String deptName = "";
+        try { deptName = orgService.getDepartment(id).getName(); } catch (Exception ignore) { }
         orgService.removeMember(id, userId);
+        logAudit(c, "REMOVE_DEPT_MEMBER", "USER", userId, orgService.usernameOf(userId),
+                "从部门「" + deptName + "」(#" + id + ") 移出成员「" + orgService.usernameOf(userId) + "」");
         return java.util.Map.of("ok", true);
     }
 }

@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import {
   UserFilled, Delete, EditPen, Switch, Key, Coin,
   DocumentAdd, DocumentDelete, Lock, Unlock, Select, Close, Search,
-  DocumentCopy, User, FolderOpened, Reading, Tickets,
+  DocumentCopy, User, FolderOpened, Reading, Tickets, FolderAdd, Rank,
 } from '@element-plus/icons-vue'
 import { listAudit } from '../../api/admin'
 import { errMsg } from '../../utils/errMsg'
@@ -26,6 +26,8 @@ const USER_QUOTA_ACTIONS = new Set(['UPDATE_USER_QUOTA'])
 const SHARE_SPACE_ACTIONS = new Set(['CREATE_SHARE_SPACE', 'UPDATE_SHARE_SPACE', 'DELETE_SHARE_SPACE', 'UPDATE_SHARE_CAPACITY'])
 const SHARE_MEMBER_ACTIONS = new Set(['UPDATE_SHARE_MEMBER'])
 const SHARE_DOC_ACTIONS = new Set(['CREATE_SHARE_DOC', 'UPDATE_SHARE_DOC', 'DELETE_SHARE_DOC', 'MOVE_SHARE_DOC'])
+const DEPT_ACTIONS = new Set(['CREATE_DEPT', 'UPDATE_DEPT', 'DELETE_DEPT', 'MOVE_DEPT',
+  'ASSIGN_DEPT_MEMBERS', 'TRANSFER_DEPT_MEMBER', 'REMOVE_DEPT_MEMBER'])
 
 const ACTION_META = {
   CREATE_USER:    { label: '创建用户', icon: UserFilled,  color: '#3b82f6', bg: '#eff6ff' },
@@ -50,6 +52,13 @@ const ACTION_META = {
   UPDATE_SHARE_DOC:      { label: '更新空间文档', icon: EditPen,       color: '#6366f1', bg: '#eef2ff' },
   DELETE_SHARE_DOC:      { label: '删除空间文档', icon: DocumentDelete,color: '#ef4444', bg: '#fef2f2' },
   MOVE_SHARE_DOC:        { label: '移动空间文档', icon: DocumentCopy, color: '#0ea5e9', bg: '#e0f2fe' },
+  CREATE_DEPT:           { label: '创建部门', icon: FolderAdd,    color: '#3b82f6', bg: '#eff6ff' },
+  UPDATE_DEPT:           { label: '更新部门', icon: EditPen,      color: '#6366f1', bg: '#eef2ff' },
+  DELETE_DEPT:           { label: '删除部门', icon: Delete,       color: '#ef4444', bg: '#fef2f2' },
+  MOVE_DEPT:             { label: '移动部门', icon: Rank,         color: '#0ea5e9', bg: '#e0f2fe' },
+  ASSIGN_DEPT_MEMBERS:   { label: '部门加入成员', icon: User,     color: '#8b5cf6', bg: '#f5f3ff' },
+  TRANSFER_DEPT_MEMBER:  { label: '调动部门成员', icon: Switch,   color: '#f59e0b', bg: '#fffbeb' },
+  REMOVE_DEPT_MEMBER:    { label: '移出部门成员', icon: UserFilled, color: '#ef4444', bg: '#fef2f2' },
 }
 const meta = (a) => ACTION_META[a] || { label: a, icon: EditPen, color: '#64748b', bg: '#f1f5f9' }
 
@@ -60,6 +69,7 @@ const subGroup = (action) => {
   if (SHARE_SPACE_ACTIONS.has(action)) return { label: '空间', color: '#3b82f6' }
   if (SHARE_MEMBER_ACTIONS.has(action)) return { label: '成员', color: '#8b5cf6' }
   if (SHARE_DOC_ACTIONS.has(action)) return { label: '文档', color: '#10b981' }
+  if (DEPT_ACTIONS.has(action)) return { label: '组织架构', color: '#0ea5e9' }
   return null
 }
 

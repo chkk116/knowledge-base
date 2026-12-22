@@ -26,7 +26,9 @@ public class AuditLogController {
 
     /** 域分组（与前端 AuditLog.vue 的集合保持一致）：用户类动作 */
     private static final Set<String> USER_ACTIONS = Set.of(
-            "CREATE_USER", "DELETE_USER", "UPDATE_USER", "TOGGLE_USER", "RESET_PWD", "ADJUST_POINTS", "UPDATE_USER_QUOTA");
+            "CREATE_USER", "DELETE_USER", "UPDATE_USER", "TOGGLE_USER", "RESET_PWD", "ADJUST_POINTS", "UPDATE_USER_QUOTA",
+            "CREATE_DEPT", "UPDATE_DEPT", "DELETE_DEPT", "MOVE_DEPT",
+            "ASSIGN_DEPT_MEMBERS", "TRANSFER_DEPT_MEMBER", "REMOVE_DEPT_MEMBER");
 
     /** 域分组：共享空间类动作 */
     private static final Set<String> SHARE_ACTIONS = Set.of(

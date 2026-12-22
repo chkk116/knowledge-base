@@ -291,6 +291,12 @@ public class OrgService {
         return max;
     }
 
+    /** 用户名（审计日志等展示用）：找不到时返回 "用户#id" */
+    public String usernameOf(Long userId) {
+        if (userId == null) return "";
+        return userRepo.findById(userId).map(User::getUsername).orElse("用户#" + userId);
+    }
+
     public Department getDepartment(Long id) {
         return departmentRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("部门不存在"));
     }
