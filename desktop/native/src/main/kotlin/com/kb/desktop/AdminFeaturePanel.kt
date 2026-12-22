@@ -1,6 +1,7 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +71,8 @@ internal fun FeaturesTab(session: Session) {
     var busyKey by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ApiClient.FeatureFlagItem?>(null) }
+    var q by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("all") } // all | on | off
 
     LaunchedEffect(session.server, session.token, tick) {
         loading = true
@@ -103,75 +108,142 @@ internal fun FeaturesTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("功能开关", "关闭后可按「隐藏入口」或「维护中」两种方式对用户生效", onRefresh = { tick++ })
-        if (note.isNotEmpty()) {
-            Text(
-                note,
-                fontSize = 11.5.sp,
-                color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-            )
+    val enabledCount = remember(items) { items.count { it.enabled } }
+    val filtered = remember(items, q, filter) {
+        val kw = q.trim()
+        items.filter { f ->
+            val okState = when (filter) {
+                "on" -> f.enabled
+                "off" -> !f.enabled
+                else -> true
+            }
+            val okKw = kw.isEmpty() ||
+                f.label.contains(kw, ignoreCase = true) ||
+                f.featureKey.contains(kw, ignoreCase = true) ||
+                f.description.contains(kw, ignoreCase = true)
+            okState && okKw
         }
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            "功能开关",
+            if (items.isEmpty()) "关闭后可按「隐藏入口」或「维护中」两种方式对用户生效"
+            else "共 ${items.size} 项 · 已开启 $enabledCount 项 · 已关闭 ${items.size - enabledCount} 项",
+            onRefresh = { tick++ },
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchBox(q, { q = it }, Modifier.width(240.dp), "搜索功能名 / 标识")
+            SortChip("全部 (${items.size})", filter == "all") { filter = "all" }
+            SortChip("已开启 ($enabledCount)", filter == "on") { filter = "on" }
+            SortChip("已关闭 (${items.size - enabledCount})", filter == "off") { filter = "off" }
+            Spacer(Modifier.weight(1f))
+            if (note.isNotEmpty()) {
+                val ok = note.startsWith("已")
+                AdminChip(
+                    note,
+                    if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
+                    if (ok) Color(0xFF15803D) else AdminErrRed,
+                )
+            }
+        }
+        HorizontalDivider(color = KbBorder)
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { tick++ })
             items.isEmpty() -> AdminHint("没有功能开关数据")
-            else -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
+            filtered.isEmpty() -> AdminHint("没有匹配的功能开关")
+            else -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                val grouped = items.groupBy { it.groupKey }
-                val order = GROUP_ORDER
-                (order.filter { grouped.containsKey(it) } + grouped.keys.filter { it !in order }).forEach { g ->
-                    val list = grouped[g].orEmpty()
-                    if (list.isEmpty()) return@forEach
-                    Text(
-                        GROUP_LABELS[g] ?: g,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = KbAccent,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
-                    )
-                    list.forEachIndexed { idx, f ->
-                        if (idx > 0) HorizontalDivider(color = KbBorder)
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 940.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    val grouped = filtered.groupBy { it.groupKey }
+                    val order = GROUP_ORDER
+                    (order.filter { grouped.containsKey(it) } + grouped.keys.filter { it !in order }).forEach { g ->
+                        val list = grouped[g].orEmpty()
+                        if (list.isEmpty()) return@forEach
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        f.label.ifBlank { f.featureKey },
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = KbTextMain,
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(f.featureKey, fontSize = 9.5.sp, color = KbTextSub)
-                                    if (!f.enabled && f.closeMode == "MAINTENANCE") {
-                                        Spacer(Modifier.width(6.dp))
-                                        KbTag("维护中", KbTone.Warning)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(AdminRailBg)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    GROUP_LABELS[g] ?: g,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KbTextMain,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                AdminChip("${list.count { it.enabled }} / ${list.size} 已开", KbPrimary.copy(alpha = 0.09f), KbPrimary)
+                            }
+                            HorizontalDivider(color = KbBorder)
+                            list.forEachIndexed { idx, f ->
+                                if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.65f))
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                f.label.ifBlank { f.featureKey },
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = if (f.enabled) KbTextMain else KbTextSub,
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            AdminChip(f.featureKey, Color(0xFFF1F5F9), KbTextSub)
+                                            if (!f.enabled) {
+                                                Spacer(Modifier.width(6.dp))
+                                                if (f.closeMode == "MAINTENANCE") {
+                                                    AdminChip("维护中", Color(0xFFFFFBEB), Color(0xFFB45309))
+                                                } else {
+                                                    AdminChip("已隐藏", Color(0xFFF3F4F6), KbTextSub)
+                                                }
+                                            }
+                                        }
+                                        if (f.description.isNotBlank()) {
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(f.description, fontSize = 11.sp, color = KbTextSub, maxLines = 2)
+                                        }
                                     }
-                                }
-                                if (f.description.isNotBlank()) {
-                                    Text(f.description, fontSize = 10.5.sp, color = KbTextSub, maxLines = 2)
+                                    Spacer(Modifier.width(10.dp))
+                                    AdminButton("维护设置") { editing = f }
+                                    Spacer(Modifier.width(10.dp))
+                                    Switch(
+                                        checked = f.enabled,
+                                        enabled = busyKey != f.featureKey,
+                                        onCheckedChange = { quickToggle(f, it) },
+                                    )
                                 }
                             }
-                            TextButton(
-                                onClick = { editing = f },
-                                contentPadding = PaddingValues(horizontal = 6.dp),
-                            ) { Text("维护设置", fontSize = 11.sp) }
-                            Spacer(Modifier.width(4.dp))
-                            Switch(
-                                checked = f.enabled,
-                                enabled = busyKey != f.featureKey,
-                                onCheckedChange = { quickToggle(f, it) },
-                            )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
