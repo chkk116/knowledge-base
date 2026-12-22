@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,18 +39,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.CenterHint
+import com.kb.kbplatform.shell.ui.common.KbError
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val HIST_KEY = "kb_search_hist"
@@ -79,6 +90,7 @@ fun SearchScreen(openWeb: (String, String) -> Unit, openRoute: (String) -> Unit 
     var history by remember { mutableStateOf(listOf<String>()) }
 
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(Unit) {
         history = ctx.getSharedPreferences(HIST_KEY, Context.MODE_PRIVATE)
             .getString("list", null)?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
@@ -90,42 +102,60 @@ fun SearchScreen(openWeb: (String, String) -> Unit, openRoute: (String) -> Unit 
             .edit().putString("list", history.joinToString("\n")).apply()
     }
 
+    fun clearHistory() {
+        history = emptyList()
+        ctx.getSharedPreferences(HIST_KEY, Context.MODE_PRIVATE)
+            .edit().remove("list").apply()
+    }
+
     fun doSearch() {
         val q = keyword.trim()
         if (q.isEmpty() || searching) return
+        focusManager.clearFocus()
         searching = true
         searched = true
         error = ""
         rememberKeyword(q)
         scope.launch {
             try {
-                val hits = mutableListOf<DocHit>()
+                // 各空间文档并发拉取（少等 N-1 个 RTT），HTML 去标签与匹配放后台线程避免主线程掉帧
                 val shares = KbApi.myShares().objects()
-                for (s in shares) {
-                    val shareId = s.optLong("id", 0)
-                    for (d in KbApi.shareDocs(shareId).objects()) {
-                        val title = d.optString("title")
-                        val content = plain(d.optString("content"))
-                        val idx = indexOfHit(title, content, q)
-                        if (idx >= 0) {
-                            val docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
-                            hits.add(
-                                DocHit(
-                                    shareId = shareId,
-                                    docId = docId,
-                                    title = title.ifBlank { "未命名文档" },
-                                    snippet = snippet(content, idx, q),
-                                    updatedAt = d.optString("updatedAt")
-                                )
-                            )
+                val sorted = coroutineScope {
+                    val perSpace = shares.map { s ->
+                        val shareId = s.optLong("id", 0)
+                        async {
+                            if (shareId <= 0L) emptyList()
+                            else runCatching { KbApi.shareDocs(shareId).objects() }
+                                .getOrDefault(emptyList())
+                                .map { shareId to it }
                         }
+                    }.awaitAll().flatten()
+                    withContext(Dispatchers.Default) {
+                        val hits = ArrayList<DocHit>()
+                        for ((shareId, d) in perSpace) {
+                            val title = d.optString("title")
+                            val content = plain(d.optString("content"))
+                            val idx = indexOfHit(title, content, q)
+                            if (idx >= 0) {
+                                val docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
+                                hits.add(
+                                    DocHit(
+                                        shareId = shareId,
+                                        docId = docId,
+                                        title = title.ifBlank { "未命名文档" },
+                                        snippet = snippet(content, idx, q),
+                                        updatedAt = d.optString("updatedAt"),
+                                    )
+                                )
+                            }
+                        }
+                        hits.sortedWith(
+                            compareByDescending<DocHit> { it.title.contains(q, ignoreCase = true) }
+                                .thenByDescending { it.updatedAt }
+                        )
                     }
                 }
-                // 标题命中的排前面，其次按更新时间
-                results = hits.sortedWith(
-                    compareByDescending<DocHit> { it.title.contains(q, ignoreCase = true) }
-                        .thenByDescending { it.updatedAt }
-                )
+                results = sorted
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 error = e.message ?: "搜索失败"
@@ -142,11 +172,12 @@ fun SearchScreen(openWeb: (String, String) -> Unit, openRoute: (String) -> Unit 
             onValueChange = { keyword = it },
             placeholder = { Text("搜索文档标题与正文") },
             singleLine = true,
+            shape = RoundedCornerShape(12.dp),
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (keyword.isNotEmpty()) {
                     Icon(Icons.Filled.Close, contentDescription = "清空",
-                        Modifier.clickable { keyword = ""; searched = false; results = emptyList() })
+                        Modifier.clickable { keyword = ""; searched = false; error = ""; results = emptyList() })
                 }
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -165,25 +196,40 @@ fun SearchScreen(openWeb: (String, String) -> Unit, openRoute: (String) -> Unit 
 
         when {
             searching -> CenterHint("搜索中…", loading = true)
-            error.isNotEmpty() -> CenterHint(error)
+            error.isNotEmpty() -> KbError("搜索失败：$error", onRetry = { doSearch() })
             !searched -> {
                 if (history.isNotEmpty()) {
                     LazyColumn(contentPadding = PaddingValues(16.dp)) {
                         item {
-                            Text("搜索历史", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("搜索历史", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                TextButton(onClick = { clearHistory() }) {
+                                    Text("清空", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
                         }
                         items(history) { h ->
                             Row(
                                 Modifier
                                     .fillMaxWidth()
                                     .clickable { keyword = h; doSearch() }
-                                    .padding(vertical = 10.dp)
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("🕒", fontSize = 14.sp)
+                                Icon(
+                                    Icons.Filled.History,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
                                 Spacer(Modifier.size(10.dp))
-                                Text(h, fontSize = 14.sp)
+                                Text(h, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -212,13 +258,14 @@ fun SearchScreen(openWeb: (String, String) -> Unit, openRoute: (String) -> Unit 
                                 .clickable { openRoute("reader/${r.shareId}/${r.docId}?title=" + android.net.Uri.encode(r.title)) }
                         ) {
                             Column(Modifier.padding(14.dp)) {
-                                Text(r.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                                Text(r.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     r.snippet,
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(

@@ -43,10 +43,14 @@ import com.kb.kbplatform.shell.ui.common.KbLoading
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
 import com.kb.kbplatform.shell.ui.theme.KbRed
+import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private fun formatDraftTime(millis: Long): String =
+    formatDateTime(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.getDefault()).format(Date(millis)))
 
 /** 离线草稿列表（对标 MobileHome 的待同步卡 → 草稿队列） */
 @Composable
@@ -57,6 +61,7 @@ fun DraftsScreen(onBack: () -> Unit) {
     var syncing by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<DraftStore.Draft?>(null) }
+    var confirmDelete by remember { mutableStateOf<DraftStore.Draft?>(null) }
 
     fun refresh() { items = DraftStore.list(ctx) }
 
@@ -99,11 +104,12 @@ fun DraftsScreen(onBack: () -> Unit) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 listOf(
-                                    formatDateTime(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss").format(Date(d.createdAt))),
+                                    formatDraftTime(d.createdAt),
                                     if (d.tries > 0) "重试 ${d.tries} 次" else "待上传",
                                     d.lastError.takeIf { it.isNotEmpty() } ?: "联网后上传"
                                 ).joinToString(" · "),
-                                fontSize = 11.sp, color = if (d.lastError.isNotEmpty()) KbRed else KbRed.copy(alpha = 0.001f).let { KbRed }.let { MaterialTheme.colorScheme.onSurfaceVariant }
+                                fontSize = 11.sp,
+                                color = if (d.lastError.isNotEmpty()) KbRed else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
@@ -125,10 +131,10 @@ fun DraftsScreen(onBack: () -> Unit) {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "创建于 " + formatDateTime(
-                            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss").format(Date(d.createdAt))
-                        ) + if (d.lastError.isNotEmpty()) " · 上次错误：${d.lastError}" else "",
-                        fontSize = 11.sp, color = KbRed
+                        "创建于 " + formatDraftTime(d.createdAt) +
+                            if (d.lastError.isNotEmpty()) " · 上次错误：${d.lastError}" else "",
+                        fontSize = 11.sp,
+                        color = if (d.lastError.isNotEmpty()) KbRed else KbTextDim,
                     )
                 }
             },
@@ -151,13 +157,28 @@ fun DraftsScreen(onBack: () -> Unit) {
             dismissButton = {
                 Row {
                     TextButton(onClick = {
-                        DraftStore.remove(ctx, d.localId)
-                        refresh()
+                        confirmDelete = d
                         detail = null
                     }) { Text("删除", color = KbRed) }
                     TextButton(onClick = { detail = null }) { Text("关闭") }
                 }
             }
+        )
+    }
+
+    confirmDelete?.let { d ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("删除离线草稿？") },
+            text = { Text("「${d.title.ifBlank { "未命名草稿" }}」尚未同步到服务器，删除后无法恢复。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    DraftStore.remove(ctx, d.localId)
+                    confirmDelete = null
+                    refresh()
+                }) { Text("删除", color = KbRed) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } },
         )
     }
 }

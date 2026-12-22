@@ -38,12 +38,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +73,7 @@ import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
+import com.kb.kbplatform.shell.ui.common.KbError
 import com.kb.kbplatform.shell.ui.common.KbSkeletonPage
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.kbItemEnter
@@ -124,20 +127,22 @@ private fun SoftIcon(url: String?, name: String, platform: String = "", size: In
 }
 
 /** 用户端：软件库列表（分类/平台/搜索） */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SoftwareStoreScreen(onBack: () -> Unit, openDetail: (Long, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var allCategories by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var keyword by remember { mutableStateOf("") }
     var platform by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("") }
 
     var loadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    fun load() {
-        loading = true
+    fun load(userRefresh: Boolean = false) {
+        if (userRefresh) refreshing = true else loading = true
         error = ""
         loadJob?.cancel()   // 快速连点筛选时，旧请求一律取消，慢响应不得覆盖新查询
         loadJob = scope.launch {
@@ -153,13 +158,14 @@ fun SoftwareStoreScreen(onBack: () -> Unit, openDetail: (Long, String) -> Unit) 
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                error = e.message ?: "加载失败"
+                if (items.isEmpty() || !userRefresh) error = e.message ?: "加载失败"
             } finally {
                 loading = false
+                refreshing = false
             }
         }
     }
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(Unit) { load(userRefresh = false) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "软件库", onBack = onBack)
@@ -173,6 +179,7 @@ fun SoftwareStoreScreen(onBack: () -> Unit, openDetail: (Long, String) -> Unit) 
                 value = keyword,
                 onValueChange = { keyword = it },
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 placeholder = { Text("搜索软件名称或简介", fontSize = 13.sp) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { load() }),
@@ -213,12 +220,18 @@ fun SoftwareStoreScreen(onBack: () -> Unit, openDetail: (Long, String) -> Unit) 
                 }
             }
         }
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { load(userRefresh = true) },
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         when {
-            loading -> KbSkeletonPage(count = 5)
-            error.isNotEmpty() -> CenterHint(error)
+            loading -> Column(Modifier.fillMaxSize()) { KbSkeletonPage(count = 5) }
+            error.isNotEmpty() -> KbError("软件库加载失败：$error", onRetry = { load(userRefresh = false) })
             items.isEmpty() -> CenterHint(if (keyword.isNotBlank() || platform.isNotBlank() || category.isNotBlank()) "没有符合条件的软件" else "暂无上架软件")
             else -> LazyColumn(
-                Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
+                Modifier.widthIn(max = 720.dp).fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 itemsIndexed(items, key = { i, s -> s.optLong("id", -1L).let { if (it == -1L) "s-$i" else it } }) { i, s ->
@@ -258,6 +271,7 @@ fun SoftwareStoreScreen(onBack: () -> Unit, openDetail: (Long, String) -> Unit) 
                     }
                 }
             }
+        }
         }
     }
 }

@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.exam
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,20 +18,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.AppSwrCache
@@ -38,11 +41,15 @@ import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.CenterHint
+import com.kb.kbplatform.shell.ui.common.KbError
 import com.kb.kbplatform.shell.ui.common.KbSkeletonPage
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
+import com.kb.kbplatform.shell.ui.theme.KbGreen
+import com.kb.kbplatform.shell.ui.theme.KbRed
 import org.json.JSONObject
 
 /**
@@ -51,17 +58,20 @@ import org.json.JSONObject
  */
 private data class ExamCenterSnap(val papers: List<JSONObject>, val records: List<JSONObject>)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExamCenterScreen(openExam: (Long, String) -> Unit, openWeb: (String, String) -> Unit, openRoute: (String) -> Unit = {}) {
+    val scope = rememberCoroutineScope()
     val cached = remember { AppSwrCache.get<ExamCenterSnap>("exam-center") }
     var papers by remember { mutableStateOf(cached?.papers ?: emptyList()) }
     var records by remember { mutableStateOf(cached?.records ?: emptyList()) }
     var loading by remember { mutableStateOf(cached == null) }
+    var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var refreshKey by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(refreshKey) {
-        loading = papers.isEmpty() && records.isEmpty()
+    suspend fun load(userRefresh: Boolean) {
+        if (userRefresh) refreshing = true
+        else loading = papers.isEmpty() && records.isEmpty()
         error = ""
         try {
             // 试卷列表与我的成绩互不依赖：并发发请求，少等 1 个 RTT
@@ -77,24 +87,41 @@ fun ExamCenterScreen(openExam: (Long, String) -> Unit, openWeb: (String, String)
             if (papers.isEmpty() && records.isEmpty()) error = e.message ?: "加载失败"
         } finally {
             loading = false
+            refreshing = false
         }
     }
+
+    LaunchedEffect(Unit) { load(userRefresh = false) }
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "考试中心")
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            androidx.compose.material3.OutlinedButton(onClick = { openRoute("wrong-book") }, modifier = Modifier.weight(1f)) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { openRoute("wrong-book") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
                 Text("错题本", fontSize = 13.sp)
             }
-            androidx.compose.material3.OutlinedButton(onClick = { openRoute("exam-mine") }, modifier = Modifier.weight(1f)) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { openRoute("exam-mine") },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
                 Text("我的考试", fontSize = 13.sp)
             }
         }
 
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { scope.launch { load(userRefresh = true) } },
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
         if (loading) {
-            KbSkeletonPage(count = 6)
+            Column(Modifier.fillMaxSize()) { KbSkeletonPage(count = 6) }
         } else if (error.isNotEmpty()) {
-            CenterHint(error)
+            KbError("考试加载失败：$error", onRetry = { scope.launch { load(userRefresh = false) } })
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
@@ -156,24 +183,28 @@ fun ExamCenterScreen(openExam: (Long, String) -> Unit, openWeb: (String, String)
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val badgeColor = if (passed) KbGreen else KbRed
                                 Text(
                                     "${r.optInt("score", 0)} 分",
                                     fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                    color = if (passed) androidx.compose.ui.graphics.Color(0xFF22C55E)
-                                    else MaterialTheme.colorScheme.error
+                                    color = badgeColor,
                                 )
                                 Spacer(Modifier.padding(start = 6.dp))
                                 Text(
                                     if (passed) "通过" else "未过",
-                                    fontSize = 11.sp,
-                                    color = if (passed) androidx.compose.ui.graphics.Color(0xFF22C55E)
-                                    else MaterialTheme.colorScheme.error
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = badgeColor,
+                                    modifier = Modifier
+                                        .background(badgeColor.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
                                 )
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }
