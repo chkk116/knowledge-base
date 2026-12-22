@@ -754,10 +754,11 @@ object KbApi {
 
     /**
      * GET /docs → **Spring Page** `{content:[…]}`（不是数组；用 getArray 会抛异常，发现页曾经永远空）。
-     * 这里取第一页并拍平成数组，调用方口径不变。
+     * 这里取一页并拍平成数组，可选 `sort=hot` 按浏览量排序。
      */
-    suspend fun articles(page: Int = 0, size: Int = 50): JSONArray = withContext(Dispatchers.IO) {
-        ApiClient.get("/api/docs?page=$page&size=$size").optJSONArray("content") ?: JSONArray()
+    suspend fun articles(page: Int = 0, size: Int = 50, sort: String? = null): JSONArray = withContext(Dispatchers.IO) {
+        val sortParam = if (!sort.isNullOrBlank()) "&sort=${java.net.URLEncoder.encode(sort, "UTF-8")}" else ""
+        ApiClient.get("/api/docs?page=$page&size=$size$sortParam").optJSONArray("content") ?: JSONArray()
     }
 
     // ---------- 我的文章（作者视角）----------

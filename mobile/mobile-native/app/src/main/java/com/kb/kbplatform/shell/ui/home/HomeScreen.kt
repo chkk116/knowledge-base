@@ -5,9 +5,11 @@
 package com.kb.kbplatform.shell.ui.home
 
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,6 +81,8 @@ import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -132,6 +136,7 @@ private data class HomeTabSnap(
     val dueCards: Int,
     val recent: List<JSONObject>,
     val spaces: List<JSONObject>,
+    val articles: List<JSONObject>,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,6 +163,7 @@ fun HomeScreen(
     var heroCollapsed by remember { mutableStateOf(homePrefs.getBoolean("hero_collapsed", false)) }
     var recent by remember { mutableStateOf(cachedHome?.recent ?: emptyList()) }
     var spaces by remember { mutableStateOf(cachedHome?.spaces ?: emptyList()) }
+    var articles by remember { mutableStateOf(cachedHome?.articles ?: emptyList()) }
     var loading by remember { mutableStateOf(cachedHome == null) }
     var refreshing by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
@@ -203,14 +209,16 @@ fun HomeScreen(
                 val due = async { runCatching { KbApi.dueCards().objects().size }.getOrDefault(0) }
                 val all = async { runCatching { KbApi.allShareDocs().objects() }.getOrDefault(emptyList()) }
                 val sp = async { runCatching { KbApi.myShares().objects() }.getOrDefault(emptyList()) }
+                val art = async { runCatching { KbApi.articles(page = 0, size = 6).objects() }.getOrDefault(emptyList()) }
                 overview = ov.await() ?: overview
                 announcement = an.await().firstOrNull()
                 dueCards = due.await()
                 recent = all.await().sortedByDescending { it.optString("updatedAt") }.take(10)
                 spaces = sp.await()
+                articles = art.await()
                 com.kb.kbplatform.shell.data.AppSwrCache.put(
                     "tab-home",
-                    HomeTabSnap(overview, announcement, dueCards, recent, spaces)
+                    HomeTabSnap(overview, announcement, dueCards, recent, spaces, articles)
                 )
             }
         } catch (e: Exception) {
@@ -258,6 +266,15 @@ fun HomeScreen(
                 }
             } else {
                 Hero(
+                    subtitle = buildString {
+                        val docs = overview?.optLong("totalDocs", -1L) ?: -1L
+                        if (docs >= 0) append("${docs} 篇公开文档")
+                        if (spaces.isNotEmpty()) {
+                            if (isNotEmpty()) append(" · ")
+                            append("${spaces.size} 个空间")
+                        }
+                        if (isEmpty()) append("今天想查点什么？")
+                    },
                     onAvatar = { switchTab(3) },
                     onSearch = { openRoute("search") },
                     onAi = { openRoute("ai") },
@@ -317,11 +334,8 @@ fun HomeScreen(
                     }
                 }
                 item {
-                    // 金刚区（对齐套壳 .quicks）：**不放在卡片里**，直接铺在页面底色上，
-                    // 4 列、间距 10、瓦片 52dp/圆角 16、图标 23dp 单色、文字 12sp
-                    // 12 个入口 / 3 行，与套壳首页的金刚区同密度（那边是 14 个）
+                    // 金刚区收进干净的白卡容器 + 细边框，避免满屏色块堆砌；4 列 × 4 行保持全部 16 个入口
                     val quicks = listOf(
-                        // 资产标签二维码：复用站内登录态的 WebView 扫码页
                         Quick("扫一扫", Icons.Filled.QrCode2, KbToneKind.Purple, "asset-scan"),
                         Quick("拍照建文档", Icons.Filled.PhotoCamera, KbToneKind.Primary, "capture"),
                         Quick("速记", Icons.Filled.EditNote, KbToneKind.Cyan, "quick"),
@@ -340,11 +354,17 @@ fun HomeScreen(
                         Quick("我的数据", Icons.Filled.Insights, KbToneKind.Red, "stats")
                     )
                     Column(
-                        Modifier.padding(top = 12.dp).kbItemEnter(3),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Modifier
+                            .fillMaxWidth()
+                            .kbItemEnter(3)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 8.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         quicks.chunked(4).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 row.forEach { q ->
                                     QuickTile(q, Modifier.weight(1f)) { openRoute(q.route!!) }
                                 }
@@ -356,24 +376,25 @@ fun HomeScreen(
                     }
                 }
                 item {
-                    // 数据概览（对齐套壳 .ovw）：白卡 + 竖分割线，整块可点进「我的数据」
+                    // 数据概览：全部使用真实数据（替换原来恒为「—」的连续天数/本周阅读）
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .kbItemEnter(4)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surface)
+                            .border(0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                             .kbPress(scaleDown = 0.99f) { openRoute("stats") }
                             .padding(horizontal = 6.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Stat(overview?.optLong("totalDocs", -1) ?: -1, "文档", Modifier.weight(1f))
+                        Stat(overview?.optLong("totalDocs", -1) ?: -1, "公开文档", Modifier.weight(1f))
                         StatDivider()
                         Stat(overview?.optLong("weekNew", -1) ?: -1, "本周新增", Modifier.weight(1f))
                         StatDivider()
-                        Stat(-1, "连续天数", Modifier.weight(1f))
+                        Stat(overview?.optLong("members", -1) ?: -1, "活跃成员", Modifier.weight(1f))
                         StatDivider()
-                        Stat(-1, "本周阅读", Modifier.weight(1f))
+                        Stat(spaces.size.toLong(), "我的空间", Modifier.weight(1f))
                     }
                 }
                 announcement?.let { a ->
@@ -426,8 +447,11 @@ fun HomeScreen(
                             items(recent, key = { it.optLong("id", it.hashCode().toLong()) }) { d ->
                                 val docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
                                 KbCard(
-                                    Modifier
-                                        .size(width = 168.dp, height = 104.dp)
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .size(width = 172.dp, height = 108.dp)
                                         .clickable {
                                             openRoute(
                                                 "reader/${d.optLong("shareId", 0)}/$docId?title=" +
@@ -435,7 +459,7 @@ fun HomeScreen(
                                             )
                                         }
                                 ) {
-                                    Column(Modifier.padding(13.dp)) {
+                                    Column(Modifier.fillMaxSize().padding(13.dp)) {
                                         val tagTone = kbTone(KbToneKind.Primary)
                                         Text(
                                             d.str("spaceName").ifBlank { "空间" },
@@ -446,12 +470,13 @@ fun HomeScreen(
                                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis
                                         )
-                                        Spacer(Modifier.height(4.dp))
+                                        Spacer(Modifier.height(6.dp))
                                         Text(
                                             d.str("title").ifBlank { "未命名文档" },
-                                            fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2
+                                            fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                                         )
-                                        Spacer(Modifier.height(4.dp))
+                                        Spacer(Modifier.weight(1f))
                                         Text(
                                             formatDateTime(d.str("updatedAt")),
                                             fontSize = 10.sp, color = KbTextDim
@@ -462,11 +487,161 @@ fun HomeScreen(
                         }
                     }
                 }
+                if (articles.isNotEmpty()) {
+                    item {
+                        SectionTitle("精选文章", trailing = {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { openRoute("discover") }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("查看全部", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                Icon(
+                                    Icons.Filled.ChevronRight, null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        })
+                        KbCard(
+                            border = androidx.compose.foundation.BorderStroke(
+                                0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier.kbItemEnter(7),
+                        ) {
+                            Column {
+                                articles.take(5).forEachIndexed { idx, art ->
+                                    if (idx > 0) {
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp)
+                                                .height(0.6.dp)
+                                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                                        )
+                                    }
+                                    val artId = art.optLong("id", 0)
+                                    val artTitle = art.str("title").ifBlank { "未命名文章" }
+                                    val author = art.str("ownerName").ifBlank { "成员" }
+                                    val category = art.str("category")
+                                    val pinned = art.optBoolean("pinned", false)
+                                    val hot = art.optBoolean("hot", false)
+                                    val views = art.optInt("views", 0)
+                                    val likes = art.optInt("likes", 0)
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                openRoute("post/$artId?title=${android.net.Uri.encode(artTitle)}")
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (pinned) {
+                                                val pTone = kbTone(KbToneKind.Orange)
+                                                Text(
+                                                    "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                    color = pTone.fg,
+                                                    modifier = Modifier
+                                                        .background(pTone.bg, RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            } else if (hot) {
+                                                val hTone = kbTone(KbToneKind.Red)
+                                                Text(
+                                                    "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                    color = hTone.fg,
+                                                    modifier = Modifier
+                                                        .background(hTone.bg, RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                            if (category.isNotBlank()) {
+                                                val cTone = kbTone(KbToneKind.Blue)
+                                                Text(
+                                                    category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                                                    color = cTone.fg,
+                                                    modifier = Modifier
+                                                        .background(cTone.bg, RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                            Text(
+                                                artTitle,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                "$author · ${formatDateTime(art.str("updatedAt"))}",
+                                                fontSize = 11.sp,
+                                                color = KbTextDim,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Icon(Icons.Filled.Visibility, null, tint = KbTextDim, modifier = Modifier.size(12.dp))
+                                                Text("$views", fontSize = 10.5.sp, color = KbTextDim)
+                                            }
+                                            if (likes > 0) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Icon(Icons.Filled.ThumbUp, null, tint = KbTextDim, modifier = Modifier.size(11.dp))
+                                                    Text("$likes", fontSize = 10.5.sp, color = KbTextDim)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (spaces.isNotEmpty()) {
                     item {
-                        SectionTitle("我的空间")
-                        Spacer(Modifier.height(8.dp))
-                        KbCard(modifier = Modifier.kbItemEnter(7)) {
+                        SectionTitle("我的空间", trailing = {
+                            Row(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { switchTab(1) }
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("全部空间", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                Icon(
+                                    Icons.Filled.ChevronRight, null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        })
+                        KbCard(
+                            border = androidx.compose.foundation.BorderStroke(
+                                0.6.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier.kbItemEnter(8),
+                        ) {
                             // ⚠️ KbCard 的内容槽是 Box（不是 Column），多个子项直接放进去会全部叠在
                             // 同一个原点 —— 表现就是「我的空间」里几条名字和成员数糊成一团。
                             Column {
@@ -569,96 +744,113 @@ private fun greet(): String {
 }
 
 @Composable
-private fun Hero(onAvatar: () -> Unit, onSearch: () -> Unit, onAi: () -> Unit, onClose: () -> Unit) {
+private fun Hero(
+    subtitle: String,
+    onAvatar: () -> Unit,
+    onSearch: () -> Unit,
+    onAi: () -> Unit,
+    onClose: () -> Unit,
+) {
     val me = TokenStore.info.value
-    Column(
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
         Modifier
             .fillMaxWidth()
-            // 对齐套壳 .hero：**纯色主色**，不是渐变（网页端明确写了「不渐变、不用紫」）
-            .background(
-                MaterialTheme.colorScheme.primary,
-                RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-            )
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)
-            // 首屏 Hero 淡入并自上轻落，避免整页「瞬间出现」
+            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+            .background(primary)
             .kbItemEnter(index = 0, fromBottom = -10)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val heroName = me?.str("displayName").orEmpty().ifBlank {
-                me?.str("username").orEmpty().ifBlank { "…" }
-            }
-            Column(Modifier.weight(1f)) {
-                Text(greet(), fontSize = 13.sp, color = Color.White.copy(alpha = 0.82f))
-                Text(
-                    heroName,
-                    fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    color = Color.White, letterSpacing = (-0.3).sp
-                )
-            }
-            // 头像：44dp + 2dp 半透明白描边（套壳 .hero-avatar）
-            val avatarUrl = me?.str("avatar").orEmpty()
-            Box(
-                Modifier
-                    .size(44.dp)
-                    .background(Color.White.copy(alpha = 0.2f), CircleShape)
-                    .border(2.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                    .clip(CircleShape)
-                    .kbPress(scaleDown = 0.92f, onClick = onAvatar),
-                contentAlignment = Alignment.Center
-            ) {
-                KbAvatarContent(
-                    url = avatarUrl,
-                    fallbackText = heroName,
-                    fontSize = 18.sp,
-                    tint = Color.White,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(Modifier.size(6.dp))
-            // 收起顶部区域（含搜索条与圆弧头部）：收起后下方组件自适应填满
-            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    Icons.Filled.Close, "收起顶部搜索栏",
-                    tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp)
-                )
-            }
+        // 极淡的几何装饰圆弧，增加层次但不改主题色、不花哨
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.07f),
+                radius = size.height * 0.85f,
+                center = Offset(size.width * 0.92f, size.height * 0.1f),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.05f),
+                radius = size.height * 0.55f,
+                center = Offset(size.width * 0.72f, size.height * 0.95f),
+            )
         }
-        Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 搜索条：42dp 高、圆角 12、白色 20% 底（套壳 .searchbar）
-            Row(
-                Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                    .kbPress(scaleDown = 0.99f, onClick = onSearch)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Filled.Search, null,
-                    tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    "搜索文档、标签、内容",
-                    fontSize = 14.sp, color = Color.White.copy(alpha = 0.88f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 18.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val heroName = me?.str("displayName").orEmpty().ifBlank {
+                    me?.str("username").orEmpty().ifBlank { "…" }
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(greet() + "，" + heroName, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                        color = Color.White, letterSpacing = (-0.3).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(2.dp))
+                    Text(subtitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.82f))
+                }
+                val avatarUrl = me?.str("avatar").orEmpty()
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .background(Color.White.copy(alpha = 0.2f), CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.55f), CircleShape)
+                        .clip(CircleShape)
+                        .kbPress(scaleDown = 0.92f, onClick = onAvatar),
+                    contentAlignment = Alignment.Center
+                ) {
+                    KbAvatarContent(
+                        url = avatarUrl,
+                        fallbackText = heroName,
+                        fontSize = 17.sp,
+                        tint = Color.White,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(Modifier.size(4.dp))
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Close, "收起顶部搜索栏",
+                        tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-            // AI 问答：与搜索条同高的方形按钮（套壳 .ai-btn）
-            Box(
-                Modifier
-                    .size(42.dp)
-                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
-                    .kbPress(scaleDown = 0.92f, onClick = onAi),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.AutoAwesome, null,
-                    tint = Color.White, modifier = Modifier.size(20.dp)
-                )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(12.dp))
+                        .kbPress(scaleDown = 0.99f, onClick = onSearch)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Search, null,
+                        tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "搜索文档、标签、内容",
+                        fontSize = 14.sp, color = Color.White.copy(alpha = 0.9f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(12.dp))
+                        .kbPress(scaleDown = 0.92f, onClick = onAi),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.AutoAwesome, null,
+                        tint = Color.White, modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -775,20 +967,20 @@ private fun QuickTile(q: Quick, modifier: Modifier = Modifier, onClick: () -> Un
     ) {
         Box(
             Modifier
-                .size(52.dp)
+                .size(44.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
-                .background(tone.bg, RoundedCornerShape(16.dp)),
+                .background(tone.bg, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(q.icon, null, tint = tone.fg, modifier = Modifier.size(23.dp))
+            Icon(q.icon, null, tint = tone.fg, modifier = Modifier.size(21.dp))
         }
-        Spacer(Modifier.height(7.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             q.label,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
