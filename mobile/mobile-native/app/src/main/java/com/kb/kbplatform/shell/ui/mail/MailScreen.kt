@@ -24,10 +24,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +57,7 @@ import com.kb.kbplatform.shell.ui.common.formatDateTime
 import com.kb.kbplatform.shell.ui.theme.KbBlue
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -66,15 +69,20 @@ import org.json.JSONObject
  * 账号 `email` 已在服务端掩码；详情除列表字段外还带 `textBody/htmlBody/toAddrs`。
  * OAuth（Gmail/Outlook）需要管理员先配 OAuth 应用，这里只做授权码绑定（国内邮箱）。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MailScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var accounts by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var accountsLoaded by remember { mutableStateOf(false) }
+    var accountsErr by remember { mutableStateOf("") }
     var accId by remember { mutableLongStateOf(0L) }
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loadedSlot by remember { mutableStateOf("") }
     var total by remember { mutableIntStateOf(0) }
     var q by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
@@ -89,14 +97,18 @@ fun MailScreen(onBack: () -> Unit) {
     // 签名编辑（仅对当前选中账号生效）
     var signing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(tick) {
-        runCatching { KbApi.mailAccounts() }
-            .onSuccess { accounts = it.objects() }
-            .onFailure { if (it.message != null) msg = it.message!! }
-    }
-
-    LaunchedEffect(accId, q, folder, tick) {
-        loading = true
+    suspend fun fetchMessages(userRefresh: Boolean) {
+        val slot = "$accId|$folder|$q"
+        if (loadedSlot != slot) {
+            items = emptyList()
+            total = 0
+            loadedSlot = slot
+        }
+        if (userRefresh) {
+            refreshing = true
+        } else {
+            loading = items.isEmpty()
+        }
         err = ""
         page = 0
         try {
@@ -107,11 +119,34 @@ fun MailScreen(onBack: () -> Unit) {
             total = r.optInt("total", items.size)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            err = e.message ?: "加载失败"
-            items = emptyList()
+            if (items.isEmpty()) {
+                err = e.message ?: "加载失败"
+            } else {
+                msg = e.message ?: "刷新失败"
+            }
         } finally {
             loading = false
+            refreshing = false
         }
+    }
+
+    LaunchedEffect(tick) {
+        accountsErr = ""
+        runCatching { KbApi.mailAccounts() }
+            .onSuccess {
+                accounts = it.objects()
+                accountsErr = ""
+            }
+            .onFailure {
+                val m = it.message ?: "账号加载失败"
+                if (accounts.isEmpty()) accountsErr = m else msg = m
+            }
+        accountsLoaded = true
+    }
+
+    LaunchedEffect(accId, q, folder, tick) {
+        if (q.isNotBlank()) delay(250)
+        fetchMessages(userRefresh = false)
     }
 
     // 写信（含回复）：优先于详情，发送成功回列表
@@ -150,7 +185,8 @@ fun MailScreen(onBack: () -> Unit) {
                         to = dd.optString("toAddrs"),
                         subject = dd.optString("subject"),
                         inReplyTo = null,
-                        body = dd.optString("textBody")
+                        body = dd.optString("textBody"),
+                        draftId = dd.optLong("id", 0L).takeIf { it > 0L },
                     )
                 }
             } else null,
@@ -169,7 +205,6 @@ fun MailScreen(onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        val syncAccount = accounts.firstOrNull { it.optLong("id", 0) == accId }
         TopBar(title = "邮箱", onBack = onBack, actions = {
             if (accounts.isNotEmpty()) {
                 TextButton(onClick = { composing = ComposeSeed("", "", null) }) { Text("写邮件", fontSize = 13.sp) }
@@ -200,8 +235,17 @@ fun MailScreen(onBack: () -> Unit) {
             Text(msg, fontSize = 11.5.sp, color = KbBlue, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
 
+        if (!accountsLoaded) {
+            Column(Modifier.fillMaxSize()) { KbSkeletonPage(count = 5) }
+            return@Column
+        }
+
         if (accounts.isEmpty()) {
-            KbEmpty("📮", "还没有绑定邮箱\n点右上角「绑定」填授权码即可（QQ/163/126 等）")
+            if (accountsErr.isNotEmpty()) {
+                KbError("邮箱账号加载失败：$accountsErr", onRetry = { tick++ })
+            } else {
+                KbEmpty("📮", "还没有绑定邮箱\n点右上角「绑定」填授权码即可（QQ/163/126 等）")
+            }
             return@Column
         }
 
@@ -257,7 +301,12 @@ fun MailScreen(onBack: () -> Unit) {
         }
 
         Spacer(Modifier.height(4.dp))
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { scope.launch { fetchMessages(userRefresh = true) } },
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when {
                 loading -> Column(Modifier.fillMaxSize()) { KbSkeletonPage(count = 6) }
                 err.isNotEmpty() -> KbError("邮件加载失败：$err", onRetry = { tick++ })
@@ -420,6 +469,7 @@ private fun MailDetail(
     var d by remember(mail) { mutableStateOf(mail) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf("") }
+    var deleteErr by remember { mutableStateOf("") }
     var confirming by remember { mutableStateOf(false) }
 
     LaunchedEffect(mail.optLong("id", 0)) {
@@ -517,6 +567,10 @@ private fun MailDetail(
                     Spacer(Modifier.height(6.dp))
                 }
             }
+            if (deleteErr.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(deleteErr, fontSize = 12.sp, color = KbRed)
+            }
             }
         }
     }
@@ -529,8 +583,11 @@ private fun MailDetail(
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
+                    deleteErr = ""
                     scope.launch {
-                        if (runCatching { KbApi.mailDelete(d.optLong("id", 0)) }.isSuccess) onDeleted()
+                        runCatching { KbApi.mailDelete(d.optLong("id", 0)) }
+                            .onSuccess { onDeleted() }
+                            .onFailure { deleteErr = "删除失败：" + (it.message ?: "请稍后重试") }
                     }
                 }) { Text("删除", color = KbRed) }
             },
@@ -560,7 +617,10 @@ private fun MailBindDialog(onDismiss: () -> Unit, onBound: () -> Unit) {
         text = {
             Column {
                 if (providers.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         providers.take(4).forEach { p ->
                             KbChip(
                                 p.optString("name").ifBlank { p.optString("id") },
@@ -666,7 +726,8 @@ data class ComposeSeed(
     val to: String,
     val subject: String,
     val inReplyTo: String?,
-    val body: String = ""
+    val body: String = "",
+    val draftId: Long? = null,
 )
 
 /**
@@ -738,7 +799,10 @@ private fun MailCompose(
             Text(err, fontSize = 11.5.sp, color = KbRed, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 accounts.forEach { a ->
                     val id = a.optLong("id", 0)
                     KbChip(
@@ -769,7 +833,10 @@ private fun MailCompose(
                 }
             }
             if (suggestions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     suggestions.take(3).forEach { s ->
                         KbChip(s, selected = false, onClick = {
                             val prefix = if (to.contains(',')) to.substringBeforeLast(',') + ", " else ""
@@ -799,7 +866,7 @@ private fun MailCompose(
                     err = ""
                     scope.launch {
                         try {
-                            KbApi.mailSaveDraft(accId, to, subject, bodyWithSignature())
+                            KbApi.mailSaveDraft(accId, to, subject, bodyWithSignature(), id = seed.draftId)
                             onDone("已保存草稿（网页版邮箱可继续编辑）")
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e

@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -43,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,6 +82,7 @@ import java.io.File
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
+import com.kb.kbplatform.shell.ui.common.KbError
 import com.kb.kbplatform.shell.ui.common.KbLoading
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
@@ -88,6 +91,8 @@ import com.kb.kbplatform.shell.ui.theme.KbBlue
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -161,14 +166,16 @@ private fun canRecallDm(createdAt: String): Boolean {
 
 // ============ 会话列表 ============
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var archived by remember { mutableStateOf(false) }
+    var loadedArchived by remember { mutableStateOf<Boolean?>(null) }
     var kw by remember { mutableStateOf("") }
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
+    var refreshing by remember { mutableStateOf(false) }
     var refreshed by remember { mutableStateOf(0) }
     var actionTarget by remember { mutableStateOf<JSONObject?>(null) }
     var confirmDelete by remember { mutableStateOf<JSONObject?>(null) }
@@ -178,8 +185,17 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
     var newDmLoading by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
 
-    fun load() {
-        state = L2.Loading
+    fun load(userRefresh: Boolean = false) {
+        val tabChanged = loadedArchived != archived
+        if (tabChanged) {
+            items = emptyList()
+            loadedArchived = archived
+        }
+        if (userRefresh) {
+            refreshing = true
+        } else if (items.isEmpty()) {
+            state = L2.Loading
+        }
         msg = ""
         scope.launch {
             try {
@@ -189,11 +205,13 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
                 throw e
             } catch (e: Exception) {
                 msg = e.message ?: "加载失败"
-                state = L2.Empty
+                if (items.isEmpty()) state = L2.Empty
+            } finally {
+                refreshing = false
             }
         }
     }
-    LaunchedEffect(archived, refreshed) { load() }
+    LaunchedEffect(archived, refreshed) { load(userRefresh = false) }
 
     LaunchedEffect(newDmOpen, newDmKw) {
         if (!newDmOpen) return@LaunchedEffect
@@ -255,10 +273,17 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
             )
         }
         Spacer(Modifier.height(6.dp))
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = { load(userRefresh = true) },
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
             when (state) {
                 L2.Loading -> KbLoading()
-                L2.Empty -> if (msg.isNotEmpty()) KbEmpty("⚠️", msg) else KbEmpty(
+                L2.Empty -> if (msg.isNotEmpty()) {
+                    KbError("私信加载失败：$msg", onRetry = { load(userRefresh = false) })
+                } else KbEmpty(
                     "💬",
                     if (archived) "归档里没有会话" else "还没有私信\n点右上角「新建」或在用户主页发起私信",
                 )
@@ -383,9 +408,9 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        if (runCatching { KbApi.dmDeleteConv(c.optLong("peerId", 0)) }.isSuccess) {
-                            refreshed++
-                        }
+                        runCatching { KbApi.dmDeleteConv(c.optLong("peerId", 0)) }
+                            .onSuccess { refreshed++ }
+                            .onFailure { msg = it.message ?: "删除失败" }
                         confirmDelete = null
                     }
                 }) { Text("删除", color = KbRed) }
@@ -482,6 +507,19 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
     var attachMenu by remember { mutableStateOf(false) }
     var savingOrSharing by remember { mutableStateOf(false) }
 
+    fun runImageAction(bmp: Bitmap, save: Boolean, onBefore: (() -> Unit)? = null) {
+        if (savingOrSharing) return
+        onBefore?.invoke()
+        savingOrSharing = true
+        scope.launch {
+            try {
+                if (save) saveDmImage(ctx, bmp) else shareDmImage(ctx, bmp)
+            } finally {
+                savingOrSharing = false
+            }
+        }
+    }
+
     fun load(silent: Boolean = false) {
         if (!silent) state = L2.Loading
         err = ""
@@ -490,18 +528,22 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                 msgs = KbApi.dmHistory(peerId).objects()
                 state = if (msgs.isEmpty()) L2.Empty else L2.Ok
                 hasMore = msgs.size >= 30
-                runCatching { KbApi.dmMarkRead(peerId) }
-                runCatching { KbApi.dmQuota(peerId) }.onSuccess { q ->
-                    val allow = q.optBoolean("peerAllowDm", true)
-                    val limited = q.optBoolean("limited", false)
-                    val remaining = q.optInt("remaining", -1)
-                    inputBlocked = !allow || (limited && remaining == 0)
-                    quotaText = when {
-                        !allow -> "对方已关闭私信接收"
-                        limited && remaining == 0 -> "未互关前最多发送 3 条，请等待对方回复后再继续"
-                        limited && remaining > 0 -> "未互关，对方回复前还可发 $remaining 条"
-                        else -> ""
+                coroutineScope {
+                    val markJob = async { runCatching { KbApi.dmMarkRead(peerId) } }
+                    val quotaJob = async { runCatching { KbApi.dmQuota(peerId) }.getOrNull() }
+                    quotaJob.await()?.let { q ->
+                        val allow = q.optBoolean("peerAllowDm", true)
+                        val limited = q.optBoolean("limited", false)
+                        val remaining = q.optInt("remaining", -1)
+                        inputBlocked = !allow || (limited && remaining == 0)
+                        quotaText = when {
+                            !allow -> "对方已关闭私信接收"
+                            limited && remaining == 0 -> "未互关前最多发送 3 条，请等待对方回复后再继续"
+                            limited && remaining > 0 -> "未互关，对方回复前还可发 $remaining 条"
+                            else -> ""
+                        }
                     }
+                    markJob.await()
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -721,7 +763,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                     val replyText = m.optString("replyText")
                                     val hasReplyQuote = replyId > 0L && replyText.trim().isNotEmpty()
                                     val pureImage = kind == "IMAGE" && !hasReplyQuote
-                                    val displayText = foldDmEmoji(m.optString("content"))
+                                    val displayText = if (kind == "IMAGE") "" else foldDmEmoji(m.optString("content"))
                                     Column(
                                         Modifier
                                             .widthIn(max = 280.dp)
@@ -959,26 +1001,14 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                         if (bmp != null) {
                             TextButton(
                                 enabled = !savingOrSharing,
-                                onClick = {
-                                    menuTarget = null
-                                    savingOrSharing = true
-                                    scope.launch {
-                                        try { shareDmImage(ctx, bmp) } finally { savingOrSharing = false }
-                                    }
-                                },
+                                onClick = { runImageAction(bmp, save = false) { menuTarget = null } },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text("分享图片", modifier = Modifier.fillMaxWidth())
                             }
                             TextButton(
                                 enabled = !savingOrSharing,
-                                onClick = {
-                                    menuTarget = null
-                                    savingOrSharing = true
-                                    scope.launch {
-                                        try { saveDmImage(ctx, bmp) } finally { savingOrSharing = false }
-                                    }
-                                },
+                                onClick = { runImageAction(bmp, save = true) { menuTarget = null } },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text("保存到相册", modifier = Modifier.fillMaxWidth())
@@ -1076,21 +1106,11 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                     ) {
                         TextButton(
                             enabled = !savingOrSharing,
-                            onClick = {
-                                savingOrSharing = true
-                                scope.launch {
-                                    try { shareDmImage(ctx, bmp) } finally { savingOrSharing = false }
-                                }
-                            },
+                            onClick = { runImageAction(bmp, save = false) },
                         ) { Text("分享") }
                         TextButton(
                             enabled = !savingOrSharing,
-                            onClick = {
-                                savingOrSharing = true
-                                scope.launch {
-                                    try { saveDmImage(ctx, bmp) } finally { savingOrSharing = false }
-                                }
-                            },
+                            onClick = { runImageAction(bmp, save = true) },
                         ) { Text("保存到相册") }
                     }
                 }

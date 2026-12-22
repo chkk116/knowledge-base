@@ -2686,10 +2686,11 @@ class ApiClient(private val base: String) {
     }
 
     /** POST /api/mail/drafts {accountId,to,subject,body} → 草稿（folder=DRAFT，不投递） */
-    suspend fun mailSaveDraft(token: String, accountId: Long, to: String, subject: String, body: String) {
+    suspend fun mailSaveDraft(token: String, accountId: Long, to: String, subject: String, body: String, id: Long? = null) {
         withContext(Dispatchers.IO) {
+            val idField = if (id != null && id > 0L) ""","id":$id""" else ""
             authReq("POST", "/api/mail/drafts", token,
-                """{"accountId":$accountId,"to":${jsonStr(to)},"subject":${jsonStr(subject)},"body":${jsonStr(body)}}""")
+                """{"accountId":$accountId,"to":${jsonStr(to)},"subject":${jsonStr(subject)},"body":${jsonStr(body)}$idField}""")
         }
     }
 

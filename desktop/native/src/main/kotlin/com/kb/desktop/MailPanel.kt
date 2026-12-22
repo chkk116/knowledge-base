@@ -84,6 +84,7 @@ internal fun MailPanel(session: Session) {
     var composeSubject by remember(session.server, session.token) { mutableStateOf("") }
     var composeReplyTo by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var composeBody by remember(session.server, session.token) { mutableStateOf("") }
+    var composeDraftId by remember(session.server, session.token) { mutableStateOf<Long?>(null) }
     var folder by remember(session.server, session.token) { mutableStateOf("INBOX") }
     var page by remember(session.server, session.token) { mutableStateOf(0) }
     var signingAccount by remember(session.server, session.token) { mutableStateOf<MailAccountItem?>(null) }
@@ -95,10 +96,12 @@ internal fun MailPanel(session: Session) {
         }
     }
 
-    LaunchedEffect(session.server, session.token, accId, folder, refresh) {
-        val slot = "mail:$accId:$folder"
+    LaunchedEffect(session.server, session.token, accId, folder, q, refresh) {
+        if (q.isNotBlank()) delay(250)
+        val cacheSlot = "mail:$accId:$folder"
+        val slot = "$cacheSlot:$q"
         if (q.isBlank() && refresh == 0) {
-            SwrCache.get<MailListSnap>(session, slot)?.let {
+            SwrCache.get<MailListSnap>(session, cacheSlot)?.let {
                 mails = it.mails
                 total = it.total
             }
@@ -119,10 +122,11 @@ internal fun MailPanel(session: Session) {
             )
             mails = list
             total = t
-            if (q.isBlank()) SwrCache.put(session, slot, MailListSnap(list, t))
+            if (q.isBlank()) SwrCache.put(session, cacheSlot, MailListSnap(list, t))
         } catch (e: Exception) {
             e.rethrowCancel()
             if (mails.isEmpty()) err = e.message ?: "加载失败"
+            else msg = e.message ?: "刷新失败"
         } finally {
             loading = false
         }
@@ -232,6 +236,7 @@ internal fun MailPanel(session: Session) {
                         composeSubject = ""
                         composeReplyTo = null
                         composeBody = ""
+                        composeDraftId = null
                         composeOpen = true
                     }
                 }
@@ -241,7 +246,7 @@ internal fun MailPanel(session: Session) {
             }
             SearchBox(
                 value = q,
-                onValue = { q = it; refresh++ },
+                onValue = { q = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 placeholder = "搜索主题 / 发件人",
             )
@@ -337,6 +342,7 @@ internal fun MailPanel(session: Session) {
                                 composeSubject = ""
                                 composeReplyTo = null
                                 composeBody = ""
+                                composeDraftId = null
                                 composeOpen = true
                             }
                         } else {
@@ -357,6 +363,7 @@ internal fun MailPanel(session: Session) {
                             composeSubject = s.subject
                             composeReplyTo = null
                             composeBody = detail?.textBody ?: ""
+                            composeDraftId = s.id.takeIf { it > 0L }
                             composeOpen = true
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("编辑草稿", fontSize = 11.5.sp)
@@ -381,6 +388,8 @@ internal fun MailPanel(session: Session) {
                         composeSubject = "Re: " + s.subject
                         // 详情里有原始 Message-ID 时才串线程；没加载完就是 null（仍可发送）
                         composeReplyTo = detail?.messageId?.takeIf { it.isNotBlank() }
+                        composeBody = ""
+                        composeDraftId = null
                         composeOpen = true
                     }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                         Text("回复", fontSize = 11.5.sp)
@@ -464,6 +473,7 @@ internal fun MailPanel(session: Session) {
             initialSubject = composeSubject,
             initialBody = composeBody,
             inReplyTo = composeReplyTo,
+            draftId = composeDraftId,
             onDismiss = { composeOpen = false },
             onDone = { m ->
                 composeOpen = false
@@ -698,6 +708,7 @@ private fun MailComposeDialog(
     initialSubject: String,
     initialBody: String = "",
     inReplyTo: String?,
+    draftId: Long? = null,
     onDismiss: () -> Unit,
     onDone: (String) -> Unit,
 ) {
@@ -829,7 +840,7 @@ private fun MailComposeDialog(
                     enabled = !busy && accId > 0,
                     onClick = {
                         submit("已保存草稿（网页版邮箱可继续编辑）") {
-                            api.mailSaveDraft(session.token, accId, to, subject, bodyWithSignature())
+                            api.mailSaveDraft(session.token, accId, to, subject, bodyWithSignature(), id = draftId)
                         }
                     },
                 ) { Text("存草稿", fontSize = 12.sp) }
