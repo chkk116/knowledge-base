@@ -54,7 +54,7 @@
       </el-table-column>
     </el-table>
 
-    <div class="pager">
+    <div class="pager" v-if="!loading">
       <el-pagination
         layout="prev, pager, next, total"
         :total="total"
