@@ -20,12 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,12 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.launch
 
@@ -56,24 +54,43 @@ import kotlinx.coroutines.launch
 
 // ---------------- 看板 ----------------
 
-private val STAT_LABELS = mapOf(
-    "docTotal" to "文章总数",
-    "docPublished" to "已发布",
-    "docPending" to "待审核",
-    "docDraft" to "草稿",
-    "docBlocked" to "已封禁",
-    "docToday" to "今日新增",
-    "docYesterday" to "昨日新增",
-    "viewsTotal" to "总浏览",
-    "userTotal" to "用户总数",
-    "userAdmin" to "管理员",
-    "userBlocked" to "已停用",
-    "userToday" to "今日注册",
-    "commentTotal" to "评论总数",
-    "likeTotal" to "点赞总数",
-    "favTotal" to "收藏总数",
-    "notiTotal" to "通知总数",
-)
+@Composable
+private fun InsightKpiCard(
+    title: String,
+    value: Int,
+    sub: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White)
+            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(title, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.weight(1f))
+            if (sub.isNotBlank()) {
+                AdminChip(sub, accent.copy(alpha = 0.1f), accent)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            value.toString(),
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            color = KbTextMain,
+        )
+    }
+}
 
 @Composable
 internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
@@ -106,30 +123,52 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
             .orEmpty()
     fun nums(key: String): List<Int> = values(key).mapNotNull { it.toDoubleOrNull()?.toInt() }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("数据看板", "聚合统计（只读）", onRefresh = { tick++ })
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader("数据看板", "全站内容、用户与互动聚合统计（只读）", onRefresh = { tick++ })
         Box(Modifier.weight(1f)) {
             when {
-                loading -> KbSkeletonList()
+                loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList() }
                 err != null -> AdminError(err ?: "", { tick++ })
                 raw == null -> AdminHint("没有可展示的统计数据（需要 STATS_VIEW 权限）")
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     // 第一行：四个核心指标
                     item {
+                        val docToday = num("docToday")
+                        val userToday = num("userToday")
+                        val pending = num("docPending")
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val tiles = listOf(
-                                Triple("文章总数", num("docTotal").toString(), KbTileBlue),
-                                Triple("用户总数", num("userTotal").toString(), KbTileViolet),
-                                Triple("评论总数", num("commentTotal").toString(), KbTileGreen),
-                                Triple("总浏览", num("viewsTotal").toString(), KbTileAmber),
+                            InsightKpiCard(
+                                title = "文章总数",
+                                value = num("docTotal"),
+                                sub = if (docToday > 0) "今日 +$docToday" else if (pending > 0) "待审 $pending" else "",
+                                accent = KbPrimary,
+                                modifier = Modifier.weight(1f),
                             )
-                            for ((title, value, tint) in tiles) {
-                                Box(Modifier.weight(1f)) { StatTile(title, value, emojiFor(title), tint) }
-                            }
+                            InsightKpiCard(
+                                title = "用户总数",
+                                value = num("userTotal"),
+                                sub = if (userToday > 0) "今日 +$userToday" else "",
+                                accent = Color(0xFF7C3AED),
+                                modifier = Modifier.weight(1f),
+                            )
+                            InsightKpiCard(
+                                title = "评论总数",
+                                value = num("commentTotal"),
+                                sub = "点赞 ${num("likeTotal")}",
+                                accent = Color(0xFF10B981),
+                                modifier = Modifier.weight(1f),
+                            )
+                            InsightKpiCard(
+                                title = "总浏览",
+                                value = num("viewsTotal"),
+                                sub = "收藏 ${num("favTotal")}",
+                                accent = Color(0xFFD97706),
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                     }
                     // 第二行：文档状态环形 + 互动总量柱状
@@ -174,7 +213,7 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                             )
                         }
                     }
-                    // 第四行：其余指标
+                    // 第四行：其余指标（收进双列白卡）
                     val rest = listOf(
                         "今日新增" to num("docToday"),
                         "昨日新增" to num("docYesterday"),
@@ -186,21 +225,27 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             for (chunk in rest.chunked(3)) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    for ((label, v) in chunk) {
-                                        KbSurface(Modifier.fillMaxWidth()) {
-                                            Row(
-                                                Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(label, fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.weight(1f))
-                                                Text(
-                                                    v.toString(),
-                                                    fontSize = 14.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = KbTextMain,
-                                                )
-                                            }
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.White)
+                                        .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                ) {
+                                    chunk.forEachIndexed { idx, (label, v) ->
+                                        if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.6f))
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(label, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.weight(1f))
+                                            Text(
+                                                v.toString(),
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = KbTextMain,
+                                            )
                                         }
                                     }
                                 }
@@ -217,94 +262,120 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (topDocs.isNotEmpty()) {
-                                    KbSurface(Modifier.weight(1f)) {
-                                        Column(Modifier.padding(14.dp)) {
-                                            Text(
-                                                "热门文档",
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = KbTextMain,
-                                            )
-                                            Spacer(Modifier.height(8.dp))
-                                            for ((i, d) in topDocs.take(5).withIndex()) {
-                                                val title = (d["title"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
-                                                val views = (d["views"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: "0"
-                                                val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                                                val isHover by hover.collectIsHoveredAsState()
-                                                Row(
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .hoverable(hover)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(if (isHover) KbHoverBg else Color.Transparent)
-                                                        .clickable(enabled = title.isNotBlank()) {
-                                                            scope.launch {
-                                                                val hit = runCatching {
-                                                                    api.searchDocs(session.token, title)
-                                                                }.getOrNull()?.firstOrNull { it.title == title }
-                                                                if (hit != null) onOpenDoc(hit.id)
-                                                                else openInBrowser(session.server, "/search?q=" + java.net.URLEncoder.encode(title, "UTF-8"))
-                                                            }
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                            .padding(16.dp),
+                                    ) {
+                                        Text(
+                                            "热门文档",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = KbTextMain,
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        for ((i, d) in topDocs.take(5).withIndex()) {
+                                            val title = (d["title"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
+                                            val views = (d["views"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: "0"
+                                            val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                            val isHover by hover.collectIsHoveredAsState()
+                                            val rankColor = when (i) {
+                                                0 -> Color(0xFFD97706)
+                                                1 -> KbPrimary
+                                                2 -> Color(0xFF0F766E)
+                                                else -> KbTextSub
+                                            }
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .hoverable(hover)
+                                                    .pointerHoverIcon(if (title.isNotBlank()) PointerIcon.Hand else PointerIcon.Default)
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .background(if (isHover) KbHoverBg else Color.Transparent)
+                                                    .clickable(enabled = title.isNotBlank()) {
+                                                        scope.launch {
+                                                            val hit = runCatching {
+                                                                api.searchDocs(session.token, title)
+                                                            }.getOrNull()?.firstOrNull { it.title == title }
+                                                            if (hit != null) onOpenDoc(hit.id)
+                                                            else openInBrowser(session.server, "/search?q=" + java.net.URLEncoder.encode(title, "UTF-8"))
                                                         }
-                                                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    }
+                                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(20.dp)
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(rankColor.copy(alpha = 0.12f)),
+                                                    contentAlignment = Alignment.Center,
                                                 ) {
                                                     Text(
-                                                        ((i + 1).toString()).padStart(2, '0'),
+                                                        (i + 1).toString(),
                                                         fontSize = 10.5.sp,
-                                                        color = KbAccent,
+                                                        color = rankColor,
                                                         fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.width(20.dp),
                                                     )
-                                                    Text(
-                                                        title.ifBlank { "（无标题）" },
-                                                        fontSize = 11.5.sp,
-                                                        color = KbTextMain,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    Text(views + " 阅", fontSize = 10.5.sp, color = KbTextSub)
                                                 }
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    title.ifBlank { "（无标题）" },
+                                                    fontSize = 12.sp,
+                                                    color = KbTextMain,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("$views 阅", fontSize = 11.sp, color = KbTextSub)
                                             }
                                         }
                                     }
                                 }
                                 if (activities.isNotEmpty()) {
-                                    KbSurface(Modifier.weight(1f)) {
-                                        Column(Modifier.padding(14.dp)) {
-                                            Text(
-                                                "最近动态",
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = KbTextMain,
-                                            )
-                                            Spacer(Modifier.height(8.dp))
-                                            for (a in activities.take(6)) {
-                                                fun f(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
-                                                Row(
-                                                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                ) {
-                                                    Box(
-                                                        Modifier.size(6.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                                                            .background(KbAccent)
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White)
+                                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                            .padding(16.dp),
+                                    ) {
+                                        Text(
+                                            "最近动态",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = KbTextMain,
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        activities.take(6).forEachIndexed { idx, a ->
+                                            if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.55f))
+                                            fun f(k: String) = (a[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull.orEmpty()
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Box(
+                                                    Modifier.size(6.dp).clip(CircleShape).background(KbPrimary)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(
+                                                        f("text").ifBlank { f("type") },
+                                                        fontSize = 12.sp,
+                                                        color = KbTextMain,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(
-                                                            f("text").ifBlank { f("type") },
-                                                            fontSize = 11.5.sp,
-                                                            color = KbTextMain,
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                        Text(
-                                                            listOf(f("author"), f("time")).filter { it.isNotBlank() }.joinToString(" · "),
-                                                            fontSize = 10.sp,
-                                                            color = KbTextSub,
-                                                        )
-                                                    }
+                                                    Text(
+                                                        listOf(f("author"), f("time")).filter { it.isNotBlank() }.joinToString(" · "),
+                                                        fontSize = 10.5.sp,
+                                                        color = KbTextSub,
+                                                    )
                                                 }
                                             }
                                         }
@@ -319,13 +390,14 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
     }
 }
 
-/** 指标卡用的小图标（避免为一个字符串再引图标库） */
-private fun emojiFor(title: String): String = when (title) {
-    "文章总数" -> "📄"
-    "用户总数" -> "👤"
-    "评论总数" -> "💬"
-    "总浏览" -> "👁"
-    else -> "📊"
+private fun auditActionTone(action: String): KbTone {
+    val a = action.uppercase()
+    return when {
+        a.contains("DELETE") || a.contains("REMOVE") || a.contains("BLOCK") || a.contains("REJECT") || a.contains("BAN") -> KbTone.Danger
+        a.contains("CREATE") || a.contains("ADD") || a.contains("APPROVE") || a.contains("PUBLISH") -> KbTone.Success
+        a.contains("UPDATE") || a.contains("EDIT") || a.contains("TOGGLE") || a.contains("SET") -> KbTone.Primary
+        else -> KbTone.Neutral
+    }
 }
 
 // ---------------- 操作审计 ----------------
@@ -337,9 +409,17 @@ internal fun AuditTab(session: Session) {
     var total by remember { mutableStateOf(0L) }
     var page by remember { mutableStateOf(0) }
     var size by remember { mutableStateOf(20) }
+    var q by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(session.server, session.token) {
+        rows = emptyList()
+        total = 0L
+        page = 0
+        q = ""
+    }
 
     LaunchedEffect(session.server, session.token, tick, page, size) {
         loading = true
@@ -354,62 +434,102 @@ internal fun AuditTab(session: Session) {
         } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" } finally { loading = false }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val shown = remember(rows, q) {
+        val kw = q.trim()
+        if (kw.isEmpty()) rows
+        else rows.filter {
+            it.action.contains(kw, ignoreCase = true) ||
+                it.actorName.contains(kw, ignoreCase = true) ||
+                it.targetName.contains(kw, ignoreCase = true) ||
+                it.detail.contains(kw, ignoreCase = true) ||
+                it.ip.contains(kw, ignoreCase = true)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("操作审计", "共 $total 条", onRefresh = { tick++ })
-        KbTableHead(listOf("动作" to 1.1f, "操作人" to 1.2f, "对象" to 1.8f, "详情 / IP" to 2.2f, "时间" to 1.2f))
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList()
-                err != null -> AdminError(err ?: "", { tick++ })
-                rows.isEmpty() -> AdminHint("暂无审计记录")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.id }) { r ->
-                        KbTableRow {
-                            Box(Modifier.weight(1.1f)) { KbTag(r.action.ifBlank { "ACTION" }, KbTone.Neutral) }
-                            Text(
-                                r.actorName.ifBlank { "—" },
-                                modifier = Modifier.weight(1.2f),
-                                fontSize = 12.sp,
-                                color = KbTextMain,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                r.targetName.ifBlank { r.targetType },
-                                modifier = Modifier.weight(1.8f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                listOf(r.detail, r.ip).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
-                                modifier = Modifier.weight(2.2f),
-                                fontSize = 10.5.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                fmtAdminTime(r.createdAt),
-                                modifier = Modifier.weight(1.2f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchBox(q, { q = it }, Modifier.width(280.dp), "筛选本页：动作 / 操作人 / 对象 / IP")
+            Spacer(Modifier.weight(1f))
+            if (q.isNotBlank()) {
+                AdminChip("匹配 ${shown.size} / ${rows.size}", KbPrimary.copy(alpha = 0.09f), KbPrimary)
+            }
+        }
+        HorizontalDivider(color = KbBorder)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+        ) {
+            KbTableHead(listOf("动作" to 1.2f, "操作人" to 1.1f, "对象" to 1.8f, "详情 / IP" to 2.2f, "时间" to 1.2f))
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList()
+                    err != null -> AdminError(err ?: "", { tick++ })
+                    shown.isEmpty() -> AdminHint(if (q.isNotBlank()) "本页没有匹配的审计记录" else "暂无审计记录")
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(shown, key = { it.id }) { r ->
+                            KbTableRow {
+                                Box(Modifier.weight(1.2f)) {
+                                    KbTag(r.action.ifBlank { "ACTION" }, auditActionTone(r.action))
+                                }
+                                Text(
+                                    r.actorName.ifBlank { "—" },
+                                    modifier = Modifier.weight(1.1f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = KbTextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    r.targetName.ifBlank { r.targetType },
+                                    modifier = Modifier.weight(1.8f),
+                                    fontSize = 11.5.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    listOf(r.detail, r.ip).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
+                                    modifier = Modifier.weight(2.2f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    fmtAdminTime(r.createdAt),
+                                    modifier = Modifier.weight(1.2f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
             }
+            HorizontalDivider(color = KbBorder)
+            KbPager(
+                total = total,
+                page = page,
+                size = size,
+                onPage = { page = it },
+                onSize = { size = it; page = 0 },
+            )
         }
-        HorizontalDivider(color = KbBorder)
-        KbPager(
-            total = total,
-            page = page,
-            size = size,
-            onPage = { page = it },
-            onSize = { size = it; page = 0 },
-        )
     }
 }
 
@@ -422,9 +542,19 @@ internal fun LoginLogsTab(session: Session) {
     var total by remember { mutableStateOf(0L) }
     var page by remember { mutableStateOf(0) }
     var size by remember { mutableStateOf(20) }
+    var q by remember { mutableStateOf("") }
+    var resultFilter by remember { mutableStateOf("all") } // all | ok | fail
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(session.server, session.token) {
+        rows = emptyList()
+        total = 0L
+        page = 0
+        q = ""
+        resultFilter = "all"
+    }
 
     LaunchedEffect(session.server, session.token, tick, page, size) {
         loading = true
@@ -439,55 +569,101 @@ internal fun LoginLogsTab(session: Session) {
         } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" } finally { loading = false }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val failCount = remember(rows) { rows.count { !it.success } }
+    val shown = remember(rows, q, resultFilter) {
+        val kw = q.trim()
+        rows.filter { r ->
+            val okRes = when (resultFilter) {
+                "ok" -> r.success
+                "fail" -> !r.success
+                else -> true
+            }
+            val okKw = kw.isEmpty() ||
+                r.username.contains(kw, ignoreCase = true) ||
+                r.ip.contains(kw, ignoreCase = true) ||
+                r.reason.contains(kw, ignoreCase = true)
+            okRes && okKw
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("登录日志", "共 $total 条", onRefresh = { tick++ })
-        KbTableHead(listOf("结果" to 0.8f, "账号" to 1.5f, "IP / 原因" to 2.4f, "时间" to 1.3f))
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList()
-                err != null -> AdminError(err ?: "", { tick++ })
-                rows.isEmpty() -> AdminHint("暂无登录记录")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.id }) { r ->
-                        KbTableRow {
-                            Box(Modifier.weight(0.8f)) {
-                                KbTag(if (r.success) "成功" else "失败", if (r.success) KbTone.Success else KbTone.Danger)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchBox(q, { q = it }, Modifier.width(240.dp), "筛选本页：账号 / IP / 原因")
+            SortChip("全部 (${rows.size})", resultFilter == "all") { resultFilter = "all" }
+            SortChip("成功 (${rows.size - failCount})", resultFilter == "ok") { resultFilter = "ok" }
+            SortChip("失败 ($failCount)", resultFilter == "fail") { resultFilter = "fail" }
+            Spacer(Modifier.weight(1f))
+            if (failCount > 0) {
+                AdminChip("本页异常 $failCount 条", Color(0xFFFEF2F2), AdminErrRed)
+            }
+        }
+        HorizontalDivider(color = KbBorder)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+        ) {
+            KbTableHead(listOf("结果" to 0.8f, "账号" to 1.5f, "IP / 原因" to 2.4f, "时间" to 1.3f))
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList()
+                    err != null -> AdminError(err ?: "", { tick++ })
+                    shown.isEmpty() -> AdminHint(if (q.isNotBlank() || resultFilter != "all") "本页没有匹配的登录记录" else "暂无登录记录")
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(shown, key = { it.id }) { r ->
+                            KbTableRow {
+                                Box(Modifier.weight(0.8f)) {
+                                    KbTag(if (r.success) "成功" else "失败", if (r.success) KbTone.Success else KbTone.Danger)
+                                }
+                                Text(
+                                    r.username.ifBlank { "（未知账号）" },
+                                    modifier = Modifier.weight(1.5f),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = KbTextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    listOf(r.ip, r.reason).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
+                                    modifier = Modifier.weight(2.4f),
+                                    fontSize = 11.sp,
+                                    color = if (r.success) KbTextSub else AdminErrRed.copy(alpha = 0.85f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    fmtAdminTime(r.createdAt),
+                                    modifier = Modifier.weight(1.3f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                )
                             }
-                            Text(
-                                r.username.ifBlank { "（未知账号）" },
-                                modifier = Modifier.weight(1.5f),
-                                fontSize = 12.5.sp,
-                                color = KbTextMain,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                listOf(r.ip, r.reason).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
-                                modifier = Modifier.weight(2.4f),
-                                fontSize = 10.5.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                fmtAdminTime(r.createdAt),
-                                modifier = Modifier.weight(1.3f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
                         }
                     }
                 }
             }
+            HorizontalDivider(color = KbBorder)
+            KbPager(
+                total = total,
+                page = page,
+                size = size,
+                onPage = { page = it },
+                onSize = { size = it; page = 0 },
+            )
         }
-        HorizontalDivider(color = KbBorder)
-        KbPager(
-            total = total,
-            page = page,
-            size = size,
-            onPage = { page = it },
-            onSize = { size = it; page = 0 },
-        )
     }
 }
