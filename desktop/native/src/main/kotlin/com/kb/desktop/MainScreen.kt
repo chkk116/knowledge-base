@@ -281,6 +281,9 @@ private val SIDEBAR_CORE: List<MenuKind> = listOf(
 )
 
 /** 次级分组（学习成长默认收起，避免 18 项平铺占满侧栏；设置收进底部用户卡） */
+private val FILE_IMG_EXTS = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "svg")
+private val FILE_MEDIA_EXTS = setOf("mp3", "wav", "m4a", "mp4", "mov", "webm")
+
 private val SIDEBAR_GROUPS: List<Pair<String, List<MenuKind>>> = listOf(
     "工作台" to listOf(MenuKind.FAVORITES, MenuKind.FILES, MenuKind.DM, MenuKind.MAIL),
     "学习成长" to listOf(MenuKind.COURSES, MenuKind.EXAMS, MenuKind.CARDS, MenuKind.RANKING, MenuKind.POINTS, MenuKind.BADGES),
@@ -958,7 +961,8 @@ private fun HomePanel(
         val docsJob = async { runCatching { api.docs(session.token, size = 80, sort = "latest").items }.getOrDefault(emptyList()) }
         val freshOv = ovJob.await()
         if (freshOv != null) ov = freshOv
-        notices = noticesJob.await().sortedByDescending { it.pinned }
+        // 后面按 pinned 拆两组展示，filter 保留原顺序，这里再排一次是多余工作
+        notices = noticesJob.await()
         val latest = docsJob.await()
         recent = latest.take(6)
         // 近 7 天更新趋势：每篇只解析一次日期再按天分桶。
@@ -3131,9 +3135,9 @@ private fun FilesPanel(session: Session) {
             val ct = f.contentType.orEmpty().lowercase()
             val ext = f.name.substringAfterLast('.', "").lowercase()
             val okKind = when (fileKind) {
-                "img" -> ct.startsWith("image/") || ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "svg")
+                "img" -> ct.startsWith("image/") || ext in FILE_IMG_EXTS
                 "pdf" -> ct == "application/pdf" || ext == "pdf"
-                "media" -> ct.startsWith("audio/") || ct.startsWith("video/") || ext in setOf("mp3", "wav", "m4a", "mp4", "mov", "webm")
+                "media" -> ct.startsWith("audio/") || ct.startsWith("video/") || ext in FILE_MEDIA_EXTS
                 else -> true
             }
             okKw && okKind
@@ -3374,7 +3378,7 @@ private fun isImageFile(f: FileItem): Boolean {
     val ct = f.contentType.orEmpty().lowercase()
     if (ct.startsWith("image/")) return true
     val ext = f.name.substringAfterLast('.', "").lowercase()
-    return ext in setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "svg")
+    return ext in FILE_IMG_EXTS
 }
 
 @Composable
