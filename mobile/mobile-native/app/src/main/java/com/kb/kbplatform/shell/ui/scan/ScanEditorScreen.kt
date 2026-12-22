@@ -31,14 +31,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.data.LocalOcr
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.theme.KbBlue
@@ -90,10 +102,16 @@ private const val THUMB_MAX_PX = 192
 fun ScanEditorScreen(onDone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
 
     var pages by remember { mutableStateOf<List<ScanPage>>(emptyList()) }
     var current by remember { mutableIntStateOf(-1) }   // 当前编辑页下标
     var busy by remember { mutableStateOf(false) }
+    var ocrBusy by remember { mutableStateOf(false) }
+    var ocrProgress by remember { mutableStateOf("") }
+    var ocrText by remember { mutableStateOf("") }
+    var ocrTitle by remember { mutableStateOf("") }
+    var ocrCopied by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var pdfReady by remember { mutableStateOf<File?>(null) }
 
@@ -113,7 +131,9 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             return@rememberLauncherForActivityResult
         }
         scope.launch {
-            val bmp = withContext(Dispatchers.IO) { ImageDecode.decodeScaled(f) }
+            val bmp = withContext(Dispatchers.IO) {
+                try { ImageDecode.decodeScaled(f) } finally { runCatching { f.delete() } }
+            }
             if (bmp == null) {
                 photoMsg = "照片读取失败（文件为空），请重试"
             } else {
@@ -152,7 +172,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it) }
+                    ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it, ctx.cacheDir) }
                 }
                 if (bmp != null) {
                     photoMsg = ""
@@ -274,6 +294,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         if (pages.isEmpty() || busy) return
         busy = true
         scope.launch {
+            var tmp: File? = null
             try {
                 val page = pages.first()
                 val f = withContext(Dispatchers.IO) {
@@ -290,6 +311,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                         if (first !== page.bitmap) first.recycle()
                     }
                 }
+                tmp = f
                 val up = KbApi.uploadFile(f, "image/jpeg")
                 val imgUrl = up.optJSONObject("data")?.optString("url") ?: up.optString("url")
                 if (imgUrl.isBlank()) throw IllegalStateException("上传失败")
@@ -300,6 +322,79 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                     "<p><img src=\"$imgUrl\" style=\"max-width:100%\"/></p><p>共 ${pages.size} 页扫描，PDF 已在本地 Documents/scan 目录。</p>"
                 )
                 msg = "已保存到我的文档"
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                msg = e.message ?: "保存失败"
+            } finally {
+                runCatching { tmp?.delete() }
+                busy = false
+            }
+        }
+    }
+
+    /** 离线识别单页或全部页文字（复用当前旋转与滤镜） */
+    fun runOfflineOcr(allPages: Boolean) {
+        val targets = if (allPages) {
+            pages.mapIndexed { idx, p -> idx to p }
+        } else {
+            val idx = current
+            val p = pages.getOrNull(idx) ?: return
+            listOf(idx to p)
+        }
+        if (targets.isEmpty() || ocrBusy || busy) return
+        ocrBusy = true
+        ocrCopied = false
+        msg = ""
+        scope.launch {
+            try {
+                val parts = ArrayList<String>()
+                for ((step, pair) in targets.withIndex()) {
+                    val (pageIdx, page) = pair
+                    ocrProgress = if (targets.size > 1) "离线识别中 (${step + 1}/${targets.size})…" else "离线识别中…"
+                    val rendered = withContext(Dispatchers.Default) { renderPage(page) }
+                    val text = try {
+                        // 已在 renderPage 应用过用户所选滤镜，这里直接传 enhance = false
+                        LocalOcr.recognize(ctx, rendered, enhance = false)
+                    } finally {
+                        if (rendered !== page.bitmap && !rendered.isRecycled) rendered.recycle()
+                    }
+                    if (text.isNotBlank()) {
+                        parts.add(if (targets.size > 1) "【第 ${pageIdx + 1} 页】\n$text" else text)
+                    }
+                }
+                if (parts.isEmpty()) {
+                    msg = "未识别出文字，可尝试切换「滤镜:增强」或旋转方向后重试"
+                } else {
+                    ocrText = parts.joinToString("\n\n")
+                    ocrTitle = if (targets.size > 1) "离线识别（共 ${targets.size} 页）" else "离线识别（第 ${targets.first().first + 1} 页）"
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                msg = e.message ?: "离线识别失败"
+            } finally {
+                ocrBusy = false
+                ocrProgress = ""
+            }
+        }
+    }
+
+    /** 把离线识别出的文字直接保存为个人文档 */
+    fun saveOcrTextAsDoc() {
+        val content = ocrText.trim()
+        if (content.isBlank() || busy) return
+        busy = true
+        msg = ""
+        scope.launch {
+            try {
+                val sid = KbApi.personalShare().optLong("id", 0)
+                if (sid <= 0L) throw IllegalStateException("还没有可用空间")
+                val title = "扫描识字 " + SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date())
+                val html = content.split("\n\n").joinToString("") { p ->
+                    val esc = p.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                    "<p>${esc.replace("\n", "<br/>")}</p>"
+                }
+                KbApi.createShareDoc(sid, title, html)
+                msg = "识别文字已保存到我的文档"
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "保存失败"
@@ -382,12 +477,58 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             if (cur != null) {
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { rotateCurrent() }, modifier = Modifier.weight(1f)) { Text("旋转", fontSize = 12.sp) }
-                    OutlinedButton(onClick = { cycleFilter() }, modifier = Modifier.weight(1f)) {
-                        Text(listOf("滤镜:原图", "滤镜:灰度", "滤镜:增强")[cur.filter], fontSize = 12.sp)
+                    OutlinedButton(
+                        enabled = !ocrBusy,
+                        onClick = { rotateCurrent() },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.RotateRight, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("旋转", fontSize = 12.sp)
                     }
-                    OutlinedButton(onClick = { deleteCurrent() }, modifier = Modifier.weight(1f)) {
-                        Text("删除页", fontSize = 12.sp, color = KbRed)
+                    OutlinedButton(
+                        enabled = !ocrBusy,
+                        onClick = { cycleFilter() },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(listOf("原图", "灰度", "增强")[cur.filter], fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        enabled = !ocrBusy,
+                        onClick = { deleteCurrent() },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.DeleteOutline, null, tint = KbRed, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("删除", fontSize = 12.sp, color = KbRed)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !ocrBusy && !busy,
+                        onClick = { runOfflineOcr(allPages = false) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.DocumentScanner, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (ocrBusy) ocrProgress.ifBlank { "识别中…" } else "离线识别本页", fontSize = 12.sp)
+                    }
+                    if (pages.size > 1) {
+                        OutlinedButton(
+                            enabled = !ocrBusy && !busy,
+                            onClick = { runOfflineOcr(allPages = true) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("识别全部 ${pages.size} 页", fontSize = 12.sp)
+                        }
                     }
                 }
             }
@@ -419,7 +560,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             KbButton(
                 text = if (busy) "处理中…" else "导出 PDF（${pages.size} 页）",
                 modifier = Modifier.fillMaxWidth(),
-                enabled = pages.isNotEmpty() && !busy,
+                enabled = pages.isNotEmpty() && !busy && !ocrBusy,
                 onClick = { exportPdf() }
             )
             Spacer(Modifier.height(10.dp))
@@ -427,9 +568,50 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 text = if (busy) "处理中…" else "上传首页建文档",
                 modifier = Modifier.fillMaxWidth(),
                 ghost = true,
-                enabled = pages.isNotEmpty() && !busy,
+                enabled = pages.isNotEmpty() && !busy && !ocrBusy,
                 onClick = { saveAsDoc() }
             )
+            if (ocrText.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                KbCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${ocrTitle.ifBlank { "离线识别结果" }} · ${ocrText.length} 字",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(ocrText))
+                                ocrCopied = true
+                            }) {
+                                Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (ocrCopied) "已复制" else "复制", fontSize = 12.sp)
+                            }
+                            TextButton(onClick = { ocrText = ""; ocrCopied = false }) {
+                                Text("收起", fontSize = 12.sp)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = ocrText,
+                            onValueChange = { ocrText = it; ocrCopied = false },
+                            minLines = 4,
+                            maxLines = 10,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        KbButton(
+                            text = if (busy) "保存中…" else "保存识别文字为文档",
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy && !ocrBusy && ocrText.isNotBlank(),
+                            onClick = { saveOcrTextAsDoc() },
+                        )
+                    }
+                }
+            }
             if (msg.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Text(msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -50,7 +50,22 @@ object ImageDecode {
         applyExifOrientation(bmp, orientation)
     }.getOrNull()
 
-    /** 相册里拿到的是流：先读成字节再解码，避免 mark/reset 在大文件上失效 */
+    /**
+     * 相册流安全解码（推荐）：先流式写入 cacheDir 临时文件再走 File 随机采样解码，
+     * 避免 20~40MB 超大原图 `readBytes()` 直接撑爆堆内存；解码完成自动删除临时文件。
+     */
+    fun decodeScaled(input: InputStream, cacheDir: File, maxEdge: Int = DEFAULT_MAX_EDGE): Bitmap? =
+        runCatching {
+            val tmp = File.createTempFile("img_dec_", ".tmp", cacheDir)
+            try {
+                input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst) } }
+                decodeScaled(tmp, maxEdge)
+            } finally {
+                runCatching { tmp.delete() }
+            }
+        }.getOrNull()
+
+    /** 相册里拿到的是流：先读成字节再解码，避免 mark/reset 在大文件上失效（兼容无 cacheDir 调用方） */
     fun decodeScaled(input: InputStream, maxEdge: Int = DEFAULT_MAX_EDGE): Bitmap? =
         runCatching { input.use { decodeScaled(it.readBytes(), maxEdge) } }.getOrNull()
 

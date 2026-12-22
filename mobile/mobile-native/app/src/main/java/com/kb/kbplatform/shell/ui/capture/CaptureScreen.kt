@@ -187,7 +187,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         if (uri != null) {
             scope.launch {
                 val bmp = withContext(Dispatchers.IO) {
-                    ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it) }
+                    ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it, ctx.cacheDir) }
                 }
                 if (bmp != null) {
                     photoError = ""
@@ -424,13 +424,24 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (ocrSource.isNotEmpty()) "$ocrSource · ${ocrText.length} 字" else "识别结果（${ocrText.length} 字）",
+                            if (ocrLoading) "正在重新识别…"
+                            else if (ocrSource.isNotEmpty()) "$ocrSource · ${ocrText.length} 字"
+                            else "识别结果（${ocrText.length} 字）",
                             fontSize = 12.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
+                        if (photo != null) {
+                            val isOnline = ocrSource.startsWith("在线")
+                            TextButton(
+                                enabled = !ocrLoading && !saving,
+                                onClick = { if (isOnline) startOcr() else startOnlineOcr() },
+                            ) {
+                                Text(if (isOnline) "切离线重识" else "切在线重识", fontSize = 12.sp)
+                            }
+                        }
                         TextButton(
-                            enabled = ocrText.isNotBlank(),
+                            enabled = ocrText.isNotBlank() && !ocrLoading,
                             onClick = {
                                 clipboard.setText(AnnotatedString(ocrText))
                                 copiedTip = true
@@ -440,6 +451,14 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                             Spacer(Modifier.width(4.dp))
                             Text(if (copiedTip) "已复制" else "复制", fontSize = 12.sp)
                         }
+                    }
+                    if (ocrError.isNotEmpty()) {
+                        Text(
+                            ocrError,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
                     }
                     OutlinedTextField(
                         value = ocrText,
