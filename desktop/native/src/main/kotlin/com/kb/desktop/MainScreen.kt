@@ -564,6 +564,7 @@ private fun HomePanel(
     var notices by remember { mutableStateOf(cached?.notices ?: emptyList()) }
     var recent by remember { mutableStateOf(cached?.recent ?: emptyList()) }
     var loading by remember { mutableStateOf(cached == null) }
+    var loadFailed by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
     var trendLabels by remember { mutableStateOf(cached?.trendLabels ?: emptyList()) }
     var trendCounts by remember { mutableStateOf(cached?.trendCounts ?: emptyList()) }
@@ -605,10 +606,13 @@ private fun HomePanel(
         }
         // 概览失败时别把缓存刷成「新鲜」：否则坏接口期间旧快照会一直被当成最新
         if (freshOv != null) {
+            loadFailed = false
             SwrCache.put(
                 session, "home",
                 HomeSnap(freshOv, notices, recent, trendLabels, trendCounts, catSegments),
             )
+        } else {
+            loadFailed = ov == null && latest.isEmpty() && notices.isEmpty()
         }
         loading = false
     }
@@ -636,19 +640,43 @@ private fun HomePanel(
         }
         Spacer(Modifier.height(18.dp))
 
-        // 概览：已发布文档 / 本周新增 / 成员（+ 管理员待审核）
+        // 概览：已发布文档 / 本周新增 / 成员（+ 管理员待审核）；加载中显示「—」避免闪 0
         val o = ov
         Row(Modifier.fillMaxWidth()) {
-            StatCard("已发布文章", o?.totalDocs ?: 0L, KbTileSemBlue, Modifier.weight(1f))
+            StatCard("已发布文章", o?.totalDocs, KbTileSemBlue, MenuKind.DOCS, Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
-            StatCard("本周新增", o?.weekNew ?: 0L, KbTileSemGreen, Modifier.weight(1f))
+            StatCard("本周新增", o?.weekNew, KbTileSemGreen, MenuKind.HOME, Modifier.weight(1f))
             Spacer(Modifier.width(12.dp))
-            StatCard("在册成员", o?.members ?: 0L, KbTileSemViolet, Modifier.weight(1f))
+            StatCard("在册成员", o?.members, KbTileSemViolet, MenuKind.DM, Modifier.weight(1f))
             val pending = o?.pendingReview
             if (pending != null) {
                 Spacer(Modifier.width(12.dp))
-                StatCard("待审核", pending, KbTileSemSlate, Modifier.weight(1f))
+                StatCard("待审核", pending, KbTileSemSlate, MenuKind.NOTIFICATIONS, Modifier.weight(1f))
             }
+        }
+        Spacer(Modifier.height(14.dp))
+
+        // 高频快捷入口提到首屏：17 项侧栏太长，常用功能无需滚过图表和文章列表即可直达
+        Row(Modifier.fillMaxWidth()) {
+            QuickCard("问 AI", "检索知识库并给出出处", MenuKind.CHAT, Modifier.weight(1f)) {
+                onNavigate(MenuKind.CHAT)
+            }
+            Spacer(Modifier.width(12.dp))
+            QuickCard("全部文章", "浏览与新建文档", MenuKind.DOCS, Modifier.weight(1f)) {
+                onNavigate(MenuKind.DOCS)
+            }
+            Spacer(Modifier.width(12.dp))
+            QuickCard("我的文件", "附件与上传记录", MenuKind.FILES, Modifier.weight(1f)) {
+                onNavigate(MenuKind.FILES)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth()) {
+            QuickCard("我的收藏", "收藏过的文章", MenuKind.FAVORITES, Modifier.weight(1f)) { onNavigate(MenuKind.FAVORITES) }
+            Spacer(Modifier.width(12.dp))
+            QuickCard("复习卡片", "按间隔复习", MenuKind.CARDS, Modifier.weight(1f)) { onNavigate(MenuKind.CARDS) }
+            Spacer(Modifier.width(12.dp))
+            QuickCard("私信", "与同事一对一沟通", MenuKind.DM, Modifier.weight(1f)) { onNavigate(MenuKind.DM) }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -678,37 +706,34 @@ private fun HomePanel(
 
         SectionCard(title = "最近更新", action = "查看全部", onAction = { onNavigate(MenuKind.DOCS) }) {
             when {
-                loading && recent.isEmpty() -> Text("加载中…", fontSize = 12.sp, color = KbTextSub)
-                recent.isEmpty() -> Text("还没有已发布的文章", fontSize = 12.sp, color = KbTextSub)
-                else -> recent.forEach { d ->
+                loading && recent.isEmpty() -> Box(Modifier.height(180.dp)) { KbSkeletonList(rows = 4) }
+                loadFailed && recent.isEmpty() -> Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Text("首页数据加载失败，请检查网络", fontSize = 12.sp, color = KbTextSub)
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text("重试", fontSize = 12.sp)
+                    }
+                }
+                recent.isEmpty() -> Text(
+                    "还没有已发布的文章",
+                    fontSize = 12.sp,
+                    color = KbTextSub,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+                else -> recent.forEachIndexed { idx, d ->
+                    if (idx > 0) {
+                        Box(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                .height(1.dp).background(KbBorder.copy(alpha = 0.7f)),
+                        )
+                    }
                     HomeDocRow(d) { onOpenDoc(d.id) }
                 }
             }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        // 快捷入口
-        Row(Modifier.fillMaxWidth()) {
-            QuickCard("问 AI", "检索知识库并给出出处", MenuKind.CHAT, Modifier.weight(1f)) {
-                onNavigate(MenuKind.CHAT)
-            }
-            Spacer(Modifier.width(12.dp))
-            QuickCard("全部文章", "浏览与新建文档", MenuKind.DOCS, Modifier.weight(1f)) {
-                onNavigate(MenuKind.DOCS)
-            }
-            Spacer(Modifier.width(12.dp))
-            QuickCard("我的文件", "附件与上传记录", MenuKind.FILES, Modifier.weight(1f)) {
-                onNavigate(MenuKind.FILES)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        // 第二行快捷入口：17 项侧栏太长，把这三个高频页也放到首页，免得每次翻侧栏
-        Row(Modifier.fillMaxWidth()) {
-            QuickCard("我的收藏", "收藏过的文章", MenuKind.FAVORITES, Modifier.weight(1f)) { onNavigate(MenuKind.FAVORITES) }
-            Spacer(Modifier.width(12.dp))
-            QuickCard("复习卡片", "按间隔复习", MenuKind.CARDS, Modifier.weight(1f)) { onNavigate(MenuKind.CARDS) }
-            Spacer(Modifier.width(12.dp))
-            QuickCard("私信", "与同事一对一沟通", MenuKind.DM, Modifier.weight(1f)) { onNavigate(MenuKind.DM) }
         }
     }
 }
@@ -726,26 +751,42 @@ private fun greeting(): String {
 }
 
 @Composable
-private fun StatCard(label: String, value: Long, tile: Pair<Color, Color>, modifier: Modifier = Modifier) {
-    Column(
+private fun StatCard(
+    label: String,
+    value: Long?,
+    tile: Pair<Color, Color>,
+    icon: MenuKind,
+    modifier: Modifier = Modifier,
+) {
+    Row(
         modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White)
             .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(KbIconGradient(tile.first, tile.second)),
-            )
-            Spacer(Modifier.width(7.dp))
+        Column(Modifier.weight(1f)) {
             Text(label, fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                value?.toString() ?: "—",
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                color = KbTextMain,
+                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+            )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(value.toString(), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tile.first.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            MenuGlyph(icon, tile.first, Modifier.size(18.dp))
+        }
     }
 }
 
@@ -831,21 +872,28 @@ private fun HomeDocRow(d: DocSummary, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(
-                d.title.ifBlank { "（无标题）" },
-                fontSize = 12.5.sp,
-                color = KbTextMain,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val cat = d.category?.takeIf { it.isNotBlank() }
+                if (cat != null) {
+                    KbTag(cat, KbTone.Primary)
+                }
+                Text(
+                    d.title.ifBlank { "（无标题）" },
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = KbTextMain,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
                 listOfNotNull(
-                    d.category?.takeIf { it.isNotBlank() },
                     d.ownerName.takeIf { it.isNotBlank() },
                     fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
                 ).joinToString(" · "),
@@ -857,6 +905,8 @@ private fun HomeDocRow(d: DocSummary, onClick: () -> Unit) {
         }
         Spacer(Modifier.width(10.dp))
         Text("${d.views} 浏览", fontSize = 10.5.sp, color = KbTextSub)
+        Spacer(Modifier.width(6.dp))
+        Text("›", fontSize = 14.sp, color = KbTextSub.copy(alpha = 0.7f))
     }
 }
 
