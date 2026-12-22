@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -95,85 +96,160 @@ internal fun SearchTestTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
     fun fmtTime(t: String): String =
         if (t.length >= 16) t.substring(5, 10) + " " + t.substring(11, 16) else t.ifBlank { "-" }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("检索测试", "用与用户搜索完全相同的链路跑一次查询，验证「搜得到、搜得准」", onRefresh = { if (ran) run() })
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            title = "检索测试",
+            subtitle = "用与用户搜索完全相同的链路跑一次查询，验证「搜得到、搜得准」",
+            onRefresh = { if (ran) run() },
+            actions = {
+                AdminButton(if (reindexing) "重建中…" else "重建索引", enabled = !reindexing) {
+                    confirmReindex = true
+                }
+            },
+        )
 
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp)) {
-            Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(KbAccentSoft).padding(12.dp),
+        Box(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().widthIn(max = 940.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    "当前 Meilisearch " + (if (result?.meiliEnabled == false) "未启用" else "状态见搜索后的引擎标签") +
-                        "，未启用时自动走 MySQL LIKE（标题×5 / 正文×1 / 标签+3 / 分类+2）。",
-                    fontSize = 11.sp, color = KbTextSub,
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = q, onValueChange = { q = it }, singleLine = true,
-                    placeholder = { Text("输入关键词，如：服务器初始化", fontSize = 11.sp) }, modifier = Modifier.width(420.dp))
-                OutlinedTextField(value = category, onValueChange = { category = it }, singleLine = true,
-                    placeholder = { Text("分类（可留空）", fontSize = 11.sp) }, modifier = Modifier.width(180.dp))
-                AdminButton(if (loading) "搜索中…" else "搜索", enabled = !loading) { run() }
-                TextButton(onClick = { confirmReindex = true }, enabled = !reindexing, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                    Text(if (reindexing) "重建中…" else "重建索引", fontSize = 12.sp)
-                }
-            }
-            if (note.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                Text(note, fontSize = 11.sp, color = KbTextSub)
-            }
-            if (err != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(err ?: "", fontSize = 11.5.sp, color = AdminErrRed)
-            }
-
-            val r = result
-            if (r != null) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KbTag(if (r.engine == "meili") "引擎：Meilisearch" else "引擎：MySQL LIKE",
-                        if (r.engine == "meili") KbTone.Success else KbTone.Neutral)
-                    KbTag("命中 ${r.total} 条")
-                    KbTag("耗时 ${r.tookMs}ms")
-                    if (!r.meiliEnabled) Text("Meilisearch 未启用（kb.search.meili.host 为空）", fontSize = 10.5.sp, color = KbTextSub)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(KbPrimary.copy(alpha = 0.06f))
+                        .border(1.dp, KbPrimary.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        "当前 Meilisearch " + (if (result?.meiliEnabled == false) "未启用" else "状态见搜索后的引擎标签") +
+                            "，未启用时自动走 MySQL LIKE（标题×5 / 正文×1 / 标签+3 / 分类+2）。",
+                        fontSize = 11.5.sp, color = KbTextSub,
+                    )
                 }
 
-                if (ran && r.total == 0L) {
-                    Spacer(Modifier.height(16.dp))
-                    AdminHint("没有命中 —— 换个关键词，或检查文章是否已发布")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = q,
+                        onValueChange = { q = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        placeholder = { Text("输入关键词，如：服务器初始化", fontSize = 11.5.sp) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = category,
+                        onValueChange = { category = it },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        placeholder = { Text("分类（可留空）", fontSize = 11.5.sp) },
+                        modifier = Modifier.width(180.dp),
+                    )
+                    AdminButton(if (loading) "搜索中…" else "执行检索", primary = true, enabled = !loading) { run() }
                 }
 
-                r.hits.forEachIndexed { i, h ->
-                    Spacer(Modifier.height(10.dp))
-                    val shape = RoundedCornerShape(8.dp)
-                    Column(
-                        Modifier.fillMaxWidth().clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp),
+                if (note.isNotEmpty()) {
+                    val ok = note.startsWith("已")
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                            .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("#${i + 1}", fontSize = 11.sp, color = KbTextSub)
-                            Text(h.score?.let { String.format("%.2f", it) } ?: "-", fontSize = 11.sp, color = KbAccent, fontWeight = FontWeight.Medium)
-                            Text(h.title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                            if (h.category.isNotBlank()) KbTag(h.category)
+                        Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+                    }
+                }
+                if (err != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFEF2F2))
+                            .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(err ?: "", fontSize = 12.sp, color = AdminErrRed)
+                    }
+                }
+
+                val r = result
+                if (r != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KbTag(
+                            if (r.engine == "meili") "引擎：Meilisearch" else "引擎：MySQL LIKE",
+                            if (r.engine == "meili") KbTone.Success else KbTone.Neutral,
+                        )
+                        KbTag("命中 ${r.total} 条", KbTone.Primary)
+                        KbTag("耗时 ${r.tookMs}ms")
+                        if (!r.meiliEnabled) Text("Meilisearch 未启用（kb.search.meili.host 为空）", fontSize = 11.sp, color = KbTextSub)
+                    }
+
+                    if (ran && r.total == 0L) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("没有命中 —— 换个关键词，或检查文章是否已发布", fontSize = 12.sp, color = KbTextSub)
                         }
-                        if (h.snippet.isNotBlank()) {
-                            Spacer(Modifier.height(5.dp))
-                            // 用发起检索时的关键词高亮：跟着输入框走会把旧结果里无关的词也标黄
-                            HighlightedSnippet(h.snippet, lastQuery)
-                        }
-                        Spacer(Modifier.height(5.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text(h.ownerName.ifBlank { "佚名" }, fontSize = 10.5.sp, color = KbTextSub)
-                            Text("更新于 ${fmtTime(h.updatedAt)}", fontSize = 10.5.sp, color = KbTextSub)
-                            TextButton(onClick = { onOpenDoc(h.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
-                                Text("打开文档 ↗", fontSize = 10.5.sp)
+                    }
+
+                    r.hits.forEachIndexed { i, h ->
+                        val shape = RoundedCornerShape(12.dp)
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, shape)
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AdminChip("#${i + 1}", Color(0xFFF1F5F9), KbTextSub)
+                                h.score?.let {
+                                    AdminChip(String.format("%.2f", it), KbPrimary.copy(alpha = 0.09f), KbPrimary)
+                                }
+                                Text(h.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
+                                if (h.category.isNotBlank()) KbTag(h.category)
+                            }
+                            if (h.snippet.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                // 用发起检索时的关键词高亮：跟着输入框走会把旧结果里无关的词也标黄
+                                HighlightedSnippet(h.snippet, lastQuery)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Text(h.ownerName.ifBlank { "佚名" }, fontSize = 11.sp, color = KbTextSub)
+                                Text("更新于 ${fmtTime(h.updatedAt)}", fontSize = 11.sp, color = KbTextSub)
+                                Spacer(Modifier.weight(1f))
+                                AdminButton("打开文档 ↗") { onOpenDoc(h.id) }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
             }
-            Spacer(Modifier.height(20.dp))
         }
     }
 

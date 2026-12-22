@@ -2,19 +2,23 @@ package com.kb.desktop
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.loadImageBitmap
@@ -78,7 +83,7 @@ internal fun AvatarReviewTab(session: Session) {
     var reload by remember { mutableStateOf(0) }
     var rejectTarget by remember { mutableStateOf<AdminPendingAvatar?>(null) }
 
-    LaunchedEffect(reload) {
+    LaunchedEffect(session.server, session.token, reload) {
         loading = true
         err = null
         note = ""   // 重新拉列表后，上一次的「通过失败/已通过」都不再代表当前状态
@@ -126,47 +131,82 @@ internal fun AvatarReviewTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        KbColumnHeader(
-            "头像审核",
-            "用户新头像先待审、对外不显示；通过后立即生效，驳回则保留原头像"
-        ) {
-            if (note.isNotEmpty()) {
-                Text(note, fontSize = 11.sp,
-                    color = if (note.startsWith("已")) KbTextSub else AdminErrRed,
-                    modifier = Modifier.padding(end = 10.dp))
-            }
-            KbGhostAction("刷新", enabled = !loading) { reload++ }
-        }
-        HorizontalDivider(color = KbBorder)
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            title = "头像审核",
+            subtitle = if (list.isEmpty()) "用户新头像先待审、对外不显示；通过后立即生效，驳回则保留原头像"
+            else "共 ${list.size} 位用户待审 · 通过即转正，驳回保留原头像",
+            onRefresh = { reload++ },
+        )
         when {
-            loading -> KbSkeletonList(4)
-            err != null -> KbEmptyState("⚠", "加载失败", err ?: "", "重试") { reload++ }
-            list.isEmpty() -> KbEmptyState("✓", "没有待审核的头像", "用户提交新头像后会出现在这里")
-            else -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(4) }
+            err != null -> AdminError(err ?: "加载失败", { reload++ })
+            list.isEmpty() -> AdminHint("没有待审核的头像\n用户提交新头像后会出现在这里")
+            else -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Text("共 ${list.size} 位用户待审", fontSize = 11.sp, color = KbTextSub)
-                for (u in list) {
-                    val name = u.displayName.ifBlank { u.username }
-                    KbSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AvatarBubble(u.avatar, session.server, name, strong = false)
-                            Text("›", fontSize = 20.sp, color = KbTextSub,
-                                modifier = Modifier.padding(horizontal = 10.dp))
-                            AvatarBubble(u.avatarPending, session.server, name, strong = true)
-                            Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                                Text(name, fontSize = 13.sp, fontWeight = FontWeight.Medium,
-                                    color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("@" + u.username, fontSize = 11.sp, color = KbTextSub)
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 880.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (note.isNotEmpty()) {
+                        val ok = note.startsWith("已")
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+                        }
+                    }
+                    for (u in list) {
+                        val name = u.displayName.ifBlank { u.username }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                AvatarBubble(u.avatar, session.server, name, strong = false)
+                                Spacer(Modifier.height(4.dp))
+                                Text("原头像", fontSize = 10.sp, color = KbTextSub)
+                            }
+                            Text("→", fontSize = 18.sp, color = KbTextSub, modifier = Modifier.padding(horizontal = 12.dp))
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                AvatarBubble(u.avatarPending, session.server, name, strong = true)
+                                Spacer(Modifier.height(4.dp))
+                                Text("待审新图", fontSize = 10.sp, color = KbPrimary, fontWeight = FontWeight.Medium)
+                            }
+                            Column(Modifier.weight(1f).padding(start = 18.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
+                                        color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    AdminChip("待审核", Color(0xFFFFFBEB), Color(0xFFB45309))
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text("@" + u.username, fontSize = 11.5.sp, color = KbTextSub)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                KbPrimaryAction(
+                                AdminButton(
                                     if (busyId == u.id) "处理中…" else "通过",
+                                    primary = true,
                                     enabled = busyId == null,
                                 ) { approve(u.id) }
-                                KbGhostAction("驳回", enabled = busyId == null) { rejectTarget = u }
+                                AdminButton("驳回", danger = true, enabled = busyId == null) { rejectTarget = u }
                             }
                         }
                     }

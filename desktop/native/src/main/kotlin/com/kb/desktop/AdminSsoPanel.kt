@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -195,13 +198,16 @@ internal fun SsoTab(session: Session) {
         testMsg = ""
     }
 
+    // 7 个身份源并发拉取，首开少等 6 个 RTT
     LaunchedEffect(session.server, session.token, reload) {
         loading = true
         err = null
         try {
-            val map = LinkedHashMap<String, JsonObject>()
-            for (d in SSO_PROVIDERS) {
-                map[d.key] = api.adminSsoGet(session.token, d.key)
+            val map = coroutineScope {
+                val defs = SSO_PROVIDERS.map { d -> d.key to async { api.adminSsoGet(session.token, d.key) } }
+                LinkedHashMap<String, JsonObject>(defs.size).apply {
+                    defs.forEach { (k, def) -> put(k, def.await()) }
+                }
             }
             cfgs = map
             applyForm(selected)
@@ -265,40 +271,61 @@ internal fun SsoTab(session: Session) {
         true
     }.getOrDefault(false)
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("企业登录", "LDAP/AD、OIDC 单点登录、WPS 365 与第三方扫码登录的身份源配置", onRefresh = { reload++ })
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             SSO_PROVIDERS.forEach { d ->
-                SortChip(d.title.substringBefore(" / "), selected == d.key) {
+                val isOn = jbool(cfgs[d.key], "enabled")
+                val chipLabel = d.title.substringBefore(" / ") + if (isOn) " · 开" else ""
+                SortChip(chipLabel, selected == d.key) {
                     selected = d.key
                     applyForm(d.key)
                 }
             }
         }
+        HorizontalDivider(color = KbBorder)
 
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { reload++ })
             else -> {
                 val d = def()
                 val cbUrl = session.server.trimEnd('/') + "/api/auth/sso/${d.key}/callback"
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
                     val shape = RoundedCornerShape(12.dp)
                     Column(
-                        Modifier.fillMaxWidth().clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(16.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 880.dp)
+                            .clip(shape)
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, shape)
+                            .padding(18.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(d.title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                            Text(d.title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                             Spacer(Modifier.width(8.dp))
                             KbTag(if (pEnabled) "已启用" else "未启用", if (pEnabled) KbTone.Success else KbTone.Neutral)
                         }
-                        Text(d.tip, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+                        Text(d.tip, fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
+                        HorizontalDivider(color = KbBorder.copy(alpha = 0.7f))
+                        Spacer(Modifier.height(6.dp))
 
                         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("启用", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(130.dp))
+                            Text("启用此方式", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(130.dp))
                             Switch(checked = pEnabled, onCheckedChange = { pEnabled = it })
                         }
 
@@ -309,8 +336,9 @@ internal fun SsoTab(session: Session) {
                                     value = values[f.key].orEmpty(),
                                     onValueChange = { values = values + (f.key to it) },
                                     singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
                                     placeholder = { Text(f.placeholder, fontSize = 11.sp) },
-                                    modifier = Modifier.width(480.dp),
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -322,9 +350,10 @@ internal fun SsoTab(session: Session) {
                                     value = secret,
                                     onValueChange = { secret = it },
                                     singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
                                     visualTransformation = PasswordVisualTransformation(),
                                     placeholder = { Text(if (pHasSecret) "已配置（留空则不改）" else "请输入", fontSize = 11.sp) },
-                                    modifier = Modifier.width(480.dp),
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }
@@ -334,7 +363,7 @@ internal fun SsoTab(session: Session) {
                                 Text("首次登录自动注册", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(130.dp))
                                 Switch(checked = pAuto, onCheckedChange = { pAuto = it })
                                 Spacer(Modifier.width(8.dp))
-                                Text("关闭时只有已绑定账号能登录；开启时授权后自动开 USER 账号", fontSize = 10.5.sp, color = KbTextSub)
+                                Text("关闭时只有已绑定账号能登录；开启时授权后自动开 USER 账号", fontSize = 11.sp, color = KbTextSub)
                             }
                         }
 
@@ -343,6 +372,7 @@ internal fun SsoTab(session: Session) {
                                 Text("回调地址", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(130.dp))
                                 OutlinedTextField(
                                     value = cbUrl, onValueChange = {}, readOnly = true, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f),
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -351,26 +381,48 @@ internal fun SsoTab(session: Session) {
                                     noteOk = true
                                 }
                             }
-                            Text("必须与第三方后台登记的「授权回调地址」完全一致，含 http/https 与路径，差一个字符就会 redirect_uri_mismatch。", fontSize = 10.5.sp, color = KbTextSub)
+                            Text(
+                                "必须与第三方后台登记的「授权回调地址」完全一致，含 http/https 与路径，差一个字符就会 redirect_uri_mismatch。",
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                                modifier = Modifier.padding(start = 130.dp, top = 2.dp),
+                            )
                         }
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AdminButton(if (saving) "保存中…" else "保存", enabled = !saving) { save() }
+                            AdminButton(if (saving) "保存中…" else "保存配置", primary = true, enabled = !saving) { save() }
                             if (d.supportsTest) {
                                 AdminButton(if (testing) "测试中…" else "测试连接", enabled = !testing) { ldapTest() }
                             }
                         }
                         if (note.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(note, fontSize = 11.5.sp, color = if (noteOk) KbPrimary else AdminErrRed)
+                            Spacer(Modifier.height(10.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (noteOk) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                    .border(1.dp, if (noteOk) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(note, fontSize = 12.sp, color = if (noteOk) Color(0xFF15803D) else AdminErrRed)
+                            }
                         }
                         if (testMsg.isNotEmpty()) {
                             Spacer(Modifier.height(8.dp))
-                            Text(testMsg, fontSize = 11.5.sp, color = if (testOk) KbPrimary else AdminErrRed)
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (testOk) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                    .border(1.dp, if (testOk) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(testMsg, fontSize = 12.sp, color = if (testOk) Color(0xFF15803D) else AdminErrRed)
+                            }
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
