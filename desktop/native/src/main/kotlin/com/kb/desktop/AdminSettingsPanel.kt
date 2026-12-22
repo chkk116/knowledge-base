@@ -1,10 +1,14 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -13,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +35,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,41 +90,70 @@ internal fun SiteSettingsTab(session: Session) {
     var pickedKey by remember { mutableStateOf(SETTING_ENTRIES.first().key) }
     val entry = SETTING_ENTRIES.firstOrNull { it.key == pickedKey } ?: SETTING_ENTRIES.first()
 
-    Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(180.dp).fillMaxHeight().background(AdminRailBg)) {
-            Text(
-                "站点设置",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = KbTextMain,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            )
+    Row(Modifier.fillMaxSize().background(KbBg)) {
+        Column(Modifier.width(204.dp).fillMaxHeight().background(AdminRailBg)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                Text(
+                    "站点设置",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KbTextMain,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "与网页端后台共用同一份配置",
+                    fontSize = 10.5.sp,
+                    color = KbTextSub,
+                )
+            }
             HorizontalDivider(color = KbBorder)
             Column(
                 Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 SETTING_ENTRIES.forEach { e ->
                     val sel = e.key == pickedKey
-                    KbSelectCard(
-                        selected = sel,
-                        onClick = { pickedKey = e.key },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
+                    val rowBg = when {
+                        sel -> KbPrimary.copy(alpha = 0.09f)
+                        hovered -> Color(0xFFF1F5F9)
+                        else -> Color.Transparent
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(rowBg)
+                            .hoverable(interaction)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { pickedKey = e.key }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(Modifier.fillMaxWidth()) {
+                        Box(
+                            Modifier
+                                .width(2.5.dp)
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(if (sel) KbPrimary else Color.Transparent)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 e.title,
-                                fontSize = 12.sp,
-                                color = if (sel) KbAccent else KbTextMain,
-                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 12.5.sp,
+                                color = if (sel) KbPrimary else KbTextMain,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
                             )
+                            Spacer(Modifier.height(1.dp))
                             Text(
                                 e.desc,
-                                fontSize = 10.sp,
+                                fontSize = 10.5.sp,
                                 color = KbTextSub,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -123,15 +162,9 @@ internal fun SiteSettingsTab(session: Session) {
                     }
                 }
             }
-            Text(
-                "与网页端后台共用同一份配置",
-                fontSize = 10.sp,
-                color = KbTextSub,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            )
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        Box(Modifier.weight(1f).fillMaxHeight().background(KbBg)) {
             SettingForm(session, api, entry)
         }
     }
@@ -234,40 +267,74 @@ private fun SettingForm(session: Session, api: ApiClient, entry: SettingEntry) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader(entry.title, entry.desc, onRefresh = { tick++ })
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 6) }
             err != null -> AdminError(err ?: "", { tick++ })
-            else -> Column(
+            else -> Box(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                fields.forEachIndexed { i, f ->
-                    if (i > 0) HorizontalDivider(color = KbBorder)
-                    FieldRow(f)
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 860.dp),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        fields.forEachIndexed { i, f ->
+                            if (i > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.7f))
+                            FieldRow(f)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (note.isNotEmpty()) {
+                        val ok = note.startsWith("已保存")
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                note,
+                                fontSize = 12.sp,
+                                color = if (ok) Color(0xFF15803D) else AdminErrRed,
+                            )
+                        }
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AdminButton(if (saving) "保存中…" else "保存配置", primary = true, enabled = !saving) { save() }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            "字段名由后端配置决定；数组 / 对象结构请在网页端后台编辑。",
+                            fontSize = 11.sp,
+                            color = KbTextSub,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(12.dp))
-                if (note.isNotEmpty()) {
-                    Text(
-                        note,
-                        fontSize = 11.5.sp,
-                        color = if (note.startsWith("已保存")) KbPrimary else AdminErrRed,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KbPrimaryAction(if (saving) "保存中…" else "保存", enabled = !saving) { save() }
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        "字段名由后端配置决定；数组/对象结构请在网页端后台编辑。",
-                        fontSize = 10.5.sp,
-                        color = KbTextSub,
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -283,20 +350,33 @@ private fun FieldRow(f: SettingField) {
             Text(f.name, fontSize = 12.5.sp, color = KbTextMain, modifier = Modifier.weight(1f))
             Switch(checked = f.value == "1", onCheckedChange = { f.value = if (it) "1" else "0" })
         }
-        FieldKind.Readonly -> Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-            Text(f.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-            Spacer(Modifier.height(2.dp))
-            Text(f.value, fontSize = 10.5.sp, color = KbTextSub, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text("（结构较复杂，请到网页端后台编辑）", fontSize = 10.sp, color = KbTextSub)
+        FieldKind.Readonly -> Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(f.name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Spacer(Modifier.width(8.dp))
+                AdminChip("只读结构 · 请在网页端编辑", Color(0xFFF1F5F9), KbTextSub)
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(AdminRailBg)
+                    .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(f.value, fontSize = 11.sp, color = KbTextSub, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
         }
         else -> OutlinedTextField(
             value = f.value,
             onValueChange = { f.value = it },
-            label = { Text(f.name, fontSize = 11.sp) },
+            label = { Text(f.name, fontSize = 11.5.sp) },
             singleLine = f.kind != FieldKind.LongText,
             minLines = if (f.kind == FieldKind.LongText) 3 else 1,
+            shape = RoundedCornerShape(10.dp),
             textStyle = TextStyle(fontSize = 12.5.sp),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         )
     }
 }

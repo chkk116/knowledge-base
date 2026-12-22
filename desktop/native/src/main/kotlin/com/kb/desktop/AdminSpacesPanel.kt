@@ -5,18 +5,22 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,14 +32,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -68,12 +74,17 @@ internal fun SpacesTab(session: Session) {
         msg = ""
     }
 
-    LaunchedEffect(session.server, session.token, kind, tick) {
+    // 并发拉取创建申请与扩容申请，避免未点中「扩容申请」前角标永远显示 0，且切页零延迟
+    LaunchedEffect(session.server, session.token, tick) {
         loading = true
         err = null
         try {
-            if (kind == "create") creates = api.spaceCreateRequests(session.token)
-            else capacities = api.spaceCapacityRequests(session.token)
+            coroutineScope {
+                val cDef = async { api.spaceCreateRequests(session.token) }
+                val capDef = async { api.spaceCapacityRequests(session.token) }
+                creates = cDef.await()
+                capacities = capDef.await()
+            }
         } catch (e: Exception) {
             e.rethrowCancel()
             err = e.message ?: "加载失败"
@@ -96,135 +107,180 @@ internal fun SpacesTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(Color.White)) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            title = "空间申请",
+            subtitle = "待审批创建 ${creates.size} 条 · 待审批扩容 ${capacities.size} 条",
+            onRefresh = { tick++ },
+        )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("空间申请", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-            Spacer(Modifier.width(10.dp))
-            SortChip("创建申请 ${creates.size}", sel = kind == "create") { kind = "create" }
-            Spacer(Modifier.width(4.dp))
-            SortChip("扩容申请 ${capacities.size}", sel = kind == "capacity") { kind = "capacity" }
+            SortChip("创建申请 (${creates.size})", sel = kind == "create") { kind = "create" }
+            SortChip("扩容申请 (${capacities.size})", sel = kind == "capacity") { kind = "capacity" }
             Spacer(Modifier.weight(1f))
             if (msg.isNotEmpty()) {
-                Text(msg, fontSize = 10.5.sp, color = KbPrimary, modifier = Modifier.padding(end = 8.dp))
-            }
-            TextButton(onClick = { tick++ }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp)) {
-                Text("刷新", fontSize = 11.sp)
+                val ok = msg.startsWith("已")
+                AdminChip(
+                    msg,
+                    if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
+                    if (ok) Color(0xFF15803D) else AdminErrRed,
+                )
             }
         }
-        androidx.compose.material3.HorizontalDivider(color = KbBorder)
+        HorizontalDivider(color = KbBorder)
 
         val count = if (kind == "create") creates.size else capacities.size
         when {
-            loading -> KbSkeletonList()
-            err != null -> Column(
-                Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text("加载失败：${err}", fontSize = 12.sp, color = KbTextSub)
-                TextButton(onClick = { tick++ }) { Text("重试", fontSize = 12.sp) }
-            }
-            count == 0 -> CenterText(if (kind == "create") "没有待审批的创建申请" else "没有待审批的扩容申请")
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList() }
+            err != null -> AdminError(err ?: "加载失败", { tick++ })
+            count == 0 -> AdminHint(if (kind == "create") "没有待审批的创建申请" else "没有待审批的扩容申请")
             kind == "create" -> {
-                KbTableHead(listOf("申请空间" to 3f, "描述 / 成员 / 理由" to 3.4f, "时间" to 1.1f, "操作" to 1.5f))
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     items(creates, key = { it.id }) { r ->
-                        KbTableRow(vertical = 9) {
-                            Column(Modifier.weight(3f)) {
-                                Text(
-                                    "「${r.requestedName.ifBlank { "未命名空间" }}」",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    r.applicantName.ifBlank { "—" },
-                                    fontSize = 10.5.sp,
-                                    color = KbTextSub,
-                                    maxLines = 1,
-                                )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 960.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val initial = r.applicantName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "申"
+                                Box(
+                                    Modifier.size(30.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(initial, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            r.requestedName.ifBlank { "未命名空间" },
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = KbTextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        AdminChip("创建申请", KbPrimary.copy(alpha = 0.1f), KbPrimary)
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        "申请人：${r.applicantName.ifBlank { "—" }} · ${fmtAdminTime(r.createdAt)}",
+                                        fontSize = 11.sp,
+                                        color = KbTextSub,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AdminButton("通过", primary = true) { confirmTarget = "create" to r.id }
+                                    AdminButton("驳回", danger = true) { rejectTarget = "create" to r.id }
+                                }
                             }
-                            Text(
-                                listOfNotNull(
-                                    r.requestedDescription.takeIf { it.isNotBlank() }?.let { "描述:$it" },
-                                    r.requestedMembers.takeIf { it.isNotBlank() }?.let { "成员:$it" },
-                                    r.reason.takeIf { it.isNotBlank() }?.let { "理由:$it" },
-                                ).joinToString(" · ").ifBlank { "—" },
-                                modifier = Modifier.weight(3.4f),
-                                fontSize = 10.5.sp,
-                                color = KbTextSub,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                            val details = listOfNotNull(
+                                r.requestedDescription.takeIf { it.isNotBlank() }?.let { "描述：$it" },
+                                r.requestedMembers.takeIf { it.isNotBlank() }?.let { "成员：$it" },
+                                r.reason.takeIf { it.isNotBlank() }?.let { "理由：$it" },
                             )
-                            Text(
-                                fmtAdminTime(r.createdAt),
-                                modifier = Modifier.weight(1.1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
-                            Row(Modifier.weight(1.5f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton("通过") { confirmTarget = "create" to r.id }
-                                AdminButton("驳回", danger = true) { rejectTarget = "create" to r.id }
+                            if (details.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(AdminRailBg)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    details.forEach { line ->
+                                        Text(line, fontSize = 11.5.sp, color = KbTextSub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
             else -> {
-                KbTableHead(listOf("空间 / 申请人" to 2.6f, "容量变化" to 2f, "理由" to 2.2f, "时间" to 1.1f, "操作" to 1.5f))
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     items(capacities, key = { it.id }) { r ->
-                        KbTableRow(vertical = 9) {
-                            Column(Modifier.weight(2.6f)) {
-                                Text(
-                                    "「${r.shareName.ifBlank { "空间 ${r.shareId}" }}」",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    r.applicantName.ifBlank { "—" },
-                                    fontSize = 10.5.sp,
-                                    color = KbTextSub,
-                                    maxLines = 1,
-                                )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .widthIn(max = 960.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                val initial = r.applicantName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "扩"
+                                Box(
+                                    Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF0F766E).copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(initial, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F766E))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            r.shareName.ifBlank { "空间 ${r.shareId}" },
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = KbTextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        AdminChip(
+                                            "${formatBytes(r.currentCapacity)} → ${formatBytes(r.requestedCapacity)}",
+                                            Color(0xFFF0FDFA),
+                                            Color(0xFF0F766E),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        "申请人：${r.applicantName.ifBlank { "—" }} · ${fmtAdminTime(r.createdAt)}",
+                                        fontSize = 11.sp,
+                                        color = KbTextSub,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AdminButton("通过", primary = true) { confirmTarget = "capacity" to r.id }
+                                    AdminButton("驳回", danger = true) { rejectTarget = "capacity" to r.id }
+                                }
                             }
-                            Text(
-                                "${formatBytes(r.currentCapacity)} → ${formatBytes(r.requestedCapacity)}",
-                                modifier = Modifier.weight(2f),
-                                fontSize = 11.sp,
-                                color = KbTextMain,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                r.reason.ifBlank { "—" },
-                                modifier = Modifier.weight(2.2f),
-                                fontSize = 10.5.sp,
-                                color = KbTextSub,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                fmtAdminTime(r.createdAt),
-                                modifier = Modifier.weight(1.1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
-                            Row(Modifier.weight(1.5f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton("通过") { confirmTarget = "capacity" to r.id }
-                                AdminButton("驳回", danger = true) { rejectTarget = "capacity" to r.id }
+                            if (r.reason.isNotBlank()) {
+                                Spacer(Modifier.height(10.dp))
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(AdminRailBg)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text("理由：${r.reason}", fontSize = 11.5.sp, color = KbTextSub, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -275,35 +331,6 @@ internal fun SpacesTab(session: Session) {
 }
 
 @Composable
-private fun RequestCard(
-    title: String,
-    lines: List<String>,
-    onApprove: () -> Unit,
-    onReject: () -> Unit,
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(Color.White, RoundedCornerShape(10.dp))
-            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
-            .padding(12.dp),
-    ) {
-        Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        lines.forEach { Text(it, fontSize = 11.sp, color = KbTextSub) }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onReject, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                Text("驳回", fontSize = 11.sp, color = KbTileRose.second)
-            }
-            TextButton(onClick = onApprove, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                Text("通过", fontSize = 11.sp, color = KbPrimary)
-            }
-        }
-    }
-}
-
-@Composable
 private fun RejectDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
     var reason by remember { mutableStateOf("") }
     KbDialog(
@@ -339,13 +366,6 @@ private fun RejectDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
-}
-
-@Composable
-private fun CenterText(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, fontSize = 12.sp, color = KbTextSub)
-    }
 }
 
 /** 容量展示：0 = 不限；否则按 KB/MB/GB 取合适单位（与 SpaceQuota 口径一致，字节）。 */

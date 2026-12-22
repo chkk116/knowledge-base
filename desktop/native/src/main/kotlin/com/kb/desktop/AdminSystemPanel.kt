@@ -1,6 +1,7 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -44,10 +47,30 @@ import kotlinx.coroutines.launch
  */
 
 @Composable
-private fun SysRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.width(110.dp))
-        Text(value.ifBlank { "—" }, fontSize = 12.sp, color = valueColor ?: KbTextMain)
+private fun SysRow(label: String, value: String, valueColor: Color? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.width(136.dp))
+        Text(value.ifBlank { "—" }, fontSize = 12.5.sp, color = valueColor ?: KbTextMain)
+    }
+}
+
+@Composable
+private fun SysKpiCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White)
+            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(title, fontSize = 11.sp, color = KbTextSub)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            value.ifBlank { "—" },
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = KbTextMain,
+        )
     }
 }
 
@@ -93,70 +116,147 @@ internal fun SystemStatusTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("系统状态", "键值存储（Redis / 内存）与运行信息", onRefresh = { tick++ })
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 6) }
             err != null -> AdminError(err ?: "", { tick++ })
             else -> {
                 val s = st ?: return@Column
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AdminRailBg)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().widthIn(max = 880.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Redis 开关", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                if (s.enabled) "已启用" else "已关闭",
-                                fontSize = 11.sp,
-                                color = if (s.enabled) KbPrimary else KbTextSub,
-                            )
-                            Spacer(Modifier.weight(1f))
+                        // 顶部开关与连接状态总览卡
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Redis 键值存储", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                    Spacer(Modifier.width(10.dp))
+                                    AdminChip(
+                                        text = when {
+                                            !s.enabled -> "已关闭（进程内存）"
+                                            s.connected -> "已连接"
+                                            else -> "未连接"
+                                        },
+                                        bg = when {
+                                            !s.enabled -> Color(0xFFF1F5F9)
+                                            s.connected -> Color(0xFFF0FDF4)
+                                            else -> Color(0xFFFEF2F2)
+                                        },
+                                        fg = when {
+                                            !s.enabled -> KbTextSub
+                                            s.connected -> Color(0xFF15803D)
+                                            else -> AdminErrRed
+                                        },
+                                    )
+                                    if (s.backend.isNotBlank()) {
+                                        Spacer(Modifier.width(6.dp))
+                                        AdminChip(s.backend, KbPrimary.copy(alpha = 0.1f), KbPrimary)
+                                    }
+                                }
+                                if (s.message.isNotBlank()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(s.message, fontSize = 11.5.sp, color = KbTextSub)
+                                }
+                            }
                             Switch(checked = s.enabled, enabled = !toggling, onCheckedChange = { toggle(it) })
                         }
-                        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = KbBorder)
-                        SysRow("当前后端", s.backend.ifBlank { "—" })
-                        SysRow(
-                            "连接状态",
-                            if (s.connected) "已连接" else "未连接",
-                            if (s.connected) KbPrimary else AdminErrRed,
-                        )
-                        if (s.message.isNotBlank()) SysRow("说明", s.message)
-                        if (s.error.isNotBlank()) SysRow("错误", s.error, AdminErrRed)
-                        if (s.connected) {
-                            SysRow("版本 / 模式", listOf(s.version, s.mode).filter { it.isNotBlank() }.joinToString(" / "))
-                            SysRow("运行天数", s.uptimeDays)
-                            SysRow("内存（已用 / 峰值 / 上限）", listOf(s.usedMemory, s.peakMemory, s.maxMemory).joinToString(" / "))
-                            SysRow("键数量", s.dbSize?.toString() ?: "—")
-                            if (s.keys.isNotEmpty()) {
-                                SysRow(
-                                    "键分类",
-                                    "限流 ${s.keys["rateLimit"] ?: 0} · 登录态 ${s.keys["loginState"] ?: 0} · 练习 ${s.keys["practiceSession"] ?: 0} · 其他 ${s.keys["other"] ?: 0}",
-                                )
-                            } else if (s.keysNote.isNotBlank()) {
-                                SysRow("键分类", s.keysNote)
+
+                        if (s.error.isNotBlank()) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFFEF2F2))
+                                    .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Text("错误：${s.error}", fontSize = 12.sp, color = AdminErrRed)
                             }
                         }
+
+                        if (s.connected) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SysKpiCard("运行天数", s.uptimeDays.ifBlank { "—" }, Modifier.weight(1f))
+                                SysKpiCard("键总数", s.dbSize?.toString() ?: "—", Modifier.weight(1f))
+                                SysKpiCard("已用内存", s.usedMemory.ifBlank { "—" }, Modifier.weight(1f))
+                                SysKpiCard("峰值内存", s.peakMemory.ifBlank { "—" }, Modifier.weight(1f))
+                            }
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                            ) {
+                                SysRow("版本 / 模式", listOf(s.version, s.mode).filter { it.isNotBlank() }.joinToString(" / "))
+                                HorizontalDivider(color = KbBorder.copy(alpha = 0.6f))
+                                SysRow("内存上限", s.maxMemory.ifBlank { "未限制" })
+                                HorizontalDivider(color = KbBorder.copy(alpha = 0.6f))
+                                if (s.keys.isNotEmpty()) {
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("键分类分布", fontSize = 12.sp, color = KbTextSub, modifier = Modifier.width(136.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            AdminChip("限流 ${s.keys["rateLimit"] ?: 0}", KbPrimary.copy(alpha = 0.1f), KbPrimary)
+                                            AdminChip("登录态 ${s.keys["loginState"] ?: 0}", Color(0xFFF0FDFA), Color(0xFF0F766E))
+                                            AdminChip("练习 ${s.keys["practiceSession"] ?: 0}", Color(0xFFFFFBEB), Color(0xFFB45309))
+                                            AdminChip("其他 ${s.keys["other"] ?: 0}", Color(0xFFF1F5F9), KbTextSub)
+                                        }
+                                    }
+                                } else if (s.keysNote.isNotBlank()) {
+                                    SysRow("键分类", s.keysNote)
+                                }
+                            }
+                        }
+
+                        if (note.isNotEmpty()) {
+                            val ok = note.startsWith("已")
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                    .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+                            }
+                        }
+
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFF8FAFC))
+                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                "关闭 Redis 后：限流、第三方登录 state、练习会话退化为进程内存，重启即丢；缓存查询直接回源数据库。Redis 里的旧键不会被删，重新打开还能用。",
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                                lineHeight = 17.sp,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    if (note.isNotEmpty()) {
-                        Text(
-                            note,
-                            fontSize = 11.5.sp,
-                            color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    Text(
-                        "关闭 Redis 后：限流、第三方登录 state、练习会话退化为进程内存，重启即丢；缓存查询直接回源数据库。Redis 里的旧键不会被删，重新打开还能用。",
-                        fontSize = 10.5.sp,
-                        color = KbTextSub,
-                    )
-                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
@@ -235,73 +335,114 @@ internal fun NotifyWebhookTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("通知外发", "企业微信群机器人 / 钉钉群机器人（仅完全管理员）", onRefresh = { tick++ })
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 5) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 5) }
             err != null -> AdminError(err ?: "", { tick++ })
             else -> {
                 val c = cfg
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.TopCenter,
                 ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("启用通知外发", fontSize = 12.5.sp, color = KbTextMain)
-                        Spacer(Modifier.width(10.dp))
-                        Switch(checked = enabled, onCheckedChange = { enabled = it })
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("类型", fontSize = 11.sp, color = KbTextSub)
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SortChip("企业微信群机器人", type == "wecom") { type = "wecom" }
-                        SortChip("钉钉群机器人", type == "dingtalk") { type = "dingtalk" }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        label = { Text("Webhook 地址", fontSize = 11.sp) },
-                        placeholder = {
-                            Text(
-                                if (c?.hasUrl == true) "已配置：${c.urlMasked}（留空不改）" else "https://…",
-                                fontSize = 11.sp,
+                    Column(
+                        Modifier.fillMaxWidth().widthIn(max = 820.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("启用通知外发", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                Spacer(Modifier.width(10.dp))
+                                AdminChip(
+                                    if (enabled) "已启用" else "未启用",
+                                    if (enabled) Color(0xFFF0FDF4) else Color(0xFFF1F5F9),
+                                    if (enabled) Color(0xFF15803D) else KbTextSub,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                Switch(checked = enabled, onCheckedChange = { enabled = it })
+                            }
+                            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = KbBorder.copy(alpha = 0.7f))
+                            Text("机器人类型", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                            Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SortChip("企业微信群机器人", type == "wecom") { type = "wecom" }
+                                SortChip("钉钉群机器人", type == "dingtalk") { type = "dingtalk" }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            OutlinedTextField(
+                                value = url,
+                                onValueChange = { url = it },
+                                label = { Text("Webhook 地址", fontSize = 11.5.sp) },
+                                placeholder = {
+                                    Text(
+                                        if (c?.hasUrl == true) "已配置：${c.urlMasked}（留空不改）" else "https://…",
+                                        fontSize = 11.5.sp,
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
                             )
-                        },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = secret,
-                        onValueChange = { secret = it },
-                        label = { Text("加签密钥（钉钉需要；留空不改）", fontSize = 11.sp) },
-                        placeholder = {
-                            Text(if (c?.hasSecret == true) "已配置（留空不改）" else "可选", fontSize = 11.sp)
-                        },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "url / 密钥留空表示保持原值；两项都填了才有意义。「测试」会用当前已保存的配置发一条消息，请先保存。",
-                        fontSize = 10.5.sp, color = KbTextSub,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    if (note.isNotEmpty()) {
-                        Text(
-                            note,
-                            fontSize = 11.5.sp,
-                            color = if (note.startsWith("已保存") || note.startsWith("测试成功")) KbPrimary else AdminErrRed,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
+                            Spacer(Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = secret,
+                                onValueChange = { secret = it },
+                                label = { Text("加签密钥（钉钉需要；留空不改）", fontSize = 11.5.sp) },
+                                placeholder = {
+                                    Text(if (c?.hasSecret == true) "已配置（留空不改）" else "可选", fontSize = 11.5.sp)
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                "URL / 密钥留空表示保持原值；「发送测试消息」会使用当前已保存的配置，请先保存。",
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                            )
+                        }
+
+                        if (note.isNotEmpty()) {
+                            val ok = note.startsWith("已保存") || note.startsWith("测试成功")
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                    .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+                            }
+                        }
+
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AdminButton(if (saving) "保存中…" else "保存配置", primary = true, enabled = !saving) { save() }
+                            Spacer(Modifier.width(8.dp))
+                            AdminButton(if (testing) "测试中…" else "发送测试消息", enabled = !testing) { test() }
+                        }
+                        Spacer(Modifier.height(12.dp))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        KbPrimaryAction(if (saving) "保存中…" else "保存", enabled = !saving) { save() }
-                        Spacer(Modifier.width(8.dp))
-                        KbGhostAction(if (testing) "测试中…" else "发送测试消息", enabled = !testing) { test() }
-                    }
-                    Spacer(Modifier.height(20.dp))
                 }
             }
         }
