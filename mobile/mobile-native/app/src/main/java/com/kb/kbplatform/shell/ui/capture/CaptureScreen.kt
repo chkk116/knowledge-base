@@ -24,16 +24,30 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.kb.kbplatform.shell.ui.theme.KbBlue
+import com.kb.kbplatform.shell.ui.theme.KbGreen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,25 +84,42 @@ import java.util.Locale
 
 /**
  * 拍照建文档（TabBar 中央 ＋ · 对标 MobileCapture.vue 的主流程）：
- * 拍照/相册 → 本地 OCR（Tesseract 离线识别，不传图）→ 可编辑文本 → 选空间 → 保存为文档。
- * 扫描增强（裁剪/透视/多页 PDF）暂未迁移，主流程「拍照识字建文档」已可用。
+ * 拍照/相册（自动 EXIF 校正）→ 预览可旋转/文档增强 → 本地 OCR（ML Kit 中文离线识别，不传图）或在线 OCR → 可编辑文本 → 选空间 → 保存为文档。
  */
 @Composable
 fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
 
     var stage by remember { mutableStateOf("pick") }          // pick | preview | review
     var photo by remember { mutableStateOf<Bitmap?>(null) }
+    var rotation by remember { mutableIntStateOf(0) }
+    var enhance by remember { mutableStateOf(false) }
     var ocrText by remember { mutableStateOf("") }
+    var ocrSource by remember { mutableStateOf("") }
     var ocrLoading by remember { mutableStateOf(false) }
     var ocrError by remember { mutableStateOf("") }
+    var copiedTip by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var doneMsg by remember { mutableStateOf("") }
     var spaces by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var chosen by remember { mutableIntStateOf(-1) }
     var showPicker by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+
+    // 预览位图缓存：仅在原图/旋转/增强切换时重算
+    val displayPhoto = remember(photo, rotation, enhance) {
+        val base = photo ?: return@remember null
+        val r = LocalOcr.rotate(base, rotation)
+        if (enhance) {
+            val e = LocalOcr.enhanceForDocument(r)
+            if (r !== base && !r.isRecycled) r.recycle()
+            e
+        } else {
+            r
+        }
+    }
 
     LaunchedEffect(Unit) {
         runCatching { spaces = KbApi.myShares().objects() }
@@ -110,15 +141,20 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
             photoError = "没有拿到照片（相机可能没有保存），请重试"
             return@rememberLauncherForActivityResult
         }
-        // 按长边采样解码：拍照原图常见 12MP，全尺寸解一张就是 ~48MB（见 ImageDecode 注释）
-        val bmp = ImageDecode.decodeScaled(f)
-        if (bmp == null) {
-            // 文件在但是 0 字节 / 不是图片，同样是「拍完没反应」的常见形态，必须说出来
-            photoError = "照片读取失败（文件为空），请重试"
-        } else {
-            photoError = ""
-            photo = bmp
-            stage = "preview"
+        // 按长边采样解码 + EXIF 校正放 IO 线程，避免拍照原图卡顿主线程；临时文件读取后清理
+        scope.launch {
+            val bmp = withContext(Dispatchers.IO) {
+                try { ImageDecode.decodeScaled(f) } finally { runCatching { f.delete() } }
+            }
+            if (bmp == null) {
+                photoError = "照片读取失败（文件为空），请重试"
+            } else {
+                photoError = ""
+                rotation = 0
+                enhance = false
+                photo = bmp
+                stage = "preview"
+            }
         }
     }
 
@@ -154,6 +190,9 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                     ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it) }
                 }
                 if (bmp != null) {
+                    photoError = ""
+                    rotation = 0
+                    enhance = false
                     photo = bmp
                     stage = "preview"
                 }
@@ -162,12 +201,17 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
     }
 
     fun startOcr() {
-        val bmp = photo ?: return
+        val bmp = displayPhoto ?: photo ?: return
         ocrLoading = true
         ocrError = ""
+        copiedTip = false
         scope.launch {
             try {
-                ocrText = LocalOcr.recognize(ctx, bmp)
+                // displayPhoto 已经应用过旋转/增强，直接传 enhance=false 避免重复处理
+                val text = LocalOcr.recognize(ctx, bmp, enhance = false)
+                if (text.isBlank()) throw IllegalStateException("没有识别出文字，可尝试「旋转」或开启「文档增强」后重试")
+                ocrText = text
+                ocrSource = if (enhance) "离线识别（已增强）" else "离线识别"
                 stage = "review"
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -179,14 +223,15 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
     }
 
     /**
-     * 在线识别：把照片压成 JPEG 传给服务端 OCR（vision 模型链），只识别不落库（persist=false）。
-     * 中文与复杂排版比本地 Tesseract 准；需要登录且有网络，失败时仍可回退到离线识别。
+     * 在线识别：把当前旋转/增强后的照片压成 JPEG 传给服务端 OCR（vision 模型链），只识别不落库（persist=false）。
      */
     fun startOnlineOcr() {
-        val bmp = photo ?: return
+        val bmp = displayPhoto ?: photo ?: return
         ocrLoading = true
         ocrError = ""
+        copiedTip = false
         scope.launch {
+            var tmp: File? = null
             try {
                 val f = withContext(Dispatchers.IO) {
                     val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
@@ -194,6 +239,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                     out.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
                     out
                 }
+                tmp = f
                 val sid: Long = if (chosen >= 0) {
                     spaces.getOrNull(chosen)?.optLong("id", 0) ?: 0L
                 } else {
@@ -204,11 +250,13 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 val text = htmlToPlainText(res.optString("content"))
                 if (text.isBlank()) throw IllegalStateException("没有识别出文字，换张更清晰的图试试")
                 ocrText = text
+                ocrSource = "在线识别"
                 stage = "review"
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 ocrError = (e.message ?: "在线识别失败") + "（可改用离线识别）"
             } finally {
+                tmp?.let { runCatching { it.delete() } }
                 ocrLoading = false
             }
         }
@@ -250,17 +298,22 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         when {
             doneMsg.isNotEmpty() -> {
                 Column(
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Spacer(Modifier.height(70.dp))
-                    Text("✅", fontSize = 40.sp)
-                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier.size(64.dp).clip(CircleShape).background(KbGreen.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.CheckCircle, null, tint = KbGreen, modifier = Modifier.size(36.dp))
+                    }
+                    Spacer(Modifier.height(14.dp))
                     Text(doneMsg, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.height(20.dp))
-                    Row(Modifier.padding(horizontal = 40.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Spacer(Modifier.height(22.dp))
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(onClick = {
-                            doneMsg = ""; photo = null; ocrText = ""; stage = "pick"
+                            doneMsg = ""; photo = null; rotation = 0; enhance = false; ocrText = ""; stage = "pick"
                         }, modifier = Modifier.weight(1f)) { Text("再来一张") }
                         Button(onClick = onDone, modifier = Modifier.weight(1f)) { Text("完成") }
                     }
@@ -274,9 +327,14 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text("📷", fontSize = 46.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Text("把纸质资料拍下来，识别成文档（离线/在线都行）", fontSize = 13.sp,
+                    Box(
+                        Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(KbBlue.copy(alpha = 0.1f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.DocumentScanner, null, tint = KbBlue, modifier = Modifier.size(38.dp))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text("把纸质资料拍下来，识别成文档（离线 / 在线都行）", fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(26.dp))
                     com.kb.kbplatform.shell.ui.common.KbButton(text = "拍 照", modifier = Modifier.fillMaxWidth(), onClick = {
@@ -301,7 +359,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                 }
             }
             stage == "preview" -> {
-                val bmp = photo
+                val bmp = displayPhoto
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
                     if (bmp != null) {
                         Image(
@@ -313,11 +371,39 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                             contentScale = ContentScale.Fit
                         )
                     }
+                    Spacer(Modifier.height(10.dp))
+                    // 预处理工具条：旋转 90° + 轻量文档增强（去色提对比，暗光/阴影纸张离线识别率显著提升）
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            enabled = !ocrLoading,
+                            onClick = { rotation = (rotation + 90) % 360 },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.RotateRight, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (rotation == 0) "旋转 90°" else "已转 ${rotation}°", fontSize = 12.5.sp)
+                        }
+                        OutlinedButton(
+                            enabled = !ocrLoading,
+                            onClick = { enhance = !enhance },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = if (enhance) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                                containerColor = KbBlue.copy(alpha = 0.1f),
+                                contentColor = KbBlue,
+                            ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (enhance) "已开增强" else "文档增强", fontSize = 12.5.sp)
+                        }
+                    }
                     if (ocrError.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text(ocrError, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     KbButton(
                         text = if (ocrLoading) "识别中…" else "在线识别（更准，需联网）",
                         modifier = Modifier.fillMaxWidth(),
@@ -336,13 +422,30 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
             }
             else -> {
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Text("识别结果（可修正）", fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (ocrSource.isNotEmpty()) "$ocrSource · ${ocrText.length} 字" else "识别结果（${ocrText.length} 字）",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            enabled = ocrText.isNotBlank(),
+                            onClick = {
+                                clipboard.setText(AnnotatedString(ocrText))
+                                copiedTip = true
+                            },
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (copiedTip) "已复制" else "复制", fontSize = 12.sp)
+                        }
+                    }
                     OutlinedTextField(
                         value = ocrText,
-                        onValueChange = { ocrText = it },
+                        onValueChange = { ocrText = it; copiedTip = false },
                         minLines = 8,
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
