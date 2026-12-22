@@ -297,6 +297,16 @@ public class OrgService {
         return userRepo.findById(userId).map(User::getUsername).orElse("用户#" + userId);
     }
 
+    /** 批量取用户名（审计详情拼多个成员时别逐行 findById） */
+    public java.util.Map<Long, String> usernamesOf(java.util.List<Long> ids) {
+        java.util.Map<Long, String> out = new java.util.HashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        java.util.List<Long> valid = ids.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        for (User u : userRepo.findAllById(valid)) out.put(u.getId(), u.getUsername());
+        for (Long id : valid) out.putIfAbsent(id, "用户#" + id);
+        return out;
+    }
+
     public Department getDepartment(Long id) {
         return departmentRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("部门不存在"));
     }

@@ -209,7 +209,8 @@ fun HomeScreen(
                 val due = async { runCatching { KbApi.dueCards().objects().size }.getOrDefault(0) }
                 val all = async { runCatching { KbApi.allShareDocs().objects() }.getOrDefault(emptyList()) }
                 val sp = async { runCatching { KbApi.myShares().objects() }.getOrDefault(emptyList()) }
-                val art = async { runCatching { KbApi.articles(page = 0, size = 6).objects() }.getOrDefault(emptyList()) }
+                // 与 Web 首页一致取热门（按浏览量），否则拿到的是「最新发布」，和「精选文章」标题不符
+                val art = async { runCatching { KbApi.articles(page = 0, size = 6, sort = "hot").objects() }.getOrDefault(emptyList()) }
                 overview = ov.await() ?: overview
                 announcement = an.await().firstOrNull()
                 dueCards = due.await()
@@ -392,7 +393,7 @@ fun HomeScreen(
                         StatDivider()
                         Stat(overview?.optLong("weekNew", -1) ?: -1, "本周新增", Modifier.weight(1f))
                         StatDivider()
-                        Stat(overview?.optLong("members", -1) ?: -1, "活跃成员", Modifier.weight(1f))
+                        Stat(overview?.optLong("members", -1) ?: -1, "成员", Modifier.weight(1f))
                         StatDivider()
                         Stat(spaces.size.toLong(), "我的空间", Modifier.weight(1f))
                     }

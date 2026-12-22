@@ -161,13 +161,19 @@ public class AdminDepartmentController {
     }
 
     private String namesText(java.util.List<Long> ids) {
+        java.util.Map<Long, String> names = orgService.usernamesOf(ids);
         StringBuilder sb = new StringBuilder();
         int n = 0;
         for (Long uid : ids) {
             if (uid == null) continue;
             if (n > 0) sb.append("、");
-            sb.append(orgService.usernameOf(uid)).append("(#").append(uid).append(")");
-            if (++n >= 20) { sb.append(" 等"); break; }
+            sb.append(names.getOrDefault(uid, "用户#" + uid)).append("(#").append(uid).append(")");
+            n++;
+            // 只有后面还有被截断的成员才加「等」；正好 20 个时不能误导
+            if (n >= 20) {
+                if (ids.stream().filter(java.util.Objects::nonNull).skip(n).findAny().isPresent()) sb.append(" 等");
+                break;
+            }
         }
         return sb.toString();
     }
@@ -189,8 +195,9 @@ public class AdminDepartmentController {
         try { fromName = orgService.getDepartment(id).getName(); } catch (Exception ignore) { }
         try { toName = orgService.getDepartment(targetId).getName(); } catch (Exception ignore) { }
         orgService.transferMember(id, userId, targetId);
-        logAudit(c, "TRANSFER_DEPT_MEMBER", "USER", userId, orgService.usernameOf(userId),
-                "调动成员「" + orgService.usernameOf(userId) + "」：部门「" + fromName + "」(#" + id
+        String uname = orgService.usernameOf(userId);
+        logAudit(c, "TRANSFER_DEPT_MEMBER", "USER", userId, uname,
+                "调动成员「" + uname + "」：部门「" + fromName + "」(#" + id
                         + ") → 「" + toName + "」(#" + targetId + ")");
         return java.util.Map.of("ok", true);
     }
@@ -204,8 +211,9 @@ public class AdminDepartmentController {
         String deptName = "";
         try { deptName = orgService.getDepartment(id).getName(); } catch (Exception ignore) { }
         orgService.removeMember(id, userId);
-        logAudit(c, "REMOVE_DEPT_MEMBER", "USER", userId, orgService.usernameOf(userId),
-                "从部门「" + deptName + "」(#" + id + ") 移出成员「" + orgService.usernameOf(userId) + "」");
+        String uname = orgService.usernameOf(userId);
+        logAudit(c, "REMOVE_DEPT_MEMBER", "USER", userId, uname,
+                "从部门「" + deptName + "」(#" + id + ") 移出成员「" + uname + "」");
         return java.util.Map.of("ok", true);
     }
 }
