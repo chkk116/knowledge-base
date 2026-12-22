@@ -1,10 +1,14 @@
 package com.kb.desktop
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
@@ -41,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -103,6 +110,8 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var jumpDocId by remember { mutableStateOf<Long?>(null) }
     // 通知未读：60s 轮询（后端另有 SSE，桌面端用简单轮询即可，零额外依赖）
     var notiUnread by remember { mutableStateOf(0) }
+    // Ctrl+K 快速跳转面板：即使折叠了低频分组，也可一键直达任意模块
+    var quickJumpOpen by remember { mutableStateOf(false) }
     // 是否显示「管理」入口：管理员、持后台权限码者或部门负责人可见；普通 USER 不再看到（走查 12-17）
     var adminAccess by remember(session) { mutableStateOf(AdminAccess()) }
     val canAdmin = adminAccess.canSeeAdmin
@@ -147,7 +156,22 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(KbBg)) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(KbBg)
+            .onPreviewKeyEvent { e ->
+                if (e.type == KeyEventType.KeyDown &&
+                    (e.isCtrlPressed || e.isMetaPressed) &&
+                    e.key == Key.K
+                ) {
+                    quickJumpOpen = true
+                    true
+                } else {
+                    false
+                }
+            },
+    ) {
         val narrow = maxWidth < RAIL_BREAK
 
         Row(Modifier.fillMaxSize()) {
@@ -159,10 +183,9 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                 onLogout = onLogout,
                 notiUnread = notiUnread,
                 canAdmin = canAdmin,
+                onQuickJump = { quickJumpOpen = true },
             )
-            if (!narrow) {
-                Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 Header(selected)
                 val u = update
@@ -233,19 +256,42 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
             }
         }
     }
+
+    if (quickJumpOpen) {
+        QuickJumpDialog(
+            canAdmin = canAdmin,
+            current = selected,
+            onDismiss = { quickJumpOpen = false },
+            onPick = {
+                selected = it
+                quickJumpOpen = false
+            },
+        )
+    }
 }
 
+/** 顶部核心 5 项：日常最高频路径，无需包裹在分组标题里 */
+private val SIDEBAR_CORE: List<MenuKind> = listOf(
+    MenuKind.HOME, MenuKind.DOCS, MenuKind.SHARES, MenuKind.CHAT, MenuKind.NOTIFICATIONS,
+)
+
+/** 次级分组（学习成长默认收起，避免 18 项平铺占满侧栏；设置收进底部用户卡） */
 private val SIDEBAR_GROUPS: List<Pair<String, List<MenuKind>>> = listOf(
-    "知识与空间" to listOf(MenuKind.HOME, MenuKind.DOCS, MenuKind.SHARES, MenuKind.FAVORITES, MenuKind.FILES),
-    "沟通与智能" to listOf(MenuKind.CHAT, MenuKind.DM, MenuKind.MAIL, MenuKind.NOTIFICATIONS),
-    "学习与激励" to listOf(MenuKind.COURSES, MenuKind.EXAMS, MenuKind.CARDS, MenuKind.RANKING, MenuKind.POINTS, MenuKind.BADGES),
-    "工具与系统" to listOf(MenuKind.SOFTWARE, MenuKind.ADMIN, MenuKind.SETTINGS),
+    "工作台" to listOf(MenuKind.FAVORITES, MenuKind.FILES, MenuKind.DM, MenuKind.MAIL),
+    "学习成长" to listOf(MenuKind.COURSES, MenuKind.EXAMS, MenuKind.CARDS, MenuKind.RANKING, MenuKind.POINTS, MenuKind.BADGES),
+    "工具与管理" to listOf(MenuKind.SOFTWARE, MenuKind.ADMIN),
 )
 
 private val SIDEBAR_GROUPS_CHECK: Unit = run {
-    val flat = SIDEBAR_GROUPS.flatMap { it.second }
+    val flat = SIDEBAR_CORE + SIDEBAR_GROUPS.flatMap { it.second } + MenuKind.SETTINGS
     require(flat.size == flat.toSet().size) { "侧栏分组有重复菜单项" }
     require(flat.toSet() == enumValues<MenuKind>().toSet()) { "侧栏分组没有覆盖全部 MenuKind" }
+}
+
+private fun menuGroupLabel(kind: MenuKind): String? = when (kind) {
+    MenuKind.SETTINGS -> "账号"
+    in SIDEBAR_CORE -> null
+    else -> SIDEBAR_GROUPS.firstOrNull { kind in it.second }?.first
 }
 
 @Composable
@@ -257,150 +303,420 @@ private fun Sidebar(
     onLogout: () -> Unit,
     notiUnread: Int = 0,
     canAdmin: Boolean,
+    onQuickJump: () -> Unit,
 ) {
-    // 低频分组支持点击组标题折叠，避免 18 项平铺占满整个侧栏；当前选中项所在组若被折叠仍允许展开
-    var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
+    // 默认收起低频的「学习成长」6 项，让首屏只露 ~11 个清晰入口；外部跳进该组时自动展开
+    var collapsedGroups by remember { mutableStateOf(setOf("学习成长")) }
+    LaunchedEffect(selected) {
+        val owner = SIDEBAR_GROUPS.firstOrNull { selected in it.second }?.first
+        if (owner != null && owner in collapsedGroups) {
+            collapsedGroups = collapsedGroups - owner
+        }
+    }
 
     Column(
         Modifier
-            .width(if (rail) 60.dp else 216.dp)
+            .width(if (rail) 58.dp else 212.dp)
             .fillMaxHeight()
-            .background(Color.White)
+            .background(KbRailBg)
     ) {
         Spacer(Modifier.height(14.dp))
-        // 品牌行：窄栏只留图标
+        // 品牌行 + 快速跳转（Ctrl+K）
         if (rail) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KbIconGradient(KbTileViolet.first, KbTileViolet.second)),
                     contentAlignment = Alignment.Center,
-                ) { BrandGlyphMini(Color.White, Modifier.size(19.dp)) }
+                ) { BrandGlyphMini(Color.White, Modifier.size(18.dp)) }
+                RailSearchButton(onClick = onQuickJump)
             }
         } else {
-            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KbIconGradient(KbTileViolet.first, KbTileViolet.second)),
                     contentAlignment = Alignment.Center,
-                ) { BrandGlyphMini(Color.White, Modifier.size(19.dp)) }
-                Spacer(Modifier.width(10.dp))
-                Text("知识库", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                ) { BrandGlyphMini(Color.White, Modifier.size(17.dp)) }
+                Spacer(Modifier.width(9.dp))
+                Text("知识库", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
             }
+            Spacer(Modifier.height(10.dp))
+            QuickJumpBar(onClick = onQuickJump)
         }
-        Spacer(Modifier.height(14.dp))
-        HorizontalDivider()
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
-        // 菜单区按语义分 4 组，组标题可点击折叠，告别 18 项杂乱平铺
+        // 导航区：去除了每行吵闹的彩色方块，改用双色线性图标 + 左侧竖条高亮
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (rail) 8.dp else 10.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = if (rail) 6.dp else 8.dp, vertical = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
         ) {
-            SIDEBAR_GROUPS.forEachIndexed { gIdx, (groupName, allKinds) ->
-                // 非管理员不显示「管理」入口（组内其余项照常）
+            for (kind in SIDEBAR_CORE) {
+                MenuItem(
+                    kind,
+                    sel = kind == selected,
+                    rail = rail,
+                    badge = if (kind == MenuKind.NOTIFICATIONS) notiUnread else 0,
+                ) { onSelect(kind) }
+            }
+
+            SIDEBAR_GROUPS.forEach { (groupName, allKinds) ->
                 val kinds = if (canAdmin) allKinds else allKinds.filter { it != MenuKind.ADMIN }
+                if (kinds.isEmpty()) return@forEach
                 if (rail) {
-                    if (gIdx > 0) {
-                        Spacer(Modifier.height(3.dp))
-                        HorizontalDivider()
-                        Spacer(Modifier.height(3.dp))
-                    }
+                    Spacer(Modifier.height(5.dp))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(KbBorder.copy(alpha = 0.8f)))
+                    Spacer(Modifier.height(5.dp))
                     for (kind in kinds) {
-                        MenuItem(
-                            kind,
-                            sel = kind == selected,
-                            rail = true,
-                            badge = if (kind == MenuKind.NOTIFICATIONS) notiUnread else 0,
-                        ) { onSelect(kind) }
+                        MenuItem(kind, sel = kind == selected, rail = true) { onSelect(kind) }
                     }
                 } else {
                     val isCollapsed = groupName in collapsedGroups
-                    val groupUnread = if (MenuKind.NOTIFICATIONS in kinds) notiUnread else 0
+                    val chevronDeg by animateFloatAsState(
+                        targetValue = if (isCollapsed) -90f else 0f,
+                        animationSpec = tween(150),
+                        label = "group-chevron-$groupName",
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val headerInteraction = remember { MutableInteractionSource() }
+                    val headerHovered by headerInteraction.collectIsHoveredAsState()
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .padding(top = if (gIdx == 0) 2.dp else 8.dp, bottom = 2.dp)
                             .clip(RoundedCornerShape(6.dp))
+                            .hoverable(headerInteraction)
+                            .background(if (headerHovered) Color(0xFF111827).copy(alpha = 0.03f) else Color.Transparent)
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable {
                                 collapsedGroups = if (isCollapsed) collapsedGroups - groupName else collapsedGroups + groupName
                             }
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             groupName,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = KbTextSub,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (headerHovered) KbTextMain else KbTextSub.copy(alpha = 0.85f),
                             modifier = Modifier.weight(1f),
                         )
-                        if (isCollapsed && groupUnread > 0) {
-                            KbTag(if (groupUnread > 99) "99+" else "$groupUnread", KbTone.Danger)
+                        if (isCollapsed) {
+                            Text("${kinds.size}", fontSize = 10.sp, color = KbTextSub.copy(alpha = 0.65f))
                             Spacer(Modifier.width(4.dp))
                         }
-                        Text(
-                            if (isCollapsed) "▸" else "▾",
-                            fontSize = 10.sp,
-                            color = KbTextSub,
+                        SmallChevron(
+                            color = KbTextSub.copy(alpha = 0.7f),
+                            modifier = Modifier.size(11.dp).rotate(chevronDeg),
                         )
                     }
-                    if (!isCollapsed) {
-                        for (kind in kinds) {
-                            MenuItem(
-                                kind,
-                                sel = kind == selected,
-                                rail = false,
-                                badge = if (kind == MenuKind.NOTIFICATIONS) notiUnread else 0,
-                            ) { onSelect(kind) }
+                    AnimatedVisibility(
+                        visible = !isCollapsed,
+                        enter = expandVertically(tween(150)) + fadeIn(tween(130)),
+                        exit = shrinkVertically(tween(130)) + fadeOut(tween(100)),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            for (kind in kinds) {
+                                MenuItem(kind, sel = kind == selected, rail = false) { onSelect(kind) }
+                            }
                         }
-                    } else if (selected in kinds) {
-                        // 组收起时若当前页签正处于组内，仍保留当前高亮项可见，不迷失位置
-                        MenuItem(
-                            selected,
-                            sel = true,
-                            rail = false,
-                            badge = if (selected == MenuKind.NOTIFICATIONS) notiUnread else 0,
-                        ) { onSelect(selected) }
                     }
                 }
             }
         }
 
-        HorizontalDivider()
+        Box(Modifier.fillMaxWidth().padding(horizontal = if (rail) 8.dp else 10.dp).height(1.dp).background(KbBorder.copy(alpha = 0.85f)))
 
-        // 用户区：固定锚定底部，提供一键进「设置」与「退出」
+        // 底部用户卡（唯一「设置」入口，避免在菜单列表里重复占一行）
         if (rail) {
             Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                UserAvatar(session.username, onClick = { onSelect(MenuKind.SETTINGS) })
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected == MenuKind.SETTINGS) KbPrimary.copy(alpha = 0.1f) else Color.Transparent)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onSelect(MenuKind.SETTINGS) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    UserAvatar(session.username)
+                }
             }
         } else {
-            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                UserAvatar(session.username, onClick = { onSelect(MenuKind.SETTINGS) })
-                Spacer(Modifier.width(8.dp))
-                Column(
+            val userInteraction = remember { MutableInteractionSource() }
+            val userHovered by userInteraction.collectIsHoveredAsState()
+            val settingsSel = selected == MenuKind.SETTINGS
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        when {
+                            settingsSel -> KbPrimary.copy(alpha = 0.09f)
+                            userHovered -> Color(0xFF111827).copy(alpha = 0.04f)
+                            else -> Color.Transparent
+                        }
+                    )
+                    .hoverable(userInteraction)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
                     Modifier
                         .weight(1f)
                         .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable { onSelect(MenuKind.SETTINGS) }
+                        .clickable { onSelect(MenuKind.SETTINGS) },
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(session.username, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("账号与偏好设置", fontSize = 10.sp, color = if (selected == MenuKind.SETTINGS) KbPrimary else KbTextSub)
+                    UserAvatar(session.username)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            session.username,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (settingsSel) KbPrimary else KbTextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "设置与账号",
+                            fontSize = 10.sp,
+                            color = if (settingsSel) KbPrimary.copy(alpha = 0.85f) else KbTextSub,
+                        )
+                    }
                 }
-                TextButton(onClick = onLogout, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("退出", fontSize = 11.sp, color = KbTextSub)
+                Text(
+                    "退出",
+                    fontSize = 11.sp,
+                    color = KbTextSub,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onLogout)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickJumpBar(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .height(31.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (hovered) Color.White else Color(0xFF111827).copy(alpha = 0.04f))
+            .border(1.dp, if (hovered) KbBorder else Color.Transparent, RoundedCornerShape(8.dp))
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SearchMiniIcon(KbTextSub, Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("快速跳转", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.weight(1f))
+        Text(
+            "Ctrl K",
+            fontSize = 9.5.sp,
+            color = KbTextSub.copy(alpha = 0.8f),
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.White.copy(alpha = 0.9f))
+                .border(0.6.dp, KbBorder, RoundedCornerShape(4.dp))
+                .padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+}
+
+@Composable
+private fun RailSearchButton(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .size(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (hovered) Color(0xFF111827).copy(alpha = 0.05f) else Color.Transparent)
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        SearchMiniIcon(KbTextSub, Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun SearchMiniIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val s = w * 0.11f
+        val r = w * 0.30f
+        drawCircle(color, radius = r, center = Offset(w * 0.43f, w * 0.43f), style = Stroke(width = s))
+        drawLine(color, Offset(w * 0.65f, w * 0.65f), Offset(w * 0.88f, w * 0.88f), strokeWidth = s, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun SmallChevron(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.22f, h * 0.36f)
+            lineTo(w * 0.50f, h * 0.66f)
+            lineTo(w * 0.78f, h * 0.36f)
+        }
+        drawPath(path, color, style = Stroke(width = w * 0.13f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun QuickJumpDialog(
+    canAdmin: Boolean,
+    current: MenuKind,
+    onDismiss: () -> Unit,
+    onPick: (MenuKind) -> Unit,
+) {
+    var kw by remember { mutableStateOf("") }
+    var activeIdx by remember { mutableStateOf(0) }
+    val focusRequester = remember { FocusRequester() }
+    val allItems = remember(canAdmin) {
+        enumValues<MenuKind>().filter { canAdmin || it != MenuKind.ADMIN }
+    }
+    val matches = remember(allItems, kw) {
+        val q = kw.trim().lowercase()
+        if (q.isEmpty()) allItems
+        else allItems.filter { k ->
+            k.label.lowercase().contains(q) ||
+                k.name.lowercase().contains(q) ||
+                (menuGroupLabel(k)?.lowercase()?.contains(q) == true)
+        }
+    }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(kw) { activeIdx = 0 }
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .width(420.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(14.dp))
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        Key.Escape -> { onDismiss(); true }
+                        Key.DirectionDown -> {
+                            if (matches.isNotEmpty()) activeIdx = (activeIdx + 1) % matches.size
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            if (matches.isNotEmpty()) activeIdx = (activeIdx - 1 + matches.size) % matches.size
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter -> {
+                            matches.getOrNull(activeIdx)?.let(onPick)
+                            true
+                        }
+                        else -> false
+                    }
+                },
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SearchMiniIcon(KbTextSub, Modifier.size(16.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (kw.isEmpty()) {
+                        Text("输入页面或分组名称…", fontSize = 13.5.sp, color = KbTextSub.copy(alpha = 0.7f))
+                    }
+                    BasicTextField(
+                        value = kw,
+                        onValueChange = { kw = it },
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 13.5.sp, color = KbTextMain),
+                        cursorBrush = SolidColor(KbPrimary),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                    )
+                }
+                Text(
+                    "ESC",
+                    fontSize = 9.5.sp,
+                    color = KbTextSub,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(KbBg)
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            HorizontalDivider()
+            if (matches.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                    Text("没有匹配的功能", fontSize = 12.5.sp, color = KbTextSub)
+                }
+            } else {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    matches.forEachIndexed { idx, kind ->
+                        val active = idx == activeIdx
+                        val group = menuGroupLabel(kind) ?: "常用"
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) KbPrimary.copy(alpha = 0.09f) else Color.Transparent)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onPick(kind) }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            MenuGlyph(
+                                kind,
+                                tint = if (active) KbPrimary else KbTextSub,
+                                secondary = if (active) KbPrimary.copy(alpha = 0.42f) else KbTextSub.copy(alpha = 0.35f),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                kind.label,
+                                fontSize = 13.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) KbPrimary else KbTextMain,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (kind == current) {
+                                Text("当前", fontSize = 10.sp, color = KbPrimary)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(group, fontSize = 10.5.sp, color = KbTextSub)
+                        }
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -428,69 +744,108 @@ private fun menuTile(kind: MenuKind): Pair<Color, Color> = when (kind) {
 
 @Composable
 private fun MenuItem(kind: MenuKind, sel: Boolean, rail: Boolean, badge: Int = 0, onClick: () -> Unit) {
-    val tile = menuTile(kind)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        sel -> KbPrimary.copy(alpha = 0.09f)
+        hovered -> Color(0xFF111827).copy(alpha = 0.045f)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        sel -> KbPrimary
+        hovered -> KbTextMain
+        else -> KbTextSub
+    }
+    val fgSub = if (sel) KbPrimary.copy(alpha = 0.42f) else KbTextSub.copy(alpha = 0.34f)
+
     if (rail) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(44.dp),
+                .height(38.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(bg)
+                .hoverable(interaction)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (sel) KbSidebarSelected else Color.Transparent)
-                    .clickable(onClick = onClick),
-                contentAlignment = Alignment.Center,
-            ) { IconTile(kind, tile, 24.dp) }
-        }
-    } else {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (sel) KbSidebarSelected else Color.Transparent)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconTile(kind, tile, 24.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                kind.label,
-                fontSize = 13.sp,
-                color = if (sel) KbTextMain else KbTextSub,
-                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-            )
-            if (badge > 0) {
-                Spacer(Modifier.width(6.dp))
+            if (sel) {
                 Box(
                     Modifier
+                        .align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(KbPrimary),
+                )
+            }
+            MenuGlyph(kind, tint = fg, secondary = fgSub, modifier = Modifier.size(18.dp))
+            if (badge > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 8.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFFF53F3F))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                ) {
-                    Text(
-                        if (badge > 99) "99+" else "$badge",
-                        fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Medium,
-                    )
+                        .background(Color(0xFFF53F3F)),
+                )
+            }
+        }
+    } else {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(33.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(bg)
+                .hoverable(interaction)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onClick),
+        ) {
+            if (sel) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .width(3.dp)
+                        .height(15.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(KbPrimary),
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(start = 11.dp, end = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MenuGlyph(kind, tint = fg, secondary = fgSub, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    kind.label,
+                    fontSize = 12.5.sp,
+                    color = fg,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (badge > 0) {
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFF53F3F))
+                            .padding(horizontal = 5.5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            if (badge > 99) "99+" else "$badge",
+                            fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun IconTile(kind: MenuKind, tile: Pair<Color, Color>, size: androidx.compose.ui.unit.Dp) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(8.dp))
-            .background(KbIconGradient(tile.first, tile.second)),
-        contentAlignment = Alignment.Center,
-    ) { MenuGlyph(kind, Color.White, Modifier.size(size * 0.70f)) }
 }
 
 @Composable
@@ -514,15 +869,20 @@ private fun UserAvatar(username: String, onClick: (() -> Unit)? = null) {
 
 @Composable
 private fun Header(kind: MenuKind) {
+    val group = menuGroupLabel(kind)
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(48.dp)
             .background(Color.White)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(kind.label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+        if (group != null) {
+            Text(group, fontSize = 12.5.sp, color = KbTextSub)
+            Text(" / ", fontSize = 12.5.sp, color = KbTextSub.copy(alpha = 0.5f))
+        }
+        Text(kind.label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
 }
