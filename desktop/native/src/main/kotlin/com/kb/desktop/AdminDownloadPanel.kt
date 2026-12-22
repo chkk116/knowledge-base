@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -75,12 +78,17 @@ internal fun DownloadTab(session: Session) {
         loading = true
         err = null
         try {
-            val c = api.downloadCenterConfig()
+            val (c, dVer, aVer) = coroutineScope {
+                val cfgDef = async { api.downloadCenterConfig() }
+                val deskDef = async { runCatching { api.appVersion("desktop") }.getOrNull() }
+                val andDef = async { runCatching { api.appVersion("native") }.getOrNull() }
+                Triple(cfgDef.await(), deskDef.await(), andDef.await())
+            }
             enabled = c.enabled; showApp = c.app; showDesktop = c.desktop
             title = c.title; desc = c.desc; loaded = true
             baseline = c.title.trim() to c.desc.trim()
-            desktopVer = runCatching { api.appVersion("desktop") }.getOrNull()
-            androidVer = runCatching { api.appVersion("native") }.getOrNull()
+            desktopVer = dVer
+            androidVer = aVer
         } catch (e: Exception) {
             e.rethrowCancel()
             err = e.message ?: "加载下载配置失败"
@@ -184,104 +192,133 @@ internal fun DownloadTab(session: Session) {
 
     val cardShape = RoundedCornerShape(12.dp)
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         // 滚动位置必须挂在这里，不能放进 else 分支：每次保存/刷新都会 loading=true 让内容离开组合，
         // 状态一销毁，数据回来就跳回页面顶部
         val scroll = rememberScrollState()
-        AdminHeader("客户端下载", "控制页脚入口与 /download 下载页；版本与安装包由各版本通道决定，本页只读展示", onRefresh = { reload++ })
-        if (note.isNotEmpty()) {
-            Text(
-                note, fontSize = 11.5.sp,
-                color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-            )
-        }
+        AdminHeader(
+            title = "客户端下载",
+            subtitle = "控制页脚入口与 /download 下载页；版本与安装包由各版本通道决定，本页只读展示",
+            onRefresh = { reload++ },
+            actions = {
+                AdminButton("打开下载页") { openDownloadPage() }
+            },
+        )
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 6) }
             err != null -> AdminError(err ?: "", { reload++ })
-            else -> Column(
-                Modifier.fillMaxSize().verticalScroll(scroll)
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            else -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                // 总开关
-                DlCard("总开关", cardShape) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("启用下载中心", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
-                        Switch(checked = enabled, enabled = loaded && !saving && !toggling, onCheckedChange = { toggleEnabled(it) })
-                        Spacer(Modifier.width(10.dp))
-                        Text("关闭后页脚不再显示「客户端下载」，直接访问 /download 会提示未开放。开关拨动即保存", fontSize = 10.5.sp, color = KbTextSub)
-                    }
-                }
-
-                // 展示平台与文案
-                DlCard("展示平台与文案", cardShape) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Android App", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
-                        Switch(checked = showApp, onCheckedChange = { showApp = it })
-                        Spacer(Modifier.width(10.dp))
-                        Text("关闭后下载页不显示 Android 卡片（不影响已安装用户）", fontSize = 10.5.sp, color = KbTextSub)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Windows 桌面端", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
-                        Switch(checked = showDesktop, onCheckedChange = { showDesktop = it })
-                        Spacer(Modifier.width(10.dp))
-                        Text("关闭后下载页不显示桌面端卡片", fontSize = 10.5.sp, color = KbTextSub)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("下载页标题", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
-                        OutlinedTextField(
-                            value = title,
-                            onValueChange = { if (it.length <= 30) title = it },
-                            singleLine = true,
-                            supportingText = { Text("${title.length}/30", fontSize = 10.sp) },
-                            modifier = Modifier.width(360.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text("下载页说明", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp).padding(top = 14.dp))
-                        OutlinedTextField(
-                            value = desc,
-                            onValueChange = { if (it.length <= 120) desc = it },
-                            minLines = 2,
-                            supportingText = { Text("${desc.length}/120", fontSize = 10.sp) },
-                            modifier = Modifier.width(360.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AdminButton(if (saving) "保存中…" else "保存配置", enabled = !saving && !toggling) { saveAll() }
-                        TextButton(
-                            onClick = { reload++ },
-                            // 保存/拨开关进行中不能重读：会和请求交错，回来的是改之前的状态
-                            enabled = !saving && !toggling,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 880.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (note.isNotEmpty()) {
+                        val ok = note.startsWith("已")
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                         ) {
-                            Text("重新读取", fontSize = 12.sp)
+                            Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
                         }
                     }
-                }
 
-                // 当前版本（只读）
-                DlCard("当前版本（只读）", cardShape) {
-                    VersionRow("Windows 桌面端", verText(desktopVer), desktopVer?.url?.isNotBlank() == true)
-                    HorizontalDivider(color = KbBorder, modifier = Modifier.padding(vertical = 6.dp))
-                    VersionRow("Android App", verText(androidVer), androidVer?.url?.isNotBlank() == true)
-                    Spacer(Modifier.height(8.dp))
-                    Text("发新版请在对应版本通道（app_version_desktop / app_version_native）更新 versionCode / url / checksum，本页刷新即可看到。", fontSize = 10.5.sp, color = KbTextSub)
-                }
-
-                // 预览
-                DlCard("预览", cardShape) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AdminButton("打开下载页（浏览器）", enabled = true) { openDownloadPage() }
-                        Text(session.server.trimEnd('/') + "/download", fontSize = 11.sp, color = KbTextSub)
+                    // 总开关
+                    DlCard("总开关", cardShape) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("启用下载中心", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.width(110.dp))
+                            Switch(checked = enabled, enabled = loaded && !saving && !toggling, onCheckedChange = { toggleEnabled(it) })
+                            Spacer(Modifier.width(10.dp))
+                            AdminChip(
+                                if (enabled) "全站开放" else "已隐藏",
+                                if (enabled) Color(0xFFF0FDF4) else Color(0xFFF1F5F9),
+                                if (enabled) Color(0xFF15803D) else KbTextSub,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text("开关拨动即保存，关闭后隐藏页脚入口与 /download", fontSize = 11.sp, color = KbTextSub)
+                        }
                     }
+
+                    // 展示平台与文案
+                    DlCard("展示平台与文案", cardShape) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Android App", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                            Switch(checked = showApp, onCheckedChange = { showApp = it })
+                            Spacer(Modifier.width(10.dp))
+                            Text("关闭后下载页不显示 Android 卡片（不影响已安装用户）", fontSize = 11.sp, color = KbTextSub)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Windows 桌面端", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                            Switch(checked = showDesktop, onCheckedChange = { showDesktop = it })
+                            Spacer(Modifier.width(10.dp))
+                            Text("关闭后下载页不显示桌面端卡片", fontSize = 11.sp, color = KbTextSub)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("下载页标题", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                            OutlinedTextField(
+                                value = title,
+                                onValueChange = { if (it.length <= 30) title = it },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                supportingText = { Text("${title.length}/30", fontSize = 10.sp) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text("下载页说明", fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp).padding(top = 14.dp))
+                            OutlinedTextField(
+                                value = desc,
+                                onValueChange = { if (it.length <= 120) desc = it },
+                                minLines = 2,
+                                shape = RoundedCornerShape(10.dp),
+                                supportingText = { Text("${desc.length}/120", fontSize = 10.sp) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AdminButton(if (saving) "保存中…" else "保存配置", primary = true, enabled = !saving && !toggling) { saveAll() }
+                            TextButton(
+                                onClick = { reload++ },
+                                // 保存/拨开关进行中不能重读：会和请求交错，回来的是改之前的状态
+                                enabled = !saving && !toggling,
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                            ) {
+                                Text("重新读取", fontSize = 12.sp)
+                            }
+                        }
+                    }
+
+                    // 当前版本（只读）
+                    DlCard("当前版本（只读）", cardShape) {
+                        VersionRow("Windows 桌面端", verText(desktopVer), desktopVer?.url?.isNotBlank() == true)
+                        HorizontalDivider(color = KbBorder.copy(alpha = 0.65f), modifier = Modifier.padding(vertical = 8.dp))
+                        VersionRow("Android App", verText(androidVer), androidVer?.url?.isNotBlank() == true)
+                        Spacer(Modifier.height(10.dp))
+                        Text("发新版请在对应版本通道（app_version_desktop / app_version_native）更新 versionCode / url / checksum，本页刷新即可看到。", fontSize = 11.sp, color = KbTextSub)
+                    }
+
+                    // 预览
+                    DlCard("在线预览", cardShape) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AdminButton("在浏览器打开下载页", enabled = true) { openDownloadPage() }
+                            Text(session.server.trimEnd('/') + "/download", fontSize = 11.5.sp, color = KbTextSub)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
@@ -301,7 +338,12 @@ private fun DlCard(title: String, shape: androidx.compose.ui.graphics.Shape, con
 @Composable
 private fun VersionRow(label: String, value: String, hasUrl: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.width(110.dp))
-        Text(value, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (hasUrl) KbTextMain else KbTextSub)
+        Text(label, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.width(120.dp))
+        Text(value, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = if (hasUrl) KbTextMain else KbTextSub, modifier = Modifier.weight(1f))
+        AdminChip(
+            if (hasUrl) "已就绪" else "未发布",
+            if (hasUrl) Color(0xFFF0FDF4) else Color(0xFFF1F5F9),
+            if (hasUrl) Color(0xFF15803D) else KbTextSub,
+        )
     }
 }

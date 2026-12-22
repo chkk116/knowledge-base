@@ -3,6 +3,9 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,10 +38,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -155,7 +163,11 @@ internal fun ScenePackTab(session: Session) {
         loading = true
         err = null
         try {
-            val raw = a.adminSettingRaw(session.token, "scenario_pack")
+            val (raw, spaces) = coroutineScope {
+                val rawDef = async { a.adminSettingRaw(session.token, "scenario_pack") }
+                val spDef = async { a.adminTeamSpaces(session.token) }
+                rawDef.await() to spDef.await()
+            }
             if (raw.isBlank()) {
                 selKey = "general"; termsText = "{}"; promptsText = ""; spaceId = null
             } else {
@@ -166,17 +178,17 @@ internal fun ScenePackTab(session: Session) {
                     err = "场景包配置不是合法 JSON，本次未加载（保存会覆盖原文，请先修正）"
                     return
                 }
-                selKey = sceneDefOf(obj?.get("key")?.let { (it as? JsonPrimitive)?.content }).key
+                selKey = sceneDefOf(obj["key"]?.let { (it as? JsonPrimitive)?.content }).key
                 termsText = scenePrettyJson.encodeToString(
                     JsonElement.serializer(),
-                    cleanTerms(obj?.get("terms") as? JsonObject),
+                    cleanTerms(obj["terms"] as? JsonObject),
                 )
-                val arr = obj?.get("quickPrompts") as? JsonArray
+                val arr = obj["quickPrompts"] as? JsonArray
                 promptsText = arr.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
                     .filter { it.isNotBlank() }.take(SCENE_MAX_PROMPTS).joinToString("\n")
-                spaceId = (obj?.get("defaultSpaceId") as? JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 }
+                spaceId = (obj["defaultSpaceId"] as? JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 }
             }
-            spaceOptions = a.adminTeamSpaces(session.token)
+            spaceOptions = spaces
         } catch (e: Exception) {
             e.rethrowCancel()
             err = e.message ?: "加载失败"
@@ -227,76 +239,98 @@ internal fun ScenePackTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("场景模板", "按部署场景选择模板，侧栏菜单等高频入口的叫法随之切换（只改叫法、不动数据）", onRefresh = { reload++ })
-        if (note.isNotEmpty()) {
-            Text(
-                note, fontSize = 11.5.sp,
-                color = if (note.startsWith("已")) KbPrimary else AdminErrRed,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
-            )
-        }
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { reload++ })
-            else -> Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
+            else -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                SceneSection("选择模板") {
-                    val rows = SCENE_DEFS.chunked(2)
-                    rows.forEach { pair ->
-                        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pair.forEach { def ->
-                                SceneCard(def, selKey == def.key, Modifier.weight(1f)) { choose(def.key) }
-                            }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                Column(Modifier.fillMaxWidth().widthIn(max = 920.dp)) {
+                    if (note.isNotEmpty()) {
+                        val ok = note.startsWith("已")
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                                .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
                         }
                     }
-                }
 
-                SceneSection("术语微调（高级）", "JSON 对象，键为功能域、值为展示叫法；留空表示用默认叫法") {
-                    OutlinedTextField(
-                        value = termsText,
-                        onValueChange = { termsText = it },
-                        minLines = 8,
-                        textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
-                        isError = !termsValid,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        if (termsValid) "JSON 合法 ✓ · 可用键：home / write / myPosts / recycle / subscriptions / favorites / history / badges / files / ranking / aiChat / messages / courses / exams / practice / docShares / allDocs"
-                        else "JSON 格式不合法，保存前请修正",
-                        fontSize = 10.5.sp,
-                        color = if (termsValid) KbTextSub else AdminErrRed,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-
-                SceneSection("AI 推荐问题（每行一条，最多 $SCENE_MAX_PROMPTS 条）", "展示在 AI 问答空状态，作为该场景的高频提问") {
-                    OutlinedTextField(
-                        value = promptsText,
-                        onValueChange = { promptsText = it },
-                        minLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                SceneSection("新人默认空间", "新账号一建好就自动以「只读」成员身份加入；已有账号不受影响") {
-                    SpacePicker(spaceOptions, spaceId) { spaceId = it }
-                }
-
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    AdminButton(if (saving) "保存中…" else "保存并生效", enabled = !saving) { save() }
-                    TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text("放弃修改", fontSize = 12.sp)
+                    SceneSection("选择模板") {
+                        val rows = SCENE_DEFS.chunked(2)
+                        rows.forEach { pair ->
+                            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                pair.forEach { def ->
+                                    SceneCard(def, selKey == def.key, Modifier.weight(1f)) { choose(def.key) }
+                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            }
+                        }
                     }
-                    // 桌面端目前**没有**消费场景词包（MainScreen 里没有任何 scenario 引用），
-                    // 文案别再写「桌面立即生效」——那是做不到的承诺（N124）。
-                    Text("保存后网页与移动端立即生效，无需重启（桌面端暂未接入场景词包）", fontSize = 10.5.sp, color = KbTextSub)
+
+                    SceneSection("术语微调（高级）", "JSON 对象，键为功能域、值为展示叫法；留空表示用默认叫法") {
+                        OutlinedTextField(
+                            value = termsText,
+                            onValueChange = { termsText = it },
+                            minLines = 8,
+                            shape = RoundedCornerShape(10.dp),
+                            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp),
+                            isError = !termsValid,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            if (termsValid) "JSON 合法 ✓ · 可用键：home / write / myPosts / recycle / subscriptions / favorites / history / badges / files / ranking / aiChat / messages / courses / exams / practice / docShares / allDocs"
+                            else "JSON 格式不合法，保存前请修正",
+                            fontSize = 10.5.sp,
+                            color = if (termsValid) KbTextSub else AdminErrRed,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+
+                    SceneSection("AI 推荐问题（每行一条，最多 $SCENE_MAX_PROMPTS 条）", "展示在 AI 问答空状态，作为该场景的高频提问") {
+                        OutlinedTextField(
+                            value = promptsText,
+                            onValueChange = { promptsText = it },
+                            minLines = 4,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    SceneSection("新人默认空间", "新账号一建好就自动以「只读」成员身份加入；已有账号不受影响") {
+                        SpacePicker(spaceOptions, spaceId) { spaceId = it }
+                    }
+
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        AdminButton(if (saving) "保存中…" else "保存并生效", primary = true, enabled = !saving) { save() }
+                        TextButton(onClick = { reload++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                            Text("放弃修改", fontSize = 12.sp)
+                        }
+                        // 桌面端目前**没有**消费场景词包（MainScreen 里没有任何 scenario 引用），
+                        // 文案别再写「桌面立即生效」——那是做不到的承诺（N124）。
+                        Text("保存后网页与移动端立即生效，无需重启（桌面端暂未接入场景词包）", fontSize = 10.5.sp, color = KbTextSub)
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
@@ -326,16 +360,26 @@ private fun SceneSection(title: String, hint: String? = null, content: @Composab
 @Composable
 private fun SceneCard(def: SceneDef, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg = when {
+        selected -> KbPrimary.copy(alpha = 0.06f)
+        hovered -> Color(0xFFF8FAFC)
+        else -> Color.White
+    }
     Column(
-        modifier.clip(shape)
-            .background(if (selected) KbAccentSoft else Color.White)
-            .border(if (selected) 1.5.dp else 1.dp, if (selected) KbAccent else KbBorder, shape)
+        modifier
+            .clip(shape)
+            .background(bg)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) KbPrimary else KbBorder, shape)
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(def.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
-            if (selected) Text("✓", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = KbAccent)
+            Text(def.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (selected) KbPrimary else KbTextMain, modifier = Modifier.weight(1f))
+            if (selected) AdminChip("当前模板", KbPrimary.copy(alpha = 0.12f), KbPrimary)
         }
         Text(def.desc, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.padding(top = 6.dp))
         def.points.forEach { pt ->
