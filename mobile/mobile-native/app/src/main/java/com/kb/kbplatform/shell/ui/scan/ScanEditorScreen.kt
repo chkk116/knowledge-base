@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material3.Icon
@@ -106,6 +108,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
 
     var pages by remember { mutableStateOf<List<ScanPage>>(emptyList()) }
     var current by remember { mutableIntStateOf(-1) }   // 当前编辑页下标
+    var cropSource by remember { mutableStateOf<Bitmap?>(null) }
+    var cropPageIdx by remember { mutableIntStateOf(-1) }
     var busy by remember { mutableStateOf(false) }
     var ocrBusy by remember { mutableStateOf(false) }
     var ocrProgress by remember { mutableStateOf("") }
@@ -404,6 +408,31 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         }
     }
 
+    val activeCrop = cropSource
+    if (activeCrop != null && cropPageIdx in pages.indices) {
+        val originBmp = pages[cropPageIdx].bitmap
+        PerspectiveCropScreen(
+            bitmap = activeCrop,
+            onCancel = {
+                if (activeCrop !== originBmp && !activeCrop.isRecycled) activeCrop.recycle()
+                cropSource = null
+                cropPageIdx = -1
+            },
+            onApply = { warped ->
+                if (activeCrop !== originBmp && activeCrop !== warped && !activeCrop.isRecycled) activeCrop.recycle()
+                val idx = cropPageIdx
+                pages.getOrNull(idx)?.let { p ->
+                    pages = pages.toMutableList().also {
+                        it[idx] = p.copy(id = System.currentTimeMillis(), bitmap = warped, rotation = 0)
+                    }
+                }
+                cropSource = null
+                cropPageIdx = -1
+            },
+        )
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "扫描", onBack = onDone)
 
@@ -476,36 +505,54 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             // —— 页面操作 ——
             if (cur != null) {
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val btnPad = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
                     OutlinedButton(
                         enabled = !ocrBusy,
                         onClick = { rotateCurrent() },
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.RotateRight, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("旋转", fontSize = 12.sp)
+                        Icon(Icons.AutoMirrored.Filled.RotateRight, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("旋转", fontSize = 11.5.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        enabled = !ocrBusy,
+                        onClick = {
+                            cropPageIdx = current
+                            cropSource = LocalOcr.rotate(cur.bitmap, cur.rotation)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Filled.Crop, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("拉直", fontSize = 11.5.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         enabled = !ocrBusy,
                         onClick = { cycleFilter() },
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(listOf("原图", "灰度", "增强")[cur.filter], fontSize = 12.sp)
+                        Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(listOf("原图", "灰度", "增强")[cur.filter], fontSize = 11.5.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         enabled = !ocrBusy,
                         onClick = { deleteCurrent() },
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = btnPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Filled.DeleteOutline, null, tint = KbRed, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("删除", fontSize = 12.sp, color = KbRed)
+                        Icon(Icons.Filled.DeleteOutline, null, tint = KbRed, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("删除", fontSize = 11.5.sp, color = KbRed, maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(8.dp))

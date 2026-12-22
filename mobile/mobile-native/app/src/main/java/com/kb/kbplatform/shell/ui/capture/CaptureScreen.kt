@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -46,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import com.kb.kbplatform.shell.ui.scan.PerspectiveCropScreen
 import com.kb.kbplatform.shell.ui.theme.KbBlue
 import com.kb.kbplatform.shell.ui.theme.KbGreen
 import androidx.compose.runtime.Composable
@@ -94,6 +97,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
 
     var stage by remember { mutableStateOf("pick") }          // pick | preview | review
     var photo by remember { mutableStateOf<Bitmap?>(null) }
+    var cropSource by remember { mutableStateOf<Bitmap?>(null) }
     var rotation by remember { mutableIntStateOf(0) }
     var enhance by remember { mutableStateOf(false) }
     var ocrText by remember { mutableStateOf("") }
@@ -290,6 +294,24 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         }
     }
 
+    val activeCrop = cropSource
+    if (activeCrop != null) {
+        PerspectiveCropScreen(
+            bitmap = activeCrop,
+            onCancel = {
+                if (activeCrop !== photo && !activeCrop.isRecycled) activeCrop.recycle()
+                cropSource = null
+            },
+            onApply = { warped ->
+                if (activeCrop !== photo && activeCrop !== warped && !activeCrop.isRecycled) activeCrop.recycle()
+                photo = warped
+                rotation = 0
+                cropSource = null
+            },
+        )
+        return
+    }
+
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "拍照建文档", onBack = if (stage == "pick") onDone else {
             { stage = if (stage == "review") "preview" else "pick" }
@@ -372,31 +394,48 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    // 预处理工具条：旋转 90° + 轻量文档增强（去色提对比，暗光/阴影纸张离线识别率显著提升）
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // 预处理工具条：旋转 90° + 透视拉直 + 轻量文档增强
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val btnPad = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         OutlinedButton(
                             enabled = !ocrLoading,
                             onClick = { rotation = (rotation + 90) % 360 },
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = btnPad,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.RotateRight, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (rotation == 0) "旋转 90°" else "已转 ${rotation}°", fontSize = 12.5.sp)
+                            Icon(Icons.AutoMirrored.Filled.RotateRight, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (rotation == 0) "旋转" else "${rotation}°", fontSize = 12.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            enabled = !ocrLoading && photo != null,
+                            onClick = {
+                                val base = photo ?: return@OutlinedButton
+                                cropSource = LocalOcr.rotate(base, rotation)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = btnPad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.Crop, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("拉直", fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             enabled = !ocrLoading,
                             onClick = { enhance = !enhance },
                             shape = RoundedCornerShape(10.dp),
+                            contentPadding = btnPad,
                             colors = if (enhance) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
                                 containerColor = KbBlue.copy(alpha = 0.1f),
                                 contentColor = KbBlue,
                             ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (enhance) "已开增强" else "文档增强", fontSize = 12.5.sp)
+                            Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (enhance) "已增强" else "增强", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                     if (ocrError.isNotEmpty()) {
