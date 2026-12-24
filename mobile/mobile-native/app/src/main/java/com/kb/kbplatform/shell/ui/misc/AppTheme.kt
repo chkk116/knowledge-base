@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 /** 外观设置（对标 MobileAppearance）：跟随系统 / 浅色 / 深色 + 文章列表封面图开关 */
 object AppThemeState {
     private const val PREFS = "kb_shell_config"
+    private const val KEY_THEME_MODE = "kb_theme_mode"
     private const val KEY_SHOW_COVERS = "kb_show_covers"
+    private val VALID_MODES = setOf("system", "light", "dark")
 
     private val _mode = MutableStateFlow("system")   // system | light | dark
     val mode: StateFlow<String> = _mode
@@ -24,13 +26,26 @@ object AppThemeState {
     fun init(ctx: Context) {
         try {
             val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val savedMode = sp.getString(KEY_THEME_MODE, "system")
+            if (savedMode in VALID_MODES) _mode.value = savedMode!!
             _showCovers.value = sp.getBoolean(KEY_SHOW_COVERS, true)
         } catch (_: Exception) {
-            /* 读取失败保持默认开启 */
+            /* 读取失败保持默认设置 */
         }
     }
 
-    fun set(m: String) { _mode.value = m }
+    fun set(m: String, ctx: Context? = null) {
+        val next = if (m in VALID_MODES) m else "system"
+        _mode.value = next
+        if (ctx != null) {
+            try {
+                ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(KEY_THEME_MODE, next).apply()
+            } catch (_: Exception) {
+                /* 写入失败不影响当前内存态 */
+            }
+        }
+    }
 
     fun setShowCovers(ctx: Context, show: Boolean) {
         _showCovers.value = show
@@ -55,14 +70,12 @@ private val ARTICLE_FIRST_IMG_RE = Regex(
 )
 
 /**
- * 提取文章 HTML 的首张可用封面图绝对地址（列表卡片缩略图用）。
- * - /uploads/ 路径走服务端 /api/thumb 缩略图接口（默认 480 宽，对齐 W_LADDER 档位）；
+ * 解析文章图片绝对地址（列表封面传 480，正文阅读传 800，均对齐后端 W_LADDER）。
+ * - /uploads/ 路径自动走服务端 /api/thumb 缩略图接口，省流量加载快；
  * - 仅放行 http(s) 与站内相对路径，过滤 protocol-relative 及不安全协议。
  */
-fun extractArticleCoverUrl(html: String?, width: Int = 480): String? {
-    if (html.isNullOrBlank()) return null
-    val raw = ARTICLE_FIRST_IMG_RE.find(html)?.groupValues?.getOrNull(1)
-        ?.trim()?.replace("&amp;", "&").orEmpty()
+fun resolveArticleImgUrl(src: String?, width: Int = 480): String? {
+    val raw = src?.trim()?.replace("&amp;", "&").orEmpty()
     if (raw.isEmpty()) return null
     val base = AppConfig.effectiveBaseUrl
     if (raw.startsWith("/uploads/")) {
@@ -76,4 +89,11 @@ fun extractArticleCoverUrl(html: String?, width: Int = 480): String? {
         return "$base$raw"
     }
     return null
+}
+
+/** 提取文章 HTML 的首张可用封面图绝对地址（列表卡片缩略图用） */
+fun extractArticleCoverUrl(html: String?, width: Int = 480): String? {
+    if (html.isNullOrBlank()) return null
+    val raw = ARTICLE_FIRST_IMG_RE.find(html)?.groupValues?.getOrNull(1) ?: return null
+    return resolveArticleImgUrl(raw, width)
 }

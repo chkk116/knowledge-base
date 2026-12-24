@@ -550,11 +550,18 @@ internal fun clearDocImageCache(): Int {
 
 private val FIRST_IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
-/** 从文章 HTML 提取第一张可用配图地址（列表封面缩略图用；复用 /api/thumb 缩略图逻辑） */
+/** 从文章 HTML 提取第一张可用配图地址（列表封面缩略图用；走 /api/thumb?w=480 对齐后端档位） */
 internal fun extractFirstImgUrl(html: String?, server: String): String? {
     if (html.isNullOrBlank()) return null
-    val raw = FIRST_IMG_SRC_RE.find(html)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return resolveDocImgUrl(raw, server)
+    val raw = FIRST_IMG_SRC_RE.find(html)?.groupValues?.getOrNull(1)
+        ?.trim()?.replace("&amp;", "&")?.takeIf { it.isNotEmpty() } ?: return null
+    if (raw.startsWith("//")) return null
+    val allowed = raw.startsWith("http://", ignoreCase = true) ||
+        raw.startsWith("https://", ignoreCase = true) ||
+        raw.startsWith("/") ||
+        raw.startsWith("data:image/", ignoreCase = true)
+    if (!allowed) return null
+    return resolveDocImgUrl(raw, server, width = 480)
 }
 
 /** 复用正文图 LRU 缓存加载图片（同步阻塞，调用方请放 IO 线程；失败返回 null 不抛异常） */
@@ -578,8 +585,8 @@ private val docImgHttp: HttpClient by lazy {
         .build()
 }
 
-/** 正文图片地址解析：uploads 目录图走缩略图接口（宽度吸附 800 档），其余按服务器地址拼全。 */
-internal fun resolveDocImgUrl(src: String, server: String): String {
+/** 正文图片地址解析：uploads 目录图走缩略图接口（默认 800 档；封面列表传 480），其余按服务器地址拼全。 */
+internal fun resolveDocImgUrl(src: String, server: String, width: Int = 800): String {
     val root = server.trimEnd('/')
     val s = src.trim()
     return when {
@@ -587,7 +594,7 @@ internal fun resolveDocImgUrl(src: String, server: String): String {
         s.startsWith("http://") || s.startsWith("https://") -> s
         s.startsWith("/uploads/") -> {
             val rel = s.removePrefix("/uploads/")
-            "$root/api/thumb?src=${URLEncoder.encode(rel, "UTF-8")}&w=800"
+            "$root/api/thumb?src=${URLEncoder.encode(rel, "UTF-8")}&w=$width"
         }
         else -> root + (if (s.startsWith("/")) s else "/$s")
     }

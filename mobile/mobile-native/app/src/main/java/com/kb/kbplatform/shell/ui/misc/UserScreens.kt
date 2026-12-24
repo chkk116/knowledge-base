@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.kb.kbplatform.shell.str
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 
@@ -45,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.fromHtml
@@ -685,6 +689,10 @@ private val BODY_SRC_RE = Regex("\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE
 private val BODY_DATA_SRC_RE = Regex("\\sdata-src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 private val BODY_SRCSET_RE = Regex("\\s(?:data-)?srcset=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 private val BODY_ALT_RE = Regex("\\salt=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
+private val BODY_VIDEO_PAIRED_RE = Regex("<video[^>]*>.*?</video>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val BODY_VIDEO_SINGLE_RE = Regex("<video[^>]*/?>", RegexOption.IGNORE_CASE)
+private val BODY_IFRAME_PAIRED_RE = Regex("<iframe[^>]*>.*?</iframe>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+private val BODY_IFRAME_SINGLE_RE = Regex("<iframe[^>]*/?>", RegexOption.IGNORE_CASE)
 
 /**
  * 正文 HTML 拆成「文字段 / 图片」两类块（N137）。
@@ -700,10 +708,10 @@ private fun splitPostBody(raw: String): List<BodyBlock> {
     val videoNotice = "<p>▶ 视频请在网页端播放</p>"
     val iframeNotice = "<p>内嵌内容请在网页端查看</p>"
     val clean = raw
-        .replace(Regex("<video[^>]*>.*?</video>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), videoNotice)
-        .replace(Regex("<video[^>]*/?>", RegexOption.IGNORE_CASE), videoNotice)
-        .replace(Regex("<iframe[^>]*>.*?</iframe>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), iframeNotice)
-        .replace(Regex("<iframe[^>]*/?>", RegexOption.IGNORE_CASE), iframeNotice)
+        .replace(BODY_VIDEO_PAIRED_RE, videoNotice)
+        .replace(BODY_VIDEO_SINGLE_RE, videoNotice)
+        .replace(BODY_IFRAME_PAIRED_RE, iframeNotice)
+        .replace(BODY_IFRAME_SINGLE_RE, iframeNotice)
 
     val out = ArrayList<BodyBlock>()
     var cursor = 0
@@ -729,8 +737,8 @@ private fun splitPostBody(raw: String): List<BodyBlock> {
 /** 帖子正文渲染：文字段保留行内样式，图片段用 Coil 单独绘制，图块空壳给提示卡 */
 @Composable
 private fun PostBody(raw: String) {
+    val ctx = LocalContext.current
     val blocks = remember(raw) { splitPostBody(raw) }
-    val base = com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl
     val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
     Column(Modifier.fillMaxWidth()) {
         blocks.forEach { block ->
@@ -754,17 +762,44 @@ private fun PostBody(raw: String) {
                             .padding(12.dp),
                     )
                 } else {
-                    val abs = if (block.src.startsWith("http", ignoreCase = true)) block.src
-                    else base + (if (block.src.startsWith("/")) block.src else "/" + block.src)
-                    coil.compose.AsyncImage(
-                        model = abs,
-                        contentDescription = block.alt.ifBlank { null },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
-                            .clip(RoundedCornerShape(8.dp)),
-                        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
-                    )
+                    // 站内 /uploads/ 图走 /api/thumb?w=800 省流量；按真实比例居中展示并限制最大高度，避免小图被拉伸或长图占满屏
+                    val abs = remember(block.src) { resolveArticleImgUrl(block.src, width = 800) }
+                    var failed by remember(abs) { mutableStateOf(false) }
+                    if (abs == null || failed) {
+                        Text(
+                            if (block.alt.isNotBlank()) "图片加载失败：${block.alt}" else "图片加载失败",
+                            fontSize = 12.sp,
+                            color = KbTextDim,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                        )
+                    } else {
+                        Box(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            coil.compose.AsyncImage(
+                                model = coil.request.ImageRequest.Builder(ctx)
+                                    .data(abs)
+                                    .crossfade(true)
+                                    .build(),
+                                contentDescription = block.alt.ifBlank { null },
+                                contentScale = ContentScale.Fit,
+                                onError = { failed = true },
+                                modifier = Modifier
+                                    .heightIn(max = 420.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(
+                                        0.6.dp,
+                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                        RoundedCornerShape(10.dp),
+                                    ),
+                            )
+                        }
+                    }
                 }
             }
         }

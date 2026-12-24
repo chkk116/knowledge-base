@@ -54,8 +54,8 @@ const FIRST_IMG_RE = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i
 export function extractFirstImage(html, width = 480) {
   if (!html) return ''
   const m = FIRST_IMG_RE.exec(String(html))
-  const raw = m && m[1] ? m[1].trim() : ''
-  if (!raw) return ''
+  const raw = m && m[1] ? m[1].trim().replace(/&amp;/g, '&') : ''
+  if (!raw || raw.startsWith('//')) return ''
   if (raw.startsWith('/uploads/')) {
     const rel = raw.slice('/uploads/'.length)
     return `/api/thumb?src=${encodeURIComponent(rel)}&w=${width}`

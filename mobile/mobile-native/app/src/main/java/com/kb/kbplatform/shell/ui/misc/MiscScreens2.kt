@@ -315,8 +315,6 @@ fun WrongBookScreen(onBack: () -> Unit) {
 @Composable
 fun BadgesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val coverCtx = LocalContext.current
-    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var earned by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
@@ -405,8 +403,6 @@ fun BadgesScreen(onBack: () -> Unit) {
 fun FilesScreen(onBack: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val coverCtx = LocalContext.current
-    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var tick by remember { mutableIntStateOf(0) }
@@ -553,8 +549,6 @@ private fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri)
 @Composable
 fun VersionsScreen(shareId: Long, docId: Long, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val coverCtx = LocalContext.current
-    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var msg by remember { mutableStateOf("") }
@@ -660,8 +654,6 @@ private val ROLE_PERM_LABELS: Map<String, String> =
 @Composable
 fun AdminRolesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val coverCtx = LocalContext.current
-    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var reload by remember { mutableStateOf(0) }
@@ -902,8 +894,6 @@ private fun RoleEditDialog(
 @Composable
 fun AdminDocsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
-    val coverCtx = LocalContext.current
-    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var keyword by remember { mutableStateOf("") }

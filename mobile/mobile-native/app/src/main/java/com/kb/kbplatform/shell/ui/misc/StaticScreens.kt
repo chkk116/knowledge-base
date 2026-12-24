@@ -141,11 +141,11 @@ fun AppearanceScreen(onBack: () -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { AppThemeState.set(v) }
+                                .clickable { AppThemeState.set(v, ctx) }
                                 .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = mode == v, onClick = { AppThemeState.set(v) })
+                            RadioButton(selected = mode == v, onClick = { AppThemeState.set(v, ctx) })
                             Text(label, fontSize = 14.sp)
                         }
                     }

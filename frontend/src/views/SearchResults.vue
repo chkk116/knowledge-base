@@ -3,7 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { search, getCategoryTree } from '../api/kb'
 import { fromNow, fmtDateTime } from '../utils/time'
-import { escapeHtml } from '../utils/text'
+import { escapeHtml, splitTags } from '../utils/text'
 import { searchQuery } from '../utils/searchQuery'
 
 const route = useRoute()
@@ -198,7 +198,7 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
             <span class="stat" v-if="tab === 'doc' && d.views != null">👁 {{ d.views }}</span>
             <span class="stat" v-if="tab === 'doc' && d.likes">♥ {{ d.likes }}</span>
             <span class="tag" v-if="d.category">{{ d.category }}</span>
-            <span class="tag grey" v-for="t in (d.tags ? d.tags.split(',').map(x=>x.trim()).filter(Boolean) : [])" :key="t">{{ t }}</span>
+            <span class="tag grey" v-for="t in splitTags(d.tags)" :key="t">{{ t }}</span>
           </div>
           <p class="snippet" v-html="highlight(d.snippet)"></p>
         </li>

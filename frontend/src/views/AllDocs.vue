@@ -15,6 +15,7 @@ import { listAllShareDocs, listMyShares, setShareDocTags, exportAllShareDocs, ba
 import { errMsg } from '../utils/errMsg'
 import { saveBinaryFile } from '../utils/shareOut'
 import { fmtDateTime, parseLocalTime } from '../utils/time'
+import { splitTags } from '../utils/text'
 
 const router = useRouter()
 const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
@@ -41,7 +42,7 @@ const TIMES = [
 
 function tagsOf(d) {
   if (Array.isArray(d?.tags)) return d.tags.map((x) => String(x).trim()).filter(Boolean)
-  return String(d?.tags || '').split(',').map((x) => x.trim()).filter(Boolean)
+  return splitTags(d?.tags)
 }
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label || '文字'
 
