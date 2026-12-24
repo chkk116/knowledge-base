@@ -1312,7 +1312,7 @@ object KbApi {
     }
 
     /** POST /doc-shares/{id}/docs/ocr?persist=false (multipart) → 服务端在线 OCR，只识别不落库。
-     *  后端走 vision 模型链（见 OcrService.visionConfig），比本地 Tesseract 认中文/排版更准；
+     *  后端走 vision 模型链（见 OcrService.visionConfig），比本地 ML Kit 中文离线识别对复杂排版更准；
      *  persist=false 时只回一篇预览实体，正文在 content 里，不会在空间里留下孤儿文档。 */
     suspend fun ocrShareDoc(
         shareId: Long,

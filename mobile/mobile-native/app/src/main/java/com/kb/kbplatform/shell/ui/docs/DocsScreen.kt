@@ -479,6 +479,6 @@ fun DocsScreen(
 private fun fmtDocBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val gb = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
-    return if (gb >= 1) String.format("%.1f GB", gb)
-    else String.format("%.1f MB", bytes.toDouble() / (1024.0 * 1024.0))
+    return if (gb >= 1) String.format(java.util.Locale.ROOT, "%.1f GB", gb)
+    else String.format(java.util.Locale.ROOT, "%.1f MB", bytes.toDouble() / (1024.0 * 1024.0))
 }

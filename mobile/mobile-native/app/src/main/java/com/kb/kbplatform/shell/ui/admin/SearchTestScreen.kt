@@ -125,7 +125,7 @@ fun SearchTestScreen(onBack: () -> Unit) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("#${i + 1}", fontSize = 11.sp, color = KbTextDim, modifier = Modifier.width(34.dp))
                                         Text(h.str("title", "（无标题）"), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
-                                        Text(String.format("%.2f", h.optDouble("score", 0.0)), fontSize = 11.sp, color = KbTextDim)
+                                        Text(String.format(java.util.Locale.ROOT, "%.2f", h.optDouble("score", 0.0)), fontSize = 11.sp, color = KbTextDim)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         val c = h.str("category"); if (c.isNotBlank()) Text(c, fontSize = 11.sp, color = KbGreen)

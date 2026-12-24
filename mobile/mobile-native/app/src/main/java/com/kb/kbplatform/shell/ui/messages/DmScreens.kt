@@ -564,10 +564,15 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             var tmp: File? = null
             try {
                 val fileToUpload = withContext(Dispatchers.IO) {
-                    val bmp = ctx.contentResolver.openInputStream(uri)?.use { ImageDecode.decodeScaled(it, 1600) }
-                        ?: throw IllegalStateException("图片读取失败（可能格式不支持）")
+                    val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+                        ImageDecode.decodeScaled(it, ctx.cacheDir, 1600)
+                    } ?: throw IllegalStateException("图片读取失败（可能格式不支持）")
                     val f = File(ctx.cacheDir, "dm_up_${System.currentTimeMillis()}.jpg")
-                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    try {
+                        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+                    } finally {
+                        if (!bmp.isRecycled) bmp.recycle()
+                    }
                     f
                 }
                 tmp = fileToUpload
