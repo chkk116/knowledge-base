@@ -987,8 +987,8 @@ private fun DeptEditDialog(
                 scope.launch {
                     try {
                         val order = sort.toIntOrNull()
-                        val codeOrNull = code.trim().ifBlank { if (creating) null else "" }
-                        if (creating || target == null) {
+                        val codeOrNull = code.trim().ifBlank { if (target == null) null else "" }
+                        if (target == null) {
                             api.createDepartment(session.token, name.trim(), codeOrNull, null, order, null)
                             onSaved("已新建「${name.trim()}」")
                         } else {

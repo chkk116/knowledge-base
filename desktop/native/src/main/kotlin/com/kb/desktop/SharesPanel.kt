@@ -1256,7 +1256,7 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
                         modifier = Modifier.weight(1f),
                     )
                     if (!l.spaceName.isNullOrBlank()) {
-                        ShareChip(l.spaceName ?: "", Color(0xFFF3F4F6), Color(0xFF6B7280))
+                        ShareChip(l.spaceName, Color(0xFFF3F4F6), Color(0xFF6B7280))
                     }
                     if (!l.resolved) {
                         Spacer(Modifier.width(4.dp))
@@ -1296,7 +1296,7 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
                         modifier = Modifier.weight(1f),
                     )
                     if (!l.spaceName.isNullOrBlank()) {
-                        ShareChip(l.spaceName ?: "", Color(0xFFF3F4F6), Color(0xFF6B7280))
+                        ShareChip(l.spaceName, Color(0xFFF3F4F6), Color(0xFF6B7280))
                     }
                 }
             }

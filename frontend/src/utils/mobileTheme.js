@@ -10,6 +10,8 @@
  *
  * ⚠️ 与 utils/appearance.js（站点级 Logo/背景配置）不是一回事，勿混。
  */
+import { ref } from 'vue'
+
 const KEY = 'kb_mobile_theme_v1'
 
 export const THEMES = [
@@ -27,14 +29,9 @@ export const FONTS = [
   { key: 'xl', name: '特大', px: 19.5 },
 ]
 
-const DEFAULT = { theme: 'blue', font: 'm', haptics: true }
+const DEFAULT = { theme: 'blue', font: 'm', haptics: true, showCovers: true }
 
-/** 点击振动是否开启（默认开） */
-export function hapticsEnabled() {
-  return getMobileTheme().haptics !== false
-}
-
-export function getMobileTheme() {
+function readStoredTheme() {
   try {
     const o = JSON.parse(localStorage.getItem(KEY) || 'null')
     if (o && typeof o === 'object') return { ...DEFAULT, ...o }
@@ -42,15 +39,31 @@ export function getMobileTheme() {
   return { ...DEFAULT }
 }
 
+/** 响应式外观状态（供 keep-alive 下的首页 / 发现页实时响应开关变化） */
+export const mobileThemeState = ref(readStoredTheme())
+
+/** 点击振动是否开启（默认开） */
+export function hapticsEnabled() {
+  return mobileThemeState.value.haptics !== false
+}
+
+export function getMobileTheme() {
+  const cur = readStoredTheme()
+  mobileThemeState.value = cur
+  return cur
+}
+
 export function setMobileTheme(patch) {
-  const next = { ...getMobileTheme(), ...patch }
+  const next = { ...readStoredTheme(), ...patch }
   try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* ignore */ }
+  mobileThemeState.value = next
   applyMobileTheme()
   return next
 }
 
 export function resetMobileTheme() {
   try { localStorage.removeItem(KEY) } catch { /* ignore */ }
+  mobileThemeState.value = { ...DEFAULT }
   applyMobileTheme()
 }
 

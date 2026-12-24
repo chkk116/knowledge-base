@@ -3819,7 +3819,6 @@ class ApiClient(private val base: String) {
     /** PUT /api/admin/settings/{key} `{value:"<json>"}` —— 与网页端后台写同一份数据 */
     suspend fun adminSaveSetting(token: String, key: String, json: String): Unit = withContext(Dispatchers.IO) {
         authReq("PUT", "/api/admin/settings/$key", token, "{\"value\":${JsonPrimitive(json)}}")
-        Unit
     }
 
     // ---------- 集成中心 · TRTC Chat 离线推送（仅 ADMIN） ----------

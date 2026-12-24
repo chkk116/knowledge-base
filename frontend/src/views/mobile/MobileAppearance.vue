@@ -25,6 +25,10 @@ function toggleDark() {
   applyTheme(dark.value)
 }
 
+function toggleCovers() {
+  cur.value = setMobileTheme({ showCovers: cur.value.showCovers === false })
+}
+
 function onReset() {
   resetMobileTheme()
   cur.value = getMobileTheme()
@@ -54,16 +58,24 @@ function onReset() {
         </div>
       </div>
 
-      <!-- 深色模式 -->
+      <!-- 深色模式与显示偏好 -->
       <div class="m-card sec">
-        <div class="m-sec-title">深色模式</div>
+        <div class="m-sec-title">深色与显示</div>
         <button class="m-row" type="button" @click="toggleDark">
           <span class="m-ico gray"><el-icon><component :is="dark ? 'Moon' : 'Sunny'" /></el-icon></span>
           <span class="m-row-body">
-            <span class="m-row-title">{{ dark ? '夜间' : '日间' }}</span>
+            <span class="m-row-title">{{ dark ? '夜间模式' : '日间模式' }}</span>
             <span class="m-row-desc">与桌面端共用同一份设置</span>
           </span>
           <span class="sw" :class="{ on: dark }"><i></i></span>
+        </button>
+        <button class="m-row" type="button" @click="toggleCovers">
+          <span class="m-ico blue"><el-icon><Picture /></el-icon></span>
+          <span class="m-row-body">
+            <span class="m-row-title">列表显示封面图</span>
+            <span class="m-row-desc">在首页精选和发现页显示首张配图缩略图，关闭更省流量</span>
+          </span>
+          <span class="sw" :class="{ on: cur.showCovers !== false }"><i></i></span>
         </button>
       </div>
 

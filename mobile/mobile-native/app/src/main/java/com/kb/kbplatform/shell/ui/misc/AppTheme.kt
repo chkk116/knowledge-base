@@ -69,11 +69,12 @@ private val ARTICLE_FIRST_IMG_RE = Regex(
     """<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""",
     RegexOption.IGNORE_CASE,
 )
+private val UNKNOWN_SCHEME_RE = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
 
 /**
  * 解析文章图片绝对地址（列表封面传 480，正文阅读传 800，均对齐后端 W_LADDER）。
  * - /uploads/ 路径自动走服务端 /api/thumb 缩略图接口，省流量加载快；
- * - 仅放行 http(s) 与站内相对路径，过滤 protocol-relative 及不安全协议。
+ * - 仅放行 http(s)、data:image/ 与站内相对路径，过滤 protocol-relative 及不安全协议。
  */
 fun resolveArticleImgUrl(src: String?, width: Int = 480): String? {
     val raw = src?.trim()?.replace("&amp;", "&").orEmpty()
@@ -88,6 +89,7 @@ fun resolveArticleImgUrl(src: String?, width: Int = 480): String? {
     }
     if (raw.startsWith("data:image/", ignoreCase = true)) return raw
     if (raw.startsWith("//")) return null
+    if (!raw.startsWith('/') && UNKNOWN_SCHEME_RE.containsMatchIn(raw)) return null
     // 没有前导斜杠的相对路径（foo.jpg / images/a.png）按站点根路径拼接，别直接丢弃
     return "$base/${raw.trimStart('/')}"
 }

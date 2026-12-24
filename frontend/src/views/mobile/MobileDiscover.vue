@@ -10,6 +10,9 @@ import { toDate } from '../../utils/time'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { listDocs, categories } from '../../api/kb'
+import { cleanSnippetMarkdown, extractFirstImage } from '../../utils/text'
+import { resolveUrl } from '../../utils/runtimeBase'
+import { mobileThemeState } from '../../utils/mobileTheme'
 
 const router = useRouter()
 
@@ -26,12 +29,21 @@ const scroller = ref(null)
 const PAGE_SIZE = 12
 
 function excerpt(html) {
-  const t = String(html || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+  if (!html) return ''
+  const raw = new DOMParser().parseFromString(String(html), 'text/html').body.textContent || ''
+  const t = cleanSnippetMarkdown(raw)
   return t.length > 72 ? t.slice(0, 72) + '…' : t
+}
+
+const brokenCovers = ref(new Set())
+function coverOf(d) {
+  if (mobileThemeState.value.showCovers === false || !d || brokenCovers.value.has(d.id)) return ''
+  return extractFirstImage(d.content)
+}
+function onCoverErr(id) {
+  const next = new Set(brokenCovers.value)
+  next.add(id)
+  brokenCovers.value = next
 }
 
 function fmtTime(s) {
@@ -110,11 +122,18 @@ onUnmounted(() => { /* nothing */ })
     <div ref="scroller" class="list" @scroll="onScroll">
       <div class="list-inner">
         <button v-for="d in items" :key="d.id" class="post" type="button" @click="router.push('/post/' + d.id)">
-          <div class="p-title">
-            <el-icon v-if="d.pinned" :size="14" class="pin"><Promotion /></el-icon>
-            {{ d.title || '未命名文档' }}
+          <div class="p-top">
+            <div class="p-main">
+              <div class="p-title">
+                <el-icon v-if="d.pinned" :size="14" class="pin"><Promotion /></el-icon>
+                <span class="p-title-txt">{{ d.title || '未命名文档' }}</span>
+              </div>
+              <div v-if="excerpt(d.content)" class="p-ex">{{ excerpt(d.content) }}</div>
+            </div>
+            <div v-if="coverOf(d)" class="p-cover">
+              <img :src="resolveUrl(coverOf(d))" alt="" loading="lazy" @error="onCoverErr(d.id)" />
+            </div>
           </div>
-          <div v-if="excerpt(d.content)" class="p-ex">{{ excerpt(d.content) }}</div>
           <div class="p-meta">
             <span v-if="d.category" class="m-chip gray">{{ d.category }}</span>
             <span class="p-author">{{ d.ownerName || '匿名' }}</span>
@@ -169,9 +188,20 @@ onUnmounted(() => { /* nothing */ })
   margin-bottom: 10px; box-shadow: var(--m-shadow); color: inherit;
 }
 .post:active { background: var(--m-card-2); }
-.p-title { font-size: 15.5px; font-weight: 600; color: var(--m-text); line-height: 1.45; display: flex; align-items: baseline; gap: 5px; }
-.pin { color: var(--m-danger); transform: translateY(1px); }
-.p-ex { margin-top: 6px; font-size: 13px; line-height: 1.6; color: var(--m-text-dim); }
+.p-top { display: flex; align-items: center; gap: 12px; }
+.p-main { flex: 1 1 auto; min-width: 0; }
+.p-title { font-size: 15.5px; font-weight: 600; color: var(--m-text); line-height: 1.42; display: flex; align-items: baseline; gap: 5px; }
+.p-title-txt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pin { flex: none; color: var(--m-danger); transform: translateY(1px); }
+.p-ex {
+  margin-top: 5px; font-size: 13px; line-height: 1.55; color: var(--m-text-dim);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.p-cover {
+  flex: none; width: 88px; height: 66px; border-radius: 10px; overflow: hidden;
+  background: var(--m-card-2); border: 1px solid var(--m-border);
+}
+.p-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
 .p-meta { margin-top: 9px; display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--m-text-dim); flex-wrap: wrap; }
 .p-author { color: var(--m-text-sub); }
 .p-dot { opacity: .5; }

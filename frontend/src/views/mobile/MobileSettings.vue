@@ -84,6 +84,7 @@ function pickTheme(k) { cur.value = setMobileTheme({ theme: k }) }
 function pickFont(k) { cur.value = setMobileTheme({ font: k }) }
 function toggleDark() { dark.value = !dark.value; applyTheme(dark.value) }
 function toggleHaptics() { cur.value = setMobileTheme({ haptics: !(cur.value.haptics !== false) }) }
+function toggleCovers() { cur.value = setMobileTheme({ showCovers: cur.value.showCovers === false }) }
 function onReset() { resetMobileTheme(); cur.value = getMobileTheme(); window.__kbMsg?.success('已恢复默认外观') }
 
 async function doClearCache() {
@@ -208,6 +209,15 @@ onUnmounted(() => {
           </span>
           <span class="lb">点击振动</span>
           <span class="sw2" :class="{ on: cur.haptics !== false }"><i></i></span>
+        </button>
+
+        <!-- 列表封面图 -->
+        <button class="row" type="button" @click="toggleCovers">
+          <span class="ic" style="background:linear-gradient(135deg,#38bdf8,#0284c7)">
+            <el-icon :size="17"><Picture /></el-icon>
+          </span>
+          <span class="lb">列表显示封面图</span>
+          <span class="sw2" :class="{ on: cur.showCovers !== false }"><i></i></span>
         </button>
 
         <!-- 字号 -->

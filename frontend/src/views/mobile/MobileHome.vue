@@ -23,6 +23,8 @@ import { initPlanNotifications } from '../../utils/planNotify'
 import { resolveDefaultSpaceId, mySpaces } from '../../utils/spaceResolver'
 import { resolveUrl } from '../../utils/runtimeBase'
 import { pickRecall, addSkip, docKey, daysAgo } from '../../utils/dailyRecall'
+import { extractFirstImage } from '../../utils/text'
+import { mobileThemeState } from '../../utils/mobileTheme'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -36,6 +38,16 @@ const spaceId = ref(null)
 const overview = ref(null)        // 平台概览（/docs/overview）
 const announcements = ref([])     // 公告
 const picks = ref([])             // 精选文章（公开文章，Web 首页那批）
+const brokenCovers = ref(new Set())
+function pickCover(pd) {
+  if (mobileThemeState.value.showCovers === false || !pd || brokenCovers.value.has(pd.id)) return ''
+  return extractFirstImage(pd.content)
+}
+function onCoverErr(id) {
+  const next = new Set(brokenCovers.value)
+  next.add(id)
+  brokenCovers.value = next
+}
 const stats = ref(getStats())     // 本机阅读统计
 const planDue = ref(0)            // 到复习时间的学习计划数（首页提示）
 const cardDue = ref(0)            // 今天到期的复习卡片数（首页提示 + 金刚区角标）
@@ -390,11 +402,14 @@ onUnmounted(() => window.removeEventListener('online', onBackOnline))
         <button class="more" @click="router.push('/discover')">发现更多</button>
       </div>
       <div class="m-card">
-        <button v-for="pd in picks" :key="pd.id" class="m-row" type="button" @click="router.push('/post/' + pd.id)">
-          <span class="m-ico blue"><el-icon><Document /></el-icon></span>
+        <button v-for="pd in picks" :key="pd.id" class="m-row pick-row" :class="{ 'has-cover': !!pickCover(pd) }" type="button" @click="router.push('/post/' + pd.id)">
+          <span v-if="!pickCover(pd)" class="m-ico blue"><el-icon><Document /></el-icon></span>
           <span class="m-row-body">
-            <span class="m-row-title">{{ pd.title || '未命名文档' }}</span>
+            <span class="m-row-title" :class="{ 'pick-title-2': !!pickCover(pd) }">{{ pd.title || '未命名文档' }}</span>
             <span class="m-row-desc">{{ pd.ownerName || '匿名' }} · {{ pd.views || 0 }} 次浏览 · {{ pd.likes || 0 }} 赞</span>
+          </span>
+          <span v-if="pickCover(pd)" class="pick-cover">
+            <img :src="resolveUrl(pickCover(pd))" alt="" loading="lazy" @error="onCoverErr(pd.id)" />
           </span>
           <el-icon class="m-row-extra"><Right /></el-icon>
         </button>
@@ -569,6 +584,23 @@ html.dark .q-ico.red { background: #3a1c1c; color: #f87171; }
   flex: 1 1 auto;
 }
 .hc-time { font-size: 11.5px; color: var(--m-text-dim); }
+
+/* 精选文章封面缩略图：有封面时隐藏左侧文档占位图标与右侧箭头，给两行标题留足横向空间 */
+.pick-row { gap: 12px; }
+.pick-row.has-cover :deep(.m-row-extra), .pick-row.has-cover .m-row-extra { display: none; }
+.pick-title-2 {
+  white-space: normal !important;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.38;
+}
+.pick-cover {
+  flex: none; width: 80px; height: 58px; border-radius: 9px; overflow: hidden;
+  background: var(--m-card-2); border: 1px solid var(--m-border);
+}
+.pick-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
 
 .foot-space { height: 12px; }
 </style>
