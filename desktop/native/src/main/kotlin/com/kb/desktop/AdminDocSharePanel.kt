@@ -82,6 +82,18 @@ internal fun DocShareTab(session: Session) {
     var rejectComment by remember { mutableStateOf("") }
     var rejecting by remember { mutableStateOf(false) }
 
+    // 切换服务器/账号：清空旧空间、待审申请与打开的弹窗，避免跨账号误操作
+    LaunchedEffect(session.server, session.token) {
+        shares = emptyList()
+        capReq = emptyList()
+        createReq = emptyList()
+        capTarget = null
+        delTarget = null
+        rejectCapId = null
+        rejectCreateId = null
+        note = ""
+    }
+
     LaunchedEffect(session.server, session.token, spaceType, reload) {
         loading = true; err = null
         try {
@@ -119,7 +131,7 @@ internal fun DocShareTab(session: Session) {
             } finally { reqLoading = false }
         }
     }
-    LaunchedEffect(subtab) { if (subtab != "spaces") loadReqs() }
+    LaunchedEffect(session.server, session.token, subtab) { if (subtab != "spaces") loadReqs() }
 
     fun openCap(row: ApiClient.AdminShareItem) {
         capTarget = row

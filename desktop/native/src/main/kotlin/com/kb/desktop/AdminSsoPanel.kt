@@ -231,7 +231,7 @@ internal fun SsoTab(session: Session) {
                     d.fields.forEach { f -> put(f.key, JsonPrimitive(values[f.key].orEmpty())) }
                     if (d.supportsAuto) put("autoRegister", JsonPrimitive(pAuto))
                     if (d.secretField != null) {
-                        put(d.secretField!!, if (secret.isBlank()) JsonNull else JsonPrimitive(secret))
+                        put(d.secretField, if (secret.isBlank()) JsonNull else JsonPrimitive(secret))
                     }
                 }
                 val ret = api.adminSsoSave(session.token, d.key, body.toString())

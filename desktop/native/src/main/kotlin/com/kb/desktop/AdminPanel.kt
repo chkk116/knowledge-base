@@ -167,7 +167,7 @@ fun AdminPanel(
     }
 
     Row(Modifier.fillMaxSize()) {
-        // 36 个页签按 6 大分组可折叠收起（搜索时自动展开命中组，折叠时组头汇总待办角标）
+        // 35 个页签按 6 大分组可折叠收起（搜索时自动展开命中组，折叠时组头汇总待办角标）
         var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
 
         Column(Modifier.width(184.dp).fillMaxHeight().background(AdminRailBg)) {
@@ -578,7 +578,6 @@ internal fun fmtAdminTime(raw: String?): String {
     if (raw.isNullOrBlank()) return ""
     // 只识别标准 ISO 时间戳；时区 / 毫秒只用于判定格式，不参与展示。
     // 其它形态（日期、已本地化文本、短串）原样返回，不再误伤任意位置的 'T'。
-    val m = Regex("^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2})(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2})?$")
-        .matchEntire(raw)
+    val m = ADMIN_TIME_RE.matchEntire(raw)
     return if (m != null) "${m.groupValues[1]} ${m.groupValues[2]}" else raw
 }

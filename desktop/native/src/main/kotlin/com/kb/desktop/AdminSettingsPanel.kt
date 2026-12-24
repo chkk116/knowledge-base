@@ -182,7 +182,7 @@ private fun SettingForm(session: Session, api: ApiClient, entry: SettingEntry) {
     // 数组/对象原值：保存时原样带回，否则「读出来能看、一保存就被抹平」
     val readonly = remember(entry.key) { mutableMapOf<String, JsonElement>() }
 
-    LaunchedEffect(entry.key, tick) {
+    LaunchedEffect(session.server, session.token, entry.key, tick) {
         loading = true
         err = null
         note = ""

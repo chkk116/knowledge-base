@@ -372,6 +372,6 @@ private fun RejectDialog(onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
 private fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "不限"
     val gb = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
-    return if (gb >= 1) String.format("%.1f GB", gb)
-    else String.format("%.0f MB", bytes.toDouble() / (1024.0 * 1024.0))
+    return if (gb >= 1) String.format(java.util.Locale.ROOT, "%.1f GB", gb)
+    else String.format(java.util.Locale.ROOT, "%.0f MB", bytes.toDouble() / (1024.0 * 1024.0))
 }

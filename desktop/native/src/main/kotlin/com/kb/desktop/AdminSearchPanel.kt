@@ -228,7 +228,7 @@ internal fun SearchTestTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AdminChip("#${i + 1}", Color(0xFFF1F5F9), KbTextSub)
                                 h.score?.let {
-                                    AdminChip(String.format("%.2f", it), KbPrimary.copy(alpha = 0.09f), KbPrimary)
+                                    AdminChip(String.format(java.util.Locale.ROOT, "%.2f", it), KbPrimary.copy(alpha = 0.09f), KbPrimary)
                                 }
                                 Text(h.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
                                 if (h.category.isNotBlank()) KbTag(h.category)

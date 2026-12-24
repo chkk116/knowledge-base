@@ -55,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -1319,9 +1321,13 @@ private fun UserProfileDialog(
     var deptLoadFailed by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(user.id) {
+    LaunchedEffect(session.server, session.token, user.id) {
         try {
-            val d = api.adminUserDetail(session.token, user.id)
+            val (d, deptRes) = coroutineScope {
+                val dDef = async { api.adminUserDetail(session.token, user.id) }
+                val deptDef = async { runCatching { api.adminDepartments(session.token) } }
+                dDef.await() to deptDef.await()
+            }
             loadFailed = d == null
             if (d == null) note = "读取资料失败，未保存任何修改"
             if (d != null) {
@@ -1336,7 +1342,6 @@ private fun UserProfileDialog(
                     .trimEnd('0').trimEnd('.') else ""
                 origQuotaGb = quotaGb
             }
-            val deptRes = runCatching { api.adminDepartments(session.token) }
             deptLoadFailed = deptRes.isFailure
             depts = deptRes.getOrDefault(emptyList())
         } catch (e: Exception) {

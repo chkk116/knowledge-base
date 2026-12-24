@@ -422,10 +422,26 @@ internal fun SoftwareAdminTab(session: Session) {
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
+    var noteOk by remember { mutableStateOf(true) }
+    var q by remember { mutableStateOf("") }
+    var platformFilter by remember { mutableStateOf("ALL") }
     var tick by remember { mutableStateOf(0) }
     var open by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<SoftwareItem?>(null) }
     var deleteTarget by remember { mutableStateOf<SoftwareItem?>(null) }
+
+    // 切换服务器/账号：重置分页、搜索与删除弹窗，防止跨账号误操作
+    LaunchedEffect(session.server, session.token) {
+        rows = emptyList()
+        total = 0L
+        page = 0
+        q = ""
+        platformFilter = "ALL"
+        deleteTarget = null
+        edit = null
+        open = false
+        note = ""
+    }
 
     LaunchedEffect(session.server, session.token, page, tick) {
         loading = true
@@ -438,50 +454,120 @@ internal fun SoftwareAdminTab(session: Session) {
         } finally { loading = false }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        KbColumnHeader("软件库管理", "上传安装包、维护信息、上下架") {
-            if (note.isNotEmpty()) Text(note, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.padding(end = 10.dp))
-            KbGhostAction("刷新") { tick++ }
-            Spacer(Modifier.width(8.dp))
-            KbPrimaryAction("上传") { edit = null; open = true }
+    val shownRows = remember(rows, q, platformFilter) {
+        val kw = q.trim()
+        rows.filter { s ->
+            val okPlat = platformFilter == "ALL" || s.platform.equals(platformFilter, ignoreCase = true)
+            val okKw = kw.isEmpty() ||
+                s.name.contains(kw, ignoreCase = true) ||
+                s.category.contains(kw, ignoreCase = true) ||
+                s.versionName.contains(kw, ignoreCase = true)
+            okPlat && okKw
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            title = "软件库管理",
+            subtitle = "共 $total 款软件 · 上传安装包、维护版本信息与上下架",
+            onRefresh = { tick++ },
+            actions = {
+                AdminButton("+ 上传软件", primary = true) { edit = null; open = true }
+            },
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SearchBox(q, { q = it }, Modifier.width(240.dp), "筛选本页：名称 / 分类 / 版本")
+            SortChip("全部", platformFilter == "ALL") { platformFilter = "ALL" }
+            SortChip("Windows", platformFilter == "WINDOWS") { platformFilter = "WINDOWS" }
+            SortChip("Android", platformFilter == "ANDROID") { platformFilter = "ANDROID" }
+            SortChip("其它", platformFilter == "OTHER") { platformFilter = "OTHER" }
+            Spacer(Modifier.weight(1f))
+            if (note.isNotEmpty()) {
+                AdminChip(
+                    note,
+                    if (noteOk) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
+                    if (noteOk) Color(0xFF15803D) else AdminErrRed,
+                )
+            }
         }
         HorizontalDivider(color = KbBorder)
-        KbTableHead(listOf("软件" to 3f, "平台" to 0.9f, "分类" to 1f, "版本" to 0.9f, "大小" to 0.9f, "下载" to 0.8f, "状态" to 0.9f, "操作" to 1.8f))
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList(6)
-                err != null -> KbEmptyState("⚠", "加载失败", err ?: "", "重试") { tick++ }
-                rows.isEmpty() -> KbEmptyState("📦", "还没有软件", "点右上「上传」添加")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.id }) { s ->
-                        KbTableRow {
-                            Text(s.name, Modifier.weight(3f), fontSize = 12.5.sp, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(swPlatform(s.platform), Modifier.weight(0.9f), fontSize = 11.sp, color = KbTextSub)
-                            Text(s.category.ifBlank { "—" }, Modifier.weight(1f), fontSize = 11.sp, color = KbTextSub, maxLines = 1)
-                            Text(s.versionName.ifBlank { "—" }, Modifier.weight(0.9f), fontSize = 11.sp, color = KbTextSub)
-                            Text(swSize(s.fileSize), Modifier.weight(0.9f), fontSize = 11.sp, color = KbTextSub)
-                            Text("${s.downloadCount}", Modifier.weight(0.8f), fontSize = 11.sp, color = KbTextSub)
-                            Box(Modifier.weight(0.9f)) { KbTag(if (s.enabled) "已上架" else "已下架", if (s.enabled) KbTone.Success else KbTone.Neutral) }
-                            Row(Modifier.weight(1.8f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton(if (s.enabled) "下架" else "上架") {
-                                    scope.launch {
-                                        runCatching { api.adminToggleSoftware(session.token, s.id, !s.enabled) }
-                                            .onSuccess { tick++ }.onFailure { note = "操作失败：${it.message}" }
-                                    }
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+        ) {
+            KbTableHead(listOf("软件" to 3f, "平台" to 0.9f, "分类" to 1f, "版本" to 0.9f, "大小" to 0.9f, "下载" to 0.7f, "状态" to 0.9f, "操作" to 1.85f))
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList(6)
+                    err != null -> AdminError(err ?: "加载失败", { tick++ })
+                    shownRows.isEmpty() -> AdminHint(
+                        if (q.isNotBlank() || platformFilter != "ALL") "本页没有匹配的软件"
+                        else "还没有软件，点击右上角「+ 上传软件」添加"
+                    )
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(shownRows, key = { it.id }) { s ->
+                            KbTableRow {
+                                Row(Modifier.weight(3f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    KbGlyphTile(s.name.take(1).ifBlank { "?" }, swPlatformTile(s.platform), size = 30, corner = 8)
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        s.name,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = KbTextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                                AdminButton("编辑") { edit = s; open = true }
-                                AdminButton("删除", danger = true) { deleteTarget = s }
+                                Text(swPlatform(s.platform), Modifier.weight(0.9f), fontSize = 11.sp, color = KbTextSub)
+                                Text(s.category.ifBlank { "—" }, Modifier.weight(1f), fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(s.versionName.ifBlank { "—" }, Modifier.weight(0.9f), fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+                                Text(swSize(s.fileSize), Modifier.weight(0.9f), fontSize = 11.sp, color = KbTextSub)
+                                Text("${s.downloadCount}", Modifier.weight(0.7f), fontSize = 11.sp, color = KbTextSub)
+                                Box(Modifier.weight(0.9f)) { KbTag(if (s.enabled) "已上架" else "已下架", if (s.enabled) KbTone.Success else KbTone.Neutral) }
+                                Row(Modifier.weight(1.85f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton(if (s.enabled) "下架" else "上架") {
+                                        scope.launch {
+                                            try {
+                                                api.adminToggleSoftware(session.token, s.id, !s.enabled)
+                                                note = if (!s.enabled) "已上架「${s.name}」" else "已下架「${s.name}」"
+                                                noteOk = true
+                                                tick++
+                                            } catch (e: Exception) {
+                                                if (!e.canceled()) {
+                                                    note = "操作失败：${e.message}"
+                                                    noteOk = false
+                                                }
+                                            }
+                                        }
+                                    }
+                                    AdminButton("编辑") { edit = s; open = true }
+                                    AdminButton("删除", danger = true) { deleteTarget = s }
+                                }
                             }
                         }
                     }
                 }
             }
+            HorizontalDivider(color = KbBorder)
+            KbPager(total = total, page = page, size = size, onPage = { page = it })
         }
-        KbPager(total = total, page = page, size = size, onPage = { page = it })
     }
 
     if (open) {
-        SoftwareEditDialog(session, api, edit, onDismiss = { open = false }, onSaved = { note = "已保存"; open = false; tick++ })
+        SoftwareEditDialog(session, api, edit, onDismiss = { open = false }, onSaved = { note = "已保存"; noteOk = true; open = false; tick++ })
     }
     deleteTarget?.let { s ->
         KbDialog(
@@ -492,13 +578,18 @@ internal fun SoftwareAdminTab(session: Session) {
                 KbPrimaryAction("确认删除") {
                     deleteTarget = null
                     scope.launch {
-                        runCatching { api.adminDeleteSoftware(session.token, s.id) }
-                            .onSuccess {
-                                note = "已删除「${s.name}」"
-                                // 删掉本页最后一条且不在第一页：回退一页，别停在一页空表
-                                if (rows.size == 1 && page > 0) page-- else tick++
+                        try {
+                            api.adminDeleteSoftware(session.token, s.id)
+                            note = "已删除「${s.name}」"
+                            noteOk = true
+                            // 删掉本页最后一条且不在第一页：回退一页，别停在一页空表
+                            if (rows.size == 1 && page > 0) page-- else tick++
+                        } catch (e: Exception) {
+                            if (!e.canceled()) {
+                                note = "删除失败：${e.message}"
+                                noteOk = false
                             }
-                            .onFailure { note = "删除失败：${it.message}" }
+                        }
                     }
                 }
             },
@@ -577,8 +668,9 @@ private fun SoftwareEditDialog(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(category, { category = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp), label = { Text("分类", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(version, { version = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp), label = { Text("版本", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(category, { category = it }, singleLine = true, shape = RoundedCornerShape(10.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp), label = { Text("分类", fontSize = 11.sp) }, modifier = Modifier.weight(1.2f))
+                    OutlinedTextField(version, { version = it }, singleLine = true, shape = RoundedCornerShape(10.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp), label = { Text("版本", fontSize = 11.sp) }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(sort, { sort = it.filter { c -> c.isDigit() } }, singleLine = true, shape = RoundedCornerShape(10.dp), textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp), label = { Text("排序", fontSize = 11.sp) }, modifier = Modifier.width(86.dp))
                 }
                 OutlinedTextField(description, { description = it }, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp), label = { Text("说明 / 更新日志", fontSize = 11.sp) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 Text(
