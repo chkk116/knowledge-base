@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,7 @@ internal fun CourseTab(session: Session) {
     val scope = rememberCoroutineScope()
 
     var subtab by remember { mutableStateOf("courses") }
+    var q by remember { mutableStateOf("") }
     var courses by remember { mutableStateOf<List<ApiClient.AdminCourseItem>>(emptyList()) }
     var chapters by remember { mutableStateOf<List<ApiClient.AdminChapterItem>>(emptyList()) }
     var papers by remember { mutableStateOf<List<ApiClient.AdminPaperItem>>(emptyList()) }
@@ -182,99 +184,184 @@ internal fun CourseTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("培训管理", "课程发布与课时（章节）管理；结业试卷可选绑定", onRefresh = { reload++ })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SortChip("课程", subtab == "courses") { subtab = "courses" }
-            SortChip("章节" + (selCourse?.let { " · ${it.title}" } ?: ""), subtab == "chapters") { subtab = "chapters" }
+    val shownCourses = remember(courses, q) {
+        val kw = q.trim()
+        if (kw.isEmpty()) courses
+        else courses.filter {
+            it.title.contains(kw, ignoreCase = true) ||
+                it.category.contains(kw, ignoreCase = true) ||
+                it.tags.contains(kw, ignoreCase = true) ||
+                it.summary.contains(kw, ignoreCase = true)
         }
-        if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader("培训管理", "课程发布与课时（章节）管理；结业试卷可选绑定", onRefresh = { reload++ })
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SortChip("课程 (${courses.size})", subtab == "courses") { subtab = "courses" }
+            SortChip("章节" + (selCourse?.let { " · ${it.title}" } ?: ""), subtab == "chapters") { subtab = "chapters" }
+            Spacer(Modifier.weight(1f))
+            if (note.isNotEmpty()) {
+                val ok = note.startsWith("已")
+                AdminChip(
+                    note,
+                    if (ok) Color(0xFFF0FDF4) else Color(0xFFFFFBEB),
+                    if (ok) Color(0xFF15803D) else Color(0xFFB45309),
+                )
+            }
+        }
         HorizontalDivider(color = KbBorder)
 
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { reload++ })
-            subtab == "courses" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AdminButton("+ 新建课程", enabled = true) { openNewCourse() }
+            subtab == "courses" -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AdminButton("+ 新建课程", primary = true, enabled = true) { openNewCourse() }
+                    SearchBox(q, { q = it }, Modifier.width(240.dp), "搜索课程名 / 板块 / 标签")
                     Spacer(Modifier.weight(1f))
-                    Text("共 ${courses.size} 门", fontSize = 11.sp, color = KbTextSub)
+                    AdminChip("共 ${shownCourses.size} 门", Color(0xFFF1F5F9), KbTextSub)
                 }
-                Spacer(Modifier.height(6.dp))
-                if (courses.isEmpty()) AdminHint("暂无课程")
-                courses.forEach { c ->
-                    val shape = RoundedCornerShape(8.dp)
+                Spacer(Modifier.height(12.dp))
+                if (shownCourses.isEmpty()) AdminHint(if (q.isNotBlank()) "没有匹配的课程" else "暂无课程")
+                shownCourses.forEach { c ->
+                    val shape = RoundedCornerShape(12.dp)
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp),
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp)
+                            .clip(shape)
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, shape)
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(c.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                                Spacer(Modifier.width(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(c.title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                                 KbTag(if (c.status == "PUBLISHED") "已发布" else "草稿", if (c.status == "PUBLISHED") KbTone.Success else KbTone.Neutral)
+                                if (c.category.isNotBlank()) AdminChip(c.category, KbPrimary.copy(alpha = 0.09f), KbPrimary)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (c.chapterCount > 0) Text("${c.chapterCount} 章", fontSize = 10.5.sp, color = KbTextSub)
-                                if (c.totalDurationMin > 0) Text("${c.totalDurationMin} 分", fontSize = 10.5.sp, color = KbTextSub)
-                                if (c.category.isNotBlank()) Text(c.category, fontSize = 10.5.sp, color = KbAccent)
-                                Text(if (c.learningMode == "GUIDED") "引导学习" else "自由学习", fontSize = 10.5.sp, color = KbTextSub)
-                                if (c.tags.isNotBlank()) Text(c.tags, fontSize = 10.5.sp, color = KbTextSub)
+                            Spacer(Modifier.height(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (c.chapterCount > 0) Text("${c.chapterCount} 章", fontSize = 11.sp, color = KbTextSub)
+                                if (c.totalDurationMin > 0) Text("${c.totalDurationMin} 分钟", fontSize = 11.sp, color = KbTextSub)
+                                Text(if (c.learningMode == "GUIDED") "引导学习" else "自由学习", fontSize = 11.sp, color = KbTextSub)
+                                if (c.tags.isNotBlank()) Text(c.tags, fontSize = 11.sp, color = KbTextSub)
                             }
-                            if (c.summary.isNotBlank()) Text(c.summary, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1)
+                            if (c.summary.isNotBlank()) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(c.summary, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+                            }
                         }
-                        TextButton(onClick = { selCourse = c; subtab = "chapters"; loadChapters(c) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("章节", fontSize = 11.sp) }
-                        TextButton(onClick = { openEditCourse(c) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("编辑", fontSize = 11.sp) }
-                        // 行内二次确认：外部测试连续三个版本报「点删除没反应」（N138），
-                        // 弹窗路径在这套环境里始终没渲染出来。这里改成按钮原地变「确认删除 / 取消」，
-                        // 不依赖任何 Dialog，点得到就一定能删。
-                        if (confirmDelId == c.id) {
-                            TextButton(onClick = { confirmDelId = null; delCourse(c) },
-                                contentPadding = PaddingValues(horizontal = 6.dp)) { Text("确认删除", fontSize = 11.sp, color = AdminErrRed, fontWeight = FontWeight.SemiBold) }
-                            TextButton(onClick = { confirmDelId = null },
-                                contentPadding = PaddingValues(horizontal = 6.dp)) { Text("取消", fontSize = 11.sp, color = KbTextSub) }
-                        } else {
-                            TextButton(onClick = {
-                                // 只走行内确认：原来这里同时设置了 delText，导致行内确认和模态弹窗
-                                // 一起弹出来（N154），而且两个「取消」语义还不一致。
-                                // 级联范围（章节 + 学员进度）写在提示条里，别让人以为只删课程标题
-                                note = "删除课程会连带删除其下全部章节与学员学习进度，不可撤销"
-                                confirmDelId = c.id
-                            }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AdminButton("章节") { selCourse = c; subtab = "chapters"; loadChapters(c) }
+                            AdminButton("编辑") { openEditCourse(c) }
+                            // 行内二次确认：外部测试连续三个版本报「点删除没反应」（N138），
+                            // 弹窗路径在这套环境里始终没渲染出来。这里改成按钮原地变「确认删除 / 取消」，
+                            // 不依赖任何 Dialog，点得到就一定能删。
+                            if (confirmDelId == c.id) {
+                                AdminButton("确认删除", danger = true) { confirmDelId = null; delCourse(c) }
+                                AdminButton("取消") { confirmDelId = null }
+                            } else {
+                                AdminButton("删除", danger = true) {
+                                    // 只走行内确认：原来这里同时设置了 delText，导致行内确认和模态弹窗
+                                    // 一起弹出来（N154），而且两个「取消」语义还不一致。
+                                    // 级联范围（章节 + 学员进度）写在提示条里，别让人以为只删课程标题
+                                    note = "删除课程会连带删除其下全部章节与学员学习进度，不可撤销"
+                                    confirmDelId = c.id
+                                }
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
             }
 
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+            else -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
                 val c = selCourse
                 if (c == null) { AdminHint("请先在「课程」里点某门课的「章节」"); return@Column }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AdminButton("新建章节", enabled = true) { openNewChapter() }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = { loadChapters(c) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("刷新", fontSize = 12.sp) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AdminButton("+ 新建章节", primary = true, enabled = true) { openNewChapter() }
+                    AdminButton("刷新章节") { loadChapters(c) }
                     Spacer(Modifier.weight(1f))
-                    Text(c.title, fontSize = 12.sp, color = KbTextSub)
+                    AdminChip("${c.title} · 共 ${chapters.size} 章", KbPrimary.copy(alpha = 0.09f), KbPrimary)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(12.dp))
                 if (chapters.isEmpty()) AdminHint("还没有章节")
-                chapters.forEach { row ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(46.dp))
-                        Text(row.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f))
-                        Text("排序${row.sortOrder}", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(64.dp))
-                        Text("${row.durationMin}分", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(56.dp))
-                        Text(if (row.articleId != null) "文章#${row.articleId}" else "—", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(80.dp))
-                        TextButton(onClick = { openEditChapter(row) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("编辑", fontSize = 11.sp) }
-                        TextButton(onClick = {
-                            delText = "确定删除章节「${row.title}」？该章节的学习进度会一并清除，不可撤销"
-                            delAction = { delChapter(row) }
-                        }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                else Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(AdminRailBg)
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("ID", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(50.dp))
+                        Text("章节标题", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.weight(1f))
+                        Text("排序", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(64.dp))
+                        Text("时长", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(60.dp))
+                        Text("关联文章", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(86.dp))
+                        Text("操作", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(116.dp))
                     }
                     HorizontalDivider(color = KbBorder)
+                    chapters.forEachIndexed { idx, row ->
+                        if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.65f))
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(50.dp))
+                            Text(row.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f))
+                            Text("${row.sortOrder}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(64.dp))
+                            Text("${row.durationMin} 分", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(60.dp))
+                            Text(if (row.articleId != null) "文章 #${row.articleId}" else "—", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(86.dp))
+                            Row(Modifier.width(116.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AdminButton("编辑") { openEditChapter(row) }
+                                AdminButton("删除", danger = true) {
+                                    delText = "确定删除章节「${row.title}」？该章节的学习进度会一并清除，不可撤销"
+                                    delAction = { delChapter(row) }
+                                }
+                            }
+                        }
+                    }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

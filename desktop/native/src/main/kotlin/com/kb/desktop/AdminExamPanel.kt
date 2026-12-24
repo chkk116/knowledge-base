@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -58,6 +60,7 @@ internal fun ExamManageTab(session: Session) {
     val scope = rememberCoroutineScope()
 
     var subtab by remember { mutableStateOf("bank") }
+    var qSearch by remember { mutableStateOf("") }
     var questions by remember { mutableStateOf<List<ApiClient.ExamQuestion>>(emptyList()) }
     var papers by remember { mutableStateOf<List<ApiClient.AdminPaperItem>>(emptyList()) }
     var qCat by remember { mutableStateOf("") }
@@ -107,17 +110,22 @@ internal fun ExamManageTab(session: Session) {
     // 想换类得先点「全部」。这里累积见过的分类
     var knownCats by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+    // 题库与试卷改为并发拉取，首开少等 1 个 RTT
     LaunchedEffect(session.server, session.token, qCat, reload) {
         loading = true; err = null
         try {
-            val qs = api.adminQuestions(session.token, qCat)
+            val (qs, ps) = coroutineScope {
+                val qDef = async { api.adminQuestions(session.token, qCat) }
+                val pDef = async { api.adminPapers(session.token) }
+                qDef.await() to pDef.await()
+            }
             questions = qs
             knownCats = knownCats + qs.map { it.category.trim() }.filter { it.isNotEmpty() }
-            papers = api.adminPapers(session.token)
+            papers = ps
             // 切分类/删完之后，勾选集合里可能还留着不在列表里的 id，
             // 「删除所选(N)」就会对着看不见的题目提交
             qSel = qSel.intersect(qs.map { it.id }.toSet())
-            pSel = pSel.intersect(papers.map { it.id }.toSet())
+            pSel = pSel.intersect(ps.map { it.id }.toSet())
         } catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
         finally { loading = false }
     }
@@ -273,86 +281,198 @@ internal fun ExamManageTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("题库 / 试卷", "维护题库与试卷，组卷、模拟卷设置（阅卷见「阅卷」页签）", onRefresh = { reload++ })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SortChip("题库", subtab == "bank") { subtab = "bank" }
-            SortChip("试卷", subtab == "papers") { subtab = "papers" }
+    val shownQuestions = remember(questions, qSearch) {
+        val kw = qSearch.trim()
+        if (kw.isEmpty()) questions
+        else questions.filter {
+            it.content.contains(kw, ignoreCase = true) || it.category.contains(kw, ignoreCase = true)
         }
-        if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            "题库 / 试卷",
+            "共 ${questions.size} 道题目 · ${papers.size} 份试卷（阅卷见「阅卷」页签）",
+            onRefresh = { reload++ },
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SortChip("题库 (${questions.size})", subtab == "bank") { subtab = "bank" }
+            SortChip("试卷 (${papers.size})", subtab == "papers") { subtab = "papers" }
+            Spacer(Modifier.weight(1f))
+            if (note.isNotEmpty()) {
+                val ok = note.startsWith("已") || note.startsWith("组卷成功")
+                AdminChip(
+                    note,
+                    if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
+                    if (ok) Color(0xFF15803D) else AdminErrRed,
+                )
+            }
+        }
         HorizontalDivider(color = KbBorder)
 
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { reload++ })
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
+            else -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
                 if (subtab == "bank") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AdminButton("新建题目", enabled = true) { openNewQuestion() }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AdminButton("+ 新建题目", primary = true, enabled = true) { openNewQuestion() }
+                        SearchBox(qSearch, { qSearch = it }, Modifier.width(220.dp), "搜索题干 / 分类")
                         SortChip("全部", qCat == "") { qCat = "" }
                         categories.forEach { c -> SortChip(c, qCat == c) { qCat = c } }
-                        if (qSel.isNotEmpty()) AdminButton("删除所选(${qSel.size})", danger = true, enabled = true) {
-                            delText = "确定删除选中的 ${qSel.size} 道题目？已发布试卷若引用这些题，总分会被重算，操作不可撤销。"
-                            delAction = { delQuestionsBatch() }
+                        Spacer(Modifier.weight(1f))
+                        if (qSel.isNotEmpty()) {
+                            AdminButton("删除所选 (${qSel.size})", danger = true, enabled = true) {
+                                delText = "确定删除选中的 ${qSel.size} 道题目？已发布试卷若引用这些题，总分会被重算，操作不可撤销。"
+                                delAction = { delQuestionsBatch() }
+                            }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text("共 ${questions.size} 道" + if (qCat.isNotEmpty()) "（$qCat）" else "", fontSize = 11.sp, color = KbTextSub)
-                    Spacer(Modifier.height(6.dp))
-                    if (questions.isEmpty()) AdminHint("题库为空")
-                    questions.forEach { row ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = row.id in qSel, onCheckedChange = { c -> qSel = if (c) qSel + row.id else qSel - row.id })
-                            Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(50.dp))
-                            Text(qTypeText(row.type), fontSize = 11.sp, color = KbAccent, modifier = Modifier.width(56.dp))
-                            Text(row.content, fontSize = 12.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
-                            Text("难度${row.difficulty}", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(60.dp))
-                            Text(row.category.ifBlank { "-" }, fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(100.dp))
-                            TextButton(onClick = { openEditQuestion(row) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("编辑", fontSize = 11.sp) }
-                            TextButton(onClick = {
-                                delText = "确定删除这道题？已发布试卷若引用它，总分会被重算；题目与组卷关联一并清除，不可撤销"
-                                delAction = { delQuestion(row) }
-                            }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                    Spacer(Modifier.height(12.dp))
+                    if (shownQuestions.isEmpty()) AdminHint(if (qSearch.isNotBlank()) "没有匹配的题目" else "题库为空")
+                    else Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(AdminRailBg)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Spacer(Modifier.width(42.dp))
+                            Text("ID", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(46.dp))
+                            Text("题型", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(62.dp))
+                            Text("题干", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.weight(1f))
+                            Text("难度", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(56.dp))
+                            Text("分类", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(96.dp))
+                            Text("操作", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(116.dp))
                         }
                         HorizontalDivider(color = KbBorder)
+                        shownQuestions.forEachIndexed { idx, row ->
+                            if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.65f))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = row.id in qSel, onCheckedChange = { c -> qSel = if (c) qSel + row.id else qSel - row.id })
+                                Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(46.dp))
+                                Box(Modifier.width(62.dp)) {
+                                    AdminChip(qTypeText(row.type), KbPrimary.copy(alpha = 0.09f), KbPrimary)
+                                }
+                                Text(row.content, fontSize = 12.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text("L${row.difficulty}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(56.dp))
+                                Text(row.category.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(96.dp))
+                                Row(Modifier.width(116.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton("编辑") { openEditQuestion(row) }
+                                    AdminButton("删除", danger = true) {
+                                        delText = "确定删除这道题？已发布试卷若引用它，总分会被重算；题目与组卷关联一并清除，不可撤销"
+                                        delAction = { delQuestion(row) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AdminButton("新建试卷", enabled = true) { openNewPaper() }
-                        if (pSel.isNotEmpty()) AdminButton("删除所选(${pSel.size})", danger = true, enabled = true) {
-                            delText = "确定删除选中的 ${pSel.size} 份试卷？试卷的作答明细与考试记录会一并清除，不可撤销。"
-                            delAction = { delPapersBatch() }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AdminButton("+ 新建试卷", primary = true, enabled = true) { openNewPaper() }
+                        if (pSel.isNotEmpty()) {
+                            AdminButton("删除所选 (${pSel.size})", danger = true, enabled = true) {
+                                delText = "确定删除选中的 ${pSel.size} 份试卷？试卷的作答明细与考试记录会一并清除，不可撤销。"
+                                delAction = { delPapersBatch() }
+                            }
                         }
                         Spacer(Modifier.weight(1f))
-                        Text("「模拟卷」全站固定一份，学员「模拟练习」进入该卷", fontSize = 10.5.sp, color = KbTextSub)
+                        Text("「模拟卷」全站固定一份，学员「模拟练习」进入该卷", fontSize = 11.sp, color = KbTextSub)
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text("共 ${papers.size} 份", fontSize = 11.sp, color = KbTextSub)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(12.dp))
                     if (papers.isEmpty()) AdminHint("还没有试卷")
-                    papers.forEach { row ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = row.id in pSel, onCheckedChange = { c -> pSel = if (c) pSel + row.id else pSel - row.id })
-                            Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(46.dp))
-                            Text(row.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
-                            Text("${row.questionCount}题", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(52.dp))
-                            Text("${row.totalScore}分", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(56.dp))
-                            Text("及格${row.passScore}", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(64.dp))
-                            Box(Modifier.width(56.dp)) {
-                                Switch(checked = row.mockEnabled, enabled = row.status == "PUBLISHED", onCheckedChange = { toggleMock(row, it) })
-                            }
-                            Box(Modifier.width(54.dp)) { KbTag(if (row.status == "PUBLISHED") "已发布" else "草稿", if (row.status == "PUBLISHED") KbTone.Success else KbTone.Neutral) }
-                            TextButton(onClick = { openAssemble(row) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("组卷", fontSize = 11.sp) }
-                            TextButton(onClick = { openEditPaper(row) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("编辑", fontSize = 11.sp) }
-                            TextButton(onClick = {
-                                delText = "确定删除试卷「${row.title}」？作答明细与考试记录会一并清除，不可撤销"
-                                delAction = { delPaper(row) }
-                            }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                    else Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(AdminRailBg)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Spacer(Modifier.width(42.dp))
+                            Text("ID", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(44.dp))
+                            Text("试卷名称", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.weight(1f))
+                            Text("题量 / 分值", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(136.dp))
+                            Text("模拟卷", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(62.dp))
+                            Text("状态", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(64.dp))
+                            Text("操作", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub, modifier = Modifier.width(168.dp))
                         }
                         HorizontalDivider(color = KbBorder)
+                        papers.forEachIndexed { idx, row ->
+                            if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.65f))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = row.id in pSel, onCheckedChange = { c -> pSel = if (c) pSel + row.id else pSel - row.id })
+                                Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(44.dp))
+                                Text(row.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text(
+                                    "${row.questionCount}题 · ${row.totalScore}分 / 及格${row.passScore}",
+                                    fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(136.dp),
+                                )
+                                Box(Modifier.width(62.dp)) {
+                                    Switch(checked = row.mockEnabled, enabled = row.status == "PUBLISHED", onCheckedChange = { toggleMock(row, it) })
+                                }
+                                Box(Modifier.width(64.dp)) {
+                                    KbTag(if (row.status == "PUBLISHED") "已发布" else "草稿", if (row.status == "PUBLISHED") KbTone.Success else KbTone.Neutral)
+                                }
+                                Row(Modifier.width(168.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton("组卷") { openAssemble(row) }
+                                    AdminButton("编辑") { openEditPaper(row) }
+                                    AdminButton("删除", danger = true) {
+                                        delText = "确定删除试卷「${row.title}」？作答明细与考试记录会一并清除，不可撤销"
+                                        delAction = { delPaper(row) }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(16.dp))
             }
         }
     }
