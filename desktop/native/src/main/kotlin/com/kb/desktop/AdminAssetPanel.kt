@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
@@ -37,8 +38,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -132,8 +136,12 @@ internal fun AssetManageTab(session: Session) {
     var delAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     LaunchedEffect(session.server, session.token, reload) {
-        runCatching { stats = api.adminAssetStats(session.token) }
-        runCatching { cats = api.adminAssetCategories(session.token) }
+        coroutineScope {
+            val stDef = async { runCatching { api.adminAssetStats(session.token) }.getOrNull() }
+            val catDef = async { runCatching { api.adminAssetCategories(session.token) }.getOrNull() }
+            stDef.await()?.let { stats = it }
+            catDef.await()?.let { cats = it }
+        }
     }
     LaunchedEffect(session.server, session.token, listVer, page, size) {
         loading = true; err = null
@@ -190,16 +198,25 @@ internal fun AssetManageTab(session: Session) {
     fun openDetail(a: ApiClient.AdminAssetItem) {
         dAsset = a; dBorrows = emptyList(); dLogs = emptyList()
         scope.launch {
-            runCatching { dBorrows = api.adminAssetBorrows(session.token, a.id) }
-            runCatching { dLogs = api.adminAssetLogs(session.token, a.id) }
+            coroutineScope {
+                val bDef = async { runCatching { api.adminAssetBorrows(session.token, a.id) }.getOrNull() }
+                val lDef = async { runCatching { api.adminAssetLogs(session.token, a.id) }.getOrNull() }
+                bDef.await()?.let { dBorrows = it }
+                lDef.await()?.let { dLogs = it }
+            }
         }
     }
     fun refreshDetail() {
         val a = dAsset ?: return
         scope.launch {
-            runCatching { dAsset = api.adminAsset(session.token, a.id) }
-            runCatching { dBorrows = api.adminAssetBorrows(session.token, a.id) }
-            runCatching { dLogs = api.adminAssetLogs(session.token, a.id) }
+            coroutineScope {
+                val aDef = async { runCatching { api.adminAsset(session.token, a.id) }.getOrNull() }
+                val bDef = async { runCatching { api.adminAssetBorrows(session.token, a.id) }.getOrNull() }
+                val lDef = async { runCatching { api.adminAssetLogs(session.token, a.id) }.getOrNull() }
+                aDef.await()?.let { dAsset = it }
+                bDef.await()?.let { dBorrows = it }
+                lDef.await()?.let { dLogs = it }
+            }
         }
     }
     fun deleteAsset(a: ApiClient.AdminAssetItem) {
@@ -300,42 +317,68 @@ internal fun AssetManageTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("资产管理", "固定资产台账 · 借还 · 分类 · Excel 导入导出（权限 ASSET_MANAGE）", onRefresh = { reload++; listVer++ })
+    val hasFilters = keyword.isNotBlank() || fStatus.isNotEmpty() || fBorrow.isNotEmpty() ||
+        fOwner.isNotBlank() || fDept.isNotBlank() || fCat != null
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            title = "资产管理",
+            subtitle = "固定资产台账 · 借还 · 分类 · Excel 导入导出",
+            onRefresh = { reload++; listVer++ },
+            actions = {
+                AdminButton("分类管理") { cOpen = true }
+                AdminButton("+ 新增资产", primary = true) { openNew() }
+            },
+        )
 
         // 统计卡
         stats?.let { st ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AssetStatCard("资产总数", "${st.total}", "件", Color(0xFF60A5FA), "台账累计", Modifier.weight(1f))
-                AssetStatCard("在用资产", "${st.byStatus["IN_USE"] ?: 0}", "件", Color(0xFF34D399),
+                AssetStatCard("资产总数", "${st.total}", "件", KbPrimary, "台账累计", Modifier.weight(1f))
+                AssetStatCard(
+                    "在用资产", "${st.byStatus["IN_USE"] ?: 0}", "件", Color(0xFF059669),
                     "闲置 ${st.byStatus["IDLE"] ?: 0} · 维修 ${st.byStatus["REPAIR"] ?: 0} · 报废 ${st.byStatus["SCRAPPED"] ?: 0}",
-                    Modifier.weight(1f))
-                AssetStatCard("借出中", "${st.borrowed}", "件", Color(0xFFFB923C), "未归还", Modifier.weight(1f))
-                AssetStatCard("资产总值", "¥${fmtAssetMoney(st.totalValue)}", "", Color(0xFFA78BFA), "购置金额合计", Modifier.weight(1f))
-                AssetStatCard("逾期未还", "${st.overdue}", "件", Color(0xFFF87171), "超过应还日期", Modifier.weight(1f))
+                    Modifier.weight(1f),
+                )
+                AssetStatCard("借出中", "${st.borrowed}", "件", Color(0xFFD97706), "当前未归还", Modifier.weight(1f))
+                AssetStatCard("资产总值", "¥${fmtAssetMoney(st.totalValue)}", "", Color(0xFF7C3AED), "购置金额合计", Modifier.weight(1f))
+                AssetStatCard("逾期未还", "${st.overdue}", "件", AdminErrRed, "超过应还日期", Modifier.weight(1f))
             }
         }
 
-        // 工具条
-        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 筛选工具卡
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = keyword, onValueChange = { keyword = it }, singleLine = true,
-                    label = { Text("搜索编号/名称/品牌/型号/SN/责任人", fontSize = 10.5.sp) },
-                    modifier = Modifier.weight(1f),
-                )
-                AssetCatPicker(cats, fCat) { fCat = it }
-                TextButton(onClick = { searchNow() }) { Text("查询", fontSize = 12.sp) }
+                SearchBox(keyword, { keyword = it }, Modifier.weight(1.6f), "搜索编号 / 名称 / 品牌 / 型号 / SN")
+                SearchBox(fOwner, { fOwner = it }, Modifier.width(136.dp), "责任人")
+                SearchBox(fDept, { fDept = it }, Modifier.width(136.dp), "部门")
+                AssetCatCompactPicker(cats, fCat) { fCat = it; searchNow() }
+                AdminButton("查询", primary = true) { searchNow() }
+                if (hasFilters) {
+                    AdminButton("重置") {
+                        keyword = ""; fStatus = ""; fBorrow = ""; fOwner = ""; fDept = ""; fCat = null
+                        searchNow()
+                    }
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("状态", fontSize = 11.sp, color = KbTextSub)
                 SortChip("全部", fStatus == "") { fStatus = ""; searchNow() }
                 for ((k, v) in ASSET_STATUS_META) SortChip(v.first, fStatus == k) { fStatus = k; searchNow() }
-                Spacer(Modifier.width(12.dp))
-                Text("借出", fontSize = 11.sp, color = KbTextSub)
+                Spacer(Modifier.width(10.dp))
+                Text("借还", fontSize = 11.sp, color = KbTextSub)
                 SortChip("全部", fBorrow == "") { fBorrow = ""; searchNow() }
                 SortChip("可借", fBorrow == "AVAILABLE") { fBorrow = "AVAILABLE"; searchNow() }
                 SortChip("借出中", fBorrow == "BORROWED") { fBorrow = "BORROWED"; searchNow() }
@@ -343,78 +386,109 @@ internal fun AssetManageTab(session: Session) {
                 AdminButton("批量导入") { importExcel() }
                 AdminButton("导出 Excel") { exportExcel() }
                 AdminButton("下载模板") { downloadTemplate() }
-                AdminButton("分类管理") { cOpen = true }
-                AdminButton("+ 新增资产") { openNew() }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = fOwner, onValueChange = { fOwner = it }, singleLine = true,
-                    label = { Text("责任人", fontSize = 10.5.sp) }, modifier = Modifier.width(150.dp))
-                OutlinedTextField(value = fDept, onValueChange = { fDept = it }, singleLine = true,
-                    label = { Text("部门", fontSize = 10.5.sp) }, modifier = Modifier.width(150.dp))
+        }
+
+        if (selected.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KbPrimary.copy(alpha = 0.08f))
+                    .border(1.dp, KbPrimary.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("已勾选 ${selected.size} 项资产", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbPrimary)
                 Spacer(Modifier.weight(1f))
-                if (selected.isNotEmpty()) {
-                    Text("已选 ${selected.size} 项", fontSize = 11.sp, color = KbAccent)
-                    AdminButton("清空") { selected = emptySet() }
-                    AdminButton("批量删除", danger = true) {
-                        delText = "确定删除选中的 ${selected.size} 项资产？存在未归还借用记录的将被跳过，删除不可撤销"
-                        delAction = { batchDelete() }
-                    }
+                AdminButton("取消勾选") { selected = emptySet() }
+                AdminButton("批量删除", danger = true) {
+                    delText = "确定删除选中的 ${selected.size} 项资产？存在未归还借用记录的将被跳过，删除不可撤销"
+                    delAction = { batchDelete() }
                 }
             }
         }
-        if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
-        HorizontalDivider(color = KbBorder)
+
+        if (note.isNotEmpty()) {
+            val ok = !note.contains("失败") && !note.contains("请填写") && !note.contains("格式") && !note.contains("只能是")
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+                    .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            ) {
+                Text(note, fontSize = 11.5.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+            }
+        }
 
         when {
-            loading && pb == null -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading && pb == null -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { reload++; listVer++ })
             else -> {
-                Column(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+                ) {
                     val rows = pb?.items ?: emptyList()
                     if (rows.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().padding(top = 40.dp)) { AdminHint("暂无资产，点右上角「新增资产」开始建账") }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            AdminHint(if (hasFilters) "没有符合筛选条件的资产" else "暂无资产，点右上角「+ 新增资产」开始建账")
+                        }
                     } else {
                         KbTableHead(listOf(
-                            "" to 0.35f, "编号" to 0.95f, "名称" to 1.7f, "分类" to 0.8f, "状态" to 0.7f,
-                            "责任人" to 0.75f, "部门" to 0.75f, "位置" to 0.9f, "价格" to 0.8f, "借出" to 0.7f, "操作" to 1.35f,
+                            "" to 0.35f, "编号" to 0.95f, "名称" to 1.65f, "分类" to 0.8f, "状态" to 0.7f,
+                            "责任人" to 0.75f, "部门" to 0.75f, "位置" to 0.85f, "价格" to 0.8f, "借还" to 0.7f, "操作" to 1.55f,
                         ))
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             rows.forEach { a ->
-                                KbTableRow(vertical = 6) {
+                                KbTableRow(vertical = 7) {
                                     Box(Modifier.weight(0.35f)) {
                                         Checkbox(checked = a.id in selected, onCheckedChange = { ck ->
                                             selected = if (ck) selected + a.id else selected - a.id
                                         })
                                     }
                                     CellText(a.code, 0.95f)
-                                    CellText(a.name, 1.7f, bold = true)
+                                    CellText(a.name, 1.65f, bold = true)
                                     CellText(a.categoryName.ifBlank { "—" }, 0.8f)
                                     Box(Modifier.weight(0.7f)) {
-                                        Text(assetStatusLabel(a.status), fontSize = 10.5.sp, color = assetStatusColor(a.status), fontWeight = FontWeight.Medium)
+                                        val fg = assetStatusColor(a.status)
+                                        AdminChip(assetStatusLabel(a.status), fg.copy(alpha = 0.11f), fg)
                                     }
                                     CellText(a.ownerName.ifBlank { "—" }, 0.75f)
                                     CellText(a.department.ifBlank { "—" }, 0.75f)
-                                    CellText(a.location.ifBlank { "—" }, 0.9f)
+                                    CellText(a.location.ifBlank { "—" }, 0.85f)
                                     CellText(a.price?.let { "¥${fmtAssetMoney(it)}" } ?: "—", 0.8f)
                                     Box(Modifier.weight(0.7f)) {
-                                        Text(
-                                            if (a.borrowStatus == "BORROWED") "借出中" else "可借",
-                                            fontSize = 10.5.sp,
-                                            color = if (a.borrowStatus == "BORROWED") Color(0xFFD97706) else KbTextSub,
+                                        val borrowed = a.borrowStatus == "BORROWED"
+                                        AdminChip(
+                                            if (borrowed) "借出中" else "可借",
+                                            if (borrowed) Color(0xFFFFFBEB) else Color(0xFFF1F5F9),
+                                            if (borrowed) Color(0xFFB45309) else KbTextSub,
                                         )
                                     }
-                                    Row(Modifier.weight(1.35f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        TextButton(onClick = { openDetail(a) }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("详情", fontSize = 10.5.sp) }
-                                        TextButton(onClick = { openEdit(a) }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("编辑", fontSize = 10.5.sp) }
-                                        TextButton(onClick = {
+                                    Row(Modifier.weight(1.55f), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        AdminButton("详情") { openDetail(a) }
+                                        AdminButton("编辑") { openEdit(a) }
+                                        AdminButton("删除", danger = true) {
                                             delText = "确定删除资产「${a.name}」（${a.code}）？该操作会写变更日志，不可撤销"
                                             delAction = { deleteAsset(a) }
-                                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("删除", fontSize = 10.5.sp, color = AdminErrRed) }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    HorizontalDivider(color = KbBorder)
                     KbPager(
                         total = pb?.total ?: 0L, page = page, size = size,
                         onPage = { page = it },
@@ -641,19 +715,38 @@ internal fun AssetManageTab(session: Session) {
 
 @Composable
 private fun AssetStatCard(label: String, value: String, unit: String, accent: Color, sub: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(10.dp)
-    Column(modifier.clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp)) {
-        Text(label, fontSize = 10.5.sp, color = KbTextSub)
-        Spacer(Modifier.height(4.dp))
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(7.dp).height(7.dp).clip(CircleShape).background(accent))
+            Spacer(Modifier.width(6.dp))
+            Text(label, fontSize = 11.sp, color = KbTextSub)
+        }
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (unit.isNotEmpty()) {
-                Spacer(Modifier.width(2.dp))
-                Text(unit, fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.padding(bottom = 3.dp))
+                Spacer(Modifier.width(3.dp))
+                Text(unit, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.padding(bottom = 2.dp))
             }
         }
-        Spacer(Modifier.height(3.dp))
-        Text(sub, fontSize = 9.5.sp, color = accent, maxLines = 1)
+        Spacer(Modifier.height(4.dp))
+        Text(sub, fontSize = 10.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun AssetCatCompactPicker(cats: List<ApiClient.AssetCategoryItem>, selected: Long?, onPick: (Long?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val name = cats.firstOrNull { it.id == selected }?.name ?: "全部分类"
+    Box {
+        SortChip("分类：$name ▾", selected != null) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("全部分类", fontSize = 12.sp) }, onClick = { onPick(null); open = false })
+            cats.forEach { c ->
+                DropdownMenuItem(text = { Text(c.name, fontSize = 12.sp) }, onClick = { onPick(c.id); open = false })
+            }
+        }
     }
 }
 
@@ -677,10 +770,11 @@ private fun AssetCatPicker(cats: List<ApiClient.AssetCategoryItem>, selected: Lo
 
 @Composable
 private fun RowScope.CellText(text: String, weight: Float, bold: Boolean = false) {
-    Box(Modifier.weight(weight)) {
+    Box(Modifier.weight(weight).padding(end = 6.dp)) {
         Text(
-            text, fontSize = 11.sp, color = KbTextMain,
-            fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal, maxLines = 1,
+            text, fontSize = 11.5.sp, color = KbTextMain,
+            fontWeight = if (bold) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
 }
