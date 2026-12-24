@@ -6,6 +6,7 @@ package com.kb.kbplatform.shell.ui.misc
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -123,7 +125,9 @@ fun AboutScreen(versionName: String, onOpenChangelog: () -> Unit, onBack: () -> 
 /** 外观（对标 MobileAppearance）：跟随系统 / 浅色 / 深色 */
 @Composable
 fun AppearanceScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
     val mode by AppThemeState.mode.collectAsState()
+    val showCovers by AppThemeState.showCovers.collectAsState()
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "外观", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -145,6 +149,34 @@ fun AppearanceScreen(onBack: () -> Unit) {
                             Text(label, fontSize = 14.sp)
                         }
                     }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            KbCard(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { AppThemeState.setShowCovers(ctx, !showCovers) }
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("列表显示封面图", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "在首页精选文章和发现页显示首张配图缩略图，关闭后更省流量",
+                            fontSize = 11.5.sp,
+                            lineHeight = 16.sp,
+                            color = KbTextDim,
+                        )
+                    }
+                    Switch(
+                        checked = showCovers,
+                        onCheckedChange = { AppThemeState.setShowCovers(ctx, it) },
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))

@@ -7,6 +7,7 @@ package com.kb.kbplatform.shell.ui.misc
 import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.TokenStore
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,12 +53,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.KbButton
@@ -306,6 +315,8 @@ fun WrongBookScreen(onBack: () -> Unit) {
 @Composable
 fun BadgesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val coverCtx = LocalContext.current
+    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var earned by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
@@ -394,6 +405,8 @@ fun BadgesScreen(onBack: () -> Unit) {
 fun FilesScreen(onBack: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    val coverCtx = LocalContext.current
+    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var tick by remember { mutableIntStateOf(0) }
@@ -540,6 +553,8 @@ private fun queryDisplayName(ctx: android.content.Context, uri: android.net.Uri)
 @Composable
 fun VersionsScreen(shareId: Long, docId: Long, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val coverCtx = LocalContext.current
+    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var msg by remember { mutableStateOf("") }
@@ -645,6 +660,8 @@ private val ROLE_PERM_LABELS: Map<String, String> =
 @Composable
 fun AdminRolesScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val coverCtx = LocalContext.current
+    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var reload by remember { mutableStateOf(0) }
@@ -885,6 +902,8 @@ private fun RoleEditDialog(
 @Composable
 fun AdminDocsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val coverCtx = LocalContext.current
+    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var keyword by remember { mutableStateOf("") }
@@ -1029,6 +1048,8 @@ private fun statusCn(s: String) = when (s) {
 @Composable
 fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val coverCtx = LocalContext.current
+    val showCovers by AppThemeState.showCovers.collectAsState()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var sort by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf(L2.Loading) }
@@ -1087,80 +1108,155 @@ fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
                         val hot = d.optBoolean("hot", false)
                         val views = d.optInt("views", 0)
                         val likes = d.optInt("likes", 0)
+                        val coverUrl = if (showCovers) extractArticleCoverUrl(d.str("content")) else null
+                        var coverFailed by remember(coverUrl) { mutableStateOf(false) }
+                        val hasCover = !coverUrl.isNullOrBlank() && !coverFailed
                         KbCard(
                             Modifier.fillMaxWidth().clickable {
                                 openPost(d.optLong("id", 0), title)
                             }
                         ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    if (pinned) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (hasCover) {
+                                        if (pinned || hot || category.isNotBlank()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                if (pinned) {
+                                                    Text(
+                                                        "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                        color = KbWarn,
+                                                        modifier = Modifier
+                                                            .background(KbWarn.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                } else if (hot) {
+                                                    Text(
+                                                        "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                        color = KbRed,
+                                                        modifier = Modifier
+                                                            .background(KbRed.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                                if (category.isNotBlank()) {
+                                                    Text(
+                                                        category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                                                        color = KbBlue,
+                                                        modifier = Modifier
+                                                            .background(KbBlue.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Text(
-                                            "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                            color = KbWarn,
-                                            modifier = Modifier
-                                                .background(KbWarn.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            title,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = 20.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
-                                    } else if (hot) {
-                                        Text(
-                                            "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                            color = KbRed,
-                                            modifier = Modifier
-                                                .background(KbRed.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
+                                    } else {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (pinned) {
+                                                Text(
+                                                    "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                    color = KbWarn,
+                                                    modifier = Modifier
+                                                        .background(KbWarn.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            } else if (hot) {
+                                                Text(
+                                                    "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                    color = KbRed,
+                                                    modifier = Modifier
+                                                        .background(KbRed.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                            if (category.isNotBlank()) {
+                                                Text(
+                                                    category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                                                    color = KbBlue,
+                                                    modifier = Modifier
+                                                        .background(KbBlue.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                            Text(
+                                                title,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                     }
-                                    if (category.isNotBlank()) {
-                                        Text(
-                                            category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                                            color = KbBlue,
-                                            modifier = Modifier
-                                                .background(KbBlue.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
-                                    }
-                                    Text(
-                                        title,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Text(
-                                        "$author · ${formatDateTime(d.optString("updatedAt"))}",
-                                        fontSize = 11.5.sp,
-                                        color = KbTextDim,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
                                     Row(
+                                        Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Icon(Icons.Filled.Visibility, null, tint = KbTextDim, modifier = Modifier.size(13.dp))
-                                        Text("$views", fontSize = 11.sp, color = KbTextDim)
-                                    }
-                                    if (likes > 0) {
+                                        Text(
+                                            "$author · ${formatDateTime(d.optString("updatedAt"))}",
+                                            fontSize = 11.5.sp,
+                                            color = KbTextDim,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
-                                            Icon(Icons.Filled.ThumbUp, null, tint = KbTextDim, modifier = Modifier.size(12.dp))
-                                            Text("$likes", fontSize = 11.sp, color = KbTextDim)
+                                            Icon(Icons.Filled.Visibility, null, tint = KbTextDim, modifier = Modifier.size(13.dp))
+                                            Text("$views", fontSize = 11.sp, color = KbTextDim)
+                                        }
+                                        if (likes > 0) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            ) {
+                                                Icon(Icons.Filled.ThumbUp, null, tint = KbTextDim, modifier = Modifier.size(12.dp))
+                                                Text("$likes", fontSize = 11.sp, color = KbTextDim)
+                                            }
                                         }
                                     }
+                                }
+                                if (hasCover) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(coverCtx)
+                                            .data(coverUrl)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = BiasAlignment(0f, -0.25f),
+                                        onError = { coverFailed = true },
+                                        modifier = Modifier
+                                            .width(88.dp)
+                                            .height(66.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                            .border(
+                                                0.6.dp,
+                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                RoundedCornerShape(10.dp),
+                                            ),
+                                    )
                                 }
                             }
                         }

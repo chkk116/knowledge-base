@@ -38,6 +38,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -1590,6 +1592,17 @@ private fun SettingsCardHeader(
     }
 }
 
+/** 桌面端界面偏好（响应式内存态 + ConfigStore 持久化） */
+private object DesktopPrefs {
+    private val _showArticleCovers = mutableStateOf(ConfigStore.readBool("showArticleCovers", true))
+    val showArticleCovers: Boolean get() = _showArticleCovers.value
+
+    fun setShowArticleCovers(v: Boolean) {
+        _showArticleCovers.value = v
+        ConfigStore.writeBool("showArticleCovers", v)
+    }
+}
+
 @Composable
 private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
     val api = remember(session) { ApiClient(session.server) }
@@ -1629,7 +1642,7 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
     }
 
     val showUpdateCard = matchCard("update", "版本与软件更新 检查更新 当前版本 更新通道 下载并安装 手动下载 静默覆盖安装 ${AppInfo.versionName} ${AppInfo.channel}")
-    val showStorageCard = matchCard("storage", "本地缓存与存储 正文图片缓存 配置目录 清空图片缓存 内存态 打开配置目录 ${ConfigStore.dirPath()}")
+    val showStorageCard = matchCard("storage", "本地缓存与存储 显示 封面 图片 列表封面图 正文图片缓存 配置目录 清空图片缓存 内存态 打开配置目录 ${ConfigStore.dirPath()}")
     val showConnCard = matchCard("account", "连接与运行环境 服务器 账号 网页版 令牌 ${session.server} ${session.username} $osRuntime")
     val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出")
 
@@ -1810,7 +1823,26 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                 HorizontalDivider()
                 Spacer(Modifier.height(8.dp))
                 KbSettingRow("正文图片缓存", "$imgCacheCount 张（内存态，重启自动清空）")
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KbBg)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("文章列表显示封面图", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        Spacer(Modifier.height(2.dp))
+                        Text("关闭后文章页切换为紧凑纯文字卡片，更省流量与空间", fontSize = 11.sp, color = KbTextSub)
+                    }
+                    Switch(
+                        checked = DesktopPrefs.showArticleCovers,
+                        onCheckedChange = { DesktopPrefs.setShowArticleCovers(it) },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 Text("本地配置目录", fontSize = 12.sp, color = KbTextSub)
                 Spacer(Modifier.height(4.dp))
                 Box(
@@ -2398,7 +2430,7 @@ private fun DocsPanel(
                 q.trim().isNotEmpty() -> results.size.toLong()
                 else -> total
             }
-            // 单行主工具栏：模式切换 + 搜索 + 排序 + 刷新 + 新建
+            // 单行主工具栏：模式切换 + 自适应搜索 + 排序 + 刷新 + 新建（窄窗口搜索框先收缩，不裁切「+ 新建」）
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -2406,7 +2438,7 @@ private fun DocsPanel(
                     .padding(horizontal = 20.dp)
                     .height(48.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 DocsUnderlineTab("全部文章", mode == "all", badge = if (mode == "all" && count > 0) count else null) {
                     mode = "all"
@@ -2420,9 +2452,13 @@ private fun DocsPanel(
                 Spacer(Modifier.weight(1f))
                 if (mode == "all") {
                     if (searching) {
-                        Text("搜索中…", fontSize = 11.sp, color = KbTextSub)
+                        Text("搜索中…", fontSize = 11.sp, color = KbTextSub, maxLines = 1, softWrap = false)
                     }
-                    SearchBox(q, { q = it }, Modifier.width(220.dp), placeholder = "搜索标题或正文")
+                    SearchBox(
+                        q, { q = it },
+                        Modifier.widthIn(min = 120.dp, max = 210.dp).weight(1f, fill = false),
+                        placeholder = "搜索标题或正文",
+                    )
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -2434,10 +2470,14 @@ private fun DocsPanel(
                         SortChip("最热", sort == "hot") { sort = "hot" }
                     }
                 } else if (mode == "mine") {
-                    SearchBox(q, { q = it }, Modifier.width(200.dp), placeholder = "按标题筛选")
+                    SearchBox(
+                        q, { q = it },
+                        Modifier.widthIn(min = 120.dp, max = 200.dp).weight(1f, fill = false),
+                        placeholder = "按标题筛选",
+                    )
                 }
-                TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("刷新", fontSize = 11.5.sp, color = KbTextSub)
+                TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("刷新", fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, softWrap = false)
                 }
                 KbPrimaryAction("+ 新建") { editing = true; editTarget = null }
             }
@@ -2724,18 +2764,21 @@ private fun coverPalette(seed: String): Pair<Color, Color> {
 
 @Composable
 private fun ArticleGridCard(d: DocSummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val showCover = DesktopPrefs.showArticleCovers
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    var coverBmp by remember(d.coverUrl) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(d.coverUrl) {
+    var coverBmp by remember(d.coverUrl, showCover) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(d.coverUrl, showCover) {
+        if (!showCover) { coverBmp = null; return@LaunchedEffect }
         val url = d.coverUrl ?: return@LaunchedEffect
         coverBmp = withContext(Dispatchers.IO) { loadDocImgCached(url) }
     }
     val (coverBg, coverFg) = coverPalette(d.category?.takeIf { it.isNotBlank() } ?: d.id.toString())
+    val catText = d.category?.takeIf { it.isNotBlank() }
 
     Column(
         modifier
-            .height(258.dp)
+            .height(if (showCover) 316.dp else 148.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White)
             .border(
@@ -2747,100 +2790,138 @@ private fun ArticleGridCard(d: DocSummary, modifier: Modifier = Modifier, onClic
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick),
     ) {
-        // 顶部封面区：有正文首图直接展示真实缩略图，无图则呈现克制的排版封面
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(128.dp)
-                .background(coverBg),
-        ) {
-            val bmp = coverBmp
-            if (bmp != null) {
-                Image(
-                    bitmap = bmp,
-                    contentDescription = d.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // 顶部轻压暗仅在有置顶/热门角标时衬托文字可读性
-                if (d.pinned || d.hot) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .background(Color.Black.copy(alpha = 0.14f)),
+        // 顶部封面区：受偏好设置「文章列表显示封面图」控制；174dp 比例更接近 16:9，减少人物插画上下裁切
+        if (showCover) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(174.dp)
+                    .background(coverBg),
+            ) {
+                val bmp = coverBmp
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = d.title,
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0f, -0.22f),
+                        modifier = Modifier.fillMaxSize(),
                     )
-                }
-            } else {
-                Canvas(Modifier.fillMaxSize()) {
-                    drawCircle(
-                        color = coverFg.copy(alpha = 0.08f),
-                        radius = size.height * 0.72f,
-                        center = Offset(size.width * 0.86f, size.height * 0.22f),
-                    )
-                    drawCircle(
-                        color = coverFg.copy(alpha = 0.05f),
-                        radius = size.height * 0.50f,
-                        center = Offset(size.width * 0.15f, size.height * 0.92f),
-                    )
-                }
-                Column(
-                    Modifier.align(Alignment.Center).padding(horizontal = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    val badge = d.category?.takeIf { it.isNotBlank() }
-                    if (badge != null) {
-                        Text(
-                            badge,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = coverFg,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color.White.copy(alpha = 0.72f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                    // 顶部轻压暗仅在有置顶/热门角标时衬托文字可读性
+                    if (d.pinned || d.hot) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .background(Color.Black.copy(alpha = 0.14f)),
                         )
-                        Spacer(Modifier.height(6.dp))
                     }
+                } else {
+                    Canvas(Modifier.fillMaxSize()) {
+                        drawCircle(
+                            color = coverFg.copy(alpha = 0.08f),
+                            radius = size.height * 0.72f,
+                            center = Offset(size.width * 0.86f, size.height * 0.22f),
+                        )
+                        drawCircle(
+                            color = coverFg.copy(alpha = 0.05f),
+                            radius = size.height * 0.50f,
+                            center = Offset(size.width * 0.15f, size.height * 0.92f),
+                        )
+                    }
+                    Column(
+                        Modifier.align(Alignment.Center).padding(horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (catText != null) {
+                            Text(
+                                catText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = coverFg,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White.copy(alpha = 0.78f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                            Spacer(Modifier.height(7.dp))
+                        }
+                        Text(
+                            d.title.ifBlank { "无标题" }.take(14),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = coverFg.copy(alpha = 0.88f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                if (d.pinned || d.hot) {
                     Text(
-                        d.title.ifBlank { "无标题" }.take(12),
-                        fontSize = 14.sp,
+                        if (d.pinned) "置顶" else "热门",
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = coverFg.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (d.pinned) Color(0xFFD97706) else Color(0xFFDC2626))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
             }
-            if (d.pinned || d.hot) {
-                Text(
-                    if (d.pinned) "置顶" else "热门",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(10.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (d.pinned) Color(0xFFD97706) else Color(0xFFDC2626))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-            }
+            // 细分隔线：防止白底思维导图/插画与白底正文区粘连
+            Box(Modifier.fillMaxWidth().height(0.6.dp).background(KbBorder.copy(alpha = 0.75f)))
         }
 
         // 正文摘要区
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
         ) {
+            if (catText != null || (!showCover && (d.pinned || d.hot))) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(bottom = 5.dp),
+                ) {
+                    if (!showCover && (d.pinned || d.hot)) {
+                        Text(
+                            if (d.pinned) "置顶" else "热门",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (d.pinned) Color(0xFFB45309) else Color(0xFFDC2626),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (d.pinned) Color(0xFFFEF3C7) else Color(0xFFFEE2E2))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                    if (catText != null) {
+                        Text(
+                            catText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = coverFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(coverBg)
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
             Text(
                 d.title.ifBlank { "（无标题）" },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (hovered) KbPrimary else KbTextMain,
-                maxLines = 2,
+                maxLines = if (showCover) 2 else 1,
                 overflow = TextOverflow.Ellipsis,
                 lineHeight = 20.sp,
             )

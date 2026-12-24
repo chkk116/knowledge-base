@@ -7,9 +7,10 @@ import { listDocs, getCategoryTree, allTags, toggleFavorite, myFavoriteIds, togg
 import AnnouncementBar from '../components/AnnouncementBar.vue'
 import { useAuthStore } from '../store/auth'
 import { useUiStore } from '../store/ui'
+import { usePrefsStore } from '../store/prefs'
 import { fromNow, fmtDateTime, toDate } from '../utils/time'
 import { searchQuery } from '../utils/searchQuery'
-import { splitTags, cleanSnippetMarkdown } from '../utils/text'
+import { splitTags, cleanSnippetMarkdown, extractFirstImage } from '../utils/text'
 import { errMsg } from '../utils/errMsg'
 import { guardClick, releaseClick } from '../utils/clickGuard'
 
@@ -17,6 +18,7 @@ const router = useRouter()
 const route = useRoute()
 const auth = useAuthStore()
 const ui = useUiStore()
+const prefs = usePrefsStore()
 // 与顶栏搜索框共用同一份查询词（N160）
 const q = searchQuery
 const author = ref('')        // 按作者搜索（首页搜索框未展示作者输入时使用空值）
@@ -84,6 +86,18 @@ const snippetOf = (c) => {
   // 正文可能是导入或直接保存的 Markdown，剥完 HTML 标签还要清一层标记
   const text = cleanSnippetMarkdown(stripHtml(c))
   return text.length > 90 ? text.slice(0, 90) + '…' : text
+}
+
+// 列表封面图：受偏好设置 showCovers 控制；失败过的 id 静默降级为无图（不留破图框）
+const brokenCovers = ref(new Set())
+const coverOf = (d) => {
+  if (!prefs.state.showCovers || !d || brokenCovers.value.has(d.id)) return ''
+  return extractFirstImage(d.content)
+}
+const onCoverErr = (id) => {
+  const next = new Set(brokenCovers.value)
+  next.add(id)
+  brokenCovers.value = next
 }
 
 const loadCategories = async () => {
@@ -440,35 +454,42 @@ onMounted(async () => {
       </div>
       <ul class="grid" v-else-if="paged.length">
         <li v-for="d in paged" :key="d.id" class="card" @click="openPost(d.id)">
-          <div class="row">
-            <span class="cat-badge" :class="'b-' + catBadge(d.category).cls" :title="d.category">
-              <el-icon><component :is="catBadge(d.category).icon" /></el-icon>
-            </span>
-            <span class="title">{{ d.title }}</span>
-              <span class="side">
-                <span class="top" v-if="d.pinned" title="置顶">置顶</span>
-                <span class="hot" v-if="d.hot" title="热帖">HOT</span>
-              <button type="button" class="fav" :class="{ on: favIds.has(d.id) }"
-                      :title="favIds.has(d.id) ? '取消收藏' : '收藏'"
-                      @click.stop="onToggleFav(d)">{{ favIds.has(d.id) ? '★' : '☆' }}</button>
-              <span class="score" v-if="d.score != null">相关度 {{ Number(d.score).toFixed(2) }}</span>
-            </span>
+          <div class="card-body">
+            <div class="card-main">
+              <div class="row">
+                <span class="cat-badge" :class="'b-' + catBadge(d.category).cls" :title="d.category">
+                  <el-icon><component :is="catBadge(d.category).icon" /></el-icon>
+                </span>
+                <span class="title">{{ d.title }}</span>
+                <span class="side">
+                  <span class="top" v-if="d.pinned" title="置顶">置顶</span>
+                  <span class="hot" v-if="d.hot" title="热帖">HOT</span>
+                  <button type="button" class="fav" :class="{ on: favIds.has(d.id) }"
+                          :title="favIds.has(d.id) ? '取消收藏' : '收藏'"
+                          @click.stop="onToggleFav(d)">{{ favIds.has(d.id) ? '★' : '☆' }}</button>
+                  <span class="score" v-if="d.score != null">相关度 {{ Number(d.score).toFixed(2) }}</span>
+                </span>
+              </div>
+              <div class="meta">
+                <span class="author" v-if="d.ownerName">
+                  <svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>{{ d.ownerName }}
+                </span>
+                <span class="time" v-if="d.createdAt || d.updatedAt">发布于 {{ fromNow(d.createdAt || d.updatedAt) }}（{{ fmtDateTime(d.createdAt || d.updatedAt) }}）</span>
+                <!-- 更新时间只在「确实改过」时出现：发布当天的小改动天天冒一句「更新于」，反而更吵 -->
+                <span class="time upd" v-if="editedAfter(d)" :title="'最后修改：' + fmtDateTime(d.updatedAt)">· 更新于 {{ fromNow(d.updatedAt) }}</span>
+                <span class="tag" v-if="d.category">{{ d.category }}</span>
+                <span class="tag grey" v-for="t in splitTags(d.tags)" :key="t" @click.stop="onTagClick(t)">{{ t }}</span>
+                <span class="stat"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>{{ d.views || 0 }}</span>
+                <button type="button" class="stat like" :class="{ on: likeIds.has(d.id) }"
+                        :title="likeIds.has(d.id) ? '取消点赞' : '点赞'"
+                        @click.stop="onToggleLike(d)"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M2 21h2V9H2v12zm20-10.09c0-.58-.47-1.05-1.05-1.05H13.8l.94-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.3 1.3 6.72 7.9A1.98 1.98 0 0 0 5.3 9.3v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1.91z"/></svg>{{ d.likes || 0 }}</button>
+              </div>
+              <p class="snippet">{{ d.snippet || snippetOf(d.content) }}</p>
+            </div>
+            <div v-if="coverOf(d)" class="card-cover">
+              <img :src="coverOf(d)" :alt="d.title" loading="lazy" @error="onCoverErr(d.id)" />
+            </div>
           </div>
-          <div class="meta">
-            <span class="author" v-if="d.ownerName">
-              <svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>{{ d.ownerName }}
-            </span>
-            <span class="time" v-if="d.createdAt || d.updatedAt">发布于 {{ fromNow(d.createdAt || d.updatedAt) }}（{{ fmtDateTime(d.createdAt || d.updatedAt) }}）</span>
-            <!-- 更新时间只在「确实改过」时出现：发布当天的小改动天天冒一句「更新于」，反而更吵 -->
-            <span class="time upd" v-if="editedAfter(d)" :title="'最后修改：' + fmtDateTime(d.updatedAt)">· 更新于 {{ fromNow(d.updatedAt) }}</span>
-            <span class="tag" v-if="d.category">{{ d.category }}</span>
-            <span class="tag grey" v-for="t in splitTags(d.tags)" :key="t" @click.stop="onTagClick(t)">{{ t }}</span>
-            <span class="stat"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>{{ d.views || 0 }}</span>
-            <button type="button" class="stat like" :class="{ on: likeIds.has(d.id) }"
-                    :title="likeIds.has(d.id) ? '取消点赞' : '点赞'"
-                    @click.stop="onToggleLike(d)"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M2 21h2V9H2v12zm20-10.09c0-.58-.47-1.05-1.05-1.05H13.8l.94-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.3 1.3 6.72 7.9A1.98 1.98 0 0 0 5.3 9.3v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1.91z"/></svg>{{ d.likes || 0 }}</button>
-          </div>
-          <p class="snippet">{{ d.snippet || snippetOf(d.content) }}</p>
         </li>
       </ul>
       <div v-else class="empty-state">
@@ -594,6 +615,11 @@ html.dark .empty-state .es-ico path:not(.es-plus) { stroke: #6b73a8; }
   /* 屏外卡片跳过布局/绘制：长列表滚动不卡、保留的显示列表内存骤降（旧机友好，零行为风险） */
   content-visibility: auto; contain-intrinsic-size: auto 150px; }
 .card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(79, 70, 229,.12); }
+.card-body { display: flex; gap: 14px; align-items: flex-start; }
+.card-main { flex: 1; min-width: 0; }
+.card-cover { width: 112px; height: 82px; border-radius: 9px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; margin-top: 2px; }
+.card-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
+html.dark .card-cover { border-color: #2f3240; background: #1f222d; }
 .row { display: flex; align-items: center; gap: 9px; }
 .row .title { flex: 1; min-width: 0; }
 /* 分类徽章：扁平化——淡色底 + 单色图标，去掉渐变与投影（原来是彩色渐变方块，视觉太重） */
@@ -663,6 +689,7 @@ html.dark .like { color: #8b8fa0; }
   .side { flex-wrap: wrap; row-gap: 4px; }
   .meta { flex-wrap: wrap; gap: 6px; font-size: 12px; }
   .snippet { font-size: 13px; }
+  .card-cover { width: 84px; height: 64px; }
   .author-banner { padding: 8px 12px; }
 }
 

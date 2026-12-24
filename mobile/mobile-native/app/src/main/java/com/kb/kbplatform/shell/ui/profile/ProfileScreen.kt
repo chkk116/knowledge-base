@@ -456,7 +456,7 @@ fun SettingsScreen(
             icon = Icons.Filled.Palette,
             tone = KbToneKind.Purple,
             title = "外观与深色模式",
-            subtitle = "切换跟随系统、浅色或深色主题",
+            subtitle = "主题模式与文章列表封面图显示",
             trailingTag = themeLabel,
             onClick = { openRoute("appearance") }
         ),

@@ -43,3 +43,23 @@ export function escapeHtml(s) {
     "'": '&#39;'
   }[c]))
 }
+
+const FIRST_IMG_RE = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i
+
+/**
+ * 提取文章 HTML 的首张可用封面图地址（列表卡片缩略图用）。
+ * - 仅放行 / 相对地址、http(s) 与 data:image/；
+ * - /uploads/ 路径自动走服务端 /api/thumb 缩略图接口（480 宽，对齐后端 W_LADDER 档位）。
+ */
+export function extractFirstImage(html, width = 480) {
+  if (!html) return ''
+  const m = FIRST_IMG_RE.exec(String(html))
+  const raw = m && m[1] ? m[1].trim() : ''
+  if (!raw) return ''
+  if (raw.startsWith('/uploads/')) {
+    const rel = raw.slice('/uploads/'.length)
+    return `/api/thumb?src=${encodeURIComponent(rel)}&w=${width}`
+  }
+  if (/^(https?:\/\/|\/|data:image\/)/i.test(raw)) return raw
+  return ''
+}

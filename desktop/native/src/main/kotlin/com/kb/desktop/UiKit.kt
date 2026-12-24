@@ -207,7 +207,7 @@ fun KbPrimaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) 
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, softWrap = false)
     }
 }
 

@@ -59,8 +59,29 @@ object ConfigStore {
 
     fun write(server: String, username: String) {
         try {
+            val cur = read().toMutableMap()
+            cur["server"] = server
+            cur["username"] = sanitizeUsername(username)
             Files.createDirectories(file.parent)
-            Files.writeString(file, json.encodeToString(mapOf("server" to server, "username" to sanitizeUsername(username))))
+            Files.writeString(file, json.encodeToString(cur))
+        } catch (e: Exception) {
+            // 配置写失败不阻塞使用
+        }
+    }
+
+    fun readBool(key: String, default: Boolean): Boolean =
+        when (read()[key]?.lowercase()) {
+            "true", "1" -> true
+            "false", "0" -> false
+            else -> default
+        }
+
+    fun writeBool(key: String, value: Boolean) {
+        try {
+            val cur = read().toMutableMap()
+            cur[key] = value.toString()
+            Files.createDirectories(file.parent)
+            Files.writeString(file, json.encodeToString(cur))
         } catch (e: Exception) {
             // 配置写失败不阻塞使用
         }

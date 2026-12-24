@@ -98,6 +98,11 @@
               <el-radio-button value="line">线框</el-radio-button>
             </el-radio-group>
           </div>
+          <div class="switch-row">
+            <div class="sw-txt"><b>文章列表显示封面图</b><span>开启后在首页卡片展示文章首张配图缩略图，关闭后切换为纯文字紧凑卡片</span></div>
+            <el-switch :model-value="p.showCovers"
+                       @change="(v) => set({ showCovers: v })" />
+          </div>
         </section>
 
         <section class="pf-sec">

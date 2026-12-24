@@ -37,6 +37,7 @@ object AppConfig {
 
     fun init(ctx: Context) {
         _baseUrl.value = FIXED_BASE_URL
+        com.kb.kbplatform.shell.ui.misc.AppThemeState.init(ctx)
         // 清掉历史遗留的自定义地址（含指向旧域名 www.你的域名 的值）
         try {
             ctx.getSharedPreferences("kb_shell_config", Context.MODE_PRIVATE)

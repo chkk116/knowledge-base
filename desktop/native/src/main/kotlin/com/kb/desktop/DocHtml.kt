@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -744,23 +746,37 @@ fun DocImage(src: String, server: String, modifier: Modifier = Modifier) {
             }
         }
     }
-    Box(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = 72.dp, max = 460.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(DocCodeBg),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bmp = bitmap
-        if (bmp != null) {
+    val bmp = bitmap
+    if (bmp != null) {
+        // 加载完成后按真实宽高比贴合图片本身（不再撑满整行留大片左右灰边），居中并带极细描边
+        BoxWithConstraints(
+            modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val ratio = (bmp.width.toFloat() / bmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.25f, 5f)
+            val maxW = maxWidth
+            val maxH = 460.dp
+            val fitW = if (maxW / ratio <= maxH) maxW else maxH * ratio
+            val fitH = fitW / ratio
             Image(
                 bitmap = bmp,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .size(fitW, fitH)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.6.dp, DocBorder.copy(alpha = 0.75f), RoundedCornerShape(10.dp)),
                 contentScale = ContentScale.Fit,
             )
-        } else {
+        }
+    } else {
+        Box(
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = 72.dp, max = 160.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(DocCodeBg),
+            contentAlignment = Alignment.Center,
+        ) {
             // 失败/超限都走占位：主行沿用旧失败态文案，下面一行说明原因（过大 / 尺寸异常 / 网络）
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

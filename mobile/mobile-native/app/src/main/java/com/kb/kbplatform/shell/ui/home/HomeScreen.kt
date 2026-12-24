@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -92,13 +93,20 @@ import com.kb.kbplatform.shell.ui.theme.kbIconGradient
 import com.kb.kbplatform.shell.ui.theme.kbTone
 import com.kb.kbplatform.shell.ui.common.KbAvatarContent
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.kb.kbplatform.shell.ui.misc.AppThemeState
+import com.kb.kbplatform.shell.ui.misc.extractArticleCoverUrl
 import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.ShareInbox
@@ -512,6 +520,8 @@ fun HomeScreen(
                             ),
                             modifier = Modifier.kbItemEnter(7),
                         ) {
+                            val showCovers by AppThemeState.showCovers.collectAsState()
+                            val coverCtx = LocalContext.current
                             Column {
                                 articles.take(5).forEachIndexed { idx, art ->
                                     if (idx > 0) {
@@ -531,87 +541,166 @@ fun HomeScreen(
                                     val hot = art.optBoolean("hot", false)
                                     val views = art.optInt("views", 0)
                                     val likes = art.optInt("likes", 0)
-                                    Column(
+                                    val coverUrl = if (showCovers) extractArticleCoverUrl(art.str("content")) else null
+                                    var coverFailed by remember(coverUrl) { mutableStateOf(false) }
+                                    val hasCover = !coverUrl.isNullOrBlank() && !coverFailed
+                                    Row(
                                         Modifier
                                             .fillMaxWidth()
                                             .clickable {
                                                 openRoute("post/$artId?title=${android.net.Uri.encode(artTitle)}")
                                             }
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        Column(
+                                            Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
-                                            if (pinned) {
-                                                val pTone = kbTone(KbToneKind.Orange)
+                                            if (hasCover) {
+                                                if (pinned || hot || category.isNotBlank()) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    ) {
+                                                        if (pinned) {
+                                                            val pTone = kbTone(KbToneKind.Orange)
+                                                            Text(
+                                                                "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                                color = pTone.fg,
+                                                                modifier = Modifier
+                                                                    .background(pTone.bg, RoundedCornerShape(4.dp))
+                                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                            )
+                                                        } else if (hot) {
+                                                            val hTone = kbTone(KbToneKind.Red)
+                                                            Text(
+                                                                "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                                color = hTone.fg,
+                                                                modifier = Modifier
+                                                                    .background(hTone.bg, RoundedCornerShape(4.dp))
+                                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                            )
+                                                        }
+                                                        if (category.isNotBlank()) {
+                                                            val cTone = kbTone(KbToneKind.Blue)
+                                                            Text(
+                                                                category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                                                                color = cTone.fg,
+                                                                modifier = Modifier
+                                                                    .background(cTone.bg, RoundedCornerShape(4.dp))
+                                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                                 Text(
-                                                    "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                                    color = pTone.fg,
-                                                    modifier = Modifier
-                                                        .background(pTone.bg, RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                    artTitle,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    lineHeight = 19.sp,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
-                                            } else if (hot) {
-                                                val hTone = kbTone(KbToneKind.Red)
-                                                Text(
-                                                    "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                                    color = hTone.fg,
-                                                    modifier = Modifier
-                                                        .background(hTone.bg, RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                )
+                                            } else {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    if (pinned) {
+                                                        val pTone = kbTone(KbToneKind.Orange)
+                                                        Text(
+                                                            "置顶", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                            color = pTone.fg,
+                                                            modifier = Modifier
+                                                                .background(pTone.bg, RoundedCornerShape(4.dp))
+                                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                        )
+                                                    } else if (hot) {
+                                                        val hTone = kbTone(KbToneKind.Red)
+                                                        Text(
+                                                            "热门", fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                                            color = hTone.fg,
+                                                            modifier = Modifier
+                                                                .background(hTone.bg, RoundedCornerShape(4.dp))
+                                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                    if (category.isNotBlank()) {
+                                                        val cTone = kbTone(KbToneKind.Blue)
+                                                        Text(
+                                                            category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                                                            color = cTone.fg,
+                                                            modifier = Modifier
+                                                                .background(cTone.bg, RoundedCornerShape(4.dp))
+                                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                        )
+                                                    }
+                                                    Text(
+                                                        artTitle,
+                                                        fontSize = 14.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
                                             }
-                                            if (category.isNotBlank()) {
-                                                val cTone = kbTone(KbToneKind.Blue)
-                                                Text(
-                                                    category, fontSize = 10.sp, fontWeight = FontWeight.Medium,
-                                                    color = cTone.fg,
-                                                    modifier = Modifier
-                                                        .background(cTone.bg, RoundedCornerShape(4.dp))
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                )
-                                            }
-                                            Text(
-                                                artTitle,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                "$author · ${formatDateTime(art.str("updatedAt"))}",
-                                                fontSize = 11.sp,
-                                                color = KbTextDim,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
                                             Row(
+                                                Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Icon(Icons.Filled.Visibility, null, tint = KbTextDim, modifier = Modifier.size(12.dp))
-                                                Text("$views", fontSize = 10.5.sp, color = KbTextDim)
-                                            }
-                                            if (likes > 0) {
+                                                Text(
+                                                    "$author · ${formatDateTime(art.str("updatedAt"))}",
+                                                    fontSize = 11.sp,
+                                                    color = KbTextDim,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                                 ) {
-                                                    Icon(Icons.Filled.ThumbUp, null, tint = KbTextDim, modifier = Modifier.size(11.dp))
-                                                    Text("$likes", fontSize = 10.5.sp, color = KbTextDim)
+                                                    Icon(Icons.Filled.Visibility, null, tint = KbTextDim, modifier = Modifier.size(12.dp))
+                                                    Text("$views", fontSize = 10.5.sp, color = KbTextDim)
+                                                }
+                                                if (likes > 0) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                    ) {
+                                                        Icon(Icons.Filled.ThumbUp, null, tint = KbTextDim, modifier = Modifier.size(11.dp))
+                                                        Text("$likes", fontSize = 10.5.sp, color = KbTextDim)
+                                                    }
                                                 }
                                             }
+                                        }
+                                        if (hasCover) {
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(coverCtx)
+                                                    .data(coverUrl)
+                                                    .crossfade(true)
+                                                    .build(),
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                alignment = BiasAlignment(0f, -0.25f),
+                                                onError = { coverFailed = true },
+                                                modifier = Modifier
+                                                    .width(84.dp)
+                                                    .height(62.dp)
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                                    .border(
+                                                        0.6.dp,
+                                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                        RoundedCornerShape(9.dp),
+                                                    ),
+                                            )
                                         }
                                     }
                                 }
