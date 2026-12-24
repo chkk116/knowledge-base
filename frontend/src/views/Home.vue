@@ -453,7 +453,7 @@ onMounted(async () => {
         {{ error }}
         <button type="button" class="retry" @click="loadPosts">重试</button>
       </div>
-      <ul class="grid" v-else-if="paged.length">
+      <ul class="grid" :class="{ 'with-covers': prefs.state.showCovers }" v-else-if="paged.length">
         <li v-for="d in paged" :key="d.id" class="card" @click="openPost(d.id)">
           <div class="card-body">
             <div class="card-main">
@@ -612,14 +612,17 @@ html.dark .empty-state .es-ico path:not(.es-plus) { stroke: #6b73a8; }
 .state.err { color: #ef4444; display: flex; align-items: center; gap: 10px; }
 .state .retry { border: 1px solid #ef4444; color: #ef4444; background: #fff; border-radius: 6px; padding: 3px 12px; cursor: pointer; font-size: 13px; }
 .state .retry:hover { background: #ef4444; color: #fff; }
-.grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
-.card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s;
+.grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+/* 开启封面图时切为单列横排卡片：双栏 360px 卡片再塞右侧缩略图会把标题和摘要挤成细竖条，
+   单列 732px 卡片可给正文留出 518px、封面放大至 168×108px，无图卡片也保持自然对齐 */
+.grid.with-covers { grid-template-columns: minmax(0, 1fr); }
+.card { min-width: 0; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s;
   /* 屏外卡片跳过布局/绘制：长列表滚动不卡、保留的显示列表内存骤降（旧机友好，零行为风险） */
   content-visibility: auto; contain-intrinsic-size: auto 150px; }
 .card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(79, 70, 229,.12); }
-.card-body { display: flex; gap: 14px; align-items: flex-start; }
+.card-body { display: flex; gap: 18px; align-items: center; }
 .card-main { flex: 1; min-width: 0; }
-.card-cover { width: 112px; height: 82px; border-radius: 9px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; margin-top: 2px; }
+.card-cover { width: 168px; height: 108px; border-radius: 10px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; }
 .card-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
 html.dark .card-cover { border-color: #2f3240; background: #1f222d; }
 .row { display: flex; align-items: center; gap: 9px; }
@@ -643,7 +646,7 @@ html.dark .b-def { background: rgb(100 116 139 / .2); color: #94a3b8; }
 .fav { border: none; background: none; cursor: pointer; font-size: 18px; color: #cbd5e1; padding: 0 2px; line-height: 1; transition: .15s; }
 .fav:hover { color: #f59e0b; transform: scale(1.15); }
 .fav.on { color: #f59e0b; }
-.meta { margin: 6px 0; display: flex; gap: 6px; flex-wrap: wrap; }
+.meta { margin: 6px 0; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
 .author { display: inline-flex; align-items: center; gap: 4px; color: #475569; font-size: 12px; font-weight: 600; }
 .author::after { content: '·'; margin-left: 2px; color: #cbd5e1; font-weight: 400; }
 .time { color: #94a3b8; font-size: 12px; }
@@ -655,7 +658,8 @@ html.dark .b-def { background: rgb(100 116 139 / .2); color: #94a3b8; }
 .like:hover { color: #ef4444; transform: scale(1.1); }
 .like.on { color: #ef4444; }
 .ic-svg { vertical-align: -2px; }
-.snippet { margin: 6px 0 0; color: #475569; font-size: 14px; line-height: 1.5; }
+.snippet { margin: 6px 0 0; color: #475569; font-size: 14px; line-height: 1.55;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .pager { margin-top: 18px; justify-content: center; }
 
 /* 暗色模式适配：theme.css 已覆盖 .page/.card/.snippet/.tag/.chip/.state/.author 等通用类，
@@ -691,7 +695,9 @@ html.dark .like { color: #8b8fa0; }
   .side { flex-wrap: wrap; row-gap: 4px; }
   .meta { flex-wrap: wrap; gap: 6px; font-size: 12px; }
   .snippet { font-size: 13px; }
-  .card-cover { width: 84px; height: 64px; }
+  /* 窄屏（<=640px）改为顶部全宽封面图，避免 92px 侧图再次挤压标题与摘要 */
+  .card-body { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
+  .card-cover { width: 100%; height: 148px; }
   .author-banner { padding: 8px 12px; }
 }
 
