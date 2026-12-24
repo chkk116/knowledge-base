@@ -267,7 +267,9 @@ internal fun GradingTab(session: Session) {
     LaunchedEffect(session.server, session.token, tick) {
         loading = true
         err = null
-        try { rows = api.gradingPending(session.token) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { rows = api.gradingPending(session.token) }
+        catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
+        finally { loading = false }
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2400); toast = null } }
 
@@ -318,55 +320,67 @@ internal fun GradingTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         val d = detail
         if (d == null) {
-            AdminHeader("阅卷", "共 ${rows.size} 场待阅", onRefresh = { tick++ })
-            KbTableHead(listOf("考生" to 1.2f, "试卷" to 2f, "得分" to 0.8f, "待阅" to 0.8f, "提交时间" to 1.1f, "操作" to 0.9f))
-            Box(Modifier.weight(1f)) {
-                when {
-                    loading -> KbSkeletonList()
-                    err != null -> AdminError(err ?: "", { tick++ })
-                    rows.isEmpty() -> AdminHint("没有待阅卷的考试")
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(rows, key = { it.recordId }) { r ->
-                            KbTableRow {
-                                Text(
-                                    r.user.ifBlank { "—" },
-                                    modifier = Modifier.weight(1.2f),
-                                    fontSize = 12.5.sp,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    r.paperTitle.ifBlank { "试卷" },
-                                    modifier = Modifier.weight(2f),
-                                    fontSize = 11.sp,
-                                    color = KbTextSub,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    "${r.score}",
-                                    modifier = Modifier.weight(0.8f),
-                                    fontSize = 12.sp,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                )
-                                Box(Modifier.weight(0.8f)) {
-                                    KbTag("${r.pendingCount}", if (r.pendingCount > 0) KbTone.Warning else KbTone.Success)
-                                }
-                                Text(
-                                    fmtAdminTime(r.submittedAt),
-                                    modifier = Modifier.weight(1.1f),
-                                    fontSize = 11.sp,
-                                    color = KbTextSub,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Box(Modifier.weight(0.9f)) {
-                                    AdminButton("阅卷", enabled = !detailLoading) { open(r.recordId) }
+            AdminHeader("阅卷", "共 ${rows.size} 场待阅主观题试卷", onRefresh = { tick++ })
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White)
+                    .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+            ) {
+                KbTableHead(listOf("考生" to 1.2f, "试卷" to 2f, "当前得分" to 0.8f, "待阅题数" to 0.8f, "提交时间" to 1.1f, "操作" to 0.9f))
+                Box(Modifier.weight(1f)) {
+                    when {
+                        loading -> KbSkeletonList()
+                        err != null -> AdminError(err ?: "", { tick++ })
+                        rows.isEmpty() -> AdminHint("没有待阅卷的考试")
+                        else -> LazyColumn(Modifier.fillMaxSize()) {
+                            items(rows, key = { it.recordId }) { r ->
+                                KbTableRow {
+                                    Text(
+                                        r.user.ifBlank { "—" },
+                                        modifier = Modifier.weight(1.2f),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = KbTextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        r.paperTitle.ifBlank { "试卷" },
+                                        modifier = Modifier.weight(2f),
+                                        fontSize = 11.5.sp,
+                                        color = KbTextSub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "${r.score}",
+                                        modifier = Modifier.weight(0.8f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = KbTextMain,
+                                        maxLines = 1,
+                                    )
+                                    Box(Modifier.weight(0.8f)) {
+                                        KbTag("${r.pendingCount} 题", if (r.pendingCount > 0) KbTone.Warning else KbTone.Success)
+                                    }
+                                    Text(
+                                        fmtAdminTime(r.submittedAt),
+                                        modifier = Modifier.weight(1.1f),
+                                        fontSize = 11.sp,
+                                        color = KbTextSub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Box(Modifier.weight(0.9f)) {
+                                        AdminButton("开始阅卷", primary = true, enabled = !detailLoading) { open(r.recordId) }
+                                    }
                                 }
                             }
                         }
@@ -375,60 +389,73 @@ internal fun GradingTab(session: Session) {
             }
         } else {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color.White)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                TextButton(onClick = { detail = null; tick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("← 返回列表", fontSize = 11.sp)
-                }
-                Text("记录 #${d.recordId}", fontSize = 11.sp, color = KbTextSub)
+                AdminButton("← 返回列表") { detail = null; tick++ }
+                AdminChip("答卷记录 #${d.recordId}", Color(0xFFF1F5F9), KbTextSub)
                 Spacer(Modifier.weight(1f))
-                AdminButton(if (busy) "提交中…" else "提交阅卷", enabled = !busy) { submit() }
+                AdminButton(if (busy) "提交中…" else "提交阅卷", primary = true, enabled = !busy) { submit() }
             }
             HorizontalDivider(color = KbBorder)
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 items(d.items.size) { idx ->
                     val q = d.items[idx]
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .widthIn(max = 920.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color.White)
-                            .border(1.dp, if (q.pending) Color(0xFFFDE68A) else KbBorder, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .border(1.dp, if (q.pending) Color(0xFFFDE68A) else KbBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("第 ${idx + 1} 题", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                            Spacer(Modifier.width(6.dp))
-                            Text("满分 ${q.maxScore}", fontSize = 10.5.sp, color = KbTextSub)
+                            Text("第 ${idx + 1} 题", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                            Spacer(Modifier.width(8.dp))
+                            AdminChip("满分 ${q.maxScore}", Color(0xFFF1F5F9), KbTextSub)
                             Spacer(Modifier.weight(1f))
                             if (!q.pending) AdminChip("已评 ${q.score}", Color(0xFFD1FAE5), Color(0xFF047857))
                             else AdminChip("待评分", Color(0xFFFEF3C7), Color(0xFFB45309))
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(plainAdminHtml(q.content), fontSize = 12.sp, color = KbTextMain, lineHeight = 19.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Text("学生答案", fontSize = 10.5.sp, color = KbTextSub)
-                        Text(
-                            plainAdminHtml(q.userAnswer).ifBlank { "（未作答）" },
-                            fontSize = 12.sp,
-                            color = Color(0xFF374151),
-                            lineHeight = 19.sp,
-                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(plainAdminHtml(q.content), fontSize = 12.5.sp, color = KbTextMain, lineHeight = 19.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(AdminRailBg)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text("考生作答", fontSize = 10.5.sp, color = KbTextSub)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                plainAdminHtml(q.userAnswer).ifBlank { "（未作答）" },
+                                fontSize = 12.sp,
+                                color = Color(0xFF374151),
+                                lineHeight = 19.sp,
+                            )
+                        }
                         if (q.pending) {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
                                     value = scores[q.questionId].orEmpty(),
                                     onValueChange = { scores = scores + (q.questionId to it) },
-                                    modifier = Modifier.width(96.dp),
+                                    modifier = Modifier.width(110.dp),
                                     singleLine = true,
                                     placeholder = { Text("分数", fontSize = 11.5.sp, color = KbTextSub) },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = KbPrimary, unfocusedBorderColor = KbBorder),
                                 )
                                 OutlinedTextField(
@@ -437,7 +464,7 @@ internal fun GradingTab(session: Session) {
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
                                     placeholder = { Text("评语（可选，学生可见）", fontSize = 11.5.sp, color = KbTextSub) },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = KbPrimary, unfocusedBorderColor = KbBorder),
                                 )
                             }
@@ -511,122 +538,134 @@ internal fun ReportsTab(session: Session) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("举报 / 反馈", "共 $total 条", onRefresh = { tick++ })
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ReportChip("全部", status == null) { status = null; page = 0 }
-            ReportChip("待处理", status == "PENDING") { status = "PENDING"; page = 0 }
-            ReportChip("已处理", status == "HANDLED") { status = "HANDLED"; page = 0 }
-            ReportChip("已驳回", status == "REJECTED") { status = "REJECTED"; page = 0 }
+            SortChip("全部", status == null) { status = null; page = 0 }
+            SortChip("待处理", status == "PENDING") { status = "PENDING"; page = 0 }
+            SortChip("已处理", status == "HANDLED") { status = "HANDLED"; page = 0 }
+            SortChip("已驳回", status == "REJECTED") { status = "REJECTED"; page = 0 }
         }
-        Spacer(Modifier.height(6.dp))
-        KbTableHead(listOf("举报内容" to 3f, "状态" to 0.9f, "时间" to 1.2f, "操作" to 1f))
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList()
-                err != null -> AdminError(err ?: "", { tick++ })
-                rows.isEmpty() -> AdminHint("没有举报记录")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(rows, key = { it.id }) { r ->
-                        KbTableRow(vertical = 9) {
-                            Column(Modifier.weight(3f)) {
-                                Text(
-                                    r.reason.ifBlank { "（无原因）" },
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    listOf(r.targetType, r.targetId?.let { "#$it" } ?: "").filter { it.isNotBlank() }.joinToString(" ") +
-                                        if (r.detail.isNotBlank()) " · ${r.detail}" else "",
-                                    fontSize = 10.5.sp,
-                                    color = KbTextSub,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (r.status == "PENDING" && handling == r.id) {
-                                    Spacer(Modifier.height(6.dp))
-                                    OutlinedTextField(
-                                        value = note,
-                                        onValueChange = { note = it },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        singleLine = true,
-                                        placeholder = { Text("处理备注（可选）", fontSize = 11.5.sp, color = KbTextSub) },
-                                        shape = RoundedCornerShape(8.dp),
-                                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = KbPrimary, unfocusedBorderColor = KbBorder),
+        HorizontalDivider(color = KbBorder)
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+        ) {
+            KbTableHead(listOf("举报内容" to 3f, "状态" to 0.9f, "时间" to 1.2f, "操作" to 1f))
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList()
+                    err != null -> AdminError(err ?: "", { tick++ })
+                    rows.isEmpty() -> AdminHint("没有举报记录")
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(rows, key = { it.id }) { r ->
+                            KbTableRow(vertical = 9) {
+                                Column(Modifier.weight(3f)) {
+                                    Text(
+                                        r.reason.ifBlank { "（无原因）" },
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = KbTextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                                        AdminButton("确认已处理", enabled = !busy) { handle(r.id, "HANDLED") }
-                                        AdminButton("驳回举报", danger = true, enabled = !busy) { handle(r.id, "REJECTED") }
-                                        AdminButton("取消", enabled = !busy) { handling = null; note = "" }
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        listOf(r.targetType, r.targetId?.let { "#$it" } ?: "").filter { it.isNotBlank() }.joinToString(" ") +
+                                            if (r.detail.isNotBlank()) " · ${r.detail}" else "",
+                                        fontSize = 10.5.sp,
+                                        color = KbTextSub,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (r.status == "PENDING" && handling == r.id) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Column(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(end = 12.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(AdminRailBg)
+                                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                                .padding(10.dp),
+                                        ) {
+                                            OutlinedTextField(
+                                                value = note,
+                                                onValueChange = { note = it },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                singleLine = true,
+                                                placeholder = { Text("处理备注（可选）", fontSize = 11.5.sp, color = KbTextSub) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                colors = OutlinedTextFieldDefaults.colors(
+                                                    focusedBorderColor = KbPrimary,
+                                                    unfocusedBorderColor = KbBorder,
+                                                    focusedContainerColor = Color.White,
+                                                    unfocusedContainerColor = Color.White,
+                                                ),
+                                            )
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                                                AdminButton("确认已处理", primary = true, enabled = !busy) { handle(r.id, "HANDLED") }
+                                                AdminButton("驳回举报", danger = true, enabled = !busy) { handle(r.id, "REJECTED") }
+                                                AdminButton("取消", enabled = !busy) { handling = null; note = "" }
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                            Box(Modifier.weight(0.9f)) {
-                                KbTag(
-                                    when (r.status) {
-                                        "PENDING" -> "待处理"
-                                        "HANDLED" -> "已处理"
-                                        "REJECTED" -> "已驳回"
-                                        else -> r.status.ifBlank { "—" }
-                                    },
-                                    when (r.status) {
-                                        "PENDING" -> KbTone.Warning
-                                        "HANDLED" -> KbTone.Success
-                                        "REJECTED" -> KbTone.Neutral
-                                        else -> KbTone.Neutral
-                                    },
+                                Box(Modifier.weight(0.9f)) {
+                                    KbTag(
+                                        when (r.status) {
+                                            "PENDING" -> "待处理"
+                                            "HANDLED" -> "已处理"
+                                            "REJECTED" -> "已驳回"
+                                            else -> r.status.ifBlank { "—" }
+                                        },
+                                        when (r.status) {
+                                            "PENDING" -> KbTone.Warning
+                                            "HANDLED" -> KbTone.Success
+                                            else -> KbTone.Neutral
+                                        },
+                                    )
+                                }
+                                Text(
+                                    fmtAdminTime(r.createdAt),
+                                    modifier = Modifier.weight(1.2f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
                                 )
-                            }
-                            Text(
-                                fmtAdminTime(r.createdAt),
-                                modifier = Modifier.weight(1.2f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                            )
-                            Box(Modifier.weight(1f)) {
-                                if (r.status == "PENDING" && handling != r.id) {
-                                    AdminButton("处理", enabled = !busy) { handling = r.id; note = "" }
+                                Box(Modifier.weight(1f)) {
+                                    if (r.status == "PENDING" && handling != r.id) {
+                                        AdminButton("处理", enabled = !busy) { handling = r.id; note = "" }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            HorizontalDivider(color = KbBorder)
+            KbPager(
+                total = total,
+                page = page,
+                size = size,
+                onPage = { page = it },
+                onSize = { size = it; page = 0 },
+            )
         }
-        HorizontalDivider(color = KbBorder)
-        KbPager(
-            total = total,
-            page = page,
-            size = size,
-            onPage = { page = it },
-            onSize = { size = it; page = 0 },
-        )
     }
     AdminToast(toast)
-}
-
-@Composable
-private fun ReportChip(label: String, sel: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        fontSize = 11.sp,
-        color = if (sel) Color.White else KbTextSub,
-        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (sel) KbPrimary else Color.Transparent)
-            .border(1.dp, if (sel) KbPrimary else KbBorder, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 3.dp),
-    )
 }
 
 private fun plainAdminHtml(html: String?): String {

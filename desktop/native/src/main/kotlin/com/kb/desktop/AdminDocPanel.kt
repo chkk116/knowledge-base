@@ -373,31 +373,57 @@ internal fun RecycleTab(session: Session) {
     }
     LaunchedEffect(toast) { if (toast != null) { delay(2400); toast = null } }
 
+    var q by remember { mutableStateOf("") }
     var page by remember { mutableStateOf(0) }
     var size by remember { mutableStateOf(20) }
+    val filtered = remember(rows, q) {
+        val kw = q.trim()
+        if (kw.isEmpty()) rows
+        else rows.filter {
+            it.title.contains(kw, ignoreCase = true) ||
+                it.ownerName.contains(kw, ignoreCase = true) ||
+                (it.category?.contains(kw, ignoreCase = true) == true)
+        }
+    }
     // 回收站接口返回裸数组（后端不分页）：好在本地切片，恢复一条后页码自动回收
-    val pages = if (rows.isEmpty()) 1 else (rows.size + size - 1) / size
-    LaunchedEffect(rows.size) { if (page > pages - 1) page = (pages - 1).coerceAtLeast(0) }
-    val pageRows = remember(rows, page, size) { rows.drop(page * size).take(size) }
+    val pages = if (filtered.isEmpty()) 1 else (filtered.size + size - 1) / size
+    LaunchedEffect(filtered.size) { if (page > pages - 1) page = (pages - 1).coerceAtLeast(0) }
+    val pageRows = remember(filtered, page, size) { filtered.drop(page * size).take(size) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("回收站", "共 ${rows.size} 篇", onRefresh = { tick++ })
-        Text(
-            "恢复会按原状态放回列表；彻底删除不可恢复，需二次确认。",
-            fontSize = 10.5.sp,
-            color = Color(0xFFB45309),
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            SearchBox(q, { q = it; page = 0 }, Modifier.width(240.dp), "搜索标题 / 作者 / 分类")
+            Text(
+                "恢复会按原状态放回列表；彻底删除不可恢复，需二次确认。",
+                fontSize = 11.sp,
+                color = Color(0xFFB45309),
+            )
+        }
+        HorizontalDivider(color = KbBorder)
         if (selected.isNotEmpty()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KbPrimary.copy(alpha = 0.08f))
+                    .border(1.dp, KbPrimary.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("已选 ${selected.size} 篇", fontSize = 11.5.sp, color = KbTextMain)
+                Text("已勾选 ${selected.size} 篇", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbPrimary)
                 Spacer(Modifier.width(10.dp))
                 AdminButton("全选本页", enabled = !batchBusy) { selected = pageRows.map { it.id }.toSet() }
                 Spacer(Modifier.width(6.dp))
-                AdminButton(if (batchBusy) "处理中…" else "批量恢复", enabled = !batchBusy) {
+                AdminButton(if (batchBusy) "处理中…" else "批量恢复", primary = true, enabled = !batchBusy) {
                     runBatch { id -> api.restoreDoc(session.token, id) }
                 }
                 Spacer(Modifier.width(6.dp))
@@ -416,117 +442,130 @@ internal fun RecycleTab(session: Session) {
                 AdminButton("取消选择", enabled = !batchBusy) { selected = emptySet(); batchConfirm = false }
             }
         }
-        KbTableHead(listOf("" to 0.4f, "标题" to 3f, "分类" to 1f, "作者" to 1f, "状态" to 0.9f, "更新时间" to 1.1f, "操作" to 1.8f))
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList()
-                err != null -> AdminError(err ?: "", { tick++ })
-                rows.isEmpty() -> AdminHint("回收站是空的")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(pageRows, key = { it.id }) { d ->
-                        KbTableRow {
-                            val checked = d.id in selected
-                            Box(
-                                Modifier
-                                    .size(16.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (checked) KbAccent else Color.Transparent)
-                                    .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
-                                    .clickable {
-                                        selected = if (checked) selected - d.id else selected + d.id
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
-                            }
-                            Text(
-                                d.title.ifBlank { "（无标题）" },
-                                modifier = Modifier.weight(3f),
-                                fontSize = 13.sp,
-                                color = KbTextMain,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                d.category?.takeIf { it.isNotBlank() } ?: "—",
-                                modifier = Modifier.weight(1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                d.ownerName.ifBlank { "—" },
-                                modifier = Modifier.weight(1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Box(Modifier.weight(0.9f)) {
-                                KbTag(DOC_STATUS_LABEL[d.status] ?: d.status.ifBlank { "—" }, KbTone.Neutral)
-                            }
-                            Text(
-                                fmtAdminTime(d.updatedAt),
-                                modifier = Modifier.weight(1.1f),
-                                fontSize = 11.sp,
-                                color = KbTextSub,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Row(Modifier.weight(1.8f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AdminButton("恢复", enabled = !busy) {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            api.restoreDoc(session.token, d.id)
-                                            rows = rows.filterNot { it.id == d.id }
-                                            toast = "已恢复「${d.title.ifBlank { "无标题" }}」"
-                                        } catch (e: java.util.concurrent.CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            toast = e.message ?: "恢复失败"
-                                        } finally {
-                                            busy = false
-                                        }
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+        ) {
+            KbTableHead(listOf("" to 0.4f, "标题" to 3f, "分类" to 1f, "作者" to 1f, "状态" to 0.9f, "更新时间" to 1.1f, "操作" to 1.8f))
+            Box(Modifier.weight(1f)) {
+                when {
+                    loading -> KbSkeletonList()
+                    err != null -> AdminError(err ?: "", { tick++ })
+                    filtered.isEmpty() -> AdminHint(if (q.isNotBlank()) "没有匹配的已删帖子" else "回收站是空的")
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(pageRows, key = { it.id }) { d ->
+                            KbTableRow {
+                                val checked = d.id in selected
+                                Box(Modifier.weight(0.4f)) {
+                                    Box(
+                                        Modifier
+                                            .size(16.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(if (checked) KbPrimary else Color.Transparent)
+                                            .border(1.dp, if (checked) KbPrimary else KbBorder, RoundedCornerShape(4.dp))
+                                            .clickable {
+                                                selected = if (checked) selected - d.id else selected + d.id
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
                                     }
                                 }
-                                if (purging == d.id) {
-                                    AdminButton("确认彻底删除", danger = true, enabled = !busy) {
+                                Text(
+                                    d.title.ifBlank { "（无标题）" },
+                                    modifier = Modifier.weight(3f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = KbTextMain,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    d.category?.takeIf { it.isNotBlank() } ?: "—",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    d.ownerName.ifBlank { "—" },
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Box(Modifier.weight(0.9f)) {
+                                    KbTag(DOC_STATUS_LABEL[d.status] ?: d.status.ifBlank { "—" }, KbTone.Neutral)
+                                }
+                                Text(
+                                    fmtAdminTime(d.updatedAt),
+                                    modifier = Modifier.weight(1.1f),
+                                    fontSize = 11.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Row(Modifier.weight(1.8f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton("恢复", enabled = !busy) {
                                         scope.launch {
                                             busy = true
                                             try {
-                                                api.purgeDoc(session.token, d.id)
+                                                api.restoreDoc(session.token, d.id)
                                                 rows = rows.filterNot { it.id == d.id }
-                                                purging = null
-                                                toast = "已彻底删除（不可恢复）"
+                                                toast = "已恢复「${d.title.ifBlank { "无标题" }}」"
                                             } catch (e: java.util.concurrent.CancellationException) {
                                                 throw e
                                             } catch (e: Exception) {
-                                                toast = e.message ?: "彻底删除失败"
+                                                toast = e.message ?: "恢复失败"
                                             } finally {
                                                 busy = false
                                             }
                                         }
                                     }
-                                    AdminButton("取消", enabled = !busy) { purging = null }
-                                } else {
-                                    AdminButton("彻底删除", danger = true, enabled = !busy) { purging = d.id }
+                                    if (purging == d.id) {
+                                        AdminButton("确认彻底删除", danger = true, enabled = !busy) {
+                                            scope.launch {
+                                                busy = true
+                                                try {
+                                                    api.purgeDoc(session.token, d.id)
+                                                    rows = rows.filterNot { it.id == d.id }
+                                                    purging = null
+                                                    toast = "已彻底删除（不可恢复）"
+                                                } catch (e: java.util.concurrent.CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    toast = e.message ?: "彻底删除失败"
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        }
+                                        AdminButton("取消", enabled = !busy) { purging = null }
+                                    } else {
+                                        AdminButton("彻底删除", danger = true, enabled = !busy) { purging = d.id }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            HorizontalDivider(color = KbBorder)
+            KbPager(
+                total = filtered.size.toLong(),
+                page = page,
+                size = size,
+                onPage = { page = it; selected = emptySet(); batchConfirm = false },
+                onSize = { size = it; page = 0 },
+            )
         }
-        HorizontalDivider(color = KbBorder)
-        KbPager(
-            total = rows.size.toLong(),
-            page = page,
-            size = size,
-            onPage = { page = it; selected = emptySet(); batchConfirm = false },
-            onSize = { size = it; page = 0 },
-        )
     }
     AdminToast(toast)
 }
