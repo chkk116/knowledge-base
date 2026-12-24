@@ -457,7 +457,7 @@ onMounted(load)
             <div class="tree-node" :class="{ dragging: draggingId === data.id }">
               <span class="status-dot" :class="data.status === 'DISABLED' ? 'off' : 'on'"
                     :title="data.status === 'DISABLED' ? '已停用' : '启用中'"></span>
-              <span class="node-name" :class="{ off: data.status === 'DISABLED' }">{{ data.name }}</span>
+              <span class="node-name" :title="data.name" :class="{ off: data.status === 'DISABLED' }">{{ data.name }}</span>
               <span class="node-count" :title="`直属 ${data.directCount} 人，含下级 ${data.totalCount} 人`">
                 {{ data.directCount }}<template v-if="data.totalCount !== data.directCount">/{{ data.totalCount }}</template>
               </span>

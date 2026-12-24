@@ -102,6 +102,10 @@ public class SharedDocument {
     @Transient
     private String contentType;
 
+    /** 文档类型（N52）：MINDMAP / FLOWCHART / SHEET / TEXT —— 图块文档正文常为空壳，按 yjs_state 识别 */
+    @Transient
+    private String docType;
+
     private LocalDateTime createdAt = LocalDateTime.now();
     private LocalDateTime updatedAt = LocalDateTime.now();
 
@@ -152,6 +156,8 @@ public class SharedDocument {
 
     public String getContentType() { return contentType; }
     public void setContentType(String contentType) { this.contentType = contentType; }
+    public String getDocType() { return docType; }
+    public void setDocType(String docType) { this.docType = docType; }
 
 
     public String getShareToken() { return shareToken; }

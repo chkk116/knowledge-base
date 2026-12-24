@@ -780,6 +780,7 @@ public class DocShareService {
             fillDocOwnerName(d);
             String html = d.getContent();
             d.setContentType(classifyContentType(html));
+            d.setDocType(detectDocType(html, d.getYjsState()));
             // 列表接口不返回大字段（content / yjs_state），仅注入展示用的字节数与头像
             d.setSize((html != null ? html.getBytes(java.nio.charset.StandardCharsets.UTF_8).length : 0)
                     + (d.getYjsState() != null ? d.getYjsState().length : 0));
@@ -841,6 +842,7 @@ public class DocShareService {
             doc.setUpdatedAt(row.getUpdatedAt());
             // 列表路径 row.content 是 200 字前缀，足够判断 JSON/HTML/文本类型
             doc.setContentType(classifyContentType(row.getContent()));
+            doc.setDocType(detectDocType(row.getContent(), null));
             doc.setSpaceName(space.getName());
             doc.setSpaceType(space.getType());
             doc.setMyPerm(permission);
@@ -851,6 +853,30 @@ public class DocShareService {
             log.warn("全部文档列表超过 {} 篇（实际 {}），已截断；建议改服务端分页", MAX_LIST_DOCS, out.size());
             out = new ArrayList<>(out.subList(0, MAX_LIST_DOCS));
             rows = new ArrayList<>(rows.subList(0, MAX_LIST_DOCS));
+        }
+        // N52：正文为空壳或短桩的条目去 yjs_state 里判图块类型（只补查这些条目，批量分块一次）
+        List<Long> needYjs = new ArrayList<>();
+        for (int i = 0; i < out.size(); i++) {
+            String c = rows.get(i).getContent();
+            if ("TEXT".equals(out.get(i).getDocType()) && (c == null || c.length() < 500)) {
+                needYjs.add(out.get(i).getId());
+            }
+        }
+        if (!needYjs.isEmpty()) {
+            Map<Long, String> blockTypes = new java.util.HashMap<>();
+            for (int i = 0; i < needYjs.size(); i += 500) {
+                List<Long> chunk = needYjs.subList(i, Math.min(needYjs.size(), i + 500));
+                for (Object[] r : docRepo.findBlockDocTypesByIdIn(chunk)) {
+                    if (r != null && r[0] != null && r[1] != null) {
+                        blockTypes.put(((Number) r[0]).longValue(), String.valueOf(r[1]));
+                    }
+                }
+            }
+            for (SharedDocument d : out) {
+                if ("TEXT".equals(d.getDocType()) && blockTypes.containsKey(d.getId())) {
+                    d.setDocType(blockTypes.get(d.getId()));
+                }
+            }
         }
         // 正文检索（2026-10-18）：按需下发，截断到 20000 字符；列表路径只给前 MAX_CONTENT_DOCS 篇，
         // 其余保持 null —— 前端可据此告诉用户「正文检索覆盖范围」，而不是静默少搜。
@@ -1407,6 +1433,28 @@ public class DocShareService {
         return v.length() <= max ? v : v.substring(v.length() - max);
     }
 
+    /** 图块类型识别（N52）：正文 HTML 的 data-type 优先，其次扫 yjs_state 里的 TipTap 节点类型名 */
+    static String detectDocType(String html, byte[] yjsState) {
+        String h = html == null ? "" : html;
+        String t = blockTypeOf(h);
+        if (!"TEXT".equals(t)) return t;
+        if (yjsState != null && yjsState.length > 0) {
+            String ys = new String(yjsState, java.nio.charset.StandardCharsets.ISO_8859_1);
+            if (ys.contains("mindmapBlock")) return "MINDMAP";
+            if (ys.contains("flowchartBlock")) return "FLOWCHART";
+            if (ys.contains("sheetBlock")) return "SHEET";
+        }
+        return "TEXT";
+    }
+
+    private static String blockTypeOf(String html) {
+        String l = html.toLowerCase(Locale.ROOT);
+        if (l.contains("data-type=\"mindmap-block\"") || l.contains("data-type='mindmap-block'")) return "MINDMAP";
+        if (l.contains("data-type=\"flowchart-block\"") || l.contains("data-type='flowchart-block'")) return "FLOWCHART";
+        if (l.contains("data-type=\"sheet-block\"") || l.contains("data-type='sheet-block'")) return "SHEET";
+        return "TEXT";
+    }
+
     static String classifyContentType(String html) {
         String body = html == null ? "" : html.toLowerCase(Locale.ROOT);
         if (body.contains("<video") || containsAny(body, ".mp4", ".webm", ".mov")) return "VIDEO";
@@ -1430,6 +1478,8 @@ public class DocShareService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
         fillDocOwnerName(d);
         d.setMyPerm(docPermission(shareId, docId, userId, sysAdmin));
+        d.setContentType(classifyContentType(d.getContent()));
+        d.setDocType(detectDocType(d.getContent(), d.getYjsState()));
         return d;
     }
 

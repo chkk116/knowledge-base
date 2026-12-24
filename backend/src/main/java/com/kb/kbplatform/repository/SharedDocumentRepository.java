@@ -49,6 +49,18 @@ public interface SharedDocumentRepository extends JpaRepository<SharedDocument, 
             "FROM SharedDocument d WHERE d.shareId IN :shareIds AND d.inbox = false ORDER BY d.updatedAt DESC")
     List<SharedDocumentSummary> findLibraryMetaByShareIdIn(@org.springframework.data.repository.query.Param("shareIds") java.util.Collection<Long> shareIds);
 
+    /**
+     * 批量判定图块类型（N52）：导图/流程图/表格的数据在 yjs_state 里，content 常是空壳。
+     * 用 encode(yjs_state,'escape') 转成文本后查节点类型名（ASCII 原样保留），避免把大字段拉回 Java 内存。
+     * 返回 [id, "MINDMAP"|"FLOWCHART"|"SHEET"] 的行（未匹配的不返回）。
+     */
+    @Query(value = "SELECT d.id AS id, CASE " +
+            "WHEN position('mindmapBlock' in encode(d.yjs_state, 'escape')) > 0 THEN 'MINDMAP' " +
+            "WHEN position('flowchartBlock' in encode(d.yjs_state, 'escape')) > 0 THEN 'FLOWCHART' " +
+            "WHEN position('sheetBlock' in encode(d.yjs_state, 'escape')) > 0 THEN 'SHEET' " +
+            "END AS doc_type FROM kb_shared_document d WHERE d.id IN :ids AND d.yjs_state IS NOT NULL", nativeQuery = true)
+    List<Object[]> findBlockDocTypesByIdIn(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
+
     /** 列表正文检索：按 id 批量取完整正文（只对前 N 篇调用） */
     @Query("SELECT d.id AS id, d.content AS content FROM SharedDocument d WHERE d.id IN :ids")
     List<SharedDocumentSummary> findContentByIdIn(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);

@@ -16,6 +16,7 @@ import api from '../api/request'
 import QRCode from 'qrcode'
 import { useDownloadStore } from '../store/download'
 import { openExternal } from '../utils/openExternal'
+import { CHANGELOG } from '../changelog'
 
 const dl = useDownloadStore()
 const loading = ref(true)
@@ -84,6 +85,19 @@ async function copyChecksum(v) {
   }
 }
 
+const clVisible = ref(false)
+const clItems = ref([])
+const clTitle = ref('更新日志')
+
+/** 点版本徽标/「更新日志」弹出对应平台的更新日志（小观察：徽标原先点了没反应） */
+function openChangelog(versionName) {
+  const all = CHANGELOG || []
+  const hit = versionName ? all.filter((c) => c.version === versionName) : []
+  clItems.value = (hit.length ? hit : all).slice(0, 8)
+  clTitle.value = versionName ? `更新日志 · v${versionName}` : '更新日志'
+  clVisible.value = true
+}
+
 onMounted(load)
 </script>
 
@@ -109,7 +123,8 @@ onMounted(load)
             <h3>Windows 桌面端</h3>
             <span class="dc-sub">Windows 10 / 11 · 64 位</span>
           </div>
-          <el-tag v-if="desktop && desktop.versionName" size="small" effect="plain" round>v{{ desktop.versionName }}</el-tag>
+          <el-tag v-if="desktop && desktop.versionName" size="small" effect="plain" round style="cursor:pointer"
+                  :title="'查看更新日志'" @click="openChangelog(desktop.versionName)">v{{ desktop.versionName }}</el-tag>
         </div>
         <p class="dc-note">{{ (desktop && desktop.notes) || '原生桌面客户端：登录、文章阅读、我的文件与更新检查。' }}</p>
         <div class="dc-body">
@@ -137,7 +152,8 @@ onMounted(load)
             <h3>Android App</h3>
             <span class="dc-sub">Android 8.0 及以上</span>
           </div>
-          <el-tag v-if="android && android.versionName" size="small" effect="plain" round>v{{ android.versionName }}</el-tag>
+          <el-tag v-if="android && android.versionName" size="small" effect="plain" round style="cursor:pointer"
+                  :title="'查看更新日志'" @click="openChangelog(android.versionName)">v{{ android.versionName }}</el-tag>
         </div>
         <p class="dc-note">{{ (android && android.notes) || '移动端 App：随时查阅文档、AI 问答与消息提醒。' }}</p>
         <div class="dc-body">
@@ -165,8 +181,20 @@ onMounted(load)
 
     <div class="dl-foot">
       <el-button link :icon="Refresh" @click="load">刷新版本信息</el-button>
+      <el-button link @click="openChangelog()">查看更新日志</el-button>
       <span>安装包由本站服务器直出，下载后可核对 SHA-256 校验值。</span>
     </div>
+
+    <el-dialog v-model="clVisible" :title="clTitle" width="560px" append-to-body>
+      <div v-for="c in clItems" :key="c.version" style="margin-bottom:18px">
+        <div style="font-weight:700;margin-bottom:6px">v{{ c.version }} <span style="font-weight:400;font-size:12px;opacity:.7">{{ c.date }}</span></div>
+        <div style="font-size:13px;margin-bottom:6px">{{ c.title }}</div>
+        <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.8">
+          <li v-for="(it, i) in c.items" :key="i">{{ it }}</li>
+        </ul>
+      </div>
+      <div v-if="!clItems.length" style="text-align:center;opacity:.6;padding:20px 0">暂无更新日志</div>
+    </el-dialog>
   </div>
 </template>
 
