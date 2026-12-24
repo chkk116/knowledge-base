@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -50,9 +51,16 @@ import kotlinx.coroutines.launch
 internal fun AiTab(session: Session) {
     var sub by remember { mutableStateOf("models") }
     var refreshKey by remember { mutableStateOf(0) }
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("AI 管理", "模型池 · 生图/视频/OCR 能力 · 反馈工作台", onRefresh = { refreshKey++ })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader("AI 管理", "模型池 · 生图 / 视频 / OCR 能力 · 反馈工作台 · 用量统计", onRefresh = { refreshKey++ })
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             SortChip("模型管理", sub == "models") { sub = "models" }
             SortChip("能力配置", sub == "caps") { sub = "caps" }
             SortChip("反馈工作台", sub == "feedback") { sub = "feedback" }
@@ -81,6 +89,7 @@ private fun AiModelsSub(session: Session, refreshKey: Int) {
     var err by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
+    var kindFilter by remember { mutableStateOf("ALL") }
 
     var open by remember { mutableStateOf(false) }
     var editId by remember { mutableStateOf<Long?>(null) }
@@ -101,7 +110,9 @@ private fun AiModelsSub(session: Session, refreshKey: Int) {
 
     LaunchedEffect(session.server, session.token, refreshKey, reload) {
         loading = true; err = null
-        try { models = api.adminAiModels(session.token) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { models = api.adminAiModels(session.token) }
+        catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
+        finally { loading = false }
     }
     LaunchedEffect(session.server, session.token, refreshKey) {
         runCatching { api.adminAiPlatforms(session.token) }
@@ -134,52 +145,112 @@ private fun AiModelsSub(session: Session, refreshKey: Int) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdminButton("+ 新增模型") { openNew() }
-            AdminButton("重建向量索引") { scope.launch { try { note = api.adminAiReindex(session.token) } catch (e: Exception) { note = "重建失败：" + (e.message ?: "") } } }
-            Spacer(Modifier.weight(1f))
-            Text("共 ${models.size} 个配置", fontSize = 11.sp, color = KbTextSub)
-        }
-        if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
-        when {
-            loading && models.isEmpty() -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
-            err != null -> AdminError(err ?: "", { reload++ })
-            models.isEmpty() -> AdminHint("还没有 AI 模型配置，点「新增模型」添加")
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp)) {
-                models.forEach { m ->
-                    val shape = RoundedCornerShape(8.dp)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(m.name.ifBlank { m.provider }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                                Spacer(Modifier.width(6.dp))
-                                if (m.isDefault) KbTag("默认", KbTone.Success)
-                                if (!m.enabled) KbTag("已停用", KbTone.Neutral)
-                                if (m.kind.isNotBlank() && m.kind != "CHAT") KbTag(m.kind, KbTone.Neutral)
-                            }
-                            Text("${m.provider} · ${m.model}", fontSize = 10.5.sp, color = KbTextSub)
-                            Text(m.baseUrl, fontSize = 10.sp, color = KbTextSub, maxLines = 1)
-                            if (m.hasKey) Text("Key：${m.keyMasked}", fontSize = 10.sp, color = KbTextSub) else Text("未配置 Key", fontSize = 10.sp, color = AdminErrRed)
-                        }
-                        TextButton(onClick = { openEdit(m) }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("编辑", fontSize = 11.sp) }
-                        TextButton(onClick = {
-                            scope.launch {
-                                try {
-                                    val r = api.adminAiTestModel(session.token, m.id)
-                                    note = "${m.name}：" + r.message
-                                } catch (e: Exception) {
-                                    e.rethrowCancel()
-                                    note = "${m.name} 测试失败：" + (e.message ?: "请检查网络")
-                                }
-                            }
-                        }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("测试", fontSize = 11.sp) }
-                        TextButton(onClick = { scope.launch { try { api.adminAiToggleModel(session.token, m.id, !m.enabled); reload++ } catch (e: Exception) { note = "操作失败：" + (e.message ?: "") } } }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text(if (m.enabled) "停用" else "启用", fontSize = 11.sp) }
-                        if (!m.isDefault) TextButton(onClick = { scope.launch { try { api.adminAiSetDefaultModel(session.token, m.id); note = "已设为默认"; reload++ } catch (e: Exception) { note = "设置失败：" + (e.message ?: "") } } }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("设默认", fontSize = 11.sp) }
-                        TextButton(onClick = { delTarget = m }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
-                    }
+    val shownModels = remember(models, kindFilter) {
+        if (kindFilter == "ALL") models
+        else models.filter { (it.kind.ifBlank { "CHAT" }).equals(kindFilter, ignoreCase = true) }
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            AdminButton("+ 新增模型", primary = true) { openNew() }
+            AdminButton("重建向量索引") {
+                scope.launch {
+                    try { note = api.adminAiReindex(session.token) }
+                    catch (e: Exception) { e.rethrowCancel(); note = "重建失败：" + (e.message ?: "") }
                 }
-                Spacer(Modifier.height(20.dp))
+            }
+            Spacer(Modifier.width(4.dp))
+            for ((k, label) in listOf("ALL" to "全部", "CHAT" to "对话", "IMAGE" to "生图", "VIDEO" to "视频", "EMBEDDING" to "向量")) {
+                SortChip(label, kindFilter == k) { kindFilter = k }
+            }
+            Spacer(Modifier.weight(1f))
+            AdminChip("共 ${models.size} 个配置", Color(0xFFF1F5F9), KbTextSub)
+        }
+        HorizontalDivider(color = KbBorder)
+        when {
+            loading && models.isEmpty() -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 6) }
+            err != null -> AdminError(err ?: "", { reload++ })
+            shownModels.isEmpty() -> AdminHint(if (models.isEmpty()) "还没有 AI 模型配置，点「+ 新增模型」添加" else "当前分类下没有模型配置")
+            else -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 980.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (note.isNotEmpty()) AiNoteBanner(note)
+                    shownModels.forEach { m ->
+                        val shape = RoundedCornerShape(12.dp)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, shape)
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(m.name.ifBlank { m.provider }, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                    if (m.isDefault) KbTag("默认", KbTone.Success)
+                                    if (!m.enabled) KbTag("已停用", KbTone.Neutral)
+                                    if (m.vision) AdminChip("OCR", KbPrimary.copy(alpha = 0.09f), KbPrimary)
+                                    if (m.kind.isNotBlank() && m.kind != "CHAT") KbTag(m.kind, KbTone.Neutral)
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text("${m.provider} · ${m.model}", fontSize = 11.sp, color = KbTextSub)
+                                if (m.baseUrl.isNotBlank()) {
+                                    Text(m.baseUrl, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                if (m.hasKey) Text("Key：${m.keyMasked}", fontSize = 10.5.sp, color = KbTextSub)
+                                else Text("未配置 Key", fontSize = 10.5.sp, color = AdminErrRed)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AdminButton("编辑") { openEdit(m) }
+                                AdminButton("测试") {
+                                    scope.launch {
+                                        try {
+                                            val r = api.adminAiTestModel(session.token, m.id)
+                                            note = "${m.name}：" + r.message
+                                        } catch (e: Exception) {
+                                            e.rethrowCancel()
+                                            note = "${m.name} 测试失败：" + (e.message ?: "请检查网络")
+                                        }
+                                    }
+                                }
+                                AdminButton(if (m.enabled) "停用" else "启用") {
+                                    scope.launch {
+                                        try { api.adminAiToggleModel(session.token, m.id, !m.enabled); reload++ }
+                                        catch (e: Exception) { e.rethrowCancel(); note = "操作失败：" + (e.message ?: "") }
+                                    }
+                                }
+                                if (!m.isDefault) {
+                                    AdminButton("设默认") {
+                                        scope.launch {
+                                            try { api.adminAiSetDefaultModel(session.token, m.id); note = "已设为默认"; reload++ }
+                                            catch (e: Exception) { e.rethrowCancel(); note = "设置失败：" + (e.message ?: "") }
+                                        }
+                                    }
+                                }
+                                AdminButton("删除", danger = true) { delTarget = m }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
             }
         }
     }
@@ -235,7 +306,15 @@ private fun AiModelsSub(session: Session, refreshKey: Int) {
             onDismissRequest = { delTarget = null },
             title = { Text("删除模型配置", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
             text = { Text("确定删除「${m.name}」（${m.model}）？删除后该配置不可恢复。", fontSize = 12.sp) },
-            confirmButton = { TextButton(onClick = { val id = m.id; delTarget = null; scope.launch { try { api.adminAiDeleteModel(session.token, id); note = "已删除"; reload++ } catch (e: Exception) { note = "删除失败：" + (e.message ?: "") } } }) { Text("确认删除", fontSize = 12.sp, color = AdminErrRed) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = m.id; delTarget = null
+                    scope.launch {
+                        try { api.adminAiDeleteModel(session.token, id); note = "已删除"; reload++ }
+                        catch (e: Exception) { e.rethrowCancel(); note = "删除失败：" + (e.message ?: "") }
+                    }
+                }) { Text("确认删除", fontSize = 12.sp, color = AdminErrRed) }
+            },
             dismissButton = { TextButton(onClick = { delTarget = null }) { Text("取消", fontSize = 12.sp) } },
         )
     }
@@ -268,7 +347,9 @@ private fun AiCapsSub(session: Session, refreshKey: Int) {
     }
     LaunchedEffect(session.server, session.token, refreshKey, retry) {
         loading = true; err = null
-        try { apply(api.adminAiCapabilities(session.token)) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { apply(api.adminAiCapabilities(session.token)) }
+        catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
+        finally { loading = false }
     }
     fun upd(key: String, t: (EditCap) -> EditCap) { caps[key]?.let { caps = caps + (key to t(it)) } }
     fun save() {
@@ -290,40 +371,80 @@ private fun AiCapsSub(session: Session, refreshKey: Int) {
 
     val meta = listOf("image" to "文生图", "video" to "文生视频", "ocr" to "图片 OCR")
     when {
-        loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 5) }
+        loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 5) }
         err != null -> AdminError(err ?: "", { retry++ })
-        else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-            Text("文生图 / 文生视频 / OCR 各自独立的端点与密钥；与「模型管理」的对话模型池互不影响。开关打开时必须填模型名与 API Key。", fontSize = 11.sp, color = KbTextSub)
-            Spacer(Modifier.height(8.dp))
-            meta.forEach { (key, label) ->
-                val c = caps[key] ?: EditCap("", "", "", "", false, false)
-                val shape = RoundedCornerShape(10.dp)
-                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                        Spacer(Modifier.width(8.dp))
-                        if (capConfigured[key] == true) KbTag("已配置", KbTone.Success) else KbTag("未配置", KbTone.Neutral)
-                        Spacer(Modifier.weight(1f))
-                        Text("启用", fontSize = 11.5.sp)
-                        Switch(checked = c.enabled, onCheckedChange = { v -> upd(key) { it.copy(enabled = v) } })
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AiField(c.provider, "provider", Modifier.width(160.dp)) { v -> upd(key) { it.copy(provider = v) } }
-                        AiField(c.baseUrl, "baseUrl", Modifier.weight(1f)) { v -> upd(key) { it.copy(baseUrl = v) } }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AiField(c.model, "模型名", Modifier.weight(1f)) { v -> upd(key) { it.copy(model = v) } }
-                        AiField(c.apiKey, if (c.clearKey) "将清空密钥" else "API Key（留空不改）", Modifier.weight(1.4f)) { v -> upd(key) { it.copy(apiKey = v) } }
-                        SortChip("清空密钥", c.clearKey) { upd(key) { it.copy(clearKey = !c.clearKey) } }
+        else -> Box(
+            Modifier
+                .fillMaxSize()
+                .background(KbBg)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().widthIn(max = 900.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(KbPrimary.copy(alpha = 0.06f))
+                        .border(1.dp, KbPrimary.copy(alpha = 0.2f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        "文生图 / 文生视频 / OCR 各自独立的端点与密钥；与「模型管理」的对话模型池互不影响。开关打开时必须填模型名与 API Key。",
+                        fontSize = 11.5.sp, color = KbTextSub,
+                    )
+                }
+                meta.forEach { (key, label) ->
+                    val c = caps[key] ?: EditCap("", "", "", "", false, false)
+                    val shape = RoundedCornerShape(12.dp)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, shape)
+                            .padding(16.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                            Spacer(Modifier.width(8.dp))
+                            if (capConfigured[key] == true) KbTag("已配置", KbTone.Success) else KbTag("未配置", KbTone.Neutral)
+                            Spacer(Modifier.weight(1f))
+                            Text("启用", fontSize = 11.5.sp, color = KbTextSub)
+                            Spacer(Modifier.width(6.dp))
+                            Switch(checked = c.enabled, onCheckedChange = { v -> upd(key) { it.copy(enabled = v) } })
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AiField(c.provider, "provider", Modifier.width(170.dp)) { v -> upd(key) { it.copy(provider = v) } }
+                            AiField(c.baseUrl, "baseUrl", Modifier.weight(1f)) { v -> upd(key) { it.copy(baseUrl = v) } }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AiField(c.model, "模型名", Modifier.weight(1f)) { v -> upd(key) { it.copy(model = v) } }
+                            AiField(c.apiKey, if (c.clearKey) "将清空密钥" else "API Key（留空不改）", Modifier.weight(1.4f)) { v -> upd(key) { it.copy(apiKey = v) } }
+                            SortChip("清空密钥", c.clearKey) { upd(key) { it.copy(clearKey = !c.clearKey) } }
+                        }
                     }
                 }
+                if (note.isNotEmpty()) AiNoteBanner(note)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AdminButton(if (saving) "保存中…" else "保存全部配置", primary = true, enabled = !saving) { save() }
+                }
+                Spacer(Modifier.height(12.dp))
             }
-            if (note.isNotEmpty()) Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.height(8.dp))
-            AdminButton(if (saving) "保存中…" else "保存全部", enabled = !saving) { save() }
-            Spacer(Modifier.height(20.dp))
         }
     }
 }
@@ -340,10 +461,13 @@ private fun AiFeedbackSub(session: Session, refreshKey: Int) {
     var err by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     var reload by remember { mutableStateOf(0) }
+    var kindFilter by remember { mutableStateOf("ALL") }
 
     LaunchedEffect(session.server, session.token, refreshKey, reload, days) {
         loading = true; err = null
-        try { stats = api.adminAiFeedback(session.token, days) } catch (e: Exception) { err = e.message ?: "加载失败" } finally { loading = false }
+        try { stats = api.adminAiFeedback(session.token, days) }
+        catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
+        finally { loading = false }
     }
     fun mark(item: ApiClient.AiMissedItem, status: String) {
         val key = "m:" + item.question.trim().take(120)
@@ -359,55 +483,114 @@ private fun AiFeedbackSub(session: Session, refreshKey: Int) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("统计周期", fontSize = 11.sp, color = KbTextSub)
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("统计周期", fontSize = 11.5.sp, color = KbTextSub)
             for (d in listOf(7, 30, 90)) SortChip("${d}天", days == d) { days = d }
             Spacer(Modifier.weight(1f))
-            if (note.isNotEmpty()) Text(note, fontSize = 11.sp, color = KbPrimary)
+            if (note.isNotEmpty()) {
+                val ok = note.startsWith("已")
+                AdminChip(note, if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2), if (ok) Color(0xFF15803D) else AdminErrRed)
+            }
         }
+        HorizontalDivider(color = KbBorder)
         when {
-            loading && stats == null -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            loading && stats == null -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 6) }
             err != null -> AdminError(err ?: "", { reload++ })
-            stats != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
+            stats != null -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
                 val st = stats!!
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AiKpi("反馈总数", "${st.total}", Modifier.weight(1f))
-                    AiKpi("知识库问答", "${st.kbTotal}", Modifier.weight(1f))
-                    AiKpi("命中率", "${st.hitRate}%", Modifier.weight(1f))
-                    AiKpi("点赞 / 点踩", "${st.positive} / ${st.negative}", Modifier.weight(1.3f))
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("高频未命中问题（近 ${st.days} 天）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                if (st.topMissed.isEmpty()) Text("暂无未命中记录", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 6.dp))
-                st.topMissed.forEach { m ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(m.question, fontSize = 12.sp, color = KbTextMain, maxLines = 2)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("命中失败 ${m.count} 次", fontSize = 10.sp, color = KbTextSub)
-                                if (m.status.isNotBlank()) KbTag(if (m.status == "done") "已处理" else "已忽略", KbTone.Neutral)
-                                if (m.status == "done" && (m.verified || m.recurred)) Text(if (m.recurred) "处理后仍复现" else "已生效", fontSize = 10.sp, color = if (m.recurred) AdminErrRed else Color(0xFF059669))
-                                if (m.actionNote.isNotBlank()) Text(m.actionNote, fontSize = 10.sp, color = KbTextSub)
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 980.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AiKpi("反馈总数", "${st.total}", Modifier.weight(1f))
+                        AiKpi("知识库问答", "${st.kbTotal}", Modifier.weight(1f))
+                        AiKpi("命中率", "${st.hitRate}%", Modifier.weight(1f))
+                        AiKpi("点赞 / 点踩", "${st.positive} / ${st.negative}", Modifier.weight(1.3f))
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                    ) {
+                        Text("高频未命中问题（近 ${st.days} 天）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.height(8.dp))
+                        if (st.topMissed.isEmpty()) {
+                            Text("暂无未命中记录", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 8.dp))
+                        } else {
+                            st.topMissed.forEachIndexed { idx, m ->
+                                if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.65f))
+                                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(m.question, fontSize = 12.5.sp, color = KbTextMain, maxLines = 2)
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            AdminChip("未命中 ${m.count} 次", Color(0xFFFFFBEB), Color(0xFFB45309))
+                                            if (m.status.isNotBlank()) KbTag(if (m.status == "done") "已处理" else "已忽略", KbTone.Neutral)
+                                            if (m.status == "done" && (m.verified || m.recurred)) {
+                                                Text(
+                                                    if (m.recurred) "处理后仍复现" else "已生效",
+                                                    fontSize = 10.5.sp,
+                                                    color = if (m.recurred) AdminErrRed else Color(0xFF059669),
+                                                )
+                                            }
+                                            if (m.actionNote.isNotBlank()) Text(m.actionNote, fontSize = 10.5.sp, color = KbTextSub)
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        AdminButton("已处理") { mark(m, "done") }
+                                        AdminButton("忽略") { mark(m, "ignored") }
+                                        if (m.status.isNotBlank()) AdminButton("重开") { mark(m, "") }
+                                    }
+                                }
                             }
                         }
-                        TextButton(onClick = { mark(m, "done") }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("已处理", fontSize = 11.sp) }
-                        TextButton(onClick = { mark(m, "ignored") }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("忽略", fontSize = 11.sp) }
-                        if (m.status.isNotBlank()) TextButton(onClick = { mark(m, "") }, contentPadding = PaddingValues(horizontal = 5.dp)) { Text("重开", fontSize = 11.sp) }
                     }
-                    HorizontalDivider(color = KbBorder)
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("最近未命中（原始问法）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                if (st.recentMissed.isEmpty()) Text("暂无", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 6.dp))
-                st.recentMissed.forEach { r ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text(fmtAdminTime(r.createdAt), fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(110.dp))
-                        Text(r.question, fontSize = 11.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
-                        if (r.mode.isNotBlank()) Text(r.mode, fontSize = 10.sp, color = KbTextSub)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                    ) {
+                        Text("最近未命中（原始问法）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.height(8.dp))
+                        if (st.recentMissed.isEmpty()) {
+                            Text("暂无", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 6.dp))
+                        } else {
+                            st.recentMissed.forEachIndexed { idx, r ->
+                                if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.55f))
+                                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(fmtAdminTime(r.createdAt), fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(120.dp))
+                                    Text(r.question, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                                    if (r.mode.isNotBlank()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        AdminChip(r.mode, Color(0xFFF1F5F9), KbTextSub)
+                                    }
+                                }
+                            }
+                        }
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
@@ -416,19 +599,37 @@ private fun AiFeedbackSub(session: Session, refreshKey: Int) {
 // ---------------- 小件 ----------------
 
 @Composable
+private fun AiNoteBanner(note: String) {
+    val ok = !note.contains("失败") && !note.contains("请填写")
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+            .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(note, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+    }
+}
+
+@Composable
 private fun AiKpi(label: String, value: String, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(10.dp)
-    Column(modifier.clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp)) {
-        Text(label, fontSize = 10.5.sp, color = KbTextSub)
-        Spacer(Modifier.height(3.dp))
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(label, fontSize = 11.sp, color = KbTextSub)
+        Spacer(Modifier.height(4.dp))
         Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
     }
 }
 
 @Composable
 private fun AiField(value: String, label: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(value = value, onValueChange = onChange, singleLine = true,
-        label = { Text(label, fontSize = 10.5.sp) }, modifier = modifier)
+    OutlinedTextField(
+        value = value, onValueChange = onChange, singleLine = true,
+        shape = RoundedCornerShape(10.dp),
+        label = { Text(label, fontSize = 10.5.sp) }, modifier = modifier,
+    )
 }
 
 @Composable
@@ -471,48 +672,92 @@ private fun AiUsageSub(session: Session, refreshKey: Int) {
         } finally { loading = false }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("统计周期", fontSize = 11.sp, color = KbTextSub)
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("统计周期", fontSize = 11.5.sp, color = KbTextSub)
             for (d in listOf(7, 30, 90)) SortChip("${d}天", days == d) { days = d }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { reload++ }) { Text("刷新", fontSize = 12.sp) }
         }
+        HorizontalDivider(color = KbBorder)
         when {
-            loading && usage == null -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 6) }
+            loading && usage == null -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 6) }
             err != null -> AdminError(err ?: "", { reload++ })
-            usage != null -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)) {
-                val u = usage ?: return@Column
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AiKpi("请求总数", "${u.requests}", Modifier.weight(1f))
-                    AiKpi("成功 / 失败", "${u.success} / ${u.failed}", Modifier.weight(1f))
-                    AiKpi("总 Tokens", "${u.tokens}", Modifier.weight(1f))
-                    AiKpi("平均延迟", "${u.avgLatencyMs}ms", Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("日请求趋势（近 ${u.days} 天）", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                val maxReq = u.daily.maxOfOrNull { it.requests } ?: 0L
-                u.daily.forEach { d ->
-                    val frac = if (maxReq <= 0L) 0f else (d.requests.toFloat() / maxReq.toFloat()).coerceIn(0.02f, 1f)
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(d.date, fontSize = 10.sp, color = KbTextSub, modifier = Modifier.width(90.dp))
-                        Box(Modifier.weight(1f)) {
-                            Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(RoundedCornerShape(4.dp)).background(KbAccent.copy(alpha = 0.55f)))
+            usage != null -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                val u = usage ?: return@Box
+                Column(
+                    Modifier.fillMaxWidth().widthIn(max = 980.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AiKpi("请求总数", "${u.requests}", Modifier.weight(1f))
+                        AiKpi("成功 / 失败", "${u.success} / ${u.failed}", Modifier.weight(1f))
+                        AiKpi("总 Tokens", "${u.tokens}", Modifier.weight(1f))
+                        AiKpi("平均延迟", "${u.avgLatencyMs}ms", Modifier.weight(1f))
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                    ) {
+                        Text("日请求趋势（近 ${u.days} 天）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.height(10.dp))
+                        val maxReq = u.daily.maxOfOrNull { it.requests } ?: 0L
+                        u.daily.forEach { d ->
+                            val frac = if (maxReq <= 0L) 0f else (d.requests.toFloat() / maxReq.toFloat()).coerceIn(0.02f, 1f)
+                            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(d.date, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(96.dp))
+                                Box(Modifier.weight(1f)) {
+                                    Box(Modifier.fillMaxWidth(frac).height(8.dp).clip(RoundedCornerShape(4.dp)).background(KbPrimary.copy(alpha = 0.65f)))
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Text("${d.requests}", fontSize = 11.sp, color = KbTextMain, modifier = Modifier.width(56.dp))
+                            }
                         }
-                        Text("${d.requests}", fontSize = 10.sp, color = KbTextSub, modifier = Modifier.width(60.dp))
                     }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text("按模型分组", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                if (u.models.isEmpty()) AdminHint("暂无调用记录")
-                u.models.take(20).forEach { m ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        // 显示优先级反过来：modelName 是管理员起的可读名，model 是 gpt-… 这种原始 id
-                        Text(m.modelName.ifBlank { m.model }, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
-                        Text("请求 ${m.requests} · tok ${m.tokens} · ${m.avgLatencyMs}ms", fontSize = 10.5.sp, color = KbTextSub)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                    ) {
+                        Text("按模型分组", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.height(8.dp))
+                        if (u.models.isEmpty()) {
+                            Text("暂无调用记录", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 8.dp))
+                        } else {
+                            u.models.take(20).forEachIndexed { idx, m ->
+                                if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.55f))
+                                Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    // 显示优先级反过来：modelName 是管理员起的可读名，model 是 gpt-… 这种原始 id
+                                    Text(m.modelName.ifBlank { m.model }, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        AdminChip("请求 ${m.requests}", KbPrimary.copy(alpha = 0.09f), KbPrimary)
+                                        AdminChip("tok ${m.tokens}", Color(0xFFF1F5F9), KbTextSub)
+                                        AdminChip("${m.avgLatencyMs}ms", Color(0xFFF1F5F9), KbTextSub)
+                                    }
+                                }
+                            }
+                        }
                     }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
