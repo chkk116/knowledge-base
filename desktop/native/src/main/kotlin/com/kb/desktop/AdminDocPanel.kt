@@ -400,7 +400,8 @@ internal fun RecycleTab(session: Session) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SearchBox(q, { q = it; page = 0 }, Modifier.width(240.dp), "搜索标题 / 作者 / 分类")
+            // 改搜索词会改变可见行，必须清掉勾选，否则批量恢复/删除会作用在已筛掉的行上
+            SearchBox(q, { q = it; page = 0; selected = emptySet(); batchConfirm = false }, Modifier.width(240.dp), "搜索标题 / 作者 / 分类")
             Text(
                 "恢复会按原状态放回列表；彻底删除不可恢复，需二次确认。",
                 fontSize = 11.sp,
