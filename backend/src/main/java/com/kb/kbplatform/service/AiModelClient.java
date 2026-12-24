@@ -588,7 +588,10 @@ public class AiModelClient {
 
     /** 候选链：用户私有模型（若指定）→ 指定系统模型 → 默认模型 → 其余启用模型（去重） */
     private List<AiModel> candidates(Long modelId, Long userModelId, Long userId) {
-        List<AiModel> all = repo.findByEnabledTrueOrderBySortOrderAscIdAsc();
+        // 只把 CHAT 用途的模型放进对话候选链（图像模型 cogview 等不能被当对话模型去试）
+        List<AiModel> all = repo.findByEnabledTrueOrderBySortOrderAscIdAsc().stream()
+                .filter(m -> m.getKind() == null || "CHAT".equalsIgnoreCase(m.getKind()))
+                .toList();
         List<AiModel> chain = new ArrayList<>();
         // 用户私有模型优先（只认自己的、已启用的）
         if (userModelId != null && userId != null) {
@@ -603,7 +606,12 @@ public class AiModelClient {
             for (AiModel m : all) if (m.isDefaultModel()) { chain.add(m); break; }
         }
         if (chain.isEmpty() && !all.isEmpty()) chain.add(all.get(0));
-        for (AiModel m : all) {
+        // 补位：优先补不在冷却期的模型，冷却中的（402 欠费 / 401 鉴权失败）排到最后。
+        // 之前按 id 顺序补满 3 个，欠费的 deepseek/mimo 会占满名额，真正可用的 glm / Lighthouse
+        // 反而进不了候选链 —— 12-24 报告「KB 模式只尝试 1 个模型、无兜底链」就是这条路径。
+        List<AiModel> rest = new ArrayList<>(all);
+        rest.sort(java.util.Comparator.comparingInt(m -> coolingDown(m) ? 1 : 0));   // 稳定排序，同组内保持原序
+        for (AiModel m : rest) {
             if (chain.size() >= 3) break;               // 最多试 3 个，控制响应时长
             boolean dup = false;
             for (AiModel c : chain) if (c.getId().equals(m.getId())) dup = true;
