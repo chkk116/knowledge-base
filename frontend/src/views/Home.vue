@@ -11,6 +11,7 @@ import { usePrefsStore } from '../store/prefs'
 import { fromNow, fmtDateTime, toDate } from '../utils/time'
 import { searchQuery } from '../utils/searchQuery'
 import { splitTags, cleanSnippetMarkdown, extractFirstImage } from '../utils/text'
+import { resolveUrl } from '../utils/runtimeBase'
 import { errMsg } from '../utils/errMsg'
 import { guardClick, releaseClick } from '../utils/clickGuard'
 
