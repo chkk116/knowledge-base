@@ -153,9 +153,8 @@ fun AppearanceScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
             KbCard(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { AppThemeState.setShowCovers(ctx, !showCovers) }
+                Modifier.fillMaxWidth(),
+                onClick = { AppThemeState.setShowCovers(ctx, !showCovers) },
             ) {
                 Row(
                     Modifier

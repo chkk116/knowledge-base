@@ -34,6 +34,11 @@
             </button>
           </div>
           <p class="sec-tip">用于按钮、选中态、链接等主色，不影响各页面自己的强调配色。</p>
+          <div class="switch-row">
+            <div class="sw-txt"><b>文章列表显示封面图</b><span>开启后在首页卡片展示文章首张配图缩略图，关闭后切换为纯文字紧凑卡片</span></div>
+            <el-switch :model-value="p.showCovers"
+                       @change="(v) => set({ showCovers: v })" />
+          </div>
         </section>
       </el-tab-pane>
 
@@ -97,11 +102,6 @@
               <el-radio-button value="duo">双色</el-radio-button>
               <el-radio-button value="line">线框</el-radio-button>
             </el-radio-group>
-          </div>
-          <div class="switch-row">
-            <div class="sw-txt"><b>文章列表显示封面图</b><span>开启后在首页卡片展示文章首张配图缩略图，关闭后切换为纯文字紧凑卡片</span></div>
-            <el-switch :model-value="p.showCovers"
-                       @change="(v) => set({ showCovers: v })" />
           </div>
         </section>
 

@@ -487,7 +487,8 @@ onMounted(async () => {
               <p class="snippet">{{ d.snippet || snippetOf(d.content) }}</p>
             </div>
             <div v-if="coverOf(d)" class="card-cover">
-              <img :src="coverOf(d)" :alt="d.title" loading="lazy" @error="onCoverErr(d.id)" />
+              <!-- App 内置资源模式下相对路径会被当成本地文件 → 与 PostDetail 一致过 resolveUrl -->
+              <img :src="resolveUrl(coverOf(d))" :alt="d.title" loading="lazy" @error="onCoverErr(d.id)" />
             </div>
           </div>
         </li>

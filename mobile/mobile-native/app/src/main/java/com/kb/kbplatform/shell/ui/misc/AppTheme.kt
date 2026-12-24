@@ -64,6 +64,7 @@ object AppThemeState {
     }
 }
 
+private val ARTICLE_IMG_TAG_RE = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE)
 private val ARTICLE_FIRST_IMG_RE = Regex(
     """<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""",
     RegexOption.IGNORE_CASE,
@@ -85,15 +86,22 @@ fun resolveArticleImgUrl(src: String?, width: Int = 480): String? {
     if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
         return raw
     }
-    if (raw.startsWith("/") && !raw.startsWith("//")) {
-        return "$base$raw"
-    }
-    return null
+    if (raw.startsWith("data:image/", ignoreCase = true)) return raw
+    if (raw.startsWith("//")) return null
+    // 没有前导斜杠的相对路径（foo.jpg / images/a.png）按站点根路径拼接，别直接丢弃
+    return "$base/${raw.trimStart('/')}"
 }
 
 /** 提取文章 HTML 的首张可用封面图绝对地址（列表卡片缩略图用） */
 fun extractArticleCoverUrl(html: String?, width: Int = 480): String? {
     if (html.isNullOrBlank()) return null
-    val raw = ARTICLE_FIRST_IMG_RE.find(html)?.groupValues?.getOrNull(1) ?: return null
-    return resolveArticleImgUrl(raw, width)
+    // 跳过表情 <img class="kb-emoji" src="/emojis/...">，别把表情当文章封面
+    val tags = ARTICLE_IMG_TAG_RE.findAll(html)
+    for (tag in tags) {
+        if (tag.value.contains("kb-emoji", ignoreCase = true)) continue
+        val raw = ARTICLE_FIRST_IMG_RE.find(tag.value)?.groupValues?.getOrNull(1) ?: continue
+        if (raw.startsWith("/emojis/", ignoreCase = true)) continue
+        resolveArticleImgUrl(raw, width)?.let { return it }
+    }
+    return null
 }

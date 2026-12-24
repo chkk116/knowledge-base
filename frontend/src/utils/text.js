@@ -44,7 +44,8 @@ export function escapeHtml(s) {
   }[c]))
 }
 
-const FIRST_IMG_RE = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i
+const IMG_TAG_RE = /<img\b[^>]*>/gi
+const IMG_SRC_RE = /\bsrc\s*=\s*["']([^"']+)["']/i
 
 /**
  * 提取文章 HTML 的首张可用封面图地址（列表卡片缩略图用）。
@@ -53,13 +54,18 @@ const FIRST_IMG_RE = /<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/i
  */
 export function extractFirstImage(html, width = 480) {
   if (!html) return ''
-  const m = FIRST_IMG_RE.exec(String(html))
-  const raw = m && m[1] ? m[1].trim().replace(/&amp;/g, '&') : ''
-  if (!raw || raw.startsWith('//')) return ''
-  if (raw.startsWith('/uploads/')) {
-    const rel = raw.slice('/uploads/'.length)
-    return `/api/thumb?src=${encodeURIComponent(rel)}&w=${width}`
+  // 依次检查每张 <img>：正文常以表情 <img class="kb-emoji" src="/emojis/..."> 开头，不能当封面
+  const tags = String(html).match(IMG_TAG_RE) || []
+  for (const tag of tags) {
+    if (/kb-emoji/i.test(tag)) continue
+    const m = IMG_SRC_RE.exec(tag)
+    const raw = m && m[1] ? m[1].trim().replace(/&amp;/g, '&') : ''
+    if (!raw || raw.startsWith('//') || raw.startsWith('/emojis/')) continue
+    if (raw.startsWith('/uploads/')) {
+      const rel = raw.slice('/uploads/'.length)
+      return `/api/thumb?src=${encodeURIComponent(rel)}&w=${width}`
+    }
+    if (/^(https?:\/\/|\/|data:image\/)/i.test(raw)) return raw
   }
-  if (/^(https?:\/\/|\/|data:image\/)/i.test(raw)) return raw
   return ''
 }

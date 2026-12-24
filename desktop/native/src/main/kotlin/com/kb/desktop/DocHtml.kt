@@ -548,20 +548,25 @@ internal fun clearDocImageCache(): Int {
     return n
 }
 
-private val FIRST_IMG_SRC_RE = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+private val IMG_TAG_RE = Regex("""<img\b[^>]*>""", RegexOption.IGNORE_CASE)
+private val IMG_SRC_RE = Regex("""\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
 
 /** 从文章 HTML 提取第一张可用配图地址（列表封面缩略图用；走 /api/thumb?w=480 对齐后端档位） */
 internal fun extractFirstImgUrl(html: String?, server: String): String? {
     if (html.isNullOrBlank()) return null
-    val raw = FIRST_IMG_SRC_RE.find(html)?.groupValues?.getOrNull(1)
-        ?.trim()?.replace("&amp;", "&")?.takeIf { it.isNotEmpty() } ?: return null
-    if (raw.startsWith("//")) return null
-    val allowed = raw.startsWith("http://", ignoreCase = true) ||
-        raw.startsWith("https://", ignoreCase = true) ||
-        raw.startsWith("/") ||
-        raw.startsWith("data:image/", ignoreCase = true)
-    if (!allowed) return null
-    return resolveDocImgUrl(raw, server, width = 480)
+    // 正文常以表情 <img class="kb-emoji" src="/emojis/..."> 开头，跳过这类图片再找配图
+    for (tag in IMG_TAG_RE.findAll(html)) {
+        if (tag.value.contains("kb-emoji", ignoreCase = true)) continue
+        val raw = IMG_SRC_RE.find(tag.value)?.groupValues?.getOrNull(1)
+            ?.trim()?.replace("&amp;", "&")?.takeIf { it.isNotEmpty() } ?: continue
+        if (raw.startsWith("//") || raw.startsWith("/emojis/", ignoreCase = true)) continue
+        val allowed = raw.startsWith("http://", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true) ||
+            raw.startsWith("/") ||
+            raw.startsWith("data:image/", ignoreCase = true)
+        if (allowed) return resolveDocImgUrl(raw, server, width = 480)
+    }
+    return null
 }
 
 /** 复用正文图 LRU 缓存加载图片（同步阻塞，调用方请放 IO 线程；失败返回 null 不抛异常） */
