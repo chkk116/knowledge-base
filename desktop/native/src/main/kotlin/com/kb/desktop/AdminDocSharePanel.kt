@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -54,6 +57,7 @@ internal fun DocShareTab(session: Session) {
 
     var subtab by remember { mutableStateOf("spaces") }
     var spaceType by remember { mutableStateOf("TEAM") }
+    var q by remember { mutableStateOf("") }
     var shares by remember { mutableStateOf<List<ApiClient.AdminShareItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -80,9 +84,21 @@ internal fun DocShareTab(session: Session) {
 
     LaunchedEffect(session.server, session.token, spaceType, reload) {
         loading = true; err = null
-        try { shares = api.adminListShares(session.token, spaceType) }
-        catch (e: Exception) { e.rethrowCancel(); err = e.message ?: "加载失败" }
-        finally { loading = false }
+        try {
+            val (list, caps, creates) = coroutineScope {
+                val listDef = async { api.adminListShares(session.token, spaceType) }
+                val capDef = async { runCatching { api.spaceCapacityRequests(session.token) }.getOrNull() }
+                val crDef = async { runCatching { api.spaceCreateRequests(session.token) }.getOrNull() }
+                Triple(listDef.await(), capDef.await(), crDef.await())
+            }
+            shares = list
+            if (caps != null) capReq = caps
+            if (creates != null) createReq = creates
+        } catch (e: Exception) {
+            e.rethrowCancel(); err = e.message ?: "加载失败"
+        } finally {
+            loading = false
+        }
     }
 
     fun loadReqs() {
@@ -90,8 +106,13 @@ internal fun DocShareTab(session: Session) {
         reqLoading = true
         scope.launch {
             try {
-                capReq = api.spaceCapacityRequests(session.token)
-                createReq = api.spaceCreateRequests(session.token)
+                val (caps, creates) = coroutineScope {
+                    val capDef = async { api.spaceCapacityRequests(session.token) }
+                    val crDef = async { api.spaceCreateRequests(session.token) }
+                    capDef.await() to crDef.await()
+                }
+                capReq = caps
+                createReq = creates
             } catch (e: Exception) {
                 e.rethrowCancel()
                 note = "加载审批列表失败：" + (e.message ?: "")
@@ -182,100 +203,162 @@ internal fun DocShareTab(session: Session) {
 
     fun fmtTime(s: String): String = if (s.length >= 16) s.substring(0, 10) + " " + s.substring(11, 16) else s.ifBlank { "—" }
 
-    Column(Modifier.fillMaxSize()) {
-        AdminHeader("共享文档管理", "空间列表（设容量 / 删除）、扩容与创建审批", onRefresh = { reload++; if (subtab != "spaces") loadReqs() })
+    val shownShares = remember(shares, q) {
+        val kw = q.trim()
+        if (kw.isEmpty()) shares
+        else shares.filter {
+            it.name.contains(kw, ignoreCase = true) ||
+                it.ownerName.contains(kw, ignoreCase = true) ||
+                it.description.contains(kw, ignoreCase = true)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(KbBg)) {
+        AdminHeader(
+            "共享文档管理",
+            "共 ${shares.size} 个空间 · 待批扩容 ${capReq.size} · 待批创建 ${createReq.size}",
+            onRefresh = { reload++; if (subtab != "spaces") loadReqs() },
+        )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            SortChip("空间列表", subtab == "spaces") { subtab = "spaces" }
+            SortChip("空间列表 (${shares.size})", subtab == "spaces") { subtab = "spaces" }
             SortChip("扩容审批" + if (capReq.isNotEmpty()) " (${capReq.size})" else "", subtab == "approval") { subtab = "approval" }
             SortChip("创建审批" + if (createReq.isNotEmpty()) " (${createReq.size})" else "", subtab == "createApproval") { subtab = "createApproval" }
-        }
-        if (note.isNotEmpty()) {
-            Text(note, fontSize = 11.5.sp, color = KbPrimary, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+            Spacer(Modifier.weight(1f))
+            if (note.isNotEmpty()) {
+                val ok = note.startsWith("已")
+                AdminChip(
+                    note,
+                    if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
+                    if (ok) Color(0xFF15803D) else AdminErrRed,
+                )
+            }
         }
         HorizontalDivider(color = KbBorder)
 
         when (subtab) {
-            "spaces" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            "spaces" -> Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SearchBox(q, { q = it }, Modifier.width(240.dp), "搜索空间名称 / 所有者")
                     SortChip("团队空间", spaceType == "TEAM") { spaceType = "TEAM" }
                     SortChip("个人空间", spaceType == "PERSONAL") { spaceType = "PERSONAL" }
                     SortChip("全部", spaceType == "") { spaceType = "" }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 when {
                     loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
                     err != null -> AdminError(err ?: "", { reload++ })
-                    shares.isEmpty() -> AdminHint("没有空间")
-                    else -> {
-                        // 表头
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            HCell("ID", 60); HCell("空间名称", 0, weight = 2f); HCell("所有者", 110)
-                            HCell("状态", 70); HCell("类型", 60); HCell("容量上限", 100); HCell("操作", 170)
+                    shownShares.isEmpty() -> AdminHint(if (q.isNotBlank()) "没有匹配的空间" else "没有空间")
+                    else -> Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
+                    ) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(AdminRailBg)
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HCell("ID", 56); HCell("空间名称", 0, weight = 2f); HCell("所有者", 110)
+                            HCell("状态", 70); HCell("类型", 66); HCell("容量上限", 94); HCell("操作", 148)
                         }
                         HorizontalDivider(color = KbBorder)
-                        shares.forEach { row ->
-                            Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(60.dp))
+                        shownShares.forEachIndexed { idx, row ->
+                            if (idx > 0) HorizontalDivider(color = KbBorder.copy(alpha = 0.65f))
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(56.dp))
                                 Column(Modifier.weight(2f)) {
-                                    Text(if (row.type == "PERSONAL") (row.ownerName.ifBlank { "未知用户" }) + " 的个人空间" else row.name,
-                                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                                    Text(
+                                        if (row.type == "PERSONAL") (row.ownerName.ifBlank { "未知用户" }) + " 的个人空间" else row.name,
+                                        fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain,
+                                    )
                                     if (row.description.isNotBlank()) Text(row.description, fontSize = 10.5.sp, color = KbTextSub)
                                 }
-                                Text(row.ownerName.ifBlank { "-" }, fontSize = 11.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
+                                Text(row.ownerName.ifBlank { "-" }, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
                                 Box(Modifier.width(70.dp)) { KbTag(if (row.status == "ACTIVE") "正常" else "归档", if (row.status == "ACTIVE") KbTone.Success else KbTone.Neutral) }
-                                Box(Modifier.width(60.dp)) { KbTag(if (row.type == "PERSONAL") "个人" else "团队") }
-                                Text(if (row.capacity > 0) String.format(java.util.Locale.ROOT, "%.1f GB", row.capacity.toDouble() / GB) else "不限",
-                                    fontSize = 11.sp, color = KbTextMain, modifier = Modifier.width(100.dp))
-                                Row(Modifier.width(170.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    TextButton(onClick = { openCap(row) }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("设容量", fontSize = 11.sp) }
-                                    TextButton(onClick = { delTarget = row }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("删除", fontSize = 11.sp, color = AdminErrRed) }
+                                Box(Modifier.width(66.dp)) { KbTag(if (row.type == "PERSONAL") "个人" else "团队") }
+                                Text(
+                                    if (row.capacity > 0) String.format(java.util.Locale.ROOT, "%.1f GB", row.capacity.toDouble() / GB) else "不限",
+                                    fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(94.dp),
+                                )
+                                Row(Modifier.width(148.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton("设容量") { openCap(row) }
+                                    AdminButton("删除", danger = true) { delTarget = row }
                                 }
                             }
-                            HorizontalDivider(color = KbBorder)
                         }
                     }
                 }
                 Spacer(Modifier.height(20.dp))
             }
 
-            "approval" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                if (reqLoading) KbSkeletonList(rows = 4)
-                else if (capReq.isEmpty()) AdminHint("暂无待审批的扩容申请")
-                else capReq.forEach { r ->
-                    ReqCard(
-                        title = r.shareName.ifBlank { "空间#${r.shareId}" },
-                        lines = listOf(
-                            "申请人" to r.applicantName,
-                            "当前容量" to fmtSize(r.currentCapacity),
-                            "申请扩容至" to fmtSize(r.requestedCapacity),
-                        ) + (if (r.reason.isNotBlank()) listOf("理由" to r.reason) else emptyList()) + listOf("时间" to fmtTime(r.createdAt)),
-                        onApprove = { approveCap(r.id) },
-                        onReject = { rejectCapId = r.id; rejectComment = "" },
-                        approveText = "批准并扩容",
-                    )
+            "approval" -> Box(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(Modifier.fillMaxWidth().widthIn(max = 920.dp)) {
+                    if (reqLoading) KbSkeletonList(rows = 4)
+                    else if (capReq.isEmpty()) AdminHint("暂无待审批的扩容申请")
+                    else capReq.forEach { r ->
+                        ReqCard(
+                            title = r.shareName.ifBlank { "空间#${r.shareId}" },
+                            lines = listOf(
+                                "申请人" to r.applicantName,
+                                "当前容量" to fmtSize(r.currentCapacity),
+                                "申请扩容至" to fmtSize(r.requestedCapacity),
+                            ) + (if (r.reason.isNotBlank()) listOf("理由" to r.reason) else emptyList()) + listOf("时间" to fmtTime(r.createdAt)),
+                            onApprove = { approveCap(r.id) },
+                            onReject = { rejectCapId = r.id; rejectComment = "" },
+                            approveText = "批准并扩容",
+                        )
+                    }
                 }
-                Spacer(Modifier.height(20.dp))
             }
 
-            "createApproval" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 8.dp)) {
-                if (reqLoading) KbSkeletonList(rows = 4)
-                else if (createReq.isEmpty()) AdminHint("暂无待审批的创建申请")
-                else createReq.forEach { r ->
-                    ReqCard(
-                        title = r.requestedName.ifBlank { "未命名空间" },
-                        lines = listOf("申请人" to r.applicantName) +
-                            (if (r.requestedDescription.isNotBlank()) listOf("描述" to r.requestedDescription) else emptyList()) +
-                            (if (r.reason.isNotBlank()) listOf("理由" to r.reason) else emptyList()) +
-                            listOf("时间" to fmtTime(r.createdAt)),
-                        onApprove = { approveCreate(r.id) },
-                        onReject = { rejectCreateId = r.id; rejectComment = "" },
-                        approveText = "批准并创建",
-                    )
+            "createApproval" -> Box(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(Modifier.fillMaxWidth().widthIn(max = 920.dp)) {
+                    if (reqLoading) KbSkeletonList(rows = 4)
+                    else if (createReq.isEmpty()) AdminHint("暂无待审批的创建申请")
+                    else createReq.forEach { r ->
+                        ReqCard(
+                            title = r.requestedName.ifBlank { "未命名空间" },
+                            lines = listOf("申请人" to r.applicantName) +
+                                (if (r.requestedDescription.isNotBlank()) listOf("描述" to r.requestedDescription) else emptyList()) +
+                                (if (r.reason.isNotBlank()) listOf("理由" to r.reason) else emptyList()) +
+                                listOf("时间" to fmtTime(r.createdAt)),
+                            onApprove = { approveCreate(r.id) },
+                            onReject = { rejectCreateId = r.id; rejectComment = "" },
+                            approveText = "批准并创建",
+                        )
+                    }
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }
@@ -350,24 +433,39 @@ private fun ReqCard(
     onReject: () -> Unit,
     approveText: String,
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(shape).background(Color.White).border(1.dp, KbBorder, shape).padding(12.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp)
+            .clip(shape)
+            .background(Color.White)
+            .border(1.dp, KbBorder, shape)
+            .padding(16.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
+            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
             KbTag("待审批", KbTone.Warning)
         }
-        Spacer(Modifier.height(6.dp))
-        lines.forEach { (k, v) ->
-            Row(Modifier.padding(vertical = 1.dp)) {
-                Text(k, fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.width(90.dp))
-                Text(v, fontSize = 11.5.sp, color = KbTextMain)
+        Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(AdminRailBg)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            lines.forEach { (k, v) ->
+                Row {
+                    Text(k, fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.width(86.dp))
+                    Text(v, fontSize = 11.5.sp, color = KbTextMain)
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdminButton(approveText, enabled = true) { onApprove() }
+            AdminButton(approveText, primary = true, enabled = true) { onApprove() }
             AdminButton("驳回", danger = true, enabled = true) { onReject() }
         }
     }

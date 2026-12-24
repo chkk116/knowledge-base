@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
@@ -109,11 +112,14 @@ internal fun MailTab(session: Session) {
         loading = true
         err = null
         try {
-            val c = api.adminMailConfig(session.token)
+            val (c, t) = coroutineScope {
+                val cfgDef = async { api.adminMailConfig(session.token) }
+                val tplDef = async { runCatching { api.adminMailTemplates(session.token) }.getOrNull() }
+                cfgDef.await() to tplDef.await()
+            }
             enabled = c.enabled; host = c.host; port = c.port.toString(); encryption = c.encryption
             username = c.username; fromName = c.fromName; fromAddress = c.fromAddress
             passwordSet = c.passwordSet; password = ""
-            val t = runCatching { api.adminMailTemplates(session.token) }.getOrNull()
             if (t != null) {
                 tpls = t.templates; defaults = t.defaults; tplVars = t.vars
                 tplReady = true
@@ -239,164 +245,237 @@ internal fun MailTab(session: Session) {
         true
     }.getOrDefault(false)
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(KbBg)) {
         AdminHeader("邮件设置", "配置 SMTP 后可发送密码重置、邮箱验证与通知邮件；支持手动发送与自定义模板", onRefresh = { reload++ })
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 18.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             SortChip("SMTP 配置", subtab == "smtp") { subtab = "smtp" }
             SortChip("发送邮件", subtab == "send") { subtab = "send" }
             SortChip("邮件模板", subtab == "templates") { subtab = "templates" }
             SortChip("密码重置", subtab == "reset") { subtab = "reset" }
+            Spacer(Modifier.weight(1f))
+            if (!loading && err == null) {
+                AdminChip(
+                    if (enabled) "SMTP 已启用" else "SMTP 未启用",
+                    if (enabled) Color(0xFFF0FDF4) else Color(0xFFF1F5F9),
+                    if (enabled) Color(0xFF15803D) else KbTextSub,
+                )
+            }
         }
         HorizontalDivider(color = KbBorder)
 
         when {
-            loading -> Box(Modifier.fillMaxWidth()) { KbSkeletonList(rows = 8) }
+            loading -> Box(Modifier.fillMaxWidth().padding(18.dp)) { KbSkeletonList(rows = 8) }
             err != null -> AdminError(err ?: "", { reload++ })
-            else -> when (subtab) {
-                "smtp" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    MailCard("SMTP 配置") {
-                        LabeledRow("启用邮件发送") { Switch(checked = enabled, onCheckedChange = { enabled = it }) }
-                        FieldRow("SMTP 主机") {
-                            OutlinedTextField(value = host, onValueChange = { host = it }, singleLine = true,
-                                placeholder = { Text("如 smtp.qq.com / smtp.163.com", fontSize = 11.sp) }, modifier = Modifier.width(360.dp))
-                        }
-                        FieldRow("端口") {
-                            OutlinedTextField(value = port, onValueChange = { port = it.filter { c -> c.isDigit() } }, singleLine = true,
-                                placeholder = { Text("465 / 587", fontSize = 11.sp) }, modifier = Modifier.width(160.dp))
-                        }
-                        FieldRow("加密方式") {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                SortChip("SSL（465）", encryption == "SSL") { encryption = "SSL" }
-                                SortChip("TLS（587）", encryption == "TLS") { encryption = "TLS" }
-                                SortChip("无加密（25）", encryption == "NONE") { encryption = "NONE" }
+            else -> Box(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(Modifier.fillMaxWidth().widthIn(max = 880.dp)) {
+                    when (subtab) {
+                        "smtp" -> MailCard("SMTP 配置") {
+                            LabeledRow("启用邮件发送") { Switch(checked = enabled, onCheckedChange = { enabled = it }) }
+                            FieldRow("SMTP 主机") {
+                                OutlinedTextField(
+                                    value = host, onValueChange = { host = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("如 smtp.qq.com / smtp.163.com", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
+                            FieldRow("端口") {
+                                OutlinedTextField(
+                                    value = port, onValueChange = { port = it.filter { c -> c.isDigit() } }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("465 / 587", fontSize = 11.sp) },
+                                    modifier = Modifier.width(180.dp),
+                                )
+                            }
+                            FieldRow("加密方式") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SortChip("SSL（465）", encryption == "SSL") { encryption = "SSL" }
+                                    SortChip("TLS（587）", encryption == "TLS") { encryption = "TLS" }
+                                    SortChip("无加密（25）", encryption == "NONE") { encryption = "NONE" }
+                                }
+                            }
+                            FieldRow("用户名") {
+                                OutlinedTextField(
+                                    value = username, onValueChange = { username = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("通常为发件邮箱或登录账号", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            FieldRow("密码 / 授权码") {
+                                OutlinedTextField(
+                                    value = password, onValueChange = { password = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    placeholder = { Text(if (passwordSet) "已设置，留空表示不修改" else "邮箱服务商提供的授权码", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            FieldRow("发件人名称") {
+                                OutlinedTextField(
+                                    value = fromName, onValueChange = { fromName = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("如 知识库", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            FieldRow("发件人地址") {
+                                OutlinedTextField(
+                                    value = fromAddress, onValueChange = { fromAddress = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("留空则使用用户名", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            HorizontalDivider(color = KbBorder.copy(alpha = 0.7f))
+                            Spacer(Modifier.height(10.dp))
+                            FieldRow("测试收件人") {
+                                OutlinedTextField(
+                                    value = testTo, onValueChange = { testTo = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("填写一个邮箱以验证配置", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AdminButton(if (saving) "保存中…" else "保存配置", primary = true, enabled = !saving) { saveSmtp() }
+                                AdminButton(if (testing) "发送中…" else "发送测试邮件", enabled = !testing && testTo.isNotBlank()) { testMail() }
+                            }
+                            if (smtpNote.isNotEmpty()) NoteText(smtpNote, smtpNoteOk)
                         }
-                        FieldRow("用户名") {
-                            OutlinedTextField(value = username, onValueChange = { username = it }, singleLine = true,
-                                placeholder = { Text("通常为发件邮箱或登录账号", fontSize = 11.sp) }, modifier = Modifier.width(360.dp))
-                        }
-                        FieldRow("密码 / 授权码") {
-                            OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                placeholder = { Text(if (passwordSet) "已设置，留空表示不修改" else "邮箱服务商提供的授权码", fontSize = 11.sp) },
-                                modifier = Modifier.width(360.dp))
-                        }
-                        FieldRow("发件人名称") {
-                            OutlinedTextField(value = fromName, onValueChange = { fromName = it }, singleLine = true,
-                                placeholder = { Text("如 知识库", fontSize = 11.sp) }, modifier = Modifier.width(240.dp))
-                        }
-                        FieldRow("发件人地址") {
-                            OutlinedTextField(value = fromAddress, onValueChange = { fromAddress = it }, singleLine = true,
-                                placeholder = { Text("留空则使用用户名", fontSize = 11.sp) }, modifier = Modifier.width(320.dp))
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AdminButton(if (saving) "保存中…" else "保存配置", enabled = !saving) { saveSmtp() }
-                            AdminButton(if (testing) "发送中…" else "发送测试邮件", enabled = !testing && testTo.isNotBlank()) { testMail() }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        FieldRow("测试收件人") {
-                            OutlinedTextField(value = testTo, onValueChange = { testTo = it }, singleLine = true,
-                                placeholder = { Text("填写一个邮箱以验证配置", fontSize = 11.sp) }, modifier = Modifier.width(320.dp))
-                        }
-                        if (smtpNote.isNotEmpty()) NoteText(smtpNote, smtpNoteOk)
-                    }
-                }
 
-                "send" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    MailCard("发送邮件") {
-                        FieldRow("收件人") {
-                            OutlinedTextField(value = sendTo, onValueChange = { sendTo = it }, singleLine = true,
-                                placeholder = { Text("someone@example.com，多个用逗号分隔", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
+                        "send" -> MailCard("发送邮件") {
+                            FieldRow("收件人") {
+                                OutlinedTextField(
+                                    value = sendTo, onValueChange = { sendTo = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("someone@example.com，多个用逗号分隔", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            FieldRow("主题") {
+                                OutlinedTextField(
+                                    value = sendSubject, onValueChange = { if (it.length <= 120) sendSubject = it }, singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("邮件主题", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            FieldRow("正文") {
+                                OutlinedTextField(
+                                    value = sendBody, onValueChange = { sendBody = it }, minLines = 8,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("纯文本正文，换行会原样保留", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AdminButton(if (sending) "发送中…" else "发送邮件", primary = true, enabled = !sending) { doSend() }
+                                Text("正文按纯文本发送，HTML 会被转义，不会被执行", fontSize = 11.sp, color = KbTextSub)
+                            }
+                            if (sendNote.isNotEmpty()) NoteText(sendNote, sendNoteOk)
                         }
-                        FieldRow("主题") {
-                            OutlinedTextField(value = sendSubject, onValueChange = { if (it.length <= 120) sendSubject = it }, singleLine = true,
-                                placeholder = { Text("邮件主题", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
-                        }
-                        FieldRow("正文") {
-                            OutlinedTextField(value = sendBody, onValueChange = { sendBody = it }, minLines = 8,
-                                placeholder = { Text("纯文本正文，换行会原样保留", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AdminButton(if (sending) "发送中…" else "发送邮件", enabled = !sending) { doSend() }
-                            Text("正文按纯文本发送，HTML 会被转义，不会被执行", fontSize = 10.5.sp, color = KbTextSub)
-                        }
-                        if (sendNote.isNotEmpty()) NoteText(sendNote, sendNoteOk)
-                    }
-                }
 
-                "templates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    MailCard("邮件模板") {
-                        if (tplVars.isNotEmpty()) {
-                            Text("可用变量", fontSize = 11.sp, color = KbTextSub)
-                            Spacer(Modifier.height(4.dp))
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                tplVars.entries.take(6).forEach { (k, d) ->
-                                    Text("{$k} $d", fontSize = 10.5.sp, color = KbTextSub)
+                        "templates" -> MailCard("邮件模板") {
+                            if (tplVars.isNotEmpty()) {
+                                Text("可用变量", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    tplVars.entries.take(6).forEach { (k, d) ->
+                                        AdminChip("{$k} $d", Color(0xFFF1F5F9), KbTextSub)
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MAIL_TPL_META.forEach { (key, label) ->
+                                    SortChip(label, tplTab == key) { tplTab = key }
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            MAIL_TPL_META.forEach { (key, label) ->
-                                SortChip(label, tplTab == key) { tplTab = key }
+                            val cur = tpls[tplTab] ?: ApiClient.MailTemplate("", "")
+                            FieldRow("主题") {
+                                OutlinedTextField(
+                                    value = cur.subject,
+                                    onValueChange = { if (it.length <= 120) tpls = tpls + (tplTab to cur.copy(subject = it)) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        val cur = tpls[tplTab] ?: ApiClient.MailTemplate("", "")
-                        FieldRow("主题") {
-                            OutlinedTextField(value = cur.subject,
-                                onValueChange = { if (it.length <= 120) tpls = tpls + (tplTab to cur.copy(subject = it)) },
-                                singleLine = true, modifier = Modifier.fillMaxWidth())
-                        }
-                        FieldRow("正文") {
-                            OutlinedTextField(value = cur.body,
-                                onValueChange = { tpls = tpls + (tplTab to cur.copy(body = it)) },
-                                minLines = 11, modifier = Modifier.fillMaxWidth())
-                        }
-                        Text("正文直接写文字即可，换行会自动保留；只有想自定义排版时才需要写 HTML，外层会自动套统一页脚。", fontSize = 10.5.sp, color = KbTextSub)
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AdminButton(if (savingTpl) "保存中…" else "保存模板", enabled = !savingTpl) { saveTpls() }
-                            TextButton(onClick = {
-                                defaults[tplTab]?.let { tpls = tpls + (tplTab to it); tplNote = "已恢复默认，记得点「保存模板」生效"; tplNoteOk = true }
-                            }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
-                                Text("恢复默认", fontSize = 12.sp)
+                            FieldRow("正文") {
+                                OutlinedTextField(
+                                    value = cur.body,
+                                    onValueChange = { tpls = tpls + (tplTab to cur.copy(body = it)) },
+                                    minLines = 11,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                        }
-                        if (tplNote.isNotEmpty()) NoteText(tplNote, tplNoteOk)
-                    }
-                }
-
-                "reset" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
-                    MailCard("密码重置") {
-                        Text("给用户发送密码重置邮件：链接 30 分钟内有效、仅可使用一次。用户点开链接自己设置新密码，管理员不接触新密码。", fontSize = 11.sp, color = KbTextSub)
-                        Spacer(Modifier.height(10.dp))
-                        FieldRow("用户名/邮箱") {
-                            OutlinedTextField(value = resetAccount, onValueChange = {
-                                resetAccount = it
-                                // 换了账号，上一条重置链接属于别人；留在页面上容易被复制给错误的人
-                                if (resetLink.isNotEmpty()) { resetLink = ""; resetNote = "" }
-                            }, singleLine = true,
-                                placeholder = { Text("输入用户名或邮箱", fontSize = 11.sp) }, modifier = Modifier.width(320.dp))
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        AdminButton(if (resetting) "发送中…" else "发送重置邮件", enabled = !resetting) { doReset() }
-                        if (resetNote.isNotEmpty()) NoteText(resetNote, resetNoteOk)
-                        if (resetLink.isNotEmpty()) {
+                            Text("正文直接写文字即可，换行会自动保留；只有想自定义排版时才需要写 HTML，外层会自动套统一页脚。", fontSize = 11.sp, color = KbTextSub)
                             Spacer(Modifier.height(12.dp))
-                            Text("备用链接（邮件失败时可直接复制给用户）：", fontSize = 11.sp, color = KbTextSub)
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(value = resetLink, onValueChange = {}, readOnly = true, singleLine = true,
-                                    modifier = Modifier.weight(1f))
-                                AdminButton("复制", enabled = true) {
-                                    val ok = copyText(resetLink)
-                                    resetNote = if (ok) "已复制到剪贴板" else "复制失败，请手动选择复制"
-                                    resetNoteOk = ok
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AdminButton(if (savingTpl) "保存中…" else "保存模板", primary = true, enabled = !savingTpl) { saveTpls() }
+                                TextButton(onClick = {
+                                    defaults[tplTab]?.let { tpls = tpls + (tplTab to it); tplNote = "已恢复默认，记得点「保存模板」生效"; tplNoteOk = true }
+                                }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) {
+                                    Text("恢复默认", fontSize = 12.sp)
+                                }
+                            }
+                            if (tplNote.isNotEmpty()) NoteText(tplNote, tplNoteOk)
+                        }
+
+                        "reset" -> MailCard("密码重置") {
+                            Text("给用户发送密码重置邮件：链接 30 分钟内有效、仅可使用一次。用户点开链接自己设置新密码，管理员不接触新密码。", fontSize = 11.5.sp, color = KbTextSub)
+                            Spacer(Modifier.height(10.dp))
+                            FieldRow("用户名 / 邮箱") {
+                                OutlinedTextField(
+                                    value = resetAccount,
+                                    onValueChange = {
+                                        resetAccount = it
+                                        // 换了账号，上一条重置链接属于别人；留在页面上容易被复制给错误的人
+                                        if (resetLink.isNotEmpty()) { resetLink = ""; resetNote = "" }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp),
+                                    placeholder = { Text("输入用户名或邮箱", fontSize = 11.sp) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            AdminButton(if (resetting) "发送中…" else "发送重置邮件", primary = true, enabled = !resetting) { doReset() }
+                            if (resetNote.isNotEmpty()) NoteText(resetNote, resetNoteOk)
+                            if (resetLink.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                Text("备用链接（邮件失败时可直接复制给用户）：", fontSize = 11.sp, color = KbTextSub)
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = resetLink, onValueChange = {}, readOnly = true, singleLine = true,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    AdminButton("复制链接", enabled = true) {
+                                        val ok = copyText(resetLink)
+                                        resetNote = if (ok) "已复制到剪贴板" else "复制失败，请手动选择复制"
+                                        resetNoteOk = ok
+                                    }
                                 }
                             }
                         }
@@ -426,7 +505,7 @@ private fun LabeledRow(label: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun FieldRow(label: String, content: @Composable () -> Unit) {
+private fun FieldRow(label: String, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
         Text(label, fontSize = 12.sp, color = KbTextMain, modifier = Modifier.width(110.dp).padding(top = 14.dp))
         content()
@@ -435,6 +514,15 @@ private fun FieldRow(label: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun NoteText(text: String, ok: Boolean) {
-    Spacer(Modifier.height(8.dp))
-    Text(text, fontSize = 11.5.sp, color = if (ok) KbPrimary else AdminErrRed)
+    Spacer(Modifier.height(10.dp))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (ok) Color(0xFFF0FDF4) else Color(0xFFFEF2F2))
+            .border(1.dp, if (ok) Color(0xFFBBF7D0) else Color(0xFFFECACA), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(text, fontSize = 12.sp, color = if (ok) Color(0xFF15803D) else AdminErrRed)
+    }
 }
