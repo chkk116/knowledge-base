@@ -3,6 +3,9 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -245,14 +248,17 @@ internal fun SoftwarePanel(session: Session) {
             Spacer(Modifier.width(4.dp))
             listOf("" to "全部", "WINDOWS" to "Windows", "ANDROID" to "Android", "OTHER" to "其它").forEach { (p, label) ->
                 val on = platform == p
+                val pillSrc = remember { MutableInteractionSource() }
+                val pillHovered by pillSrc.collectIsHoveredAsState()
                 Text(
                     label,
                     fontSize = 11.5.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (on) KbAccent else KbTextSub,
+                    color = if (on) KbAccent else if (pillHovered) KbTextMain else KbTextSub,
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
-                        .background(if (on) KbAccentSoft else Color.Transparent)
+                        .background(if (on) KbAccentSoft else if (pillHovered) KbHoverBg else Color.Transparent)
+                        .hoverable(pillSrc)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .clickable { platform = p }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -262,20 +268,24 @@ internal fun SoftwarePanel(session: Session) {
         Box(Modifier.weight(1f)) {
             when {
                 loading -> KbSkeletonList(4)
-                err != null -> KbEmptyState("⚠", "加载失败", err ?: "", "重试") { tick++ }
-                rows.isEmpty() -> KbEmptyState("📦", "暂无上架软件", "管理员上传后会显示在这里")
+                err != null -> KbEmptyState("!", "加载失败", err ?: "", "重试") { tick++ }
+                rows.isEmpty() -> KbEmptyState(MenuKind.SOFTWARE, "暂无上架软件", "管理员上传后会显示在这里")
                 else -> LazyColumn(
                     Modifier.fillMaxSize().padding(horizontal = 14.dp),
                     contentPadding = PaddingValues(bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(rows, key = { it.id }) { s ->
+                        val cardSrc = remember { MutableInteractionSource() }
+                        val cardHovered by cardSrc.collectIsHoveredAsState()
                         KbSurface(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .hoverable(cardSrc)
                                 .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { detail = s },
                             shape = RoundedCornerShape(12.dp),
+                            borderColor = if (cardHovered) KbCardBorderHover else KbCardBorder,
                         ) {
                             Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 KbGlyphTile(s.name.take(1).ifBlank { "?" }, swPlatformTile(s.platform), size = 42, corner = 11)
@@ -656,12 +666,15 @@ private fun SoftwareEditDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("WINDOWS" to "Windows", "ANDROID" to "Android", "OTHER" to "其它").forEach { (v, label) ->
                         val on = platform == v
+                        val dlgPillSrc = remember { MutableInteractionSource() }
+                        val dlgPillHovered by dlgPillSrc.collectIsHoveredAsState()
                         Text(
                             label, fontSize = 11.5.sp,
                             color = if (on) Color.White else KbTextMain,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(if (on) KbAccent else KbHoverBg)
+                                .background(if (on) KbAccent else if (dlgPillHovered) KbBorder else KbHoverBg)
+                                .hoverable(dlgPillSrc)
                                 .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { platform = v }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)

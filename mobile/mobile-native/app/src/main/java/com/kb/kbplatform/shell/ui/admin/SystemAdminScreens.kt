@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -77,7 +78,7 @@ fun FeaturesScreen(onBack: () -> Unit) {
         try { flags = KbApi.adminFeatures().objects() } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载失败" } finally { loading = false }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "功能开关", onBack = onBack) {
             TextButton(onClick = { tick++ }) { Text("刷新", fontSize = 13.sp) }
         }
@@ -197,7 +198,7 @@ fun SystemStatusScreen(onBack: () -> Unit) {
 
     fun s(o: JSONObject, k: String): String = if (!o.has(k) || o.isNull(k)) "" else o.optString(k, "")
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "系统状态", onBack = onBack) {
             TextButton(onClick = { tick++ }) { Text("刷新", fontSize = 13.sp) }
         }
@@ -316,7 +317,7 @@ fun NotifyWebhookScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "通知外发", onBack = onBack) {
             TextButton(onClick = { tick++ }) { Text("刷新", fontSize = 13.sp) }
         }

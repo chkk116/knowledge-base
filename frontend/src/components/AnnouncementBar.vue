@@ -289,15 +289,15 @@ html.dark .ann-card-head { color: var(--el-text-color-primary); border-bottom-co
 html.dark .ann-head-ic { color: #fbbf24; }
 html.dark .ann-close { color: var(--el-text-color-placeholder); }
 html.dark .ann-close:hover { color: #f87171; }
-html.dark .ann-expand { color: #a5b4fc; }
-html.dark .ann-expand:hover { color: #c7d2fe; }
+html.dark .ann-expand { color: var(--el-color-primary-dark-2); }
+html.dark .ann-expand:hover { color: var(--el-color-primary); }
 html.dark .announcement-item { border-bottom-color: var(--el-border-color-lighter); }
 html.dark .announcement-item.pinned { background: rgba(250, 204, 21, .10); }
 html.dark .ann-body { color: var(--el-text-color-regular); }
 html.dark .ann-title { color: var(--el-text-color-primary); }
 html.dark .ann-content { color: var(--el-text-color-secondary); }
-html.dark .ann-link { color: #a5b4fc; }
-html.dark .ann-link:hover { color: #c7d2fe; }
+html.dark .ann-link { color: var(--el-color-primary-dark-2); }
+html.dark .ann-link:hover { color: var(--el-color-primary); }
 html.dark .ann-link.dl { color: #6ee7b7; }
 html.dark .ann-link.dl:hover { color: #a7f3d0; }
 html.dark .ann-pinned-head { color: #fca5a5; }

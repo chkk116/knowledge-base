@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -49,7 +50,7 @@ fun StaticTextScreen(name: String, title: String, onBack: () -> Unit) {
             "内容加载失败：$name"
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = title, onBack = onBack)
         Column(
             Modifier
@@ -78,7 +79,7 @@ fun StaticTextScreen(name: String, title: String, onBack: () -> Unit) {
 /** 关于（对标 MobileAbout）：版本信息 + 开源协议 + 更新日志入口 */
 @Composable
 fun AboutScreen(versionName: String, onOpenChangelog: () -> Unit, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "关于", onBack = onBack)
         Column(
             Modifier
@@ -128,7 +129,7 @@ fun AppearanceScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val mode by AppThemeState.mode.collectAsState()
     val showCovers by AppThemeState.showCovers.collectAsState()
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "外观", onBack = onBack)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             KbCard(Modifier.fillMaxWidth()) {

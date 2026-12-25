@@ -543,7 +543,7 @@ const restoreVersion = async (v) => {
 
 /* 暗色模式适配（页面正文色、全屏写作底色、自动保存提示、版本历史文字等硬编码浅色） */
 html.dark .edit { color: var(--el-text-color-primary); }
-html.dark .editor-extra :deep(.el-button) { color: #a5b4fc; }
+html.dark .editor-extra :deep(.el-button) { color: var(--el-color-primary-dark-2); }
 html.dark .autosaved { color: #4ade80; }
 html.dark .edit.writing-fullscreen { background: var(--el-bg-color); color: var(--el-text-color-primary); }
 html.dark .ver-empty { color: var(--el-text-color-secondary); }

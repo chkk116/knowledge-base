@@ -71,7 +71,7 @@ function toggle() {
 
 /* 暗色适配 */
 html.dark .toc-row { color: #c2c6d2; border-left-color: #2c2c36; }
-html.dark .toc-row:hover { color: #a5b4fc; }
-html.dark .toc-i.on > .toc-row { color: #a5b4fc; border-left-color: #a5b4fc; }
+html.dark .toc-row:hover { color: var(--el-color-primary-dark-2); }
+html.dark .toc-i.on > .toc-row { color: var(--el-color-primary-dark-2); border-left-color: var(--el-color-primary-dark-2); }
 html.dark .tw { color: #7c8194; }
 </style>

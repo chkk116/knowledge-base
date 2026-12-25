@@ -970,7 +970,8 @@ html.dark .kpi-trend { color: #6b7280; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 .toolbar .spacer { flex: 1; }
 .batch-bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px;
-  background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; color: #3730a3; }
+  background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7); border-radius: 8px; color: var(--el-color-primary-dark-2); }
+html.dark .batch-bar { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); color: var(--el-color-primary-dark-2); }
 .batch-bar .batch-count { font-size: 13px; }
 .batch-bar .batch-count b { font-size: 15px; }
 .batch-bar .spacer { flex: 1; }

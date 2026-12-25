@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -169,7 +170,7 @@ fun AdminHomeScreen(
         }
     }
     var entryQuery by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "后台管理", onBack = onBack)
         // 24+ 个入口平铺时靠肉眼找太慢；搜索框按「标题 + 副标题」过滤，分组标题随空组自动隐藏；与下方卡片保持 720dp 居中限宽
         OutlinedTextField(
@@ -493,7 +494,7 @@ fun AdminUsersScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { load(0) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "用户管理", onBack = onBack) {
             TextButton(onClick = { showImport = true }) { Text("导入", fontSize = 13.sp) }
             TextButton(onClick = { showCreate = true }) { Text("新建", fontSize = 13.sp) }
@@ -1340,7 +1341,7 @@ fun AdminReviewScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { load() }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "文章审核", onBack = onBack)
         if (msg.isNotEmpty()) {
             Text(msg, fontSize = 12.sp, color = KbGreen, modifier = Modifier.padding(horizontal = 16.dp))
@@ -1463,7 +1464,7 @@ fun AdminAnnounceScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { load() }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "公告管理", onBack = onBack, actions = {
             TextButton(onClick = { showCreate = true }) { Text("发布", fontSize = 14.sp) }
         })

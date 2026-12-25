@@ -233,7 +233,7 @@ watch(() => route.query.tab, (tab) => {
 .av-url { font-size: 12px; color: #94a3b8; word-break: break-all; }
 
 html.dark .head-text h2 { color: var(--el-text-color-primary); }
-html.dark .link { color: #a5b4fc; }
+html.dark .link { color: var(--el-color-primary-dark-2); }
 html.dark .av-default { background: #334155; color: #94a3b8; }
 html.dark .head-icon { background: rgb(217 119 6 / .2); color: #fcd34d; }
 </style>

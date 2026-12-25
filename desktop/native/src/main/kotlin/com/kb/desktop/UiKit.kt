@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,8 +43,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -150,13 +157,33 @@ fun KbSelectCard(
     }
 }
 
-/** 方形渐变图标块（空间/菜单缩略图） */
+/** 方形渐变图标块（空间/菜单缩略图；按完整码点截取首字，避免把双代理对 emoji 切半显示成豆腐块） */
 @Composable
 fun KbGlyphTile(
     letter: String,
     gradient: Pair<Color, Color>,
     size: Int = 26,
     corner: Int = 8,
+) {
+    val first = if (letter.isEmpty()) "" else String(Character.toChars(letter.codePointAt(0)))
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(corner.dp))
+            .background(Brush.linearGradient(listOf(gradient.first, gradient.second))),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(first, fontSize = (size * 0.45f).sp, fontWeight = FontWeight.Bold, color = Color.White)
+    }
+}
+
+/** 方形渐变矢量图标块（替代 emoji 占位：无 emoji 字体环境下也绝不显示 □） */
+@Composable
+fun KbVectorTile(
+    kind: MenuKind,
+    gradient: Pair<Color, Color>,
+    size: Int = 48,
+    corner: Int = 13,
 ) {
     Box(
         Modifier
@@ -165,7 +192,32 @@ fun KbGlyphTile(
             .background(Brush.linearGradient(listOf(gradient.first, gradient.second))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(letter.take(1), fontSize = (size * 0.45f).sp, fontWeight = FontWeight.Bold, color = Color.White)
+        MenuGlyph(kind, Color.White, Modifier.size((size * 0.52f).dp))
+    }
+}
+
+/** 24×24 自绘回形针矢量图标（聊天附图、邮件附件共用，替代 📎 emoji） */
+@Composable
+fun KbPaperclipIcon(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val k = minOf(size.width, size.height) / 24f
+        val stroke = Stroke(width = 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        withTransform({ scale(k, k, pivot = Offset.Zero) }) {
+            val p = Path().apply {
+                moveTo(20.4f, 11.2f)
+                lineTo(11.3f, 20.3f)
+                cubicTo(8.9f, 22.7f, 5.1f, 22.7f, 2.7f, 20.3f)
+                cubicTo(0.3f, 17.9f, 0.3f, 14.1f, 2.7f, 11.7f)
+                lineTo(12.2f, 2.2f)
+                cubicTo(13.8f, 0.6f, 16.4f, 0.6f, 18.0f, 2.2f)
+                cubicTo(19.6f, 3.8f, 19.6f, 6.4f, 18.0f, 8.0f)
+                lineTo(8.8f, 17.2f)
+                cubicTo(8.0f, 18.0f, 6.7f, 18.0f, 5.9f, 17.2f)
+                cubicTo(5.1f, 16.4f, 5.1f, 15.1f, 5.9f, 14.3f)
+                lineTo(14.3f, 5.9f)
+            }
+            drawPath(p, tint, style = stroke)
+        }
     }
 }
 
@@ -257,6 +309,39 @@ fun KbMiniIconButton(label: String, hint: String, onClick: () -> Unit) {
             fontSize = 13.sp,
             color = if (hovered) KbAccent else KbTextSub,
         )
+    }
+}
+
+/** 空态（矢量图标重载，替代 emoji 字符） */
+@Composable
+fun KbEmptyState(
+    kind: MenuKind,
+    title: String,
+    desc: String = "",
+    actionText: String = "",
+    onAction: (() -> Unit)? = null,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 26.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(CircleShape).background(KbAccentSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            MenuGlyph(kind, KbAccent, Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+        if (desc.isNotBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(desc, fontSize = 11.5.sp, color = KbTextSub, lineHeight = 17.sp)
+        }
+        if (actionText.isNotBlank() && onAction != null) {
+            Spacer(Modifier.height(10.dp))
+            KbGhostAction(actionText, onClick = onAction)
+        }
     }
 }
 

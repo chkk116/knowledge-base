@@ -201,7 +201,7 @@ onMounted(async () => { await load(); await loadMembers() })
 .page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
 .head-icon {
   width: 46px; height: 46px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
-  background: #e0e7ff; color: var(--el-color-primary); flex-shrink: 0;
+  background: var(--el-color-primary-light-9); color: var(--el-color-primary); flex-shrink: 0;
 }
 .head-text { flex: 1; min-width: 220px; }
 .head-text h2 { margin: 0; font-size: 20px; font-weight: 700; color: var(--el-text-color-primary); }
@@ -235,5 +235,5 @@ html.dark .role-code { background: #26263e; color: #cbd5e1; }
 html.dark .pgroup { border-color: #2a3858; background: #131c33; }
 /* 窄屏分组单列 */
 @media (max-width: 1024px) { .pgroups { grid-template-columns: minmax(0, 1fr); } }
-html.dark .head-icon { background: rgb(79 70 229 / .2); color: #a5b4fc; }
+html.dark .head-icon { background: rgba(var(--el-color-primary-rgb, 79, 70, 229), .2); color: var(--el-color-primary-dark-2); }
 </style>

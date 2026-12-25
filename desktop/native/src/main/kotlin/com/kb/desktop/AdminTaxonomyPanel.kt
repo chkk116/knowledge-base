@@ -3,6 +3,9 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
@@ -239,12 +242,15 @@ internal fun TaxonomyTab(session: Session) {
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         items(rows.size) { i ->
                             val (c, depth) = rows[i]
+                            val rowHover = remember { MutableInteractionSource() }
+                            val isRowHovered by rowHover.collectIsHoveredAsState()
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    .hoverable(rowHover)
                                     .pointerHoverIcon(PointerIcon.Hand)
                                     .clickable { sel = c.id }
-                                    .background(if (c.id == sel) KbSidebarSelected else Color.Transparent)
+                                    .background(if (c.id == sel) KbSidebarSelected else if (isRowHovered) KbHoverBg else Color.Transparent)
                                     .padding(start = 12.dp + 16.dp * depth, end = 12.dp, top = 7.dp, bottom = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

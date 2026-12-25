@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -114,7 +115,7 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
     val otherCount = resp?.optInt("otherCount", 0) ?: 0
     val pages = if (total <= size) 1 else (total + size - 1) / size
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "孤儿附件", onBack = onBack)
         // 顶部筛选与搜索条与下方列表保持 720dp 居中限宽，避免平板横屏上通栏、下居中
         Column(

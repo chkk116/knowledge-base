@@ -283,9 +283,9 @@ onMounted(load)
 .list-count { text-align: center; padding: 10px 0; font-size: 12px; color: #94a3b8; }
 .load-more {
   width: 100%; padding: 12px 0; border: 0; border-top: 1px solid #f1f5f9;
-  background: transparent; color: #6366f1; font-size: 13px; cursor: pointer;
+  background: transparent; color: var(--m-primary); font-size: 13px; cursor: pointer;
 }
-html.dark .load-more { border-top-color: #2f2f42; color: #a5b4fc; }
+html.dark .load-more { border-top-color: #2f2f42; color: var(--m-primary); }
 .body { padding: 0 16px; }
 .filter-body { padding-top: 10px; }
 .searchbox {

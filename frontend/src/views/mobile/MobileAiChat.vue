@@ -1324,7 +1324,7 @@ html.dark .aic-quota.warn { background: rgba(146,64,14,.18); border-color: rgba(
   padding: 12px 10px; border-radius: 11px; cursor: pointer;
 }
 .aic-sheet-row.on { background: var(--m-card-2); }
-.aic-sheet-row.sel { background: #eef2ff; }
+.aic-sheet-row.sel { background: var(--m-primary-soft); }
 .aic-sheet-h-acts { display: inline-flex; align-items: center; gap: 10px; }
 .aic-sheet-txt {
   border: none; background: transparent; color: var(--m-primary);

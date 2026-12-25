@@ -138,9 +138,9 @@ function reset() {
 .label { font-size: 13px; color: #475569; }
 .color-val { font-size: 12px; color: #94a3b8; }
 .host-hint { margin: -4px 0 6px; font-size: 12px; color: #64748b; line-height: 1.6; }
-.host-hint code { font-size: 12px; color: var(--el-color-primary); background: #eef2ff; padding: 1px 6px; border-radius: 4px; }
+.host-hint code { font-size: 12px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 1px 6px; border-radius: 4px; }
 html.dark .host-hint { color: #a5a7bd; }
-html.dark .host-hint code { background: #23234a; color: #a5b4fc; }
+html.dark .host-hint code { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 .actions { margin-top: 18px; display: flex; gap: 12px; }
 /* 暗色适配：标题/副标题/标签文字改用 Element Plus 变量，随主题自动翻转 */
 html.dark .page-head h2,

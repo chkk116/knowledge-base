@@ -4789,7 +4789,7 @@ private fun DmPanel(session: Session) {
             if (p == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KbGlyphTile("💬", KbTileBlue, size = 48)
+                        KbVectorTile(MenuKind.DM, KbTileBlue, size = 48, corner = 13)
                         Text("选择左侧会话开始聊天", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
                         Text("或搜索同事发起一对一私信", fontSize = 12.sp, color = KbTextSub)
                         Spacer(Modifier.height(4.dp))

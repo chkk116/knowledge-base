@@ -140,7 +140,7 @@ watch(uid, (nv, ov) => { if (nv && nv !== ov) load() })
 <style scoped>
 .up { min-height: 100%; }
 .hero { position: relative; display: flex; flex-direction: column; align-items: center; padding: 28px 20px 18px;
-  background: linear-gradient(160deg, #eef2ff, #f8fafc); }
+  background: linear-gradient(160deg, var(--m-primary-soft), #f8fafc); }
 html.dark .hero { background: linear-gradient(160deg, #1c2333, #17181c); }
 .back { position: absolute; top: 12px; left: 12px; width: 34px; height: 34px; border-radius: 50%; border: none;
   background: rgba(0,0,0,.06); color: var(--m-text); display: grid; place-items: center; cursor: pointer; }

@@ -201,7 +201,7 @@ async function save() {
 .bp-name { font-size: 15px; font-weight: 700; color: var(--el-color-primary); white-space: nowrap; }
 html.dark .brand-preview { background: #1b1b2e; }
 html.dark .brand-label { color: #b7b8cd; }
-html.dark .bp-name { color: #a5b4fc; }
+html.dark .bp-name { color: var(--el-color-primary-dark-2); }
 
 @media (max-width: 1024px) {
   .ap-grid { grid-template-columns: 1fr; }

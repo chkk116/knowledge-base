@@ -105,21 +105,22 @@ watch(() => [props.total, props.pageSize], () => {
   align-items: center;
   justify-content: center;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
   transition: .15s;
 }
 .pill:hover:not(.active):not(:disabled),
 .arrow:hover:not(:disabled) {
-  border-color: #c7d2fe;
+  border-color: var(--el-color-primary-light-7);
   color: var(--el-color-primary);
-  background: #eef2ff;
+  background: var(--el-color-primary-light-9);
 }
 .pill.active {
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2));
   border-color: transparent;
   color: #fff;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, .35);
+  box-shadow: 0 2px 8px rgba(var(--el-color-primary-rgb, 79, 70, 229), .35);
 }
 .arrow:disabled,
 .pill:disabled { opacity: .45; cursor: not-allowed; }
@@ -163,8 +164,8 @@ html.dark .arrow {
 html.dark .pill:hover:not(.active):not(:disabled),
 html.dark .arrow:hover:not(:disabled) {
   border-color: var(--el-color-primary);
-  color: #a5b4fc;
-  background: #232347;
+  color: var(--el-color-primary-dark-2);
+  background: var(--el-color-primary-light-8);
 }
 html.dark .pill.active {
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2));

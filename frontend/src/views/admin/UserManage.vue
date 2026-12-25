@@ -564,7 +564,7 @@ const loadOrg = async () => {
   width: 46px; height: 46px;
   border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
-  background: #e0e7ff;
+  background: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
   flex-shrink: 0;
 }
@@ -610,7 +610,7 @@ const loadOrg = async () => {
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-dark-2));
   color: #fff;
   font-weight: 600;
-  box-shadow: 0 2px 6px rgba(79, 70, 229, .3);
+  box-shadow: 0 2px 6px rgba(var(--el-color-primary-rgb, 79, 70, 229), .3);
 }
 .tool-right { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dept-filter-select { width: 170px; }
@@ -684,12 +684,12 @@ html.dark .panel { border-color: #2c2c36; background: #1c1c26; }
 html.dark .toolbar { border-bottom-color: #2c2c36; }
 html.dark .seg-row { background: #232330; }
 html.dark .seg-pill { color: #7c8290; }
-html.dark .seg-pill:hover { color: #a5b4fc; }
+html.dark .seg-pill:hover { color: var(--el-color-primary-dark-2); }
 html.dark .u-name { color: #e7e9ee; }
 html.dark .foot { border-top-color: #2c2c36; }
 html.dark .hint { color: var(--el-text-color-secondary); }
 html.dark .role.admin { color: #fbbf24; }
-html.dark .role.user { color: #a5b4fc; }
+html.dark .role.user { color: var(--el-color-primary-dark-2); }
 
 /* ============================================================
    响应式布局（断点统一：≤1024 平板 / ≤640 手机）
@@ -750,5 +750,5 @@ html.dark .status-text.off { color: #f87171; }
   .grid .span-3 { grid-column: span 1; }
   .user-dialog { width: 96% !important; }
 }
-html.dark .head-icon { background: rgb(79 70 229 / .2); color: #a5b4fc; }
+html.dark .head-icon { background: rgba(var(--el-color-primary-rgb, 79, 70, 229), .2); color: var(--el-color-primary-dark-2); }
 </style>

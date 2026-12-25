@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -108,7 +109,7 @@ fun IntegrationScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "集成中心", onBack = onBack) {
             TextButton(onClick = { tick++ }) { Text("刷新", fontSize = 13.sp) }
         }
@@ -216,7 +217,7 @@ fun DownloadCenterScreen(onBack: () -> Unit) {
         return "v$name（Build $code）"
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "客户端下载", onBack = onBack) {
             TextButton(onClick = { tick++ }) { Text("重新读取", fontSize = 13.sp) }
         }

@@ -103,7 +103,7 @@ const twSrc = (c) => '/stickers/twemoji/' + c + '.svg'
   font-size: 12px; color: #64748b; border-radius: 7px; white-space: nowrap;
 }
 .tabs button:hover { color: var(--el-color-primary); background: #f8fafc; }
-.tabs button.on { color: var(--el-color-primary); font-weight: 600; background: #eef2ff; }
+.tabs button.on { color: var(--el-color-primary); font-weight: 600; background: var(--el-color-primary-light-9); }
 .body { padding: 8px; height: 196px; overflow-y: auto; }
 .grid { display: grid; gap: 2px; }
 .img-grid { grid-template-columns: repeat(8, 1fr); }
@@ -113,7 +113,7 @@ const twSrc = (c) => '/stickers/twemoji/' + c + '.svg'
   padding: 2px; display: flex; align-items: center; justify-content: center; min-height: 36px;
   transition: background .12s, border-color .12s;
 }
-.cell:hover { background: #eef2ff; border-color: #dbe3ff; }
+.cell:hover { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-7); }
 .img-grid .cell img { width: 28px; height: 28px; object-fit: contain; pointer-events: none; }
 .k-grid .cell { font-size: 12px; color: #334155; padding: 4px 2px; line-height: 1.25; word-break: break-all; }
 .k-grid .cell:hover { color: var(--el-color-primary); }
@@ -132,9 +132,9 @@ const twSrc = (c) => '/stickers/twemoji/' + c + '.svg'
 html.dark .emoji-panel { background: #1f1f2b; border-color: #2f2f3d; box-shadow: 0 10px 28px rgba(0,0,0,.5); }
 html.dark .tabs { border-bottom-color: #2f2f3d; }
 html.dark .tabs button { color: #9aa0ad; }
-html.dark .tabs button:hover { background: #262633; color: #a9c2ff; }
-html.dark .tabs button.on { color: #a9c2ff; background: #2a2a46; box-shadow: none; }
-html.dark .cell:hover { background: #2a2a3a; border-color: #3a3a52; }
+html.dark .tabs button:hover { background: #262633; color: var(--el-color-primary-dark-2); }
+html.dark .tabs button.on { color: var(--el-color-primary-dark-2); background: var(--el-color-primary-light-8); box-shadow: none; }
+html.dark .cell:hover { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); }
 html.dark .k-grid .cell { color: #c2c6d2; }
 html.dark .foot { color: #5b6070; }
 </style>

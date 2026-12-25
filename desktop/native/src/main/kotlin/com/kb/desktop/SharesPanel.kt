@@ -1388,8 +1388,9 @@ private fun ShareHint(text: String, glyph: String? = null) {
                 Modifier.size(40.dp).clip(CircleShape).background(KbAccentSoft),
                 contentAlignment = Alignment.Center,
             ) {
-                // 别从文案里猜图标：以后把「加载中…」改成「加载失败」就会静默变回文件夹
-                Text(glyph ?: "📂", fontSize = 17.sp)
+                // 别从文案里猜图标：未传 glyph 时用共享空间矢量图标，避免无 emoji 字体下显示 □
+                if (glyph != null) Text(glyph, fontSize = 17.sp)
+                else MenuGlyph(MenuKind.SHARES, KbAccent, Modifier.size(20.dp))
             }
             Spacer(Modifier.height(8.dp))
             Text(

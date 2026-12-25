@@ -332,7 +332,7 @@ internal fun MailPanel(session: Session) {
             if (s == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        KbGlyphTile("✉️", KbTileBlue, size = 48)
+                        KbVectorTile(MenuKind.MAIL, KbTileBlue, size = 48, corner = 13)
                         Text("选择一封邮件查看正文", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
                         Text(
                             if (accounts.isEmpty()) "先在左侧绑定一个邮箱即可收发邮件" else "或点击下方按钮撰写新邮件",
@@ -442,15 +442,22 @@ internal fun MailPanel(session: Session) {
                                 Text("附件（${d.attachments.size}）", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
                                 Spacer(Modifier.height(4.dp))
                                 d.attachments.forEach { (name, url) ->
-                                    Text(
-                                        "📎 $name",
-                                        fontSize = 11.5.sp,
-                                        color = KbPrimary,
+                                    val attHoverSrc = remember { MutableInteractionSource() }
+                                    val attHovered by attHoverSrc.collectIsHoveredAsState()
+                                    Row(
                                         modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (attHovered) KbHoverBg else Color.Transparent)
+                                            .hoverable(attHoverSrc)
                                             .pointerHoverIcon(PointerIcon.Hand)
                                             .clickable { openInBrowser(session.server, url) }
-                                            .padding(vertical = 3.dp),
-                                    )
+                                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        KbPaperclipIcon(KbPrimary, Modifier.size(12.dp))
+                                        Text(name, fontSize = 11.5.sp, color = KbPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             }
                         }
@@ -622,7 +629,10 @@ private fun MailRow(m: MailBrief, sel: Boolean, draft: Boolean = false, onClick:
         }
         if (m.hasAttach) {
             Spacer(Modifier.height(3.dp))
-            Text("📎 含附件", fontSize = 10.sp, color = KbTextSub)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                KbPaperclipIcon(KbTextSub, Modifier.size(10.5.dp))
+                Text("含附件", fontSize = 10.sp, color = KbTextSub)
+            }
         }
     }
     HorizontalDivider(color = KbBorder)

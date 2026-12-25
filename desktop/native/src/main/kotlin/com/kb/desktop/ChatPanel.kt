@@ -1,5 +1,6 @@
 package com.kb.desktop
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,8 +52,17 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -673,7 +683,12 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                 enabled = !streaming,
                                 modifier = if (!streaming) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier,
                                 contentPadding = PaddingValues(0.dp),
-                            ) { Text("📎", fontSize = 15.sp) }
+                            ) {
+                                KbPaperclipIcon(
+                                    tint = if (streaming) KbTextSub.copy(alpha = 0.45f) else KbTextSub,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         },
                         shape = RoundedCornerShape(12.dp),
                         minLines = 1,
@@ -867,11 +882,14 @@ private fun SourcesRow(sources: List<AiSource>, onOpenDoc: (Long) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (s in sources.take(6)) {
+                val chipInteraction = remember { MutableInteractionSource() }
+                val chipHovered by chipInteraction.collectIsHoveredAsState()
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(6.dp))
-                        .background(ChatChipBg)
-                        .border(1.dp, Color(0xFFE2E6EE), RoundedCornerShape(6.dp))
+                        .background(if (chipHovered) KbAccentSoft else ChatChipBg)
+                        .border(1.dp, if (chipHovered) KbPrimary.copy(alpha = 0.45f) else Color(0xFFE2E6EE), RoundedCornerShape(6.dp))
+                        .hoverable(chipInteraction)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .clickable { onOpenDoc(s.id) }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -898,9 +916,9 @@ private fun SourcesRow(sources: List<AiSource>, onOpenDoc: (Long) -> Unit) {
 @Composable
 private fun FeedbackRow(m: ChatMsg, rateMsg: (ChatMsg, Int) -> Unit) {
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        FbButton("👍 有帮助", m.fbRating == 1) { rateMsg(m, 1) }
+        FbButton(ChatGlyph.THUMB_UP, "有帮助", m.fbRating == 1) { rateMsg(m, 1) }
         Spacer(Modifier.width(6.dp))
-        FbButton("👎 没帮助", m.fbRating == -1) { rateMsg(m, -1) }
+        FbButton(ChatGlyph.THUMB_DOWN, "没帮助", m.fbRating == -1) { rateMsg(m, -1) }
         if (m.fbRating == 1) {
             Spacer(Modifier.width(6.dp))
             Text("已赞，再点一次可取消", fontSize = 10.sp, color = KbTextSub)
@@ -912,19 +930,29 @@ private fun FeedbackRow(m: ChatMsg, rateMsg: (ChatMsg, Int) -> Unit) {
 }
 
 @Composable
-private fun FbButton(label: String, sel: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        fontSize = 10.5.sp,
-        color = if (sel) KbPrimary else KbTextSub,
-        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+private fun FbButton(icon: ChatGlyph, label: String, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val tint = if (sel) KbPrimary else if (hovered) KbTextMain else KbTextSub
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (sel) ChatChipBg else Color.Transparent)
+            .background(if (sel) ChatChipBg else if (hovered) KbHoverBg else Color.Transparent)
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 3.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ChatVectorIcon(icon, tint, Modifier.size(12.dp), filled = sel)
+        Text(
+            label,
+            fontSize = 10.5.sp,
+            color = tint,
+            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
 }
 
 @Composable
@@ -1202,17 +1230,18 @@ private fun ModePills(mode: String, onMode: (String) -> Unit) {
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ModePill("📚 知识库", mode == "kb") { onMode("kb") }
-        ModePill("✨ 通用", mode == "general") { onMode("general") }
-        ModePill("🤖 Agent", mode == "agent") { onMode("agent") }
+        ModePill(ChatGlyph.BOOK, "知识库", mode == "kb") { onMode("kb") }
+        ModePill(ChatGlyph.SPARKLE, "通用", mode == "general") { onMode("general") }
+        ModePill(ChatGlyph.AGENT, "Agent", mode == "agent") { onMode("agent") }
     }
 }
 
 @Composable
-private fun ModePill(label: String, sel: Boolean, onClick: () -> Unit) {
+private fun ModePill(icon: ChatGlyph, label: String, sel: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Box(
+    val tint = if (sel) KbPrimary else if (hovered) KbTextMain else KbTextSub
+    Row(
         Modifier
             .clip(RoundedCornerShape(7.dp))
             .background(
@@ -1225,14 +1254,107 @@ private fun ModePill(label: String, sel: Boolean, onClick: () -> Unit) {
             .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp),
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        ChatVectorIcon(icon, tint, Modifier.size(13.dp), filled = sel)
         Text(
             label,
             fontSize = 12.sp,
-            color = if (sel) KbPrimary else if (hovered) KbTextMain else KbTextSub,
+            color = tint,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
         )
+    }
+}
+
+private enum class ChatGlyph { BOOK, SPARKLE, AGENT, THUMB_UP, THUMB_DOWN }
+
+/** AI 面板 24×24 自绘矢量图标（替代 📚✨🤖👍👎 emoji，彻底消除无 emoji 字体环境豆腐块） */
+@Composable
+private fun ChatVectorIcon(icon: ChatGlyph, tint: Color, modifier: Modifier = Modifier, filled: Boolean = false) {
+    Canvas(modifier) {
+        val k = minOf(size.width, size.height) / 24f
+        val stroke = Stroke(width = 1.9f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        withTransform({ scale(k, k, pivot = Offset.Zero) }) {
+            when (icon) {
+                ChatGlyph.BOOK -> {
+                    val left = Path().apply {
+                        moveTo(2.8f, 5.2f)
+                        cubicTo(6.2f, 4.4f, 9.6f, 5.1f, 12f, 6.8f)
+                        lineTo(12f, 19.6f)
+                        cubicTo(9.4f, 18.1f, 6.1f, 17.6f, 2.8f, 18.4f)
+                        close()
+                    }
+                    val right = Path().apply {
+                        moveTo(21.2f, 5.2f)
+                        cubicTo(17.8f, 4.4f, 14.4f, 5.1f, 12f, 6.8f)
+                        lineTo(12f, 19.6f)
+                        cubicTo(14.6f, 18.1f, 17.9f, 17.6f, 21.2f, 18.4f)
+                        close()
+                    }
+                    if (filled) {
+                        drawPath(left, tint.copy(alpha = 0.16f), style = Fill)
+                        drawPath(right, tint.copy(alpha = 0.16f), style = Fill)
+                    }
+                    drawPath(left, tint, style = stroke)
+                    drawPath(right, tint, style = stroke)
+                }
+                ChatGlyph.SPARKLE -> {
+                    val star = Path().apply {
+                        moveTo(12f, 2.5f)
+                        quadraticTo(13.2f, 10.8f, 21.5f, 12f)
+                        quadraticTo(13.2f, 13.2f, 12f, 21.5f)
+                        quadraticTo(10.8f, 13.2f, 2.5f, 12f)
+                        quadraticTo(10.8f, 10.8f, 12f, 2.5f)
+                        close()
+                    }
+                    drawPath(star, tint, style = if (filled) Fill else stroke)
+                }
+                ChatGlyph.AGENT -> {
+                    drawLine(tint, Offset(12f, 3.2f), Offset(12f, 6.4f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 1.4f, center = Offset(12f, 2.8f))
+                    drawRoundRect(
+                        tint.copy(alpha = if (filled) 0.16f else 0f),
+                        topLeft = Offset(3.5f, 6.6f),
+                        size = Size(17f, 13.2f),
+                        cornerRadius = CornerRadius(4.2f, 4.2f),
+                        style = Fill,
+                    )
+                    drawRoundRect(
+                        tint,
+                        topLeft = Offset(3.5f, 6.6f),
+                        size = Size(17f, 13.2f),
+                        cornerRadius = CornerRadius(4.2f, 4.2f),
+                        style = stroke,
+                    )
+                    drawCircle(tint, radius = 1.45f, center = Offset(8.8f, 12.6f))
+                    drawCircle(tint, radius = 1.45f, center = Offset(15.2f, 12.6f))
+                    drawLine(tint, Offset(9.2f, 16.4f), Offset(14.8f, 16.4f), strokeWidth = 1.7f, cap = StrokeCap.Round)
+                }
+                ChatGlyph.THUMB_UP, ChatGlyph.THUMB_DOWN -> {
+                    withTransform({
+                        if (icon == ChatGlyph.THUMB_DOWN) scale(1f, -1f, pivot = Offset(12f, 12f))
+                    }) {
+                        drawRoundRect(tint, topLeft = Offset(3f, 10f), size = Size(4.2f, 10f), cornerRadius = CornerRadius(1.2f, 1.2f), style = stroke)
+                        val p = Path().apply {
+                            moveTo(9.2f, 19.8f)
+                            lineTo(16.8f, 19.8f)
+                            cubicTo(18f, 19.8f, 18.8f, 19.1f, 19.1f, 18f)
+                            lineTo(20.6f, 12.4f)
+                            cubicTo(20.9f, 11.1f, 20f, 10f, 18.7f, 10f)
+                            lineTo(14.3f, 10f)
+                            lineTo(15.1f, 5.8f)
+                            cubicTo(15.4f, 4.3f, 14.4f, 3.1f, 12.9f, 3.1f)
+                            lineTo(12.2f, 3.1f)
+                            lineTo(9.2f, 8.8f)
+                            close()
+                        }
+                        if (filled) drawPath(p, tint, style = Fill) else drawPath(p, tint, style = stroke)
+                    }
+                }
+            }
+        }
     }
 }
 

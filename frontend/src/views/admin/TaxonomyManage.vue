@@ -148,7 +148,7 @@ onMounted(load)
 .sync { margin-top: 10px; }
 .tag-add { display: flex; gap: 8px; margin-bottom: 10px; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.tg { background: #eef2ff; color: var(--el-color-primary); border-radius: 999px; padding: 4px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.tg { background: var(--el-color-primary-light-9); color: var(--el-color-primary); border-radius: 999px; padding: 4px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
 .tg i { font-style: normal; opacity: .7; }
 .tg .x { border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 2px; }
 .tg .x:hover { color: #ef4444; }
@@ -157,11 +157,11 @@ onMounted(load)
 html.dark .tax { color: var(--el-text-color-primary); }
 html.dark .tip { color: var(--el-text-color-secondary); }
 html.dark .card { background: var(--el-bg-color-overlay); border-color: var(--el-border-color); }
-html.dark .sel { color: #a5b4fc; }
+html.dark .sel { color: var(--el-color-primary-dark-2); }
 html.dark .ctree { border-color: var(--el-border-color-lighter); background: rgba(255,255,255,.02); }
 html.dark .empty { color: var(--el-text-color-placeholder); }
-html.dark .tg { background: rgba(99,102,241,.18); color: #a5b4fc; }
-html.dark .tg .x { color: #a5b4fc; }
+html.dark .tg { background: rgba(var(--el-color-primary-rgb, 79, 70, 229), .2); color: var(--el-color-primary-dark-2); }
+html.dark .tg .x { color: var(--el-color-primary-dark-2); }
 html.dark .tg .x:hover { color: #f87171; }
 
 /* ===== 响应式（统一断点 1024 / 640，只写布局与尺寸） ===== */

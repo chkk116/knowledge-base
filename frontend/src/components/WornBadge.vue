@@ -39,7 +39,7 @@ const iconSize = computed(() => Math.round(props.size * 0.46))
 .worn-badge {
   position: relative; display: inline-flex; align-items: center; justify-content: center;
   vertical-align: middle; flex: none;
-  filter: drop-shadow(0 2px 5px rgba(79, 70, 229, .35));
+  filter: drop-shadow(0 2px 5px rgba(var(--el-color-primary-rgb, 79, 70, 229), .35));
 }
 .wb-svg { width: 100%; height: 100%; display: block; }
 .wb-ic {

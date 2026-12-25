@@ -309,7 +309,7 @@ html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 .cform { margin-bottom: 16px; }
 .cform-bar { margin-bottom: 8px; }
 .emoji-btn { border: 1px solid #dcdfe6; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 13px; color: #475569; cursor: pointer; transition: .12s; }
-.emoji-btn:hover { border-color: #c7d2fe; color: var(--el-color-primary); background: #eef2ff; }
+.emoji-btn:hover { border-color: var(--el-color-primary-light-7); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .cbox {
   min-height: 78px; max-height: 220px; overflow: auto; padding: 8px 11px;
   border: 1px solid #dcdfe6; border-radius: 4px; background: #fff;
@@ -318,9 +318,9 @@ html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 .cbox:focus { border-color: var(--el-color-primary); }
 .cbox.empty::before { content: attr(data-ph); color: #7a8494; pointer-events: none; }
 .cbox :deep(img.kb-emoji) { height: 20px; vertical-align: middle; margin: 0 1px; }
-.reply-hint { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; color: var(--el-color-primary); font-size: 13px; }
+.reply-hint { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7); border-radius: 8px; color: var(--el-color-primary); font-size: 13px; }
 .reply-hint .x { border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
-.reply-hint .x:hover { color: #4338ca; }
+.reply-hint .x:hover { color: var(--el-color-primary-dark-2); }
 
 .ch-row { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 12px; }
 .ch { margin: 0; font-size: 16px; font-weight: 700; color: #1e293b; }
@@ -355,12 +355,19 @@ html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 html.dark .cbox { background: #1b1b2e; border-color: #2c2c44; color: #c7c9d9; }
 html.dark .cbox.empty::before { color: #6b6f8a; }
 html.dark .emoji-btn { background: #1b1b2e; border-color: #2c2c44; color: #a5a7bd; }
+html.dark .emoji-btn:hover { border-color: var(--el-color-primary); color: var(--el-color-primary-dark-2); background: var(--el-color-primary-light-8); }
+html.dark .reply-hint { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); color: var(--el-color-primary-dark-2); }
+html.dark .reply-hint .x { color: var(--el-color-primary-dark-2); }
+html.dark .reply-hint .x:hover { color: #fff; }
 html.dark .csort { background: #14142a; }
+html.dark .csort button { color: #8b8fa8; }
+html.dark .csort button.on { background: #26263e; color: var(--el-color-primary-dark-2); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 html.dark .ch { color: #e6e7f2; }
 html.dark .citem { border-top-color: #26264a; }
 html.dark .chead { color: #c7c9d9; }
 html.dark .cbody { color: #a5a7bd; }
 html.dark .clike { background: #14142a; border-color: #26264a; color: #8b8fa8; }
+html.dark .clike:hover, html.dark .clike.on { border-color: rgba(239, 68, 68, .4); background: rgba(239, 68, 68, .14); color: #f87171; }
 html.dark .replies { border-left-color: #26264a; }
 html.dark .ritem { border-top-color: #26264a; }
 </style>

@@ -239,7 +239,7 @@ onMounted(load)
 .st .el-icon { font-size: 14px; }
 
 /* 暗色模式适配（标题链接、置顶图标、状态 chip） */
-html.dark .link { color: #a5b4fc; }
+html.dark .link { color: var(--el-color-primary-dark-2); }
 html.dark .pin { color: #fbbf24; }
 /* .st 的 color / background 由 STATUS_META 通过 :style 内联写入（<script> 不可改），常规选择器压不过内联样式，只能用 !important 去掉浅色底 */
 html.dark .st { background: rgba(255,255,255,.06) !important; }
