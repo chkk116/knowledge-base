@@ -549,7 +549,7 @@ internal fun AdminError(message: String, onRetry: () -> Unit) {
             message, fontSize = 12.sp, color = AdminErrRed, textAlign = TextAlign.Center,
             maxLines = if (expanded) Int.MAX_VALUE else 4,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable { expanded = true },
+            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { expanded = true },
         )
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onRetry) { Text("重试", fontSize = 12.sp) }

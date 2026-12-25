@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -124,7 +125,7 @@ fun ExamPracticeScreen(onBack: () -> Unit = {}) {
 
     LaunchedEffect(Unit) { newSession() }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = if (wrongMode) "错题本" else "刷题练习", onBack = onBack, actions = {
             if (wrongMode) {
                 TextButton(onClick = { wrongMode = false }) { Text("返回练习", fontSize = 13.sp) }

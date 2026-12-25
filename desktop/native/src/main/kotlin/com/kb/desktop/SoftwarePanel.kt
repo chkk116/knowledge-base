@@ -662,6 +662,7 @@ private fun SoftwareEditDialog(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (on) KbAccent else KbHoverBg)
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { platform = v }
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )

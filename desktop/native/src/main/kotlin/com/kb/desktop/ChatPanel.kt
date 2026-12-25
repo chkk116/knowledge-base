@@ -624,7 +624,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                     " ✕",
                                     fontSize = 10.sp,
                                     color = KbTextSub,
-                                    modifier = Modifier.clickable {
+                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable {
                                         val rest = atts.filterNot { it == a }
                                         atts = rest
                                         // 附件清空了，上一次的提示（如「已忽略 N 个」）也就没意义了
@@ -965,7 +965,7 @@ private fun ConvRail(
                                 "$error（点此重试）",
                                 fontSize = 11.sp,
                                 color = ChatErrRed,
-                                modifier = Modifier.padding(8.dp).clickable(onClick = onRetry),
+                                modifier = Modifier.padding(8.dp).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onRetry),
                             )
                         }
                     }
@@ -1063,6 +1063,7 @@ private fun ConvRow(
         Modifier
             .fillMaxWidth()
             .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onOpen)
             .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1108,7 +1109,7 @@ private fun ChatHint(text: String, modifier: Modifier = Modifier, onClick: (() -
             fontSize = 12.sp,
             color = if (onClick != null) ChatLinkBlue else KbTextSub,
             textAlign = TextAlign.Center,
-            modifier = (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(16.dp),
+            modifier = (if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier).padding(16.dp),
         )
     }
 }
@@ -1167,6 +1168,7 @@ private fun ChatEmpty(mode: String, onPick: (String) -> Unit) {
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color.White)
                             .border(1.dp, KbBorder, RoundedCornerShape(999.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPick(s) }
                             .padding(horizontal = 13.dp, vertical = 7.dp),
                     )
@@ -1197,6 +1199,7 @@ private fun ModePill(label: String, sel: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(RoundedCornerShape(7.dp))
             .background(if (sel) Color.White else Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
     ) {

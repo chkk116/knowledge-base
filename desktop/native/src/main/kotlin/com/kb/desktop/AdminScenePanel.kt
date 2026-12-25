@@ -399,7 +399,7 @@ private fun SpacePicker(options: List<ApiClient.TeamSpaceOption>, selectedId: Lo
             readOnly = true,
             label = { Text("新人默认空间", fontSize = 11.sp) },
             trailingIcon = { KbDropdownArrow(open, fontSize = 12.sp) { open = true } },
-            modifier = Modifier.fillMaxWidth().clickable { open = true },
+            modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(

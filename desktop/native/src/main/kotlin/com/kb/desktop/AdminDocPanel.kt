@@ -3,6 +3,8 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -179,6 +181,7 @@ internal fun DocManageTab(session: Session) {
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(if (checked) KbAccent else Color.Transparent)
                                     .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
+                                    .pointerHoverIcon(PointerIcon.Hand)
                                     .clickable {
                                         selected = if (checked) selected - d.id else selected + d.id
                                     },
@@ -469,6 +472,7 @@ internal fun RecycleTab(session: Session) {
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(if (checked) KbPrimary else Color.Transparent)
                                             .border(1.dp, if (checked) KbPrimary else KbBorder, RoundedCornerShape(4.dp))
+                                            .pointerHoverIcon(PointerIcon.Hand)
                                             .clickable {
                                                 selected = if (checked) selected - d.id else selected + d.id
                                             },

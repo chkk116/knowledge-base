@@ -3,6 +3,8 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -240,6 +242,7 @@ internal fun TaxonomyTab(session: Session) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
+                                    .pointerHoverIcon(PointerIcon.Hand)
                                     .clickable { sel = c.id }
                                     .background(if (c.id == sel) KbSidebarSelected else Color.Transparent)
                                     .padding(start = 12.dp + 16.dp * depth, end = 12.dp, top = 7.dp, bottom = 7.dp),

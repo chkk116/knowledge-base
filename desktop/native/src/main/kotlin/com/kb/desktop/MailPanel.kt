@@ -530,6 +530,7 @@ private fun AccountRow(label: String, sub: String, sel: Boolean, warn: Boolean =
         Modifier
             .fillMaxWidth()
             .background(if (sel) KbSidebarSelected else androidx.compose.ui.graphics.Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -295,6 +295,7 @@ internal fun StatsTab(session: Session, onOpenDoc: (Long) -> Unit = {}) {
                                                     .pointerHoverIcon(if (title.isNotBlank()) PointerIcon.Hand else PointerIcon.Default)
                                                     .clip(RoundedCornerShape(7.dp))
                                                     .background(if (isHover) KbHoverBg else Color.Transparent)
+                                                    .let { if (title.isNotBlank()) it.pointerHoverIcon(PointerIcon.Hand) else it }
                                                     .clickable(enabled = title.isNotBlank()) {
                                                         scope.launch {
                                                             val hit = runCatching {

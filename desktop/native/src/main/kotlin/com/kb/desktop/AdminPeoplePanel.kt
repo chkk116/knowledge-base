@@ -1089,6 +1089,7 @@ private fun DeptMemberDialog(
                                     color = if (active) KbBorder else Color.Transparent,
                                     shape = RoundedCornerShape(6.dp),
                                 )
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { if (!active) { mode = idx; q = "" } }
                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                             contentAlignment = Alignment.Center,

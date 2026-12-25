@@ -25,7 +25,7 @@ html.dark .brand-top .brand-txt { color: #E6F1FB; }
 .aside.dark-menu .menu .el-sub-menu__title { color: #c7d2fe; }
 .aside.dark-menu .menu .el-menu-item:hover,
 .aside.dark-menu .menu .el-sub-menu__title:hover { background: rgba(255, 255, 255, .08); color: #fff; }
-.aside.dark-menu .menu .el-menu-item.is-active { background: rgba(129, 140, 248, .28); color: #fff; }
+.aside.dark-menu .menu .el-menu-item.is-active { background: rgba(var(--el-color-primary-rgb, 129, 140, 248), .28); color: #fff; }
 .aside.dark-menu .menu .el-sub-menu .el-menu-item { color: #a5b4fc; }
 .aside.dark-menu .el-menu--inline { background: transparent; }
 .aside.dark-menu .menu .el-sub-menu .el-menu-item::after { background: rgba(255, 255, 255, .12); }
@@ -46,14 +46,14 @@ html.dark .brand-top .brand-txt { color: #E6F1FB; }
   .ms-switch-enter-active, .ms-switch-leave-active { transition: none; }
   .ms-item { transition: none; }
 }
-.ms-item:hover { background: #eef2ff; color: var(--el-color-primary); }
+.ms-item:hover { background: var(--el-color-primary-light-9, #eef2ff); color: var(--el-color-primary); }
 /* 当前项用主色实底（对齐参考站：蓝底白字） */
 .ms-item.on { background: var(--el-color-primary); color: #fff; font-weight: 600; }
 .ms-txt { font-size: 11px; line-height: 1.2; text-align: center; max-width: 80px; word-break: break-all;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 html.dark .mixed-side { border-top-color: #2a2a35; }
 html.dark .ms-item { color: #c7c8d4; }
-html.dark .ms-item:hover { background: #23232e; color: #a5b4fc; }
+html.dark .ms-item:hover { background: var(--el-color-primary-light-8, #23232e); color: var(--el-color-primary-dark-2, #a5b4fc); }
 html.dark .ms-item.on { background: var(--el-color-primary); color: #fff; }
 .aside.dark-menu .mixed-side { border-top-color: rgba(255, 255, 255, .08); }
 .aside.dark-menu .ms-item { color: #c7d2fe; }

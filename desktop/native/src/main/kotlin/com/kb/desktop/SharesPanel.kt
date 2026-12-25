@@ -3,6 +3,8 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -587,6 +589,7 @@ fun SharesPanel(session: Session) {
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(if (checked) KbAccent else Color.Transparent)
                                             .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
+                                            .pointerHoverIcon(PointerIcon.Hand)
                                             .clickable { picked = if (checked) picked - d.id else picked + d.id },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -1257,6 +1260,7 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
+                        .let { if (l.resolved && sid > 0 && did > 0) it.pointerHoverIcon(PointerIcon.Hand) else it }
                         .clickable(enabled = l.resolved && sid > 0 && did > 0) { onOpenLink(sid, did) }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1301,6 +1305,7 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
+                        .let { if (sid > 0 && did > 0) it.pointerHoverIcon(PointerIcon.Hand) else it }
                         .clickable(enabled = sid > 0 && did > 0) { onOpenLink(sid, did) }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1754,6 +1759,7 @@ private fun ShareToggleChip(text: String, selected: Boolean, onClick: () -> Unit
             .clip(RoundedCornerShape(6.dp))
             .background(if (selected) ShareRailBg else Color.Transparent)
             .border(1.dp, if (selected) KbTextSub else KbBorder, RoundedCornerShape(6.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )

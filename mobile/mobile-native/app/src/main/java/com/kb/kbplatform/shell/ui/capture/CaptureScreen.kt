@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -312,7 +314,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
         return
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         TopBar(title = "拍照建文档", onBack = if (stage == "pick") onDone else {
             { stage = if (stage == "review") "preview" else "pick" }
         })
@@ -389,7 +391,7 @@ fun CaptureScreen(onDone: () -> Unit, openRoute: (String) -> Unit) {
                             Modifier
                                 .fillMaxWidth()
                                 .weight(1f)
-                                .background(Color(0xFFECEFF3), RoundedCornerShape(14.dp)),
+                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp)),
                             contentScale = ContentScale.Fit
                         )
                     }

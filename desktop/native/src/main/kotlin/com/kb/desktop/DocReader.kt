@@ -3,6 +3,8 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -408,7 +410,7 @@ fun ArticleView(
                                         "× 取消",
                                         fontSize = 11.5.sp,
                                         color = KbTextSub,
-                                        modifier = Modifier.clickable { replyTo = null }.padding(horizontal = 4.dp),
+                                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { replyTo = null }.padding(horizontal = 4.dp),
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
@@ -586,6 +588,7 @@ fun ArticleView(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { reportReason = r }
                                 .padding(horizontal = 6.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -641,6 +644,7 @@ fun ArticleView(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable { reportReason = r }
                                 .padding(horizontal = 6.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -770,6 +774,7 @@ private fun RailBtn(
                 if (active) activeColor.copy(alpha = 0.45f) else KbBorder,
                 RoundedCornerShape(12.dp),
             )
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -820,6 +825,7 @@ private fun ArticleHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .widthIn(max = 220.dp)
+                            .let { if (!isCur) it.pointerHoverIcon(PointerIcon.Hand) else it }
                             .clickable(enabled = !isCur) { onOpenDoc(c.id) }
                             .padding(horizontal = 3.dp, vertical = 2.dp),
                     )
@@ -949,6 +955,7 @@ private fun ArticleHeader(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .border(1.dp, if (following) KbBorder else KbPrimary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
                         .clickable(onClick = onFollow)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
@@ -997,6 +1004,7 @@ private fun MiniAction(label: String, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(Color(0xFFF5F6F8))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
@@ -1014,6 +1022,7 @@ private fun RelatedDocs(items: List<DocSummary>, onOpenDoc: (Long) -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
+                    .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { onOpenDoc(d.id) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1048,7 +1057,7 @@ private fun TocPane(
 ) {
     Column(modifier) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onToggle).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("目录", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
@@ -1070,6 +1079,7 @@ private fun TocPane(
                             .fillMaxWidth()
                             .padding(start = 12.dp * (e.level - 1), top = 5.dp, bottom = 5.dp, end = 4.dp)
                             .clip(RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPick(e.blockIndex) }
                             .padding(horizontal = 6.dp, vertical = 3.dp),
                     )
@@ -1136,20 +1146,20 @@ private fun CommentRow(
                     "回复",
                     fontSize = 11.5.sp,
                     color = KbTextSub,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onReply).padding(horizontal = 5.dp, vertical = 2.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onReply).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
                 Text(
                     (if (liked) "❤ " else "🤍 ") + c.likes,
                     fontSize = 11.5.sp,
                     color = if (liked) Color(0xFFEF4444) else KbTextSub,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onLike).padding(horizontal = 5.dp, vertical = 2.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onLike).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
                 if (mine) {
                     Text(
                         if (confirming) "确认删除?" else "删除",
                         fontSize = 11.5.sp,
                         color = if (confirming) ReaderErrRed else KbTextSub,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onDelete).padding(horizontal = 5.dp, vertical = 2.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onDelete).padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 } else {
                     // 别人的评论给「举报」（POST /api/reports targetType=COMMENT）
@@ -1157,7 +1167,7 @@ private fun CommentRow(
                         "举报",
                         fontSize = 11.5.sp,
                         color = KbTextSub,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onReport).padding(horizontal = 5.dp, vertical = 2.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onReport).padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
             }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -161,7 +164,7 @@ fun ExamTakeScreen(paperId: Long, titleHint: String, onExit: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         val qCount = questions.size
         TopBar(
             title = when (stage) {
@@ -172,9 +175,13 @@ fun ExamTakeScreen(paperId: Long, titleHint: String, onExit: () -> Unit) {
             onBack = onExit,
             actions = {
                 if (stage == "doing") {
-                    Text("剩余 " + fmtClock(remaining), fontSize = 12.5.sp,
+                    Text(
+                        "剩余 " + fmtClock(remaining),
+                        fontSize = 12.5.sp,
                         color = if (remaining < 60) KbRed else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(end = 4.dp))
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
                     TextButton(onClick = { confirmSubmit = true }, enabled = !submitting) {
                         Text(if (submitting) "交卷中…" else "交卷", fontSize = 13.sp)
                     }

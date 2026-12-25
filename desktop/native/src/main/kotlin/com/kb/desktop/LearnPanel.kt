@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -327,6 +329,7 @@ private fun CourseRow(c: CourseItem, sel: Boolean, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .background(
                 when {
@@ -365,6 +368,7 @@ private fun ChapterRow(index: Int, title: String, finished: Boolean, sel: Boolea
     Row(
         Modifier
             .fillMaxWidth()
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .background(if (sel) KbSidebarSelected else Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -631,6 +635,7 @@ private fun ExamRow(p: ExamPaperItem, sel: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .background(if (sel) KbSidebarSelected else Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -776,6 +781,7 @@ private fun LearnButton(label: String, primary: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(8.dp))
             .background(if (primary) KbPrimary else Color.White)
             .border(1.dp, if (primary) KbPrimary else KbPrimary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     )
@@ -797,6 +803,7 @@ private fun LearnChip(label: String, sel: Boolean, onClick: () -> Unit) {
             .widthIn(max = 132.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (sel) KbSidebarSelected else Color(0xFFF1F5F9))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )

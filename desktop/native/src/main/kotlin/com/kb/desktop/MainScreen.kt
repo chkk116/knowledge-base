@@ -878,7 +878,7 @@ private fun UserAvatar(username: String, onClick: (() -> Unit)? = null) {
             .size(28.dp)
             .clip(CircleShape)
             .background(KbIconGradient(KbTileBlue.first, KbTileBlue.second))
-            .let { m -> if (onClick != null) m.clickable(onClick = onClick) else m },
+            .let { m -> if (onClick != null) m.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else m },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1252,7 +1252,7 @@ private fun SectionCard(
             if (action != null && onAction != null) {
                 Text(
                     action, fontSize = 11.sp, color = KbPrimary,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onAction).padding(4.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onAction).padding(4.dp),
                 )
             }
         }
@@ -1266,6 +1266,7 @@ private fun HomeDocRow(d: DocSummary, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1312,6 +1313,7 @@ private fun QuickCard(title: String, desc: String, kind: MenuKind, modifier: Mod
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White)
             .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1345,10 +1347,10 @@ private fun UpdateBanner(info: AppVersionInfo, onOpen: () -> Unit, onDismiss: ()
         Spacer(Modifier.width(12.dp))
         Text(
             "查看更新", fontSize = 11.5.sp, color = Color(0xFFB45309), fontWeight = FontWeight.Medium,
-            modifier = Modifier.clickable(onClick = onOpen),
+            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpen),
         )
         Spacer(Modifier.weight(1f))
-        Text("关闭", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.clickable(onClick = onDismiss))
+        Text("关闭", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onDismiss))
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFFFDE68A)))
 }
@@ -1486,6 +1488,7 @@ private fun NotificationsPanel(
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (n.read) Color.White else Color(0xFFEFF6FF))
                             .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
                             .clickable {
                                 if (!n.read) {
                                     items = items.toMutableList().also { it[i] = n.copy(read = true) }
@@ -2982,6 +2985,7 @@ private fun SubWideCard(s: SubscriptionItem, modifier: Modifier = Modifier, onCl
             .background(Color.White)
             .border(1.dp, if (hovered && !s.deleted) KbPrimary.copy(alpha = 0.4f) else KbBorder, RoundedCornerShape(12.dp))
             .hoverable(interaction)
+            .let { if (!s.deleted) it.pointerHoverIcon(PointerIcon.Hand) else it }
             .clickable(enabled = !s.deleted, onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3038,6 +3042,7 @@ private fun MineWideCard(
             .clip(RoundedCornerShape(12.dp))
             .background(Color.White)
             .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onOpen)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3170,6 +3175,7 @@ internal fun SortChip(label: String, sel: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
             .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 3.dp),
     )
@@ -3186,6 +3192,7 @@ private fun ModeChip(label: String, sel: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(6.dp))
             .background(if (sel) KbPrimary else Color.Transparent)
             .border(1.dp, if (sel) KbPrimary else KbBorder, RoundedCornerShape(6.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 3.dp),
     )
@@ -3387,6 +3394,7 @@ private fun FileRow(
         Modifier
             .fillMaxWidth()
             .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onSelect)
             .background(
                 when {
@@ -3920,6 +3928,7 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White)
                                     .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                    .pointerHoverIcon(PointerIcon.Hand)
                                     .clickable { onOpenDoc(d.id) }
                                     .padding(horizontal = 18.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -5035,7 +5044,7 @@ private fun CardsPanel(session: Session) {
                 Spacer(Modifier.height(8.dp))
                 KbSurface(Modifier.fillMaxWidth().weight(1f)) {
                     Box(
-                        Modifier.fillMaxSize().clickable { flipped = !flipped }.padding(26.dp),
+                        Modifier.fillMaxSize().pointerHoverIcon(PointerIcon.Hand).clickable { flipped = !flipped }.padding(26.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -759,6 +759,7 @@ internal fun UserImportTab(session: Session) {
                     Row(
                         Modifier
                             .clip(RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
                             .clickable { createSpace = !createSpace }
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,

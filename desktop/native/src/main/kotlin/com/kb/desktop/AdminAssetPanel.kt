@@ -3,6 +3,8 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -759,7 +761,7 @@ private fun AssetCatPicker(cats: List<ApiClient.AssetCategoryItem>, selected: Lo
             value = name, onValueChange = {}, readOnly = true,
             label = { Text("分类", fontSize = 10.5.sp) },
             trailingIcon = { KbDropdownArrow(open) { open = true } },
-            modifier = Modifier.fillMaxWidth().clickable { open = true },
+            modifier = Modifier.fillMaxWidth().pointerHoverIcon(PointerIcon.Hand).clickable { open = true },
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             DropdownMenuItem(text = { Text("全部分类", fontSize = 12.sp) }, onClick = { onPick(null); open = false })
