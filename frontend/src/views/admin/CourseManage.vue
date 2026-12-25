@@ -221,7 +221,7 @@
                 <el-button type="primary" @click="openChapter()">新建章节</el-button>
                 <el-button @click="loadChapters">刷新</el-button>
               </div>
-              <el-table v-stack-table :data="chapters" border size="small">
+              <el-table v-if="chapters.length" v-stack-table :data="chapters" border size="small">
                 <el-table-column prop="id" label="ID" width="60"  class-name="stack-hide" />
                 <el-table-column prop="title" label="标题" min-width="160" />
                 <el-table-column prop="sortOrder" label="排序" width="70" />
@@ -233,7 +233,7 @@
                   </template>
                 </el-table-column>
               </el-table>
-              <el-empty v-if="!chapters.length" description="还没有课时，点击「新建章节」添加" />
+              <el-empty v-else description="还没有课时，点击「新建章节」添加" />
             </div>
           </template>
         </div>

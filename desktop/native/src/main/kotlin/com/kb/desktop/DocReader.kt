@@ -49,6 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.nio.file.Files
@@ -108,28 +111,41 @@ fun ArticleView(
     var following by remember(doc.id) { mutableStateOf(false) }
     var exporting by remember(doc.id) { mutableStateOf(false) }
 
-    // 打开文章：面包屑 + 评论 + 我的赞/收藏标记（一次拉齐，失败静默降级为未点赞态）
+    // 打开文章：面包屑 / 评论 / 赞 / 收藏 / 评论赞 / 订阅 / 相关阅读 / 作者卡 / 权限 9 路并发拉齐（1 RTT 替代 9 RTT）
     LaunchedEffect(doc.id) {
-        crumbs = runCatching { api.docBreadcrumb(token, doc.id) }.getOrDefault(emptyList())
-        comments = runCatching { api.docComments(token, doc.id) }.getOrDefault(emptyList())
         likeCount = doc.likes
-        runCatching { liked = doc.id in api.myLikeIds(token) }
-        runCatching { favorited = doc.id in api.myFavoriteIds(token) }
-        runCatching { commentLikes = api.myCommentLikes(token) }
-        runCatching {
-            val (on, n) = api.docSubscription(token, doc.id)
-            subscribed = on
-            subCount = n
+        suspend fun <T> safe(block: suspend () -> T): T? = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
-        // 相关阅读与作者卡片都是可选信息，失败就留空，不影响正文/评论
-        related = runCatching { api.docRelated(token, doc.id, 4) }.getOrDefault(emptyList())
-        doc.ownerId?.let { oid ->
-            author = runCatching { api.userCard(token, oid) }.getOrNull()
-            following = author?.isFollowing ?: false
-        }
-        runCatching {
-            val (myId, role) = api.me(token)
-            canEdit = role.equals("ADMIN", ignoreCase = true) || (doc.ownerId != null && doc.ownerId == myId)
+        coroutineScope {
+            val crumbsJob = async { safe { api.docBreadcrumb(token, doc.id) } }
+            val commentsJob = async { safe { api.docComments(token, doc.id) } }
+            val likesJob = async { safe { api.myLikeIds(token) } }
+            val favsJob = async { safe { api.myFavoriteIds(token) } }
+            val cmtLikesJob = async { safe { api.myCommentLikes(token) } }
+            val subJob = async { safe { api.docSubscription(token, doc.id) } }
+            val relatedJob = async { safe { api.docRelated(token, doc.id, 4) } }
+            val authorJob = doc.ownerId?.let { oid -> async { safe { api.userCard(token, oid) } } }
+            val meJob = async { safe { api.me(token) } }
+
+            crumbs = crumbsJob.await() ?: emptyList()
+            comments = commentsJob.await() ?: emptyList()
+            likesJob.await()?.let { liked = doc.id in it }
+            favsJob.await()?.let { favorited = doc.id in it }
+            cmtLikesJob.await()?.let { commentLikes = it }
+            subJob.await()?.let { (on, n) -> subscribed = on; subCount = n }
+            related = relatedJob.await() ?: emptyList()
+            authorJob?.await()?.let {
+                author = it
+                following = it.isFollowing
+            }
+            meJob.await()?.let { (myId, role) ->
+                canEdit = role.equals("ADMIN", ignoreCase = true) || (doc.ownerId != null && doc.ownerId == myId)
+            }
         }
     }
     LaunchedEffect(toast) {

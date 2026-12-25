@@ -156,7 +156,7 @@ onMounted(load)
 function download(s) {
   // 走 302 下载接口（累计下载量，浏览器随后请求真实文件）
   s.downloadCount = (s.downloadCount || 0) + 1
-  window.open(resolveUrl(`/api/software/${s.id}/download`), '_blank')
+  window.open(resolveUrl(`/api/software/${s.id}/download`), '_blank', 'noopener,noreferrer')
 }
 </script>
 

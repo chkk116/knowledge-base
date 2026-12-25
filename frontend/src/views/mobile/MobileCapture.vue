@@ -204,7 +204,7 @@ async function uploadAndShare(blob, filename) {
   if (navigator.share) {
     try { await navigator.share({ title: scanTitle.value || '扫描件', url: abs }); return } catch (e) { /* 用户取消则继续兜底 */ }
   }
-  window.open(abs, '_blank')
+  window.open(abs, '_blank', 'noopener,noreferrer')
 }
 
 /** 按水印设置烘焙每一页（水印烧进图片，任何阅读器都能看到） */

@@ -131,7 +131,7 @@ const batchRemove = async () => {
   stepBackIfEmpty()
 }
 
-const preview = (url) => window.open(url, '_blank')
+const preview = (url) => window.open(url, '_blank', 'noopener,noreferrer')
 
 onMounted(load)
 </script>

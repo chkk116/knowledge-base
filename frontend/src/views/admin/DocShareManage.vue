@@ -295,7 +295,7 @@ const doRestore = async (row) => {
       <el-tab-pane v-if="auth.isAdmin" name="approval">
         <template #label>扩容审批<el-badge v-if="capReqList.length" :value="capReqList.length" :max="99" class="tab-badge" /></template>
         <div v-loading="capReqLoading" class="cap-req-wrap">
-          <el-empty v-if="!capReqList.length" description="暂无待审批的扩容申请" :image-size="60" />
+          <el-empty v-if="!capReqLoading && !capReqList.length" description="暂无待审批的扩容申请" :image-size="60" />
           <div v-for="r in capReqList" :key="r.id" class="cr-item">
             <div class="cr-head">
               <span class="cr-space">{{ r.shareName || ('空间#' + r.shareId) }}</span>
@@ -319,7 +319,7 @@ const doRestore = async (row) => {
       <el-tab-pane v-if="auth.isAdmin" name="createApproval">
         <template #label>创建审批<el-badge v-if="createReqList.length" :value="createReqList.length" :max="99" class="tab-badge" /></template>
         <div v-loading="createReqLoading" class="cap-req-wrap">
-          <el-empty v-if="!createReqList.length" description="暂无待审批的创建申请" :image-size="60" />
+          <el-empty v-if="!createReqLoading && !createReqList.length" description="暂无待审批的创建申请" :image-size="60" />
           <div v-for="r in createReqList" :key="r.id" class="cr-item">
             <div class="cr-head">
               <span class="cr-space">{{ r.requestedName || '未命名空间' }}</span>

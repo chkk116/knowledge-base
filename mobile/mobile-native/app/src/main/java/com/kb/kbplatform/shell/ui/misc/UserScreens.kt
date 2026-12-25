@@ -67,6 +67,9 @@ import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -89,12 +92,19 @@ fun UserProfileScreen(
 
     LaunchedEffect(userId) {
         try {
-            card = KbApi.userCard(userId)
+            val (c, arts) = coroutineScope {
+                val cardJob = async { KbApi.userCard(userId) }
+                val artsJob = async {
+                    try { KbApi.userArticles(userId).objects() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                }
+                cardJob.await() to artsJob.await()
+            }
+            card = c
             // 后端字段是 isFollowing（没有 following）；旧名兜底，避免关注按钮永远显示「+ 关注」
-            following = card?.optBoolean("isFollowing") ?: card?.optBoolean("following") ?: false
-            articles = runCatching { KbApi.userArticles(userId).objects() }.getOrDefault(emptyList())
+            following = c.optBoolean("isFollowing", c.optBoolean("following", false))
+            articles = arts
             state = L2.Ok
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // 网络/服务异常不能显示成「用户不存在」；已有名片时保留页面并在顶部提示
@@ -255,28 +265,59 @@ fun PostViewScreen(
 
     fun loadComments() {
         scope.launch {
-            runCatching { comments = KbApi.articleComments(postId).objects() }
-            likedCommentIds = runCatching { KbApi.myCommentLikeIds() }.getOrDefault(emptySet())
+            coroutineScope {
+                launch {
+                    try { comments = KbApi.articleComments(postId).objects() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                launch {
+                    try { likedCommentIds = KbApi.myCommentLikeIds() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+            }
         }
     }
 
     LaunchedEffect(postId) {
         try {
-            val a = KbApi.articleDetail(postId)
-            article = a
-            likeCount = a.optInt("likes")
-            authorId = a.optLong("ownerId", a.optLong("userId", 0L))
-            loadComments()
-            state = L2.Ok
-            liked = postId in runCatching { KbApi.myLikeIds() }.getOrDefault(emptySet())
-            // 收藏状态必须与点赞一样从服务端回填：否则首次点「收藏」实际是取消收藏
-            faved = postId in runCatching { KbApi.myFavoriteIds() }.getOrDefault(emptySet())
-            runCatching { KbApi.docSubscription(postId) }.onSuccess {
-                subscribed = it.first; subCount = it.second
+            // 7 路并发：正文详情与评论/点赞/收藏/订阅/相关阅读同时起飞，正文回包立刻渲染，辅助态就地回填
+            coroutineScope {
+                val detailJob = async { KbApi.articleDetail(postId) }
+                launch {
+                    try { comments = KbApi.articleComments(postId).objects() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                launch {
+                    try { likedCommentIds = KbApi.myCommentLikeIds() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                launch {
+                    try { liked = postId in KbApi.myLikeIds() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                launch {
+                    // 收藏状态必须与点赞一样从服务端回填：否则首次点「收藏」实际是取消收藏
+                    try { faved = postId in KbApi.myFavoriteIds() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                launch {
+                    try {
+                        val sub = KbApi.docSubscription(postId)
+                        subscribed = sub.first; subCount = sub.second
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                launch {
+                    // 相关阅读是可选信息，失败留空不影响正文与评论
+                    try { related = KbApi.relatedDocs(postId, 5).objects() }
+                    catch (e: CancellationException) { throw e } catch (_: Exception) {}
+                }
+                val a = detailJob.await()
+                article = a
+                likeCount = a.optInt("likes")
+                authorId = a.optLong("ownerId", a.optLong("userId", 0L))
+                state = L2.Ok
             }
-            // 相关阅读是可选信息，失败留空不影响正文与评论
-            related = runCatching { KbApi.relatedDocs(postId, 5).objects() }.getOrDefault(emptyList())
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // 同理：加载失败不能伪装成「文章不存在」

@@ -130,7 +130,7 @@ async function toggleDocs(q) {
 
 function openDoc(d) {
   // 桌面阅读路由：/doc-shares/:spaceId?doc=:docId
-  window.open(`/doc-shares/${d.shareId}?doc=${d.docId}`, '_blank')
+  window.open(`/doc-shares/${d.shareId}?doc=${d.docId}`, '_blank', 'noopener,noreferrer')
 }
 
 async function addCard(q) {
