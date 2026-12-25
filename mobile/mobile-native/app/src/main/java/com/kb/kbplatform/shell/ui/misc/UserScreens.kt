@@ -261,6 +261,9 @@ fun PostViewScreen(
     var msg by remember { mutableStateOf("") }
     var related by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var replyTo by remember { mutableStateOf<JSONObject?>(null) }
+    var commentSort by remember { mutableStateOf("latest") } // latest | hot
+    var expandedReplyRoots by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var lastPokeAtMs by remember { mutableLongStateOf(0L) }
     // 评论管理：自己的可删、别人的可举报
     val meId = TokenStore.info.value?.optLong("id", 0L) ?: 0L
     var delComment by remember { mutableStateOf<JSONObject?>(null) }
@@ -270,6 +273,25 @@ fun PostViewScreen(
     // 举报整篇文章（顶栏入口）
     var reportPost by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+
+    // @提及与拍一拍候选用户：文章作者优先 + 本帖评论区去重参与者
+    val mentionTargets = remember(article, comments) {
+        val seen = LinkedHashSet<String>()
+        val list = ArrayList<CommentTargetUser>()
+        val authorUser = article?.str("ownerUsername")?.takeIf { it.isNotBlank() }
+            ?: article?.str("ownerName")?.takeIf { it.isNotBlank() && !it.contains(' ') }
+        val authorDisplay = article?.str("ownerName")?.takeIf { it.isNotBlank() } ?: authorUser.orEmpty()
+        if (!authorUser.isNullOrBlank() && seen.add(authorUser)) {
+            list.add(CommentTargetUser(authorUser, authorDisplay, "作者"))
+        }
+        comments.forEach { c ->
+            val u = c.optString("username").takeIf { it.isNotBlank() && it != "null" && it != "匿名" }
+            if (u != null && seen.add(u)) {
+                list.add(CommentTargetUser(u, commentDisplayName(c)))
+            }
+        }
+        list
+    }
 
     fun loadComments() {
         scope.launch {
@@ -284,6 +306,43 @@ fun PostViewScreen(
                 }
             }
         }
+    }
+
+    fun submitComment(rawText: String, parentIdOverride: Long?, clearInput: Boolean, toastText: String = "") {
+        val html = serializeCommentInputToHtml(rawText)
+        if (html.isBlank() || posting) return
+        posting = true
+        scope.launch {
+            try {
+                KbApi.postComment(postId, html, parentIdOverride)
+                if (clearInput) {
+                    input = ""
+                    replyTo = null
+                }
+                loadComments()
+                if (toastText.isNotEmpty()) {
+                    android.widget.Toast.makeText(ctx, toastText, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                msg = e.message ?: "评论失败"
+            } finally {
+                posting = false
+            }
+        }
+    }
+
+    fun quickPokeCommenter(username: String, displayName: String, threadRootId: Long) {
+        val now = System.currentTimeMillis()
+        if (now - lastPokeAtMs < 2000L || posting) return
+        lastPokeAtMs = now
+        submitComment(
+            rawText = "👋 拍了拍 @$username 的肩膀",
+            parentIdOverride = threadRootId,
+            clearInput = false,
+            toastText = "拍了拍 $displayName 👋",
+        )
     }
 
     LaunchedEffect(postId) {
@@ -363,7 +422,7 @@ fun PostViewScreen(
             title = { Text("举报评论") },
             text = {
                 Column {
-                    Text("「${rc.optString("content").take(24)}」", fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("「${commentPlainPreview(rc.optString("content")).take(24)}」", fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))
                     reasons.chunked(3).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -547,16 +606,37 @@ fun PostViewScreen(
                         }
                         Spacer(Modifier.height(20.dp))
                     }
-                    Text("评论（${comments.size}）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    CommentListHeader(
+                        totalCount = comments.size,
+                        sort = commentSort,
+                        onSortChange = { commentSort = it },
+                    )
                     Spacer(Modifier.height(8.dp))
                     if (comments.isEmpty()) {
-                        Text("还没有评论", fontSize = 12.sp, color = KbTextDim)
+                        Text(
+                            "还没有评论，快来发条带表情或拍一拍的互动评论吧",
+                            fontSize = 12.5.sp,
+                            color = KbTextDim,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
                     }
-                    // 楼中楼：按 parentId 分组，顶层评论下挂一层子回复（后端支持 parentId）
+                    // 楼中楼：按 parentId 分组，顶层按最新/最热排序，子回复超 3 条可折叠展开
                     val byParent = remember(comments) { comments.groupBy { it.optLong("parentId", 0) } }
-                    byParent[0L].orEmpty().forEach { root ->
+                    val sortedRoots = remember(byParent, commentSort) {
+                        val roots = byParent[0L].orEmpty()
+                        if (commentSort == "hot") {
+                            roots.sortedWith(
+                                compareByDescending<JSONObject> { it.optInt("likes", 0) }
+                                    .thenByDescending { it.optString("createdAt") }
+                            )
+                        } else {
+                            roots.sortedByDescending { it.optString("createdAt") }
+                        }
+                    }
+                    sortedRoots.forEach { root ->
                         val rootId = root.optLong("id", 0)
-                        CommentCard(
+                        val rootDisplay = commentDisplayName(root)
+                        RichCommentCard(
                             c = root,
                             liked = rootId in likedCommentIds,
                             mine = root.optLong("userId", 0) == meId,
@@ -564,188 +644,71 @@ fun PostViewScreen(
                                 likedCommentIds = if (on) likedCommentIds + rootId else likedCommentIds - rootId
                             },
                             onReply = { replyTo = root },
+                            onPoke = { u, d -> quickPokeCommenter(u, d, rootId) },
                             onDelete = { delComment = root },
                             onReport = { reportTarget = root; reportReason = "垃圾广告"; reportDetail = "" },
+                            onOpenUser = { uid -> openRoute("user/$uid") },
+                            onOpenRoute = openRoute,
                             onError = { e -> msg = e }
                         )
-                        byParent[rootId].orEmpty().forEach { child ->
+                        val replies = byParent[rootId].orEmpty()
+                        val expanded = rootId in expandedReplyRoots
+                        val shownReplies = if (expanded || replies.size <= 3) replies else replies.take(3)
+                        shownReplies.forEach { child ->
                             val cid = child.optLong("id", 0)
-                            CommentCard(
+                            RichCommentCard(
                                 c = child,
                                 liked = cid in likedCommentIds,
                                 indent = true,
                                 mine = child.optLong("userId", 0) == meId,
+                                parentDisplayName = rootDisplay,
                                 onLikedChange = { on ->
                                     likedCommentIds = if (on) likedCommentIds + cid else likedCommentIds - cid
                                 },
                                 onReply = { replyTo = root },
+                                onPoke = { u, d -> quickPokeCommenter(u, d, rootId) },
                                 onDelete = { delComment = child },
                                 onReport = { reportTarget = child; reportReason = "垃圾广告"; reportDetail = "" },
+                                onOpenUser = { uid -> openRoute("user/$uid") },
+                                onOpenRoute = openRoute,
                                 onError = { e -> msg = e }
                             )
+                        }
+                        if (replies.size > 3) {
+                            TextButton(
+                                onClick = {
+                                    expandedReplyRoots = if (expanded) expandedReplyRoots - rootId else expandedReplyRoots + rootId
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.padding(start = 24.dp),
+                            ) {
+                                Text(
+                                    if (expanded) "收起回复" else "展开其余 ${replies.size - 3} 条回复",
+                                    fontSize = 12.sp,
+                                )
+                            }
                         }
                     }
                     Spacer(Modifier.height(20.dp))
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .navigationBarsPadding()
-                        .imePadding()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    // 楼中楼：正在回复谁 —— 点「回复」后这里出现可取消的提示条
-                    replyTo?.let { r ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                "回复 @${r.optString("username").ifBlank { "匿名" }}：${r.optString("content").take(20)}",
-                                fontSize = 11.sp,
-                                color = KbTextDim,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick = { replyTo = null },
-                                contentPadding = PaddingValues(horizontal = 6.dp)
-                            ) { Text("取消", fontSize = 11.sp, color = KbTextDim) }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = input,
-                            onValueChange = { input = it },
-                            placeholder = {
-                                Text(
-                                    if (replyTo != null) "回复 @${replyTo?.optString("username").orEmpty()}…"
-                                    else "写下你的评论…",
-                                    fontSize = 14.sp
-                                )
-                            },
-                            maxLines = 2,
-                            modifier = Modifier.weight(1f)
+                PostCommentComposer(
+                    input = input,
+                    onInputChange = { input = it },
+                    posting = posting,
+                    replyTo = replyTo,
+                    onCancelReply = { replyTo = null },
+                    mentionTargets = mentionTargets,
+                    defaultPokeTarget = mentionTargets.firstOrNull(),
+                    onSendRaw = { rawText, parentOverride ->
+                        val isDirectPoke = rawText != input
+                        submitComment(
+                            rawText = rawText,
+                            parentIdOverride = parentOverride,
+                            clearInput = !isDirectPoke,
+                            toastText = if (isDirectPoke) "已拍一拍 👋" else "评论已发表",
                         )
-                        Spacer(Modifier.size(8.dp))
-                        TextButton(
-                            onClick = {
-                                val t = input.trim()
-                                if (t.isEmpty() || posting) return@TextButton
-                                posting = true
-                                val parent = replyTo?.optLong("id")
-                                scope.launch {
-                                    // 失败保留已输入内容与回复目标，用户可以直接重试
-                                    try {
-                                        KbApi.postComment(postId, t, parent)
-                                        input = ""
-                                        replyTo = null
-                                        loadComments()
-                                    } catch (e: kotlinx.coroutines.CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        msg = e.message ?: "评论失败"
-                                    } finally {
-                                        posting = false
-                                    }
-                                }
-                            },
-                            enabled = input.isNotBlank() && !posting
-                        ) { Text(if (posting) "…" else "发送") }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 单条评论：内容 + 点赞。
- * 独立 composable + `remember(id)`：列表增删时各自的点赞数不会串（避免在 forEach 里直接 remember）。
- */
-@Composable
-private fun CommentCard(
-    c: JSONObject,
-    liked: Boolean,
-    indent: Boolean = false,
-    mine: Boolean = false,
-    onLikedChange: (Boolean) -> Unit,
-    onReply: () -> Unit = {},
-    onDelete: () -> Unit = {},
-    onReport: () -> Unit = {},
-    onError: (String) -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    val cid = c.optLong("id", 0)
-    // 评论列表刷新会换掉整个对象；把服务端计数也作为 key，别一直显示首次组合时的旧值
-    var likes by remember(cid, c.optInt("likes")) { mutableIntStateOf(c.optInt("likes")) }
-    KbCard(
-        Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp, horizontal = if (indent) 20.dp else 0.dp)
-    ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (indent) {
-                    Text("↳ ", fontSize = 12.sp, color = KbTextDim)
-                }
-                Text(
-                    c.optString("username").ifBlank { "匿名" },
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold
-                )
-                Spacer(Modifier.weight(1f))
-                Text(formatDateTime(c.optString("createdAt")), fontSize = 10.sp, color = KbTextDim)
-            }
-            Spacer(Modifier.height(4.dp))
-            SelectionContainer {
-                Text(c.optString("content"), fontSize = 13.sp, lineHeight = 20.sp)
-            }
-            val commentCtx = LocalContext.current
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    onClick = {
-                        val txt = c.optString("content")
-                        if (txt.isNotBlank()) {
-                            val cm = commentCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                as android.content.ClipboardManager
-                            cm.setPrimaryClip(android.content.ClipData.newPlainText("comment", txt))
-                            android.widget.Toast.makeText(commentCtx, "已复制评论", android.widget.Toast.LENGTH_SHORT).show()
-                        }
                     },
-                    contentPadding = PaddingValues(horizontal = 6.dp)
-                ) {
-                    Text("复制", fontSize = 12.sp, color = KbTextDim)
-                }
-                TextButton(onClick = onReply, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("回复", fontSize = 12.sp, color = KbTextDim)
-                }
-                // 自己的评论给「删除」，别人的给「举报」——后台走不同端点（DELETE vs POST /api/reports）
-                if (mine) {
-                    TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("删除", fontSize = 12.sp, color = KbRed)
-                    }
-                } else {
-                    TextButton(onClick = onReport, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("举报", fontSize = 12.sp, color = KbTextDim)
-                    }
-                }
-                TextButton(onClick = {
-                    scope.launch {
-                        runCatching { KbApi.toggleCommentLike(cid) }
-                            .onSuccess { (on, n) -> onLikedChange(on); likes = n }
-                            .onFailure { onError(it.message ?: "点赞失败") }
-                    }
-                }) {
-                    Text(
-                        (if (liked) "♥ " else "♡ ") + likes,
-                        fontSize = 12.sp,
-                        color = if (liked) MaterialTheme.colorScheme.primary else KbTextDim
-                    )
-                }
+                )
             }
         }
     }
