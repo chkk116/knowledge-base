@@ -1447,8 +1447,8 @@ private fun permLabel(perm: String): String = when (perm.uppercase()) {
 private fun isEditablePerm(perm: String?): Boolean =
     perm.orEmpty().uppercase().let { it == "WRITE" || it == "EDIT" || it == "ADMIN" || it == "OWNER" }
 
-// 与 Web splitTags 同口径：按中英文逗号/顿号/分号拆分，不按空格拆，保留「Vue 3」类含空格标签
-private val SHARED_TAG_SEP = Regex("[,，、;；]+")
+// 与 Web splitTags 同口径：按中英文逗号/分号拆分，不按空格拆，保留「Vue 3」类含空格标签
+private val SHARED_TAG_SEP = Regex("[,，;；]+")
 
 private fun splitSharedTags(raw: String?): List<String> {
     if (raw.isNullOrBlank()) return emptyList()

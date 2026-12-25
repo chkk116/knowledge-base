@@ -59,6 +59,13 @@ const fromCache = ref(false)
 const scrolled = ref(false)
 
 const html = computed(() => doc.value?.content || '')
+// 画布文档正文可能只是空段落（<p></p> / <p><br></p>）：无图块/媒体且纯文本为空时也按画布提示处理
+const canvasPlainEmpty = computed(() => {
+  const h = html.value || ''
+  if (!h || /<img|<video|<audio|data-type=/i.test(h)) return false
+  return h.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim() === ''
+})
+const showCanvasHint = computed(() => !!canvasKindName.value && (html.value.trim() === '' || canvasPlainEmpty.value))
 const canvasKindName = computed(() => {
   const t = doc.value?.docType
   if (t === 'MINDMAP') return '思维导图'
@@ -582,7 +589,7 @@ function fmtDate(s) {
         <div class="body">
           <!-- 走 Tiptap 只读实例渲染：这样流程图 / 脑图 / 电子表格这类组件节点才能画出来 -->
           <EditorContent :editor="editor" />
-          <div v-if="!html && canvasKindName" class="canvas-hint">
+          <div v-if="showCanvasHint" class="canvas-hint">
             <div class="ch-txt">此文档为「{{ canvasKindName }}」，画布数据保存在协同状态中。</div>
             <button type="button" class="m-btn sm" @click="canEditDoc ? goEdit() : openInEditor()">打开协同画布查看</button>
           </div>
@@ -685,8 +692,10 @@ function fmtDate(s) {
           <button class="m-sheet-item cancel" type="button" @click="annoDraft = null">取消</button>
         </div>
       </div>
+    </transition>
 
-      <!-- 选中文字 → 做成复习卡片（背面预填原文，正面让用户提问） -->
+    <!-- 选中文字 → 做成复习卡片（背面预填原文，正面让用户提问） -->
+    <transition name="sheet-up">
       <div v-if="cardOpen" class="m-sheet-mask" @click.self="cardOpen = false">
         <div class="m-sheet" @click.stop>
           <div class="m-sheet-grip"></div>
