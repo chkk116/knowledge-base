@@ -3,6 +3,9 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -764,16 +768,29 @@ private fun RailBtn(
     activeColor: Color,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Column(
         Modifier
             .width(58.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(if (active) activeColor.copy(alpha = 0.07f) else Color.White)
+            .background(
+                when {
+                    active -> activeColor.copy(alpha = 0.08f)
+                    hovered -> KbHoverBg
+                    else -> Color.White
+                }
+            )
             .border(
                 1.dp,
-                if (active) activeColor.copy(alpha = 0.45f) else KbBorder,
+                when {
+                    active -> activeColor.copy(alpha = 0.45f)
+                    hovered -> KbCardBorderHover
+                    else -> KbBorder
+                },
                 RoundedCornerShape(12.dp),
             )
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(vertical = 9.dp),
@@ -784,7 +801,7 @@ private fun RailBtn(
         Text(
             label,
             fontSize = 11.sp,
-            color = if (active) activeColor else Color(0xFF475569),
+            color = if (active) activeColor else if (hovered) KbPrimary else Color(0xFF475569),
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
         )
         if (count != null) {
@@ -793,6 +810,7 @@ private fun RailBtn(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (active) activeColor else KbTextMain,
+                style = TextStyle(fontFeatureSettings = "tnum"),
             )
         }
     }
@@ -948,13 +966,23 @@ private fun ArticleHeader(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
+                val followHover = remember { MutableInteractionSource() }
+                val isFollowHover by followHover.collectIsHoveredAsState()
                 Text(
                     if (following) "已关注" else "+ 关注",
                     fontSize = 11.5.sp,
                     color = if (following) KbTextSub else KbPrimary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
+                        .background(
+                            when {
+                                isFollowHover && following -> KbHoverBg
+                                isFollowHover -> KbAccentSoft
+                                else -> Color.Transparent
+                            }
+                        )
                         .border(1.dp, if (following) KbBorder else KbPrimary.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                        .hoverable(followHover)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .clickable(onClick = onFollow)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -997,13 +1025,16 @@ private fun TagChip(text: String, bg: Color, fg: Color) {
 
 @Composable
 private fun MiniAction(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Text(
         label,
         fontSize = 12.sp,
-        color = KbTextMain,
+        color = if (hovered) KbPrimary else KbTextMain,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFFF5F6F8))
+            .background(if (hovered) KbAccentSoft else Color(0xFFF5F6F8))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1018,10 +1049,14 @@ private fun RelatedDocs(items: List<DocSummary>, onOpenDoc: (Long) -> Unit) {
         Text("相关阅读", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
         Spacer(Modifier.height(4.dp))
         items.forEach { d ->
+            val interaction = remember { MutableInteractionSource() }
+            val hovered by interaction.collectIsHoveredAsState()
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
+                    .background(if (hovered) KbHoverBg else Color.Transparent)
+                    .hoverable(interaction)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable { onOpenDoc(d.id) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -1068,17 +1103,21 @@ private fun TocPane(
         if (open) {
             LazyColumn(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 itemsIndexed(toc, key = { i, e -> "$i-${e.text}" }) { _, e ->
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
                     Text(
                         e.text,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
-                        color = KbTextSub,
+                        color = if (hovered) KbPrimary else KbTextSub,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 12.dp * (e.level - 1), top = 5.dp, bottom = 5.dp, end = 4.dp)
                             .clip(RoundedCornerShape(6.dp))
+                            .background(if (hovered) KbHoverBg else Color.Transparent)
+                            .hoverable(interaction)
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPick(e.blockIndex) }
                             .padding(horizontal = 6.dp, vertical = 3.dp),

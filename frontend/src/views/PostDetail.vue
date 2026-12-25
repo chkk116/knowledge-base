@@ -962,14 +962,14 @@ onBeforeUnmount(() => {
 /* 从数据面板「点击直达」进来的评论：短暂高亮便于定位 */
 .cmt-flash { animation: cmtFlash 2s ease-out; border-radius: 8px; }
 @keyframes cmtFlash {
-  0%   { background: rgba(99, 102, 241, .22); }
-  70%  { background: rgba(99, 102, 241, .12); }
+  0%   { background: rgba(var(--el-color-primary-rgb, 99, 102, 241), .22); }
+  70%  { background: rgba(var(--el-color-primary-rgb, 99, 102, 241), .12); }
   100% { background: transparent; }
 }
 html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 @keyframes cmtFlashDark {
-  0%   { background: rgba(129, 140, 248, .28); }
-  70%  { background: rgba(129, 140, 248, .14); }
+  0%   { background: rgba(var(--el-color-primary-rgb, 129, 140, 248), .28); }
+  70%  { background: rgba(var(--el-color-primary-rgb, 129, 140, 248), .14); }
   100% { background: transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .cmt-flash { animation: none; } }
@@ -978,7 +978,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 /* 文档层级面包屑：上级 / … / 当前（文档树路径） */
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 2px 0 10px; font-size: 13px; color: #64748b; }
 .crumbs .crumb { color: var(--el-color-primary); text-decoration: none; padding: 2px 4px; border-radius: 6px; transition: background .15s, color .15s; }
-.crumbs .crumb:hover { background: #eef2ff; }
+.crumbs .crumb:hover { background: var(--el-color-primary-light-9); }
 .crumbs .crumb.current { color: #0f172a; font-weight: 600; cursor: default; }
 .crumbs .crumb.current:hover { background: transparent; }
 .crumbs .sep { color: #cbd5e1; margin: 0 2px 0 4px; }
@@ -1003,7 +1003,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 .author-card .astats { white-space: nowrap; display: flex; gap: 8px; justify-content: space-between; margin-top: 10px; color: #64748b; font-size: 12px; }
 .author-card .astats b { color: #0f172a; }
 .author-card .follow-btn { flex: none; border: 1px solid var(--el-color-primary); background: var(--el-color-primary); color: #fff; border-radius: 16px; padding: 6px 14px; cursor: pointer; font-size: 13px; transition: all .15s; }
-.author-card .follow-btn:hover { background: var(--el-color-primary); }
+.author-card .follow-btn:hover { opacity: .88; }
 .author-card .follow-btn.on { background: #fff; color: #64748b; border-color: #e2e8f0; }
 /* 他的文章列表（侧边栏） */
 .author-articles { margin-top: 16px; background: #fff; border: 1px solid #eef2f7; border-radius: 12px; padding: 14px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
@@ -1025,13 +1025,13 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 /* 帖子左侧竖向操作栏：点赞 / 收藏 / 去评论；随文章滚动吸顶跟随（CSDN 风格） */
 .action-bar { flex: none; width: 72px; position: sticky; top: 104px; align-self: flex-start; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .action-bar .act { width: 100%; border: 1px solid #e2e8f0; background: #fff; border-radius: 12px; padding: 10px 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #475569; transition: all .15s; }
-.action-bar .act:hover { border-color: #c7d2fe; }
+.action-bar .act:hover { border-color: var(--el-color-primary-light-5); }
 .action-bar .act.on.like { color: #ef4444; border-color: #fecaca; background: #fef2f2; }
 .action-bar .act.on.fav { color: #f59e0b; border-color: #fde68a; background: #fffbeb; }
 .action-bar .act.comment { color: var(--el-color-primary); }
-.action-bar .act.comment:hover { border-color: #c7d2fe; background: #eef2ff; }
+.action-bar .act.comment:hover { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
 .action-bar .act.top { color: #64748b; margin-top: 4px; border-top: 1px dashed #eef2f7; border-radius: 0 0 12px 12px; }
-.action-bar .act.top:hover { border-color: #c7d2fe; background: #eef2ff; }
+.action-bar .act.top:hover { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
 .action-bar .ai { font-size: 20px; line-height: 1; }
 .action-bar .at { font-size: 12px; }
 .action-bar .an { font-size: 12px; font-weight: 700; }
@@ -1047,7 +1047,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
   border: 1px solid #e2e8f0; background: rgba(255,255,255,.9); color: #475569;
   border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer; transition: .15s;
 }
-.content :deep(.code-copy:hover) { border-color: var(--el-color-primary); color: var(--el-color-primary); background: #eef2ff; }
+.content :deep(.code-copy:hover) { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .content :deep(img.kb-emoji) { height: 20px; vertical-align: middle; margin: 0 1px; }
 .content :deep(img) { max-width: 100%; }
 /* 语音条：独占一行、限宽居中，暗色下边框随之主题 */
@@ -1062,7 +1062,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 .cform { margin-bottom: 16px; }
 .cform-bar { margin-bottom: 8px; }
 .emoji-btn { border: 1px solid #dcdfe6; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 13px; color: #475569; cursor: pointer; transition: .12s; }
-.emoji-btn:hover { border-color: #c7d2fe; color: var(--el-color-primary); background: #eef2ff; }
+.emoji-btn:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 /* 评论输入框（contenteditable，表情所见即所得） */
 .cbox {
   min-height: 78px; max-height: 220px; overflow: auto; padding: 8px 11px;
@@ -1072,9 +1072,9 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 .cbox:focus { border-color: var(--el-color-primary); }
 .cbox.empty::before { content: attr(data-ph); color: #a8abb2; pointer-events: none; }
 .cbox :deep(img.kb-emoji), .cbox img.kb-emoji { height: 20px; vertical-align: middle; margin: 0 1px; }
-.reply-hint { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; color: var(--el-color-primary); font-size: 13px; }
+.reply-hint { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 4px 10px; background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-5); border-radius: 8px; color: var(--el-color-primary); font-size: 13px; }
 .reply-hint .x { border: none; background: none; color: var(--el-color-primary); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
-.reply-hint .x:hover { color: #4338ca; }
+.reply-hint .x:hover { color: var(--el-color-primary-dark-2); }
 
 .clist { list-style: none; padding: 0; margin: 0; }
 .citem { padding: 12px 0; border-top: 1px solid #f1f5f9; }
@@ -1106,7 +1106,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 /* 小窗阅读浮窗样式已移至全局 theme.css（浮窗现渲染于 App.vue，脱离 PostDetail 作用域，切页不消失） */
 
 /* 订阅按钮：已订阅高亮 + 订阅人数角标（用 Element 变量，暗色自动适配） */
-.mini-reader-btn.on { border-color: var(--el-color-primary); background: #eef2ff; color: var(--el-color-primary); font-weight: 600; }
+.mini-reader-btn.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 600; }
 .sub-cnt { margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--el-fill-color); color: var(--el-text-color-secondary); font-size: 11px; line-height: 16px; }
 
 /* 相关文档推荐 */
@@ -1159,7 +1159,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
    此处补它未覆盖的：评论排序切换、评论点赞胶囊、目录箭头、版本元信息、灯箱占位底 */
 html.dark .csort { background: #23232e; }
 html.dark .csort button { color: #9aa0ad; }
-html.dark .csort button.on { background: var(--el-bg-color-overlay); color: #a5b4fc; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+html.dark .csort button.on { background: var(--el-bg-color-overlay); color: var(--el-color-primary-dark-2); box-shadow: 0 1px 3px rgba(0,0,0,.5); }
 html.dark .clike { border-color: #2a2a35; background: #23232e; color: #9aa0ad; }
 html.dark .clike:hover { border-color: #7f1d1d; background: #2a1a1a; color: #f87171; }
 html.dark .clike.on { border-color: #7f1d1d; background: #2a1a1a; color: #f87171; }

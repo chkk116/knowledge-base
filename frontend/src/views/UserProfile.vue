@@ -288,7 +288,7 @@ onMounted(loadAppearance)
 .cover-fit { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .cover.has-bg { background: #eef2f7; }
 .cover-avatar { position: absolute; left: 28px; bottom: -42px; width: 96px; height: 96px; border-radius: 50%; background: #fff; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
-.cover-avatar img, .cover-avatar span { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 700; color: var(--el-color-primary); background: #eef2ff; }
+.cover-avatar img, .cover-avatar span { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: flex; align-items: center; justify-content: center; font-size: 36px; font-weight: 700; color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .body { display: grid; grid-template-columns: 280px 1fr; gap: 18px; margin-top: 58px; }
 .side { background: #fff; border: 1px solid #eef2f7; border-radius: 16px; padding: 18px; align-self: stretch; }
 .name { font-size: 19px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -302,8 +302,8 @@ onMounted(loadAppearance)
 .meta li b { color: #334155; font-weight: 600; }
 .rel { display: flex; gap: 10px; margin: 12px 0; }
 .rel-item { flex: 1; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 12px; padding: 10px; text-align: center; cursor: pointer; }
-.rel-item:hover { border-color: #c7d2fe; }
-.rel-item b { display: block; font-size: 16px; color: var(--el-color-primary); }
+.rel-item:hover { border-color: var(--el-color-primary-light-5); }
+.rel-item b { display: block; font-size: 16px; color: var(--el-color-primary); font-variant-numeric: tabular-nums; }
 .rel-item span { font-size: 12px; color: #64748b; }
 .follow-btn { width: 100%; margin-top: 6px; border: 1px solid var(--el-color-primary); background: var(--el-color-primary); color: #fff; border-radius: 16px; padding: 8px; cursor: pointer; font-size: 14px; }
 .follow-btn.on { background: #fff; color: #64748b; border-color: #e2e8f0; }
@@ -340,7 +340,7 @@ onMounted(loadAppearance)
 .doc-list li:hover { background: #fafbff; }
 .doc-title { font-size: 15px; font-weight: 600; color: #1e293b; }
 .doc-meta { display: flex; gap: 10px; margin-top: 6px; align-items: center; }
-.cat { font-size: 12px; color: var(--el-color-primary); background: #eef2ff; padding: 1px 8px; border-radius: 6px; }
+.cat { font-size: 12px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 1px 8px; border-radius: 6px; }
 .time { color: #94a3b8; font-size: 12px; }
 
 .user-list { list-style: none; padding: 0; margin: 0; }
@@ -357,17 +357,17 @@ onMounted(loadAppearance)
 .user-list li.more:hover { background: transparent; }
 .user-list li.more button {
   padding: 6px 18px; font-size: 13px; color: var(--el-color-primary); background: transparent;
-  border: 0.5px solid #c7d2fe; border-radius: 8px; cursor: pointer;
+  border: 0.5px solid var(--el-color-primary-light-5); border-radius: 8px; cursor: pointer;
   transition: background .15s;
 }
-.user-list li.more button:hover { background: #eef2ff; }
+.user-list li.more button:hover { background: var(--el-color-primary-light-9); }
 .empty { color: #94a3b8; font-size: 14px; padding: 20px 0; text-align: center; }
 .loading { max-width: 920px; margin: 40px auto; text-align: center; color: #94a3b8; }
 
 /* 暗色模式适配（侧栏 / 主栏为自定义白底卡片，需整体换成暗底 + Element 文字/边框变量；el-tag、el-button 由 Element 自动处理） */
 html.dark .cover-avatar { background: var(--el-bg-color-overlay); box-shadow: 0 6px 20px rgba(0,0,0,.5); }
 html.dark .cover.has-bg { background: #1e2430; }
-html.dark .cover-avatar img, html.dark .cover-avatar span { background: rgba(99,102,241,.18); color: #a5b4fc; }
+html.dark .cover-avatar img, html.dark .cover-avatar span { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 html.dark .side { background: var(--el-bg-color-overlay); border-color: var(--el-border-color-lighter); }
 html.dark .name { color: var(--el-text-color-primary); }
 html.dark .username { color: var(--el-text-color-secondary); }
@@ -377,8 +377,8 @@ html.dark .meta { border-top-color: var(--el-border-color-lighter); }
 html.dark .meta li { color: var(--el-text-color-secondary); }
 html.dark .meta li b { color: var(--el-text-color-primary); }
 html.dark .rel-item { background: var(--el-fill-color); border-color: var(--el-border-color-lighter); }
-html.dark .rel-item:hover { border-color: rgba(129,140,248,.5); }
-html.dark .rel-item b { color: #a5b4fc; }
+html.dark .rel-item:hover { border-color: var(--el-color-primary); }
+html.dark .rel-item b { color: var(--el-color-primary-dark-2); }
 html.dark .rel-item span { color: var(--el-text-color-secondary); }
 html.dark .follow-btn.on { background: var(--el-fill-color); color: var(--el-text-color-secondary); border-color: var(--el-border-color); }
 html.dark .follow-btn.ghost { background: var(--el-fill-color); color: var(--el-text-color-regular); border-color: var(--el-border-color); }
@@ -389,11 +389,11 @@ html.dark .b-chip .b-name { color: #cbd5e1; }
 html.dark .main { background: var(--el-bg-color-overlay); border-color: var(--el-border-color-lighter); }
 html.dark .tabs { border-bottom-color: var(--el-border-color-lighter); }
 html.dark .tabs button { color: var(--el-text-color-secondary); }
-html.dark .tabs button.on { color: #a5b4fc; border-bottom-color: #818cf8; }
+html.dark .tabs button.on { color: var(--el-color-primary-dark-2); border-bottom-color: var(--el-color-primary); }
 html.dark .doc-list li { border-bottom-color: var(--el-border-color-lighter); }
 html.dark .doc-list li:hover { background: var(--el-fill-color-light); }
 html.dark .doc-title { color: var(--el-text-color-primary); }
-html.dark .cat { background: rgba(99,102,241,.18); color: #a5b4fc; }
+html.dark .cat { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 html.dark .time { color: var(--el-text-color-secondary); }
 html.dark .user-list li { border-bottom-color: var(--el-border-color-lighter); }
 html.dark .user-list li:hover { background: var(--el-fill-color-light); }
@@ -404,7 +404,7 @@ html.dark .uinfo .ub { color: var(--el-text-color-secondary); }
 html.dark .empty { color: var(--el-text-color-secondary); }
 html.dark .loading { color: var(--el-text-color-secondary); }
 html.dark .back-btn { color: var(--el-text-color-secondary); }
-html.dark .back-btn:hover { background: rgba(99,102,241,.16); border-color: rgba(129,140,248,.35); color: #a5b4fc; }
+html.dark .back-btn:hover { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); color: var(--el-color-primary-dark-2); }
 html.dark .back-btn.plain { border-color: var(--el-border-color); color: var(--el-text-color-regular); }
 
 /* ============================================================

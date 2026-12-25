@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +60,7 @@ internal fun StatTile(
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(title, fontSize = 11.5.sp, color = KbTextSub)
-                Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = KbTextMain, style = TextStyle(fontFeatureSettings = "tnum"))
                 if (hint.isNotBlank()) Text(hint, fontSize = 10.5.sp, color = KbTextSub)
             }
         }
@@ -121,6 +122,7 @@ internal fun DonutChart(
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = KbTextMain,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
                             )
                         }
                     }
@@ -128,6 +130,7 @@ internal fun DonutChart(
                         "合计 ${segments.sumOf { it.second }}",
                         fontSize = 10.5.sp,
                         color = KbTextSub,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
             }
@@ -163,6 +166,7 @@ internal fun BarChart(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = KbTextMain,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                         Spacer(Modifier.height(3.dp))
                         Box(

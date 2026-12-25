@@ -4,6 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1059,10 +1062,19 @@ private fun ConvRow(
     onDelete: () -> Unit,
     onRename: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .background(
+                when {
+                    sel -> KbSidebarSelected
+                    hovered -> KbHoverBg
+                    else -> Color.Transparent
+                }
+            )
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onOpen)
             .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
@@ -1157,17 +1169,20 @@ private fun ChatEmpty(mode: String, onPick: (String) -> Unit) {
                 modifier = Modifier.widthIn(max = 560.dp),
             ) {
                 for (s in sugs) {
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
                     Text(
                         s,
                         fontSize = 12.sp,
-                        color = KbTextMain,
+                        color = if (hovered) KbPrimary else KbTextMain,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .widthIn(max = 250.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color.White)
-                            .border(1.dp, KbBorder, RoundedCornerShape(999.dp))
+                            .background(if (hovered) KbAccentSoft else Color.White)
+                            .border(1.dp, if (hovered) KbCardBorderHover else KbBorder, RoundedCornerShape(999.dp))
+                            .hoverable(interaction)
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPick(s) }
                             .padding(horizontal = 13.dp, vertical = 7.dp),
@@ -1195,10 +1210,19 @@ private fun ModePills(mode: String, onMode: (String) -> Unit) {
 
 @Composable
 private fun ModePill(label: String, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Box(
         Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(if (sel) Color.White else Color.Transparent)
+            .background(
+                when {
+                    sel -> Color.White
+                    hovered -> Color.White.copy(alpha = 0.6f)
+                    else -> Color.Transparent
+                }
+            )
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 5.dp),
@@ -1206,7 +1230,7 @@ private fun ModePill(label: String, sel: Boolean, onClick: () -> Unit) {
         Text(
             label,
             fontSize = 12.sp,
-            color = if (sel) KbPrimary else KbTextSub,
+            color = if (sel) KbPrimary else if (hovered) KbTextMain else KbTextSub,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
         )
     }

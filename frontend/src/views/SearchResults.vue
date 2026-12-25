@@ -227,8 +227,8 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
 .tab { border: none; background: none; padding: 10px 14px; font-size: 14px; color: #64748b; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tab:hover { color: var(--el-color-primary); }
 .tab.on { color: var(--el-color-primary); font-weight: 600; border-bottom-color: var(--el-color-primary); }
-.author-banner { padding: 8px 14px; margin: 6px 0 2px; background: #eef2ff; border: 1px solid #e0e7ff; border-radius: 10px; color: #4338ca; font-size: 13px; }
-.author-banner b { color: #4338ca; }
+.author-banner { padding: 8px 14px; margin: 6px 0 2px; background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7); border-radius: 10px; color: var(--el-color-primary-dark-2); font-size: 13px; }
+.author-banner b { color: var(--el-color-primary-dark-2); }
 .state { color: #64748b; padding: 12px 0; }
 .state.err { color: #ef4444; display: flex; align-items: center; gap: 10px; }
 .state .retry { border: 1px solid #ef4444; color: #ef4444; background: #fff; border-radius: 6px; padding: 3px 12px; cursor: pointer; font-size: 13px; }
@@ -240,11 +240,11 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
 .empty a { color: var(--el-color-primary); cursor: pointer; }
 .ai-hint { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .ask-ai { padding: 9px 20px; border: 0; border-radius: 999px; background: var(--el-color-primary); color: #fff; font-size: 14px; cursor: pointer; }
-.ask-ai:hover { background: #4338ca; }
+.ask-ai:hover { background: var(--el-color-primary-dark-2); }
 .ai-hint span { font-size: 12.5px; color: #94a3b8; }
 .grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-items: start; }
 .card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s; }
-.card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(79, 70, 229,.12); }
+.card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(var(--el-color-primary-rgb, 79, 70, 229), .12); }
 .row { display: flex; justify-content: space-between; align-items: center; }
 .title { font-weight: 600; font-size: 16px; }
 .score { color: var(--el-color-primary); font-size: 12px; }
@@ -258,7 +258,7 @@ html.dark .top { color: #7dd3fc; background: rgb(2 132 199 / .22); }
 .au { color: #64748b; font-size: 12px; }
 .time { color: #94a3b8; font-size: 12px; }
 .stat { color: #94a3b8; font-size: 12px; }
-.tag { background: #eef2ff; color: var(--el-color-primary); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+.tag { background: var(--el-color-primary-light-9); color: var(--el-color-primary); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
 .tag.grey { background: #f1f5f9; color: #64748b; }
 .snippet { margin: 6px 0 0; color: #475569; font-size: 14px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 :deep(mark) { background: #fde68a; color: #7c2d12; padding: 0 2px; border-radius: 3px; }
@@ -266,35 +266,35 @@ html.dark .top { color: #7dd3fc; background: rgb(2 132 199 / .22); }
 /* 暗色模式适配（原生 input / select / button 不继承 Element 变量，需显式覆盖背景、边框与文字色） */
 html.dark .page { color: var(--el-text-color-primary); }
 html.dark .q { background: var(--el-fill-color-blank); border-color: var(--el-border-color); color: var(--el-text-color-primary); }
-html.dark .q:focus { border-color: #818cf8; }
+html.dark .q:focus { border-color: var(--el-color-primary); }
 html.dark .filters select { background: var(--el-fill-color-blank); border-color: var(--el-border-color); color: var(--el-text-color-primary); }
 html.dark .tags-input { background: var(--el-fill-color-blank); border-color: var(--el-border-color); color: var(--el-text-color-primary); }
-html.dark .tags-input:focus { border-color: #818cf8; }
+html.dark .tags-input:focus { border-color: var(--el-color-primary); }
 html.dark .stat { color: var(--el-text-color-secondary); }
 html.dark .ask-ai { background: var(--el-color-primary); }
 html.dark .ai-hint span { color: var(--el-text-color-secondary); }
 html.dark .back { background: var(--el-fill-color); border-color: var(--el-border-color); color: var(--el-text-color-regular); }
-html.dark .back:hover { border-color: #818cf8; color: #a5b4fc; }
+html.dark .back:hover { border-color: var(--el-color-primary); color: var(--el-color-primary-dark-2); }
 html.dark .hint { color: var(--el-text-color-secondary); }
-html.dark .hint b { color: #a5b4fc; }
+html.dark .hint b { color: var(--el-color-primary-dark-2); }
 html.dark .tabs { border-bottom-color: var(--el-border-color-light); }
 html.dark .tab { color: var(--el-text-color-secondary); }
-html.dark .tab:hover { color: #a5b4fc; }
-html.dark .tab.on { color: #a5b4fc; border-bottom-color: #818cf8; }
-html.dark .author-banner { background: rgba(99,102,241,.16); border-color: rgba(129,140,248,.3); color: #a5b4fc; }
-html.dark .author-banner b { color: #a5b4fc; }
+html.dark .tab:hover { color: var(--el-color-primary-dark-2); }
+html.dark .tab.on { color: var(--el-color-primary-dark-2); border-bottom-color: var(--el-color-primary); }
+html.dark .author-banner { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); color: var(--el-color-primary-dark-2); }
+html.dark .author-banner b { color: var(--el-color-primary-dark-2); }
 html.dark .state { color: var(--el-text-color-secondary); }
 html.dark .state.err { color: #f87171; }
 html.dark .state .retry { background: transparent; border-color: #f87171; color: #f87171; }
 html.dark .empty { color: var(--el-text-color-secondary); }
 html.dark .empty h3 { color: var(--el-text-color-primary); }
-html.dark .empty a { color: #a5b4fc; }
+html.dark .empty a { color: var(--el-color-primary-dark-2); }
 html.dark .card { background: var(--el-bg-color-overlay); border-color: var(--el-border-color-light); }
-html.dark .card:hover { border-color: #818cf8; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
-html.dark .score { color: #a5b4fc; }
+html.dark .card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+html.dark .score { color: var(--el-color-primary-dark-2); }
 html.dark .au { color: var(--el-text-color-secondary); }
 html.dark .time { color: var(--el-text-color-secondary); }
-html.dark .tag { background: rgba(99,102,241,.18); color: #a5b4fc; }
+html.dark .tag { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 html.dark .tag.grey { background: var(--el-fill-color); color: var(--el-text-color-secondary); }
 html.dark .snippet { color: var(--el-text-color-regular); }
 /* mark 为 v-html 动态生成的高亮标签，不带 scoped 属性，用 :deep() 命中 */

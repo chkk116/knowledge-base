@@ -730,7 +730,7 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 .mn-accounts { overflow: auto; }
 .mn-acc { display: flex; align-items: center; gap: 8px; padding: 9px 12px; cursor: pointer; border-left: 3px solid transparent; }
 .mn-acc:hover { background: #f1f5f9; }
-.mn-acc.on { background: #eef2ff; border-left-color: var(--el-color-primary); }
+.mn-acc.on { background: var(--el-color-primary-light-9); border-left-color: var(--el-color-primary); }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dot.ok { background: #16a34a; }
 .dot.err { background: #dc2626; }
@@ -741,7 +741,7 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 .mn-folders { padding: 10px 8px; border-top: 1px solid #eef0f3; }
 .mn-folder { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 7px; font-size: 12.5px; color: #475569; cursor: pointer; }
 .mn-folder:hover { background: #f1f5f9; }
-.mn-folder.on { background: #eef2ff; color: var(--el-color-primary); font-weight: 500; }
+.mn-folder.on { background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 500; }
 .mn-folder em { margin-left: auto; font-style: normal; font-size: 11px; color: #94a3b8; }
 .mn-foot { margin-top: auto; padding: 8px 12px; border-top: 1px solid #eef0f3; display: flex; align-items: center; justify-content: space-between; }
 .mn-sync { font-size: 11px; color: var(--el-color-primary); }
@@ -757,13 +757,13 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 .ml-hint { padding: 24px; text-align: center; color: #94a3b8; font-size: 12.5px; }
 .ml-item { position: relative; padding: 11px 14px; border-bottom: 1px solid #f4f6f8; cursor: pointer; transition: background .12s; }
 .ml-item:hover { background: #f8fafc; }
-.ml-item.on { background: linear-gradient(90deg, rgba(79, 70, 229, .08), rgba(79, 70, 229, .02)); }
+.ml-item.on { background: linear-gradient(90deg, rgba(var(--el-color-primary-rgb, 79, 70, 229), .09), rgba(var(--el-color-primary-rgb, 79, 70, 229), .02)); }
 .ml-item.on::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--el-color-primary); }
 .ml-item.unread .ml-from { font-weight: 600; color: #0f172a; }
 .ml-item.unread .ml-subject { font-weight: 600; color: #0f172a; }
 .ml-row1 { display: flex; align-items: center; gap: 6px; }
 .ml-unread-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--el-color-primary); flex: none; }
-.ml-av { width: 22px; height: 22px; border-radius: 50%; flex: none; background: rgba(79, 70, 229, .12); color: var(--el-color-primary); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
+.ml-av { width: 22px; height: 22px; border-radius: 50%; flex: none; background: rgba(var(--el-color-primary-rgb, 79, 70, 229), .12); color: var(--el-color-primary); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 .ml-from { font-size: 12.5px; color: #475569; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ml-time { font-size: 11px; color: #94a3b8; flex: none; }
 .ml-subject { margin-top: 4px; font-size: 13px; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -773,7 +773,7 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 
 .mail-read { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mr-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #f8f9fc; text-align: center; }
-.mr-empty-ico { width: 60px; height: 60px; border-radius: 18px; background: linear-gradient(135deg, rgba(79, 70, 229, .12), rgba(59, 130, 246, .06)); color: var(--el-color-primary); display: grid; place-items: center; margin-bottom: 4px; }
+.mr-empty-ico { width: 60px; height: 60px; border-radius: 18px; background: linear-gradient(135deg, rgba(var(--el-color-primary-rgb, 79, 70, 229), .12), rgba(var(--el-color-primary-rgb, 79, 70, 229), .04)); color: var(--el-color-primary); display: grid; place-items: center; margin-bottom: 4px; }
 .mr-empty-t { font-size: 14.5px; font-weight: 600; color: #334155; }
 .mr-empty-s { font-size: 12.5px; color: #94a3b8; margin-bottom: 4px; }
 .mr-head { padding: 18px 22px 10px; border-bottom: 1px solid #f1f5f9; }
@@ -812,8 +812,8 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 
 .bind-providers { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .bind-p { padding: 7px 11px; border: 1px solid #e5e7eb; border-radius: 8px; cursor: pointer; display: flex; flex-direction: column; min-width: 118px; }
-.bind-p:hover { border-color: #c7d2fe; }
-.bind-p.on { border-color: var(--el-color-primary); background: #eef2ff; }
+.bind-p:hover { border-color: var(--el-color-primary-light-5); }
+.bind-p.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .bp-name { font-size: 12.5px; color: #1e293b; }
 .bp-type { font-size: 10.5px; color: #94a3b8; }
 .bind-tip { margin-bottom: 12px; }
@@ -839,9 +839,9 @@ html.dark .ml-item:hover { background: var(--el-fill-color-light); }
 
 html.dark .mn-acc.on,
 html.dark .mn-folder.on,
-html.dark .ml-item.on { background: rgb(99 102 241 / .22); }
-html.dark .mn-folder.on { color: #a5b4fc; }
-html.dark .mn-acc.on { border-left-color: #818cf8; }
+html.dark .ml-item.on { background: var(--el-color-primary-light-8); }
+html.dark .mn-folder.on { color: var(--el-color-primary-dark-2); }
+html.dark .mn-acc.on { border-left-color: var(--el-color-primary); }
 
 html.dark .mn-title,
 html.dark .mn-acc-mail,
@@ -887,11 +887,11 @@ html.dark .mr-file,
 html.dark .mc-file,
 html.dark .bind-p { border-color: var(--el-border-color); }
 html.dark .bind-p:hover { border-color: var(--el-color-primary); }
-html.dark .bind-p.on { border-color: #818cf8; background: rgb(99 102 241 / .22); }
+html.dark .bind-p.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-8); }
 
 html.dark .fopen,
 html.dark .mn-sync,
-html.dark .mc-up { color: #a5b4fc; }
+html.dark .mc-up { color: var(--el-color-primary-dark-2); }
 html.dark .fnosave { color: var(--el-text-color-disabled); }
 html.dark .mr-empty-ico { color: var(--el-text-color-disabled); }
 

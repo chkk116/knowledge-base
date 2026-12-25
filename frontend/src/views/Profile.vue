@@ -845,7 +845,7 @@ async function doExport() {
 .cover-avatar > img, .cover-avatar > .av-initial {
   width: 100%; height: 100%; border-radius: 50%; object-fit: cover;
   display: flex; align-items: center; justify-content: center;
-  font-size: 36px; font-weight: 700; color: var(--el-color-primary); background: #eef2ff;
+  font-size: 36px; font-weight: 700; color: var(--el-color-primary); background: var(--el-color-primary-light-9);
 }
 .cover-avatar { cursor: pointer; }
 .cam {
@@ -861,7 +861,7 @@ async function doExport() {
 }
 .interact { display: flex; gap: 8px; margin: 14px 0; }
 .interact .ic { flex: 1; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 12px; padding: 10px 4px; text-align: center; }
-.interact .n { font-size: 15px; font-weight: 700; color: var(--el-color-primary); }
+.interact .n { font-size: 15px; font-weight: 700; color: var(--el-color-primary); font-variant-numeric: tabular-nums; }
 .interact .l { font-size: 12px; color: #64748b; margin-top: 2px; }
 .name { font-size: 19px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .name-badge { margin-left: 2px; }
@@ -874,7 +874,7 @@ async function doExport() {
 .meta li b { color: #334155; font-weight: 600; }
 .stats { display: flex; gap: 10px; margin: 12px 0; }
 .stat { flex: 1; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 12px; padding: 12px 6px; text-align: center; }
-.stat .num { font-size: 20px; font-weight: 700; color: var(--el-color-primary); }
+.stat .num { font-size: 20px; font-weight: 700; color: var(--el-color-primary); font-variant-numeric: tabular-nums; }
 .stat .lbl { font-size: 12px; color: #64748b; margin-top: 2px; }
 /* 用 grid 的 1fr 单列 + stretch 强制两个按钮等宽（比 flex 更可靠），
    并清掉 Element Plus 相邻按钮的 margin-left，避免第二个按钮被右推/错位 */
@@ -902,13 +902,13 @@ async function doExport() {
 .avatar-pending-alert { margin-bottom: 14px; }
 html.dark .avatar-pending-alert { --el-alert-bg-color: #2a2312; }
 html.dark .cover.has-bg { background: #1e2430; }
-.av-prev.av-initial { display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: var(--el-color-primary); background: #eef2ff; }
+.av-prev.av-initial { display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .av-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.av-up { font-size: 13px; color: var(--el-color-primary); cursor: pointer; background: #eef2ff; padding: 6px 12px; border-radius: 8px; }
+.av-up { font-size: 13px; color: var(--el-color-primary); cursor: pointer; background: var(--el-color-primary-light-9); padding: 6px 12px; border-radius: 8px; }
 .av-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; justify-content: start; margin-top: 12px; }
 .av-opt { padding: 0; border: 2px solid transparent; border-radius: 50%; background: #f8fafc; cursor: pointer; overflow: hidden; aspect-ratio: 1 / 1; }
 .av-opt img { width: 100%; height: 100%; display: block; }
-.av-opt:hover { border-color: #c7d2fe; }
+.av-opt:hover { border-color: var(--el-color-primary-light-5); }
 .av-opt.on { border-color: var(--el-color-primary); }
 
 /* 左下角：点赞 / 评论 列表 */
@@ -926,9 +926,9 @@ html.dark .cover.has-bg { background: #1e2430; }
   margin-top: 8px; width: 100%; border: none; background: #f8fafc; cursor: pointer;
   font-size: 12px; color: var(--el-color-primary); padding: 6px 0; border-radius: 8px;
 }
-.mine-more:hover { background: #eef2ff; }
+.mine-more:hover { background: var(--el-color-primary-light-9); }
 .mine-more.link { background: transparent; color: var(--el-color-primary); font-weight: 600; }
-.mine-more.link:hover { background: #eef2ff; }
+.mine-more.link:hover { background: var(--el-color-primary-light-9); }
 .mine-empty { font-size: 12px; color: #cbd5e1; padding: 4px 0; }
 
 .lv-card { background: #f7f9fc; border: 1px solid #e7e9ee; border-radius: 8px; padding: 14px; margin: 14px 0; }
@@ -967,7 +967,7 @@ html.dark .cover.has-bg { background: #1e2430; }
 .doc-list li:hover { background: #fafbff; }
 .doc-title { font-size: 15px; font-weight: 600; color: #1e293b; }
 .doc-meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.cat { font-size: 12px; color: var(--el-color-primary); background: #eef2ff; padding: 1px 8px; border-radius: 6px; }
+.cat { font-size: 12px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 1px 8px; border-radius: 6px; }
 .time { font-size: 12px; color: #94a3b8; }
 .arrow { color: #cbd5e1; font-size: 22px; }
 
@@ -1020,7 +1020,7 @@ html.dark .b-chip .b-name { color: #cbd5e1; }
 .plog li:last-child { border-bottom: none; }
 .pl-type {
   flex: none; width: 76px; text-align: center; font-size: 12px; font-weight: 600;
-  color: var(--el-color-primary); background: #eef2ff; border-radius: 6px; padding: 2px 0;
+  color: var(--el-color-primary); background: var(--el-color-primary-light-9); border-radius: 6px; padding: 2px 0;
 }
 .pl-reason { flex: 1; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-delta { flex: none; font-weight: 700; font-variant-numeric: tabular-nums; }

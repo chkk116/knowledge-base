@@ -558,10 +558,10 @@ onMounted(async () => {
 .tagcloud .chipwrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .tagcloud .chipwrap.expanded { max-height: 172px; overflow-y: auto; padding: 2px 6px 2px 0; }
 .tagcloud .chip.more { border: 1px dashed #cbd5e1; background: transparent; color: #94a3b8; flex-shrink: 0; }
-.tagcloud .chip.more:hover { color: var(--el-color-primary); border-color: #c7d2fe; }
+.tagcloud .chip.more:hover { color: var(--el-color-primary); border-color: var(--el-color-primary-light-5); }
 /* 轻量数据概览条 */
 .ov-bar { display: flex; align-items: center; gap: 10px; margin: 10px 0 2px; font-size: 13px; color: #64748b; }
-.ov-bar b { color: #334155; font-weight: 600; }
+.ov-bar b { color: #334155; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ov-item.warn b { color: #dc2626; }
 .ov-dot { width: 3px; height: 3px; border-radius: 50%; background: #cbd5e1; }
 html.dark .ov-bar { color: #7b8190; }
@@ -573,12 +573,12 @@ html.dark .tagcloud .chip.more { border-color: #3a3b45; color: #7b8190; }
 .chip:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
 .chip.on { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
 .chip i { font-style: normal; opacity: .7; margin-left: 2px; }
-.author-banner { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; padding: 8px 14px; background: #eef2ff; border: 1px solid #e0e7ff; border-radius: 10px; color: #4338ca; font-size: 13px; }
+.author-banner { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; padding: 8px 14px; background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7); border-radius: 10px; color: var(--el-color-primary-dark-2); font-size: 13px; }
 .author-banner .clear { margin-left: auto; border: none; background: none; color: var(--el-color-primary); font-size: 16px; cursor: pointer; line-height: 1; }
-.author-banner .clear:hover { color: #4338ca; }
-html.dark .author-banner { background: rgb(99 102 241 / .16); border-color: rgb(165 180 252 / .24); color: #c7d2fe; }
-html.dark .author-banner .clear { color: #a5b4fc; }
-html.dark .author-banner .clear:hover { color: #e0e7ff; }
+.author-banner .clear:hover { color: var(--el-color-primary-dark-2); }
+html.dark .author-banner { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); color: var(--el-color-primary-dark-2); }
+html.dark .author-banner .clear { color: var(--el-color-primary-dark-2); }
+html.dark .author-banner .clear:hover { color: #fff; }
 .tag.grey { cursor: pointer; }
 .tag.grey:hover { background: #e2e8f0; color: #334155; }
 .hint { color: #64748b; font-size: 13px; }
@@ -619,7 +619,7 @@ html.dark .empty-state .es-ico path:not(.es-plus) { stroke: #6b73a8; }
 .card { min-width: 0; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s;
   /* 屏外卡片跳过布局/绘制：长列表滚动不卡、保留的显示列表内存骤降（旧机友好，零行为风险） */
   content-visibility: auto; contain-intrinsic-size: auto 150px; }
-.card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(79, 70, 229,.12); }
+.card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(var(--el-color-primary-rgb, 79, 70, 229), .12); }
 .card-body { display: flex; gap: 18px; align-items: center; }
 .card-main { flex: 1; min-width: 0; }
 .card-cover { width: 168px; height: 108px; border-radius: 10px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; }
@@ -651,7 +651,7 @@ html.dark .b-def { background: rgb(100 116 139 / .2); color: #94a3b8; }
 .author::after { content: '·'; margin-left: 2px; color: #cbd5e1; font-weight: 400; }
 .time { color: #94a3b8; font-size: 12px; }
 .time.upd { color: #b7c2d0; }   /* 更新时间比发布时间更淡，只作补充信息 */
-.tag { background: #eef2ff; color: var(--el-color-primary); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
+.tag { background: var(--el-color-primary-light-9); color: var(--el-color-primary); padding: 2px 8px; border-radius: 999px; font-size: 12px; }
 .tag.grey { background: #f1f5f9; color: #64748b; }
 .stat { color: #94a3b8; font-size: 12px; align-self: center; }
 .like { border: none; background: none; cursor: pointer; padding: 0 2px; color: #94a3b8; font-size: 12px; transition: .15s; }

@@ -2,6 +2,9 @@ package com.kb.desktop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -526,10 +529,19 @@ private val Color_kbBgPanel = androidx.compose.ui.graphics.Color(0xFFFBFCFD)
 
 @Composable
 private fun AccountRow(label: String, sub: String, sel: Boolean, warn: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (sel) KbSidebarSelected else androidx.compose.ui.graphics.Color.Transparent)
+            .background(
+                when {
+                    sel -> KbSidebarSelected
+                    hovered -> KbHoverBg
+                    else -> androidx.compose.ui.graphics.Color.Transparent
+                }
+            )
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -543,7 +555,7 @@ private fun AccountRow(label: String, sub: String, sel: Boolean, warn: Boolean =
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(label, fontSize = 11.5.sp, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, fontSize = 9.5.sp, color = KbTextSub, maxLines = 1)
+            Text(sub, fontSize = 9.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -551,10 +563,19 @@ private fun AccountRow(label: String, sub: String, sel: Boolean, warn: Boolean =
 @Composable
 private fun MailRow(m: MailBrief, sel: Boolean, draft: Boolean = false, onClick: () -> Unit) {
     val sender = m.fromName.ifBlank { m.fromAddr }.ifBlank { "未知发件人" }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Column(
         Modifier
             .fillMaxWidth()
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .background(
+                when {
+                    sel -> KbSidebarSelected
+                    hovered -> KbHoverBg
+                    else -> Color.Transparent
+                }
+            )
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),

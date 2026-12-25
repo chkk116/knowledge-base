@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -204,7 +206,7 @@ fun MailScreen(onBack: () -> Unit) {
         return
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "邮箱", onBack = onBack, actions = {
             if (accounts.isNotEmpty()) {
                 TextButton(onClick = { composing = ComposeSeed("", "", null) }) { Text("写邮件", fontSize = 13.sp) }
@@ -489,7 +491,7 @@ private fun MailDetail(
             .fromHtml(h, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "邮件", onBack = onBack, actions = {
             if (onEditDraft != null) {
                 TextButton(enabled = !loading && err.isEmpty(), onClick = { onEditDraft(d) }) {
@@ -762,7 +764,7 @@ private fun MailCompose(
         return if (b.isEmpty()) sig else b + "\n\n" + sig
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         TopBar(
             title = if (seed.inReplyTo == null) "写邮件" else "回复邮件",
             onBack = onBack,
