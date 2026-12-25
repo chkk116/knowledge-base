@@ -408,6 +408,27 @@ onMounted(async () => {
           placeholder="全部分类" clearable @change="onCategoryChange"
           style="width: 200px" />
         <span class="hint">{{ totalText }}</span>
+        <div class="layout-toggle" role="group" aria-label="文章排列方式">
+          <button type="button" class="lt-btn" :class="{ on: prefs.state.homeLayout !== 'list' }"
+                  title="双列卡片" @click="prefs.set({ homeLayout: 'grid' })">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2"/>
+              <rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2"/>
+              <rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2"/>
+              <rect x="9" y="9" width="5.5" height="5.5" rx="1.2"/>
+            </svg>
+            <span>双列</span>
+          </button>
+          <button type="button" class="lt-btn" :class="{ on: prefs.state.homeLayout === 'list' }"
+                  title="单列列表" @click="prefs.set({ homeLayout: 'list' })">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <rect x="1.5" y="2" width="13" height="2.6" rx="1"/>
+              <rect x="1.5" y="6.7" width="13" height="2.6" rx="1"/>
+              <rect x="1.5" y="11.4" width="13" height="2.6" rx="1"/>
+            </svg>
+            <span>列表</span>
+          </button>
+        </div>
       </div>
       <div class="ov-bar" v-if="ov">
         <span class="ov-item"><b>{{ ov.totalDocs }}</b> 篇文档</span>
@@ -441,7 +462,7 @@ onMounted(async () => {
     <div class="content">
     <section class="list">
       <!-- 骨架屏：原来一行「加载中…」，列表出来后页面会大幅跳动 -->
-      <ul v-if="loading" class="grid skeleton-grid">
+      <ul v-if="loading" class="grid skeleton-grid" :class="prefs.state.homeLayout === 'list' ? 'layout-list' : 'layout-grid'">
         <li v-for="n in 4" :key="'sk' + n" class="card sk-card">
           <div class="sk sk-title"></div>
           <div class="sk sk-line"></div>
@@ -453,7 +474,7 @@ onMounted(async () => {
         {{ error }}
         <button type="button" class="retry" @click="loadPosts">重试</button>
       </div>
-      <ul class="grid" :class="{ 'with-covers': prefs.state.showCovers }" v-else-if="paged.length">
+      <ul class="grid" :class="prefs.state.homeLayout === 'list' ? 'layout-list' : 'layout-grid'" v-else-if="paged.length">
         <li v-for="d in paged" :key="d.id" class="card" @click="openPost(d.id)">
           <div class="card-body">
             <div class="card-main">
@@ -553,6 +574,14 @@ onMounted(async () => {
 .go { flex: none; white-space: nowrap; padding: 12px 18px; border: none; border-radius: 10px; background: var(--el-color-primary); color: #fff; font-size: 15px; cursor: pointer; }
 .go.ghost { background: #e2e8f0; color: #334155; }
 .filters { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.layout-toggle { margin-left: auto; display: inline-flex; align-items: center; padding: 2px; border-radius: 9px; background: #f1f5f9; border: 1px solid #e2e8f0; gap: 2px; }
+.lt-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px; border: none; border-radius: 7px; background: transparent; color: #64748b; font-size: 12.5px; font-family: inherit; cursor: pointer; transition: background-color .15s, color .15s, box-shadow .15s; }
+.lt-btn:hover:not(.on) { color: #334155; }
+.lt-btn.on { background: #fff; color: var(--el-color-primary); font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, .08); }
+html.dark .layout-toggle { background: #1c1d27; border-color: #2c2d3a; }
+html.dark .lt-btn { color: #8b90a0; }
+html.dark .lt-btn:hover:not(.on) { color: #d5d8e2; }
+html.dark .lt-btn.on { background: #292a38; color: var(--el-color-primary-dark-2); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
 .tagcloud { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px; margin: 4px 0 2px; }
 .tagcloud .lbl { color: #94a3b8; font-size: 13px; flex-shrink: 0; line-height: 26px; }
 .tagcloud .chipwrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
@@ -613,17 +642,20 @@ html.dark .empty-state .es-ico path:not(.es-plus) { stroke: #6b73a8; }
 .state .retry { border: 1px solid #ef4444; color: #ef4444; background: #fff; border-radius: 6px; padding: 3px 12px; cursor: pointer; font-size: 13px; }
 .state .retry:hover { background: #ef4444; color: #fff; }
 .grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-/* 开启封面图时切为单列横排卡片：双栏 360px 卡片再塞右侧缩略图会把标题和摘要挤成细竖条，
-   单列 732px 卡片可给正文留出 518px、封面放大至 168×108px，无图卡片也保持自然对齐 */
-.grid.with-covers { grid-template-columns: minmax(0, 1fr); }
-.card { min-width: 0; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s;
+/* 首页排列方式：默认双列卡片（封面置顶铺满卡片宽，不挤压标题）；可选单列横排列表（右侧大封面） */
+.grid.layout-list { grid-template-columns: minmax(0, 1fr); }
+.card { min-width: 0; display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s;
   /* 屏外卡片跳过布局/绘制：长列表滚动不卡、保留的显示列表内存骤降（旧机友好，零行为风险） */
-  content-visibility: auto; contain-intrinsic-size: auto 150px; }
+  content-visibility: auto; contain-intrinsic-size: auto 180px; }
 .card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(var(--el-color-primary-rgb, 79, 70, 229), .12); }
-.card-body { display: flex; gap: 18px; align-items: center; }
+.card-body { display: flex; gap: 18px; align-items: center; flex: 1; }
 .card-main { flex: 1; min-width: 0; }
 .card-cover { width: 168px; height: 108px; border-radius: 10px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; }
 .card-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
+/* 双列模式：封面图放顶部全宽，标题与摘要享整卡宽度，既保持左右双列又不挤成细竖条 */
+.grid.layout-grid .card-body { flex-direction: column-reverse; align-items: stretch; justify-content: flex-end; gap: 10px; }
+.grid.layout-grid .card-cover { width: 100%; height: 144px; border-radius: 8px; }
+.grid.layout-grid .title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
 html.dark .card-cover { border-color: #2f3240; background: #1f222d; }
 .row { display: flex; align-items: center; gap: 9px; }
 .row .title { flex: 1; min-width: 0; }
@@ -686,9 +718,10 @@ html.dark .like { color: #8b8fa0; }
   .go { flex: 1; padding: 10px 14px; font-size: 14px; }
   .filters { gap: 8px; }
   .filters :deep(.el-select) { width: 100% !important; }
+  .layout-toggle { display: none; }
   /* minmax(0, 1fr) + min-width:0 让卡片真能缩到容器宽以下；
      否则 1fr 会被 min-content 撑开（标题/标签/按钮连写一行时超 375px 视口） */
-  .grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .grid, .grid.layout-grid, .grid.layout-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .card { padding: 12px; min-width: 0; }
   .row { gap: 8px; min-width: 0; }
   .title { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

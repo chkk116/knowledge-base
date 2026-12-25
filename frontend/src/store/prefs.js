@@ -32,6 +32,7 @@ export const DEFAULTS = {
   accent: 'indigo',       // 强调色（见 ACCENTS）
   menuIconStyle: 'duo',   // duo=双色几何（默认）/ line=细线线框
   showCovers: true,       // 文章列表是否显示封面图（默认开启）
+  homeLayout: 'grid',     // 首页文章排列：grid=双列卡片（默认）/ list=单列列表
   theme: 'auto',          // auto=跟随系统 / light / dark
   startPage: 'last',      // last=上次访问 / home=首页（登录后落地）
   menuOrder: [],          // 侧边/双列一级菜单的自定义顺序（存 menu.index 数组）
@@ -127,6 +128,7 @@ const ENUMS = {
   navMode: ['side', 'dual', 'top'],
   contentWidth: ['fluid', 'fixed'],
   density: ['normal', 'compact'],
+  homeLayout: ['grid', 'list'],
   theme: ['auto', 'light', 'dark'],
   startPage: ['last', 'home'],
 }

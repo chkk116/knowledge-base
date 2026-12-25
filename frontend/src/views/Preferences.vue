@@ -39,6 +39,13 @@
             <el-switch :model-value="p.showCovers"
                        @change="(v) => set({ showCovers: v })" />
           </div>
+          <div class="switch-row">
+            <div class="sw-txt"><b>首页文章排列</b><span>双列卡片（默认，左右两列）或单列列表（长条横排）；也可在首页筛选栏右上角随时切换</span></div>
+            <el-radio-group :model-value="p.homeLayout" size="small" @change="(v) => set({ homeLayout: v })">
+              <el-radio-button value="grid">双列卡片</el-radio-button>
+              <el-radio-button value="list">单列列表</el-radio-button>
+            </el-radio-group>
+          </div>
         </section>
       </el-tab-pane>
 
