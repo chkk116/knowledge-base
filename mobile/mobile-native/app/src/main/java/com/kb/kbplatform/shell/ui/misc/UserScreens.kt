@@ -63,6 +63,8 @@ import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 
 import com.kb.kbplatform.shell.ui.common.KbCard
+import com.kb.kbplatform.shell.ui.common.KbImageLightbox
+import com.kb.kbplatform.shell.ui.common.LightboxImage
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbReportDialog
 import com.kb.kbplatform.shell.ui.common.KbEmpty
@@ -784,14 +786,33 @@ private fun splitPostBody(raw: String): List<BodyBlock> {
     return out
 }
 
-/** 帖子正文渲染：文字段保留行内样式，图片段用 Coil 单独绘制，图块空壳给提示卡 */
+/** 帖子正文渲染：文字段保留行内样式，图片段用 Coil 单独绘制并支持点击全屏缩放看原图，图块空壳给提示卡 */
 @Composable
 private fun PostBody(raw: String) {
     val ctx = LocalContext.current
     val blocks = remember(raw) { splitPostBody(raw) }
+    val gallery = remember(blocks) {
+        val imgs = ArrayList<LightboxImage>()
+        val idxMap = HashMap<Int, Int>()
+        blocks.forEachIndexed { bi, b ->
+            if (b is BodyBlock.Image && b.src.isNotBlank() && !b.src.startsWith("/emojis/", ignoreCase = true)) {
+                val thumb = resolveArticleImgUrl(b.src, width = 800)
+                val full = resolveArticleFullImgUrl(b.src) ?: thumb
+                if (full != null) {
+                    idxMap[bi] = imgs.size
+                    imgs.add(LightboxImage(url = full, caption = b.alt, fallbackUrl = thumb))
+                }
+            }
+        }
+        imgs to idxMap
+    }
+    val lightboxImages = gallery.first
+    val blockToLightboxIdx = gallery.second
+    var previewIndex by remember(raw) { mutableStateOf<Int?>(null) }
+
     val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
     Column(Modifier.fillMaxWidth()) {
-        blocks.forEach { block ->
+        blocks.forEachIndexed { bi, block ->
             when (block) {
                 is BodyBlock.Text -> Text(
                     AnnotatedString.fromHtml(block.html),
@@ -815,6 +836,7 @@ private fun PostBody(raw: String) {
                     // 站内 /uploads/ 图走 /api/thumb?w=800 省流量；按真实比例居中展示并限制最大高度，避免小图被拉伸或长图占满屏
                     val abs = remember(block.src) { resolveArticleImgUrl(block.src, width = 800) }
                     var failed by remember(abs) { mutableStateOf(false) }
+                    val lbIdx = blockToLightboxIdx[bi]
                     if (abs == null || failed) {
                         Text(
                             if (block.alt.isNotBlank()) "图片加载失败：${block.alt}" else "图片加载失败",
@@ -836,12 +858,15 @@ private fun PostBody(raw: String) {
                                     .data(abs)
                                     .crossfade(true)
                                     .build(),
-                                contentDescription = block.alt.ifBlank { null },
+                                contentDescription = block.alt.ifBlank { "点击查看大图" },
                                 contentScale = ContentScale.Fit,
                                 onError = { failed = true },
                                 modifier = Modifier
                                     .heightIn(max = 420.dp)
                                     .clip(RoundedCornerShape(10.dp))
+                                    .then(
+                                        if (lbIdx != null) Modifier.clickable { previewIndex = lbIdx } else Modifier
+                                    )
                                     .border(
                                         0.6.dp,
                                         MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
@@ -853,6 +878,14 @@ private fun PostBody(raw: String) {
                 }
             }
         }
+    }
+
+    previewIndex?.let { idx ->
+        KbImageLightbox(
+            images = lightboxImages,
+            initialIndex = idx,
+            onDismiss = { previewIndex = null },
+        )
     }
 }
 

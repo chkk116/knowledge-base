@@ -5,6 +5,7 @@
 package com.kb.kbplatform.shell.ui.admin
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -53,6 +54,8 @@ import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.CenterHint
+import com.kb.kbplatform.shell.ui.common.KbImageLightbox
+import com.kb.kbplatform.shell.ui.common.LightboxImage
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbSkeletonPage
@@ -91,6 +94,7 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
     var msg by remember { mutableStateOf("") }
     var delTarget by remember { mutableStateOf<JSONObject?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
 
     fun load() {
         loading = true
@@ -109,6 +113,19 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
     LaunchedEffect(kind, page) { load() }
 
     val items = resp?.optJSONArray("content")?.objects().orEmpty()
+    val imageGallery = remember(items) {
+        val imgs = ArrayList<LightboxImage>()
+        val idxByUrl = HashMap<String, Int>()
+        items.forEach { f ->
+            val u = f.optString("url")
+            if (u.isNotBlank() && IMG_RE.containsMatchIn(u.lowercase())) {
+                val full = if (u.startsWith("http")) u else AppConfig.effectiveBaseUrl + u
+                idxByUrl[u] = imgs.size
+                imgs.add(LightboxImage(url = full, caption = u.substringAfterLast('/').ifBlank { u }))
+            }
+        }
+        imgs to idxByUrl
+    }
     val total = resp?.optInt("total", 0) ?: 0
     val imgCount = resp?.optInt("imageCount", 0) ?: 0
     val audioCount = resp?.optInt("audioCount", 0) ?: 0
@@ -191,7 +208,11 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                     ) {
                         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            FileThumb(url)
+                            val imgIdx = imageGallery.second[url]
+                            FileThumb(
+                                url = url,
+                                onClick = if (imgIdx != null) ({ previewIndex = imgIdx }) else null,
+                            )
                             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                 Text(
                                     url.substringAfterLast('/').ifBlank { url },
@@ -271,15 +292,27 @@ fun AdminOrphanFilesScreen(onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { delTarget = null }) { Text("取消") } }
         )
     }
+
+    previewIndex?.let { idx ->
+        KbImageLightbox(
+            images = imageGallery.first,
+            initialIndex = idx,
+            onDismiss = { previewIndex = null },
+        )
+    }
 }
 
 @Composable
-private fun FileThumb(url: String) {
+private fun FileThumb(url: String, onClick: (() -> Unit)? = null) {
     val lower = url.lowercase()
     val isImage = IMG_RE.containsMatchIn(lower)
     val full = if (url.startsWith("http")) url else AppConfig.effectiveBaseUrl + url
     Box(
-        Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)).background(KbTextDim.copy(alpha = 0.1f)),
+        Modifier
+            .size(46.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(KbTextDim.copy(alpha = 0.1f))
+            .then(if (isImage && onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         if (isImage) {

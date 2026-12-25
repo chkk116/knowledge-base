@@ -72,6 +72,23 @@ private val ARTICLE_FIRST_IMG_RE = Regex(
 private val UNKNOWN_SCHEME_RE = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
 
 /**
+ * 解析文章图片原图绝对地址（全屏灯箱看大图用：站内 /uploads/ 直接走原图，不经过缩略图裁剪）。
+ * 仅放行 http(s)、data:image/ 与站内相对路径，过滤 protocol-relative 及不安全协议。
+ */
+fun resolveArticleFullImgUrl(src: String?): String? {
+    val raw = src?.trim()?.replace("&amp;", "&").orEmpty()
+    if (raw.isEmpty()) return null
+    val base = AppConfig.effectiveBaseUrl
+    if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+        return raw
+    }
+    if (raw.startsWith("data:image/", ignoreCase = true)) return raw
+    if (raw.startsWith("//")) return null
+    if (!raw.startsWith('/') && UNKNOWN_SCHEME_RE.containsMatchIn(raw)) return null
+    return "$base/${raw.trimStart('/')}"
+}
+
+/**
  * 解析文章图片绝对地址（列表封面传 480，正文阅读传 800，均对齐后端 W_LADDER）。
  * - /uploads/ 路径自动走服务端 /api/thumb 缩略图接口，省流量加载快；
  * - 仅放行 http(s)、data:image/ 与站内相对路径，过滤 protocol-relative 及不安全协议。

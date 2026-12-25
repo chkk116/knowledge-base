@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.core.content.FileProvider
 import android.graphics.Bitmap
 import java.io.File
+import com.kb.kbplatform.shell.ui.common.KbBitmapLightbox
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
@@ -1087,41 +1088,14 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
         )
     }
 
-    // 图片预览：可分享到系统其它 App（微信/相册等）或保存到相册
+    // 图片预览：全屏可双指/双击缩放，支持分享到系统其它 App（微信/相册等）或保存到相册
     previewImg?.let { bmp ->
-        AlertDialog(
-            onDismissRequest = { previewImg = null },
-            title = null,
-            text = {
-                Column {
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "图片预览",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 460.dp)
-                            .clip(RoundedCornerShape(10.dp)),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        TextButton(
-                            enabled = !savingOrSharing,
-                            onClick = { runImageAction(bmp, save = false) },
-                        ) { Text("分享") }
-                        TextButton(
-                            enabled = !savingOrSharing,
-                            onClick = { runImageAction(bmp, save = true) },
-                        ) { Text("保存到相册") }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { previewImg = null }) { Text("关闭") } },
+        KbBitmapLightbox(
+            bitmap = bmp,
+            busy = savingOrSharing,
+            onShare = { runImageAction(bmp, save = false) },
+            onSave = { runImageAction(bmp, save = true) },
+            onDismiss = { previewImg = null },
         )
     }
 }

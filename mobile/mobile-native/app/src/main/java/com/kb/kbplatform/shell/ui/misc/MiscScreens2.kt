@@ -73,7 +73,9 @@ import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.KbEmpty
 import com.kb.kbplatform.shell.ui.common.KbError
+import com.kb.kbplatform.shell.ui.common.KbImageLightbox
 import com.kb.kbplatform.shell.ui.common.KbLoading
+import com.kb.kbplatform.shell.ui.common.LightboxImage
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
 import com.kb.kbplatform.shell.ui.theme.KbBlue
@@ -411,6 +413,25 @@ fun FilesScreen(onBack: () -> Unit) {
     var uploading by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
+    var previewIndex by remember { mutableStateOf<Int?>(null) }
+
+    val imageGallery = remember(items) {
+        val imgs = ArrayList<LightboxImage>()
+        val idxByUrl = HashMap<String, Int>()
+        items.forEach { f ->
+            val u = f.optString("url")
+            if (u.isNotBlank() && FILE_IMG_EXT_RE.containsMatchIn(u.lowercase())) {
+                val full = resolveArticleFullImgUrl(u)
+                val thumb = resolveArticleImgUrl(u, width = 800)
+                if (full != null) {
+                    val name = f.optString("name").ifBlank { u.substringAfterLast('/') }
+                    idxByUrl[u] = imgs.size
+                    imgs.add(LightboxImage(url = full, caption = name, fallbackUrl = thumb))
+                }
+            }
+        }
+        imgs to idxByUrl
+    }
 
     LaunchedEffect(tick) {
         state = L2.Loading
@@ -478,36 +499,61 @@ fun FilesScreen(onBack: () -> Unit) {
             L2.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { f ->
                     val url = f.optString("url")
-                    KbCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                    val imgIdx = imageGallery.second[url]
+                    val thumbUrl = remember(url) {
+                        if (imgIdx != null) resolveArticleImgUrl(url, width = 240) ?: resolveArticleFullImgUrl(url) else null
+                    }
+                    KbCard(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (imgIdx != null) Modifier.clickable { previewIndex = imgIdx } else Modifier)
+                    ) {
+                        Row(
+                            Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (thumbUrl != null) {
+                                AsyncImage(
+                                    model = ImageRequest.Builder(ctx).data(thumbUrl).crossfade(true).build(),
+                                    contentDescription = "点击查看大图",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        f.optString("name").ifBlank { url.substringAfterLast('/') },
+                                        fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (url.isNotEmpty()) {
+                                        TextButton(
+                                            onClick = {
+                                                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                                    as android.content.ClipboardManager
+                                                cm.setPrimaryClip(android.content.ClipData.newPlainText("文件链接", url))
+                                                msg = "已复制文件链接"
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
+                                        ) { Text("复制链接", fontSize = 11.5.sp) }
+                                    }
+                                }
                                 Text(
-                                    f.optString("name").ifBlank { url.substringAfterLast('/') },
-                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
+                                    formatDateTime(f.optString("createdAt")),
+                                    fontSize = 11.sp, color = KbTextDim
                                 )
                                 if (url.isNotEmpty()) {
-                                    TextButton(
-                                        onClick = {
-                                            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                                                as android.content.ClipboardManager
-                                            cm.setPrimaryClip(android.content.ClipData.newPlainText("文件链接", url))
-                                            msg = "已复制文件链接"
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp),
-                                    ) { Text("复制链接", fontSize = 11.5.sp) }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        url,
+                                        fontSize = 10.sp, color = KbBlue, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                            }
-                            Text(
-                                formatDateTime(f.optString("createdAt")),
-                                fontSize = 11.sp, color = KbTextDim
-                            )
-                            if (url.isNotEmpty()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    url,
-                                    fontSize = 10.sp, color = KbBlue, maxLines = 1, overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
@@ -515,7 +561,17 @@ fun FilesScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    previewIndex?.let { idx ->
+        KbImageLightbox(
+            images = imageGallery.first,
+            initialIndex = idx,
+            onDismiss = { previewIndex = null },
+        )
+    }
 }
+
+private val FILE_IMG_EXT_RE = Regex("\\.(png|jpe?g|gif|webp|bmp|svg)(\\?.*)?$")
 
 /** 上传白名单 MIME（后端 FileService.ALLOWED 的子集；给选择器做类型过滤） */
 private val PICK_MIMES = arrayOf(

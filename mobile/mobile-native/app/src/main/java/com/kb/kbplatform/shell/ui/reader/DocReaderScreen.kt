@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
@@ -58,6 +59,8 @@ import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.Bookmarks
 import com.kb.kbplatform.shell.data.HistoryStore
 import com.kb.kbplatform.shell.data.OfflineCache
+import com.kb.kbplatform.shell.ui.common.KbImageLightbox
+import com.kb.kbplatform.shell.ui.common.LightboxImage
 import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.TopBar
@@ -98,6 +101,7 @@ fun DocReaderScreen(
     var showShare by remember { mutableStateOf(false) }
     // 文档级权限（单篇覆盖空间权限）
     var showPerm by remember { mutableStateOf(false) }
+    var previewImages by remember(shareId, docId) { mutableStateOf<Pair<List<LightboxImage>, Int>?>(null) }
     // 双链：本文引用 / 引用本文（可选信息，失败不打断阅读）
     var linkOut by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var linkBack by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -276,7 +280,10 @@ fun DocReaderScreen(
                     }
                     // 有图块（含「没有 data 的空壳」）：原生混排渲染，空壳给占位卡而不是空白 WebView
                     hasDiagram -> NativeDocContent(pieces, onEdit)
-                    needsRichWebView(html!!) -> ReaderWebView(html!!)
+                    needsRichWebView(html!!) -> ReaderWebView(
+                        contentHtml = html!!,
+                        onPreviewImage = { imgs, idx -> previewImages = imgs to idx },
+                    )
                     else -> NativeHtmlText(html!!)
                 }
             }
@@ -303,6 +310,14 @@ fun DocReaderScreen(
             docId = docId,
             docTitle = title,
             onClose = { showPerm = false }
+        )
+    }
+
+    previewImages?.let { (imgs, idx) ->
+        KbImageLightbox(
+            images = imgs,
+            initialIndex = idx,
+            onDismiss = { previewImages = null },
         )
     }
 }
@@ -348,76 +363,128 @@ private fun NativeDocContent(
     }
 }
 
+private val READER_TAG_RE = Regex("<a\\b[^>]*>|</a>|<img\\b[^>]*>", RegexOption.IGNORE_CASE)
+private val READER_IMG_SRC_RE = Regex("\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+private val READER_IMG_ALT_RE = Regex("\\salt=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
+
+/**
+ * 在保持 WebView 禁用 JS 的前提下，把正文里的 <img>（非表情、不在 <a> 内）套上站内安全协议
+ * `kbimg://preview?i=N`，由 WebViewClient.shouldOverrideUrlLoading 拦截后拉起原生全屏灯箱。
+ */
+private fun wrapClickableReaderImages(html: String): Pair<String, List<LightboxImage>> {
+    val images = ArrayList<LightboxImage>()
+    val sb = StringBuilder(html.length + 128)
+    var lastEnd = 0
+    var anchorDepth = 0
+    for (m in READER_TAG_RE.findAll(html)) {
+        val tag = m.value
+        val lower = tag.lowercase()
+        if (lower.startsWith("<a")) {
+            anchorDepth++
+            continue
+        }
+        if (lower.startsWith("</a")) {
+            if (anchorDepth > 0) anchorDepth--
+            continue
+        }
+        if (anchorDepth > 0 || lower.contains("kb-emoji")) continue
+        val src = READER_IMG_SRC_RE.find(tag)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (src.isEmpty() || src.contains("/emojis/", ignoreCase = true)) continue
+        val alt = READER_IMG_ALT_RE.find(tag)?.groupValues?.getOrNull(1).orEmpty()
+        val idx = images.size
+        images.add(LightboxImage(url = src, caption = alt))
+        sb.append(html, lastEnd, m.range.first)
+        sb.append("<a href=\"kbimg://preview?i=").append(idx)
+            .append("\" style=\"display:inline-block;max-width:100%;text-decoration:none;border:0\">")
+            .append(tag)
+            .append("</a>")
+        lastEnd = m.range.last + 1
+    }
+    if (lastEnd == 0) return html to images
+    sb.append(html, lastEnd, html.length)
+    return sb.toString() to images
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun ReaderWebView(contentHtml: String) {
+private fun ReaderWebView(
+    contentHtml: String,
+    onPreviewImage: (List<LightboxImage>, Int) -> Unit = { _, _ -> },
+) {
     // 正文是后端产出的 HTML 片段；外链资源（图片/上传文件）用后端绝对地址解析
     val base = AppConfig.effectiveBaseUrl
-    // 图块（流程图/思维导图/表格）的数据在 data 属性里，靠 Vue Flow 在网页端绘制；
-    // 这里是关闭 JS 的静态模板，原样塞进去只会是一个空 div（用户看到「空白」）。
-    // 统一替换成可读的占位块，至少让人知道这里有什么、去哪里看。
-    val safeHtml = contentHtml
-        .replace(Regex("<div[^>]*data-type=\"[^\"]*\"[^>]*>.*?</div>", RegexOption.DOT_MATCHES_ALL)) { m ->
-            val kind = Regex("data-type=\"([^\"]*)\"").find(m.value)?.groupValues?.get(1).orEmpty()
-            val label = when {
-                kind.contains("flowchart") -> "流程图"
-                kind.contains("mindmap") -> "思维导图"
-                kind.contains("sheet") -> "表格"
-                else -> "图形块"
+    val latestOnPreview by rememberUpdatedState(onPreviewImage)
+    val prepared = remember(contentHtml, base) {
+        // 图块（流程图/思维导图/表格）的数据在 data 属性里，靠 Vue Flow 在网页端绘制；
+        // 这里是关闭 JS 的静态模板，原样塞进去只会是一个空 div（用户看到「空白」）。
+        // 统一替换成可读的占位块，至少让人知道这里有什么、去哪里看。
+        val safeHtml = contentHtml
+            .replace(Regex("<div[^>]*data-type=\"[^\"]*\"[^>]*>.*?</div>", RegexOption.DOT_MATCHES_ALL)) { m ->
+                val kind = Regex("data-type=\"([^\"]*)\"").find(m.value)?.groupValues?.get(1).orEmpty()
+                val label = when {
+                    kind.contains("flowchart") -> "流程图"
+                    kind.contains("mindmap") -> "思维导图"
+                    kind.contains("sheet") -> "表格"
+                    else -> "图形块"
+                }
+                "<div style=\"margin:10px 0;padding:14px 16px;border:1px dashed #c7d2fe;border-radius:10px;" +
+                    "background:#f5f7ff;color:#4338ca;font-size:14px;line-height:1.7\">" +
+                    "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
+                    "该图形需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
             }
+        // N137（文档阅读入口图片 3/3 不显示）：正文里的图全部带 loading="lazy"。
+        // Android WebView 在 loadDataWithBaseURL 的 data 文档里不会触发懒加载的可见性判定，
+        // 图片请求根本不会发出 → 页面上只剩 alt 文字和一片空白（23 显示「▲＋alt」、5119/5120 空白区）。
+        // 一篇文档的正文图通常个位数，去掉 lazy 让它立即加载，比在 data 文档里跟 IntersectionObserver 较劲可靠。
+        val eager = safeHtml.replace(Regex("\\sloading=[\"']lazy[\"']", RegexOption.IGNORE_CASE), "")
+        // 相对路径补绝对前缀：共享文档里的图常写成 src="/uploads/..."，
+        // 靠 loadDataWithBaseURL 的 base 解析虽然理论可行，但 WebView 在 data: 文档里
+        // 对相对子资源的处理各版本不一致，直接补成绝对地址最稳。
+        val absolutized = Regex("(<img[^>]*\\ssrc=)([\"'])(/(?!/)[^\"']*)\\2", RegexOption.IGNORE_CASE)
+            .replace(eager) { m -> m.groupValues[1] + "\"" + base + m.groupValues[3] + "\"" }
+
+        // 没有 src 的 <img>（图块专属文档的空壳就是 <img alt="思维导图" class="kb-diagram-snapshot">）：
+        // WebView 只会画一个空框，外部测试描述成「[OBJ] 占位」（N137）。
+        // 换成可读的图块提示卡，至少让人知道这里是什么、去哪看。
+        val noSrcFixed = Regex("<img(?![^>]*\\ssrc=)[^>]*>", RegexOption.IGNORE_CASE).replace(absolutized) { m ->
+            val alt = Regex("alt=[\"']([^\"']*)[\"']").find(m.value)?.groupValues?.get(1).orEmpty()
+            val label = alt.ifBlank { "图表" }
             "<div style=\"margin:10px 0;padding:14px 16px;border:1px dashed #c7d2fe;border-radius:10px;" +
                 "background:#f5f7ff;color:#4338ca;font-size:14px;line-height:1.7\">" +
                 "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
-                "该图形需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
+                "该图块需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
         }
-    // N137（文档阅读入口图片 3/3 不显示）：正文里的图全部带 loading="lazy"。
-    // Android WebView 在 loadDataWithBaseURL 的 data 文档里不会触发懒加载的可见性判定，
-    // 图片请求根本不会发出 → 页面上只剩 alt 文字和一片空白（23 显示「▲＋alt」、5119/5120 空白区）。
-    // 一篇文档的正文图通常个位数，去掉 lazy 让它立即加载，比在 data 文档里跟 IntersectionObserver 较劲可靠。
-    val eager = safeHtml.replace(Regex("\\sloading=[\"']lazy[\"']", RegexOption.IGNORE_CASE), "")
-    // 相对路径补绝对前缀：共享文档里的图常写成 src="/uploads/..."，
-    // 靠 loadDataWithBaseURL 的 base 解析虽然理论可行，但 WebView 在 data: 文档里
-    // 对相对子资源的处理各版本不一致，直接补成绝对地址最稳。
-    val absolutized = Regex("(<img[^>]*\\ssrc=)([\"'])(/(?!/)[^\"']*)\\2", RegexOption.IGNORE_CASE)
-        .replace(eager) { m -> m.groupValues[1] + "\"" + base + m.groupValues[3] + "\"" }
 
-    // 没有 src 的 <img>（图块专属文档的空壳就是 <img alt="思维导图" class="kb-diagram-snapshot">）：
-    // WebView 只会画一个空框，外部测试描述成「[OBJ] 占位」（N137）。
-    // 换成可读的图块提示卡，至少让人知道这里是什么、去哪看。
-    val noSrcFixed = Regex("<img(?![^>]*\\ssrc=)[^>]*>", RegexOption.IGNORE_CASE).replace(absolutized) { m ->
-        val alt = Regex("alt=[\"']([^\"']*)[\"']").find(m.value)?.groupValues?.get(1).orEmpty()
-        val label = alt.ifBlank { "图表" }
-        "<div style=\"margin:10px 0;padding:14px 16px;border:1px dashed #c7d2fe;border-radius:10px;" +
-            "background:#f5f7ff;color:#4338ca;font-size:14px;line-height:1.7\">" +
-            "📊 <b>$label</b><br><span style=\"color:#6b7280;font-size:13px\">" +
-            "该图块需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
+        val cleaned = noSrcFixed
+            .replace(OBJECT_BLOCK_RE) {
+                "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
+                    "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象（如 PDF/Office 附件）—— 请在网页端查看</div>"
+            }
+            .replace(EMBED_TAG_RE) {
+                "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
+                    "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象 —— 请在网页端查看</div>"
+            }
+
+        val (linkedHtml, imgs) = wrapClickableReaderImages(cleaned)
+        val doc = """
+            <!doctype html><html><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              body { font-family: sans-serif; font-size: 16px; line-height: 1.75;
+                     color: #1f2937; padding: 14px 16px 40px; margin: 0; }
+              img, video { max-width: 100%; height: auto; border-radius: 6px; }
+              table { border-collapse: collapse; max-width: 100%; }
+              td, th { border: 1px solid #d1d5db; padding: 4px 8px; }
+              a { color: #409eff; }
+              blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid #c7d2fe; color: #4b5563; }
+              pre { background: #f3f4f6; padding: 10px; border-radius: 8px; overflow-x: auto; }
+            </style></head>
+            <body>$linkedHtml</body></html>
+        """.trimIndent()
+        doc to imgs
     }
-
-    val cleaned = noSrcFixed
-        .replace(OBJECT_BLOCK_RE) {
-            "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
-                "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象（如 PDF/Office 附件）—— 请在网页端查看</div>"
-        }
-        .replace(EMBED_TAG_RE) {
-            "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
-                "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象 —— 请在网页端查看</div>"
-        }
-
-    val doc = """
-        <!doctype html><html><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>
-          body { font-family: sans-serif; font-size: 16px; line-height: 1.75;
-                 color: #1f2937; padding: 14px 16px 40px; margin: 0; }
-          img, video { max-width: 100%; height: auto; border-radius: 6px; }
-          table { border-collapse: collapse; max-width: 100%; }
-          td, th { border: 1px solid #d1d5db; padding: 4px 8px; }
-          a { color: #409eff; }
-          blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid #c7d2fe; color: #4b5563; }
-          pre { background: #f3f4f6; padding: 10px; border-radius: 8px; overflow-x: auto; }
-        </style></head>
-        <body>$cleaned</body></html>
-    """.trimIndent()
+    val doc = prepared.first
+    val latestImages by rememberUpdatedState(prepared.second)
 
     AndroidView(
         modifier = Modifier.fillMaxSize(),
@@ -427,8 +494,22 @@ private fun ReaderWebView(contentHtml: String) {
                 // 外部测试 N137 反复报「正文图片/视频不出来，只剩 [OBJ] 占位」，但线上文章
                 // 只有 <img>/<video>，没有 <object>/<embed>——说明是 WebView 里这些资源加载失败。
                 // 这里挂一个 WebViewClient 把失败原因打到 logcat（tag=KbReader），
-                // 下次真机跑 FTL 时用 `adb logcat -s KbReader` 就能定位是 DNS、证书还是被拦。
+                // 同时拦截 kbimg://preview?i=N 拉起原生全屏灯箱看大图（无需开启 JS）。
                 webViewClient = object : android.webkit.WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: android.webkit.WebResourceRequest,
+                    ): Boolean {
+                        val u = request.url
+                        if (u.scheme == "kbimg") {
+                            val idx = u.getQueryParameter("i")?.toIntOrNull() ?: 0
+                            val imgs = latestImages
+                            if (imgs.isNotEmpty()) latestOnPreview(imgs, idx.coerceIn(0, imgs.lastIndex))
+                            return true
+                        }
+                        return false
+                    }
+
                     override fun onReceivedError(
                         view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError
                     ) {
@@ -442,7 +523,11 @@ private fun ReaderWebView(contentHtml: String) {
             }
         }
     ) { view ->
-        view.loadDataWithBaseURL(base + "/", doc, "text/html", "utf-8", null)
+        // 避免点击图片弹/关灯箱引起重组时重复 loadDataWithBaseURL 导致页面滚回顶部
+        if (view.tag != doc) {
+            view.tag = doc
+            view.loadDataWithBaseURL(base + "/", doc, "text/html", "utf-8", null)
+        }
     }
 }
 
