@@ -459,7 +459,8 @@ void DEFAULTS
 /* 主题卡 */
 .theme-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .theme-card { padding: 8px 8px 6px; border: 1px solid var(--el-border-color); border-radius: 10px;
-  background: var(--el-bg-color); cursor: pointer; font-family: inherit; }
+  background: var(--el-bg-color); cursor: pointer; font-family: inherit; transition: border-color .15s, box-shadow .15s; }
+.theme-card:hover { border-color: var(--el-color-primary-light-5); }
 .theme-card.on { border-color: var(--el-color-primary); box-shadow: 0 0 0 2px var(--el-color-primary-light-8); }
 .theme-preview { display: block; height: 52px; border-radius: 6px; border: 1px solid var(--el-border-color-lighter); }
 .tp-light { background: #ffffff; }
@@ -471,11 +472,13 @@ void DEFAULTS
 /* 强调色 */
 .accent-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .accent { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 10px; border-radius: 10px;
-  border: 1px solid transparent; background: transparent; cursor: pointer; font-family: inherit; }
+  border: 1px solid transparent; background: transparent; cursor: pointer; font-family: inherit;
+  transition: background-color .15s, border-color .15s; }
 .accent:hover { background: var(--el-fill-color-light); }
-.accent.on { border-color: var(--el-border-color); background: var(--el-fill-color-light); }
+.accent.on { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
 .accent-dot { width: 26px; height: 26px; border-radius: 50%; background: var(--c); box-shadow: 0 1px 4px rgba(15, 23, 42, .18); }
 .accent-name { font-size: 11.5px; color: var(--el-text-color-secondary); }
+.accent.on .accent-name { color: var(--el-color-primary); font-weight: 600; }
 
 /* 开关行 */
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 0; }

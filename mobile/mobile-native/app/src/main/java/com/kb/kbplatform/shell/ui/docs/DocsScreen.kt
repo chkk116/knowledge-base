@@ -33,6 +33,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.kb.kbplatform.shell.ui.common.KbError
 import androidx.compose.material3.IconButton
@@ -391,7 +392,7 @@ fun DocsScreen(
                                             "SHEET" -> "表格"
                                             else -> null
                                         }
-                                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.height(4.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (kindLabel != null) {

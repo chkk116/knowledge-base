@@ -33,6 +33,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -333,6 +334,6 @@ private fun RowScope.GradeButton(
         },
         modifier = Modifier.weight(1f).height(48.dp)
     ) {
-        Text(label, fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.Medium)
+        Text(label, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
     }
 }

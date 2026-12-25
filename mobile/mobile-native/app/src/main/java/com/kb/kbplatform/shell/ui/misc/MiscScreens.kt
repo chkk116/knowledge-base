@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -671,13 +672,13 @@ fun NotesScreen(onBack: () -> Unit) {
                         Column(Modifier.padding(12.dp)) {
                             Text(
                                 n.optString("text").ifBlank { n.optString("content") },
-                                fontSize = 14.sp, maxLines = 3
+                                fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
                             )
                             if (n.optString("note").isNotEmpty()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     "笔记：${n.optString("note")}",
-                                    fontSize = 12.sp, color = KbTextDim, maxLines = 2
+                                    fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis
                                 )
                             }
                             Text(
@@ -906,6 +907,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
                                     if (kindLabel != null) {

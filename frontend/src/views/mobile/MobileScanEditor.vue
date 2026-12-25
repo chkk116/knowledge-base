@@ -422,7 +422,7 @@ onBeforeUnmount(() => {
 }
 .se-hbtn {
   flex: none; border: none; background: none; padding: 6px 4px;
-  font-size: 15px; color: var(--m-text-sub);
+  font-size: 15px; color: var(--m-text-sub); cursor: pointer;
 }
 .se-hbtn.primary { color: var(--m-primary); font-weight: 600; }
 .se-hbtn:disabled { opacity: .4; }
@@ -476,7 +476,8 @@ onBeforeUnmount(() => {
 
 .se-mask {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  background: rgba(255, 255, 255, .6);
+  background: color-mix(in srgb, var(--m-card) 72%, transparent);
+  color: var(--m-text);
 }
 .rot { animation: se-spin 1s linear infinite; }
 @keyframes se-spin { to { transform: rotate(360deg); } }
@@ -487,7 +488,7 @@ onBeforeUnmount(() => {
 .se-tool {
   flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
   border: none; background: none; padding: 6px 2px; border-radius: 10px;
-  font-size: 11.5px; color: var(--m-text-sub); -webkit-tap-highlight-color: transparent;
+  font-size: 11.5px; color: var(--m-text-sub); cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .se-tool.on { color: var(--m-primary); background: var(--m-primary-soft); }
 .se-tool:disabled { opacity: .35; }
@@ -500,7 +501,7 @@ onBeforeUnmount(() => {
 .se-fbtn {
   flex: none; height: 34px; padding: 0 14px; border-radius: 999px;
   border: 1px solid var(--m-border); background: var(--m-card-2); color: var(--m-text-sub);
-  font-size: 13px; -webkit-tap-highlight-color: transparent;
+  font-size: 13px; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .se-fbtn.on { border-color: var(--m-primary); background: var(--m-primary-soft); color: var(--m-primary); font-weight: 600; }
 </style>

@@ -186,7 +186,7 @@ onMounted(async () => {
 .url-card { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; }
 .url-input { flex: 1; min-width: 0; height: 36px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; color: var(--m-text); }
 .url-input::placeholder { color: var(--m-text-dim, #a8a8b3); }
-.fetch-btn { flex: none; height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--m-primary, #1677ff); color: #fff; font-size: 13.5px; }
+.fetch-btn { flex: none; height: 34px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--m-primary, #1677ff); color: #fff; font-size: 13.5px; cursor: pointer; }
 .fetch-btn:disabled { opacity: .45; }
 
 .hint-line { margin: 8px 4px 0; font-size: 11.5px; line-height: 1.6; color: var(--m-text-dim, #86909c); }
@@ -199,7 +199,8 @@ onMounted(async () => {
 
 .row-card { display: flex; align-items: center; justify-content: space-between; padding: 0 14px; height: 48px; margin-top: 10px; }
 .row-left { font-size: 13.5px; color: var(--m-text); }
-.row-select { max-width: 55%; border: 0; outline: 0; background: transparent; text-align: right; font: inherit; font-size: 13.5px; color: var(--m-text-dim, #4e5969); }
+.row-select { max-width: 55%; border: 0; outline: 0; background: transparent; text-align: right; font: inherit; font-size: 13.5px; color: var(--m-text-dim, #4e5969); cursor: pointer; }
+.row-select option { background: var(--m-card); color: var(--m-text); }
 
 .switch { position: relative; display: inline-flex; }
 .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
@@ -209,9 +210,9 @@ onMounted(async () => {
 .switch input:checked + .track .thumb { transform: translateX(18px); }
 
 .actions { display: flex; gap: 10px; margin-top: 16px; }
-.save-btn { flex: 1; height: 44px; border: 0; border-radius: 12px; background: var(--m-primary, #1677ff); color: #fff; font-size: 15px; }
+.save-btn { flex: 1; height: 44px; border: 0; border-radius: 12px; background: var(--m-primary, #1677ff); color: #fff; font-size: 15px; cursor: pointer; }
 .save-btn:disabled { opacity: .45; }
-.ghost-btn { flex: none; width: 84px; height: 44px; border: 1px solid var(--m-border, #e5e6eb); border-radius: 12px; background: transparent; color: var(--m-text); font-size: 14px; }
+.ghost-btn { flex: none; width: 84px; height: 44px; border: 1px solid var(--m-border, #e5e6eb); border-radius: 12px; background: transparent; color: var(--m-text); font-size: 14px; cursor: pointer; }
 
 .bottom-space { height: 28px; }
 </style>

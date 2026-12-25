@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
@@ -124,17 +125,17 @@ fun SearchTestScreen(onBack: () -> Unit) {
                                 Column(Modifier.padding(12.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("#${i + 1}", fontSize = 11.sp, color = KbTextDim, modifier = Modifier.width(34.dp))
-                                        Text(h.str("title", "（无标题）"), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2)
+                                        Text(h.str("title", "（无标题）"), fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(String.format(java.util.Locale.ROOT, "%.2f", h.optDouble("score", 0.0)), fontSize = 11.sp, color = KbTextDim)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         val c = h.str("category"); if (c.isNotBlank()) Text(c, fontSize = 11.sp, color = KbGreen)
-                                        val tags = h.str("tags"); if (tags.isNotBlank()) Text(tags, fontSize = 11.sp, color = KbTextDim, maxLines = 1)
+                                        val tags = h.str("tags"); if (tags.isNotBlank()) Text(tags, fontSize = 11.sp, color = KbTextDim, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         val owner = h.str("ownerName"); if (owner.isNotBlank()) Text(owner, fontSize = 11.sp, color = KbTextDim)
                                         Text(formatDateTime(h.str("updatedAt")), fontSize = 11.sp, color = KbTextDim)
                                     }
                                     val sn = h.str("snippet")
-                                    if (sn.isNotBlank()) Text(sn, fontSize = 11.5.sp, color = KbTextDim, modifier = Modifier.padding(top = 2.dp), maxLines = 3)
+                                    if (sn.isNotBlank()) Text(sn, fontSize = 11.5.sp, color = KbTextDim, modifier = Modifier.padding(top = 2.dp), maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }

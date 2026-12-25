@@ -313,7 +313,7 @@ fun CoursesPanel(session: Session) {
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF323232))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) { Text(t, fontSize = 12.sp, color = Color.White, maxLines = 2) }
+            ) { Text(t, fontSize = 12.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -828,7 +828,7 @@ private fun LearnError(message: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(message, fontSize = 12.sp, color = LearnErrRed, textAlign = TextAlign.Center, maxLines = 4)
+        Text(message, fontSize = 12.sp, color = LearnErrRed, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onRetry) { Text("重试", fontSize = 12.sp) }
     }

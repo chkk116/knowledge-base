@@ -283,6 +283,7 @@ internal fun UsersTab(session: Session) {
                                     color = KbTextMain,
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     fmtAdminTime(u.createdAt),
@@ -792,6 +793,7 @@ internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true
                                                         fontSize = 11.sp,
                                                         color = KbTextSub,
                                                         maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                             }

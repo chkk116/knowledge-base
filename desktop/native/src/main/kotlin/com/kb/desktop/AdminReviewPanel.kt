@@ -364,6 +364,7 @@ internal fun GradingTab(session: Session) {
                                         fontWeight = FontWeight.SemiBold,
                                         color = KbTextMain,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Box(Modifier.weight(0.8f)) {
                                         KbTag("${r.pendingCount} 题", if (r.pendingCount > 0) KbTone.Warning else KbTone.Success)
@@ -642,6 +643,7 @@ internal fun ReportsTab(session: Session) {
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Box(Modifier.weight(1f)) {
                                     if (r.status == "PENDING" && handling != r.id) {

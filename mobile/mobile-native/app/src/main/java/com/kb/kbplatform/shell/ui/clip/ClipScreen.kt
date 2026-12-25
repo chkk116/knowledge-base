@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -159,7 +160,8 @@ fun ClipScreen(onDone: () -> Unit) {
                                 p.optString("excerpt").ifBlank { "（无摘要）" },
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 6
+                                maxLines = 6,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -177,7 +178,7 @@ fun ShareImportScreen(onDone: () -> Unit) {
                             Text("📄", fontSize = 18.sp)
                             Spacer(Modifier.size(10.dp))
                             Column {
-                                Text(f.file.name.substringAfter('_'), fontSize = 14.sp, maxLines = 1)
+                                Text(f.file.name.substringAfter('_'), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     formatKb(f.file.length()),
                                     fontSize = 11.sp,

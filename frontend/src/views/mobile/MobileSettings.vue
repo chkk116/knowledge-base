@@ -185,8 +185,8 @@ onUnmounted(() => {
           <span class="lb">主题色</span>
         </div>
         <div class="swatches">
-          <button v-for="t in THEMES" :key="t.key" class="sw" type="button" @click="pickTheme(t.key)">
-            <span class="dot" :style="{ background: t.primary }" :class="{ on: cur.theme === t.key }">
+          <button v-for="t in THEMES" :key="t.key" class="sw" :class="{ on: cur.theme === t.key }" type="button" @click="pickTheme(t.key)">
+            <span class="dot" :style="{ background: t.primary, '--swatch': t.primary }" :class="{ on: cur.theme === t.key }">
               <el-icon v-if="cur.theme === t.key" :size="15"><Check /></el-icon>
             </span>
             <span class="sw-n">{{ t.name }}</span>
@@ -344,7 +344,7 @@ onUnmounted(() => {
   padding: calc(env(safe-area-inset-top) + 8px) 8px 8px;
   background: var(--m-bg);
 }
-.st-title { flex: 1 1 auto; text-align: center; font-size: 16.5px; font-weight: 600; }
+.st-title { flex: 1 1 auto; text-align: center; font-size: 16.5px; font-weight: 600; color: var(--m-text); }
 
 /* 分组：标题更松弛，卡片圆角更大、阴影更柔 */
 .grp { padding: 0 16px; }
@@ -392,8 +392,9 @@ onUnmounted(() => {
 .sw { flex: 1 1 0; border: none; background: transparent; cursor: pointer; padding: 0; }
 .dot { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; margin: 0 auto; color: #fff;
   box-shadow: 0 2px 8px rgba(0,0,0,.14); transition: transform .15s; }
-.dot.on { transform: scale(1.06); box-shadow: 0 0 0 3px var(--m-card), 0 0 0 5px currentColor, 0 2px 8px rgba(0,0,0,.14); }
+.dot.on { transform: scale(1.06); box-shadow: 0 0 0 3px var(--m-card), 0 0 0 5px var(--swatch, var(--m-primary)), 0 2px 8px rgba(0,0,0,.14); }
 .sw-n { display: block; margin-top: 5px; font-size: 11px; color: var(--m-text-dim); }
+.sw.on .sw-n { color: var(--m-primary); font-weight: 600; }
 
 /* 字号分段控件 */
 .seg { display: flex; gap: 2px; margin: 0 14px 10px; padding: 3px; background: var(--m-card-2); border-radius: 10px; }

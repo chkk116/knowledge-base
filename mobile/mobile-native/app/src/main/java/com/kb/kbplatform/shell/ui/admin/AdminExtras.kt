@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -194,6 +195,7 @@ private fun InsightDashboardTab() {
                                             d.optString("title").ifBlank { "未命名" },
                                             fontSize = 13.sp,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f)
                                         )
                                         Text("${d.optInt("views")} 阅", fontSize = 11.sp, color = KbTextDim)
@@ -215,7 +217,7 @@ private fun InsightDashboardTab() {
                                         Text(
                                             (if (a.optString("type") == "comment") "评论 · " else "发文 · ") +
                                                 a.optString("text"),
-                                            fontSize = 12.sp, maxLines = 2
+                                            fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             listOf(a.str("author"), a.optString("time"))
@@ -402,7 +404,7 @@ private fun InsightAuditTab() {
                         val detail = a.str("detail")
                         if (detail.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
-                            Text(detail, fontSize = 11.sp, color = KbTextDim, maxLines = 2)
+                            Text(detail, fontSize = 11.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -440,7 +442,7 @@ private fun InsightLoginTab() {
                             ).joinToString(" · ")
                             if (sub.isNotBlank()) Text(sub, fontSize = 11.sp, color = KbTextDim)
                             val reason = g.str("reason")
-                            if (!ok && reason.isNotBlank()) Text(reason, fontSize = 11.sp, color = KbRed, maxLines = 1)
+                            if (!ok && reason.isNotBlank()) Text(reason, fontSize = 11.sp, color = KbRed, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Text(
                             if (ok) "成功" else "失败",
@@ -531,7 +533,7 @@ fun AdminReportScreen(onBack: () -> Unit) {
                             Text(r.str("reason").ifBlank { "未填写原因" }, fontSize = 12.sp)
                             val detail = r.str("detail")
                             if (detail.isNotBlank()) {
-                                Text(detail, fontSize = 11.sp, color = KbTextDim, maxLines = 2)
+                                Text(detail, fontSize = 11.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             val t = formatDateTime(r.str("createdAt"))
                             if (t.isNotBlank()) Text(t, fontSize = 11.sp, color = KbTextDim)
@@ -680,7 +682,7 @@ fun AdminWordScreen(onBack: () -> Unit) {
             ) {
                 Text(
                     l.str("description").ifBlank { "启用后参与内容校验" },
-                    fontSize = 11.sp, color = KbTextDim, modifier = Modifier.weight(1f), maxLines = 2
+                    fontSize = 11.sp, color = KbTextDim, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     if (l.optBoolean("enabled", true)) "已启用" else "已停用",

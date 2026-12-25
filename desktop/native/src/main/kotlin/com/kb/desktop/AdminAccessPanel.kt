@@ -532,6 +532,7 @@ internal fun BlacklistTab(session: Session) {
                                     fontSize = 11.5.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     d.updatedAt.replace('T', ' ').take(16).ifBlank { "—" },
@@ -539,6 +540,7 @@ internal fun BlacklistTab(session: Session) {
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Row(Modifier.weight(1f)) {
                                     AdminButton("解封", enabled = busyId != d.id) { unblock(d.id) }

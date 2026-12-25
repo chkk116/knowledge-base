@@ -390,7 +390,7 @@ private fun SoftwareDownloadAction(
         ) {
             Text(
                 "已下载 · ${SoftwareDownloads.formatTime(st.finishedAt)}",
-                fontSize = 10.5.sp, color = KbTileGreen.second, maxLines = 1,
+                fontSize = 10.5.sp, color = KbTileGreen.second, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             KbGhostAction("打开文件夹") { SoftwareDownloads.openFolder(st.path) }
         }

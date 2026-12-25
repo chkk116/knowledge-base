@@ -133,7 +133,7 @@ fun CoursesScreen(onBack: () -> Unit, openCourse: (Long, String) -> Unit) {
                             if (intro.isNotEmpty()) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(intro, fontSize = 12.sp,
-                                    color = KbTextDim, maxLines = 2)
+                                    color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -235,7 +235,8 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
                                 Text(
                                     chapterText,
                                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (expanded) Int.MAX_VALUE else 6
+                                    maxLines = if (expanded) Int.MAX_VALUE else 6,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (chapterText.length > 160 || chapterText.count { it == '\n' } >= 5) {
                                     TextButton(
@@ -370,7 +371,7 @@ fun BadgesScreen(onBack: () -> Unit) {
                                 )
                                 val desc = b.str("desc").ifBlank { b.str("description") }
                                 if (desc.isNotEmpty()) {
-                                    Text(desc, fontSize = 12.sp, color = KbTextDim, maxLines = 2)
+                                    Text(desc, fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                                 if (!owned && need > 0) {
                                     Text("$cur / $need", fontSize = 11.sp, color = KbTextDim)
@@ -481,7 +482,7 @@ fun FilesScreen(onBack: () -> Unit) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     f.optString("name").ifBlank { url.substringAfterLast('/') },
-                                    fontSize = 14.sp, maxLines = 1,
+                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (url.isNotEmpty()) {
@@ -504,7 +505,7 @@ fun FilesScreen(onBack: () -> Unit) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     url,
-                                    fontSize = 10.sp, color = KbBlue, maxLines = 1
+                                    fontSize = 10.sp, color = KbBlue, maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -710,7 +711,7 @@ fun AdminRolesScreen(onBack: () -> Unit) {
                             }
                             if (r.str("description").isNotEmpty()) {
                                 Spacer(Modifier.height(3.dp))
-                                Text(r.str("description"), fontSize = 12.sp, color = KbTextDim, maxLines = 2)
+                                Text(r.str("description"), fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                             val perms = r.optString("permissions").split(',').filter { it.isNotBlank() }
                             if (perms.isNotEmpty()) {
@@ -959,7 +960,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
                                 Text(
                                     d.optString("title").ifBlank { "未命名" },
                                     fontSize = 14.5.sp, fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 2, overflow = TextOverflow.Ellipsis
                                 )
                                 val sColor = when (status) {
                                     "PUBLISHED" -> KbGreen

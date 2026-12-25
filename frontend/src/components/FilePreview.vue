@@ -234,13 +234,14 @@ onBeforeUnmount(destroyPdf)
 .fp-img { max-width: 100%; max-height: 70vh; object-fit: contain; }
 .fp-pdf, .fp-docx { background: #fff; padding: 10px; border-radius: 8px; }
 .fp-canvas { display: block; margin: 0 auto 10px; box-shadow: 0 2px 10px rgba(0,0,0,.08); background: #fff; }
-.fp-xlsx { background: #fff; border-radius: 8px; padding: 8px; }
+.fp-xlsx { background: var(--el-bg-color); border-radius: 8px; padding: 8px; }
 .fp-sheets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.fp-sheet { border: 1px solid var(--el-border-color); background: #fff; border-radius: 6px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; }
+.fp-sheet { border: 1px solid var(--el-border-color); background: var(--el-bg-color); color: var(--el-text-color-regular); border-radius: 6px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; transition: border-color .15s, color .15s, background-color .15s; }
+.fp-sheet:hover:not(.on) { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
 .fp-sheet.on { background: var(--el-color-primary); border-color: var(--el-color-primary); color: #fff; }
-.fp-sheet-body :deep(table) { border-collapse: collapse; font-size: 12.5px; }
+.fp-sheet-body :deep(table) { border-collapse: collapse; font-size: 12.5px; color: var(--el-text-color-primary); }
 .fp-sheet-body :deep(td) { border: 1px solid var(--el-border-color-lighter); padding: 3px 8px; white-space: nowrap; }
-.fp-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.7; }
+.fp-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.7; color: var(--el-text-color-primary); }
 .fp-err, .fp-unsupported { text-align: center; color: var(--el-text-color-secondary); padding: 60px 10px; font-size: 13.5px; }
 .fp-docx :deep(.fp-docx-inner) { box-shadow: none; }
 @media (max-width: 640px) {

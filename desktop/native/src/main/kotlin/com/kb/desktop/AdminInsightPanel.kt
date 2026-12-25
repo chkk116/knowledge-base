@@ -515,6 +515,7 @@ internal fun AuditTab(session: Session) {
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -650,6 +651,7 @@ internal fun LoginLogsTab(session: Session) {
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }

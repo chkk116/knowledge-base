@@ -14,7 +14,7 @@ const KEY = 'kb_prefs_v1'
 
 /** 强调色预设：只改 Element Plus 主色与其派生色，不动各页面自己的局部配色 */
 export const ACCENTS = [
-  { key: 'indigo', name: '靛蓝', color: '#4f46e5' },
+  { key: 'indigo', name: '靛蓝', color: '#4f46e5', dark: '#6366f1' },
   { key: 'blue', name: '天青', color: '#1677ff' },
   { key: 'teal', name: '松石', color: '#0d9488' },
   { key: 'green', name: '翠绿', color: '#16a34a' },
@@ -54,18 +54,31 @@ function mix(hex, target, ratio) {
   return '#' + out.map((c) => c.toString(16).padStart(2, '0')).join('')
 }
 
-function applyAccent(key) {
+let lastAccentKey = DEFAULTS.accent
+
+function applyAccent(key, dark) {
   const found = ACCENTS.find((a) => a.key === key) || ACCENTS[0]
+  lastAccentKey = found.key
   const root = document.documentElement
-  root.style.setProperty('--el-color-primary', found.color)
-  // 必须把 light-1..9 全部算出来：以前只算了 3/5/7/8/9，
-  // 剩下的 1/2/4/6 还留着 CSS 里另一套蓝紫，Element 的 hover / disabled /
-  // 浅底高亮就会和新主色对不上（UI 评审 2026-12-07 第 1 条）。
+  const isDark = typeof dark === 'boolean' ? dark : root.classList.contains('dark')
+  const base = isDark && found.dark ? found.dark : found.color
+  root.style.setProperty('--el-color-primary', base)
+  root.style.setProperty('--el-color-primary-rgb', hexToRgb(base).join(', '))
+  // 亮色向纯白混色、暗色向 Element 暗色底面 #141414 混色：
+  // 以前暗色下也混白导致 light-9 变成近白色，暗色下的 plain 按钮 / 树悬停 / 标签发白刺眼
+  const lightMixTarget = isDark ? '#141414' : '#ffffff'
   for (let lv = 1; lv <= 9; lv++) {
-    root.style.setProperty(`--el-color-primary-light-${lv}`, mix(found.color, '#ffffff', lv / 10))
+    root.style.setProperty(`--el-color-primary-light-${lv}`, mix(base, lightMixTarget, lv / 10))
   }
-  root.style.setProperty('--el-color-primary-dark-2', mix(found.color, '#000000', 0.2))
-  root.style.setProperty('--kb-accent', found.color)
+  root.style.setProperty('--el-color-primary-dark-2', mix(base, isDark ? '#ffffff' : '#000000', 0.2))
+  root.style.setProperty('--kb-accent', base)
+}
+
+if (typeof window !== 'undefined') {
+  // 主题切换（顶栏按钮 / 偏好页 / 跟随系统）与 html.dark 同步重算强调色色阶，避免明暗交错
+  window.addEventListener('kb:theme', (e) => {
+    applyAccent(lastAccentKey, !!e?.detail?.dark)
+  })
 }
 
 let mqTheme = null
@@ -84,19 +97,28 @@ export function applyPrefs(p) {
   const root = document.documentElement
   root.classList.toggle('pref-compact', p.density === 'compact')
   root.classList.toggle('pref-fixed', p.contentWidth === 'fixed')
-  applyAccent(p.accent)
+  lastAccentKey = p.accent || DEFAULTS.accent
 
   // 主题：auto 时跟随系统，并监听系统变化
   if (mqTheme && mqHandler) { mqTheme.removeEventListener('change', mqHandler); mqTheme = null; mqHandler = null }
+  let targetDark = root.classList.contains('dark')
   if (p.theme === 'auto') {
     if (window.matchMedia) {
       mqTheme = window.matchMedia('(prefers-color-scheme: dark)')
       mqHandler = (e) => applyThemeOnce(e.matches)
       mqTheme.addEventListener('change', mqHandler)
-      applyThemeOnce(mqTheme.matches)
+      targetDark = mqTheme.matches
     }
   } else {
-    applyThemeOnce(p.theme === 'dark')
+    targetDark = p.theme === 'dark'
+  }
+  const prevTheme = lastTheme
+  if (prevTheme === null) {
+    applyAccent(p.accent, targetDark)
+  }
+  applyThemeOnce(targetDark)
+  if (prevTheme === targetDark) {
+    applyAccent(p.accent, targetDark)
   }
 }
 

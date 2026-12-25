@@ -594,7 +594,7 @@ internal fun AssetManageTab(session: Session) {
                     if (dBorrows.isEmpty()) Text("暂无借还记录", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 4.dp))
                     dBorrows.forEach { b ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(b.borrower, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(90.dp), maxLines = 1)
+                            Text(b.borrower, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(90.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 if (b.status == "BORROWED") "借出中" else "已归还", fontSize = 10.5.sp,
                                 color = if (b.status == "BORROWED") Color(0xFFD97706) else KbTextSub, modifier = Modifier.width(64.dp),
@@ -610,7 +610,7 @@ internal fun AssetManageTab(session: Session) {
                     dLogs.forEach { l ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(fmtAdminTime(l.createdAt), fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(120.dp))
-                            Text(l.operatorName, fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(90.dp), maxLines = 1)
+                            Text(l.operatorName, fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.width(90.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(l.detail, fontSize = 11.sp, color = KbTextMain, modifier = Modifier.weight(1f))
                         }
                     }

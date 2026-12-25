@@ -1171,6 +1171,7 @@ private fun RichMenuRow(row: RichMenuRowSpec) {
                 fontWeight = FontWeight.Medium,
                 color = tagTone.fg,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .background(tagTone.bg, RoundedCornerShape(6.dp))
                     .padding(horizontal = 7.dp, vertical = 2.dp)

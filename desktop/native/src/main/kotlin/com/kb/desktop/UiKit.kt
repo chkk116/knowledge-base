@@ -570,6 +570,7 @@ private fun KbPagerCell(label: String, active: Boolean = false, enabled: Boolean
                 else -> KbTextMain
             },
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

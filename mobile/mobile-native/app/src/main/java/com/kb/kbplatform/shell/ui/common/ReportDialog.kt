@@ -14,6 +14,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +61,7 @@ fun KbReportDialog(
         text = {
             Column {
                 if (preview.isNotBlank()) {
-                    Text("「${preview.take(40)}」", fontSize = 12.sp, color = KbTextDim, maxLines = 2)
+                    Text("「${preview.take(40)}」", fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))
                 }
                 reasons.chunked(3).forEach { row ->

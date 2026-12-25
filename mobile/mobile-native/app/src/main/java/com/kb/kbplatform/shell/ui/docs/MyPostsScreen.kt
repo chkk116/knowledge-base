@@ -192,6 +192,7 @@ fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
                                 fontSize = 11.sp,
                                 color = KbTextDim,
                                 maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(6.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

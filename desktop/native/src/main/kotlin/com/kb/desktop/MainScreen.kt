@@ -3423,6 +3423,7 @@ private fun FileRow(
                 fontSize = 10.5.sp,
                 color = KbTextSub,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         TextButton(onClick = { openInBrowser(session.server, f.url) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
@@ -4133,6 +4134,7 @@ private fun RankingPanel(session: Session) {
                                 fontSize = 12.sp,
                                 color = KbTextMain,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -4323,6 +4325,7 @@ private fun PointsPanel(session: Session) {
                                 fontSize = 12.sp,
                                 color = if (l.delta > 0) Color(0xFF047857) else if (l.delta < 0) Color(0xFFB91C1C) else KbTextSub,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 "${l.balance}",
@@ -4330,6 +4333,7 @@ private fun PointsPanel(session: Session) {
                                 fontSize = 11.sp,
                                 color = KbTextSub,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 fmtTime(l.createdAt),
@@ -4337,6 +4341,7 @@ private fun PointsPanel(session: Session) {
                                 fontSize = 11.sp,
                                 color = KbTextSub,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

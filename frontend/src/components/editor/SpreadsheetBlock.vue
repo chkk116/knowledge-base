@@ -687,10 +687,10 @@ onBeforeUnmount(() => {
 <style>
 .kb-sheet-wrap { margin: 10px 0; }
 .kb-sheet {
-  border: 1px solid var(--border, #e5e7eb);
+  border: 1px solid var(--el-border-color-lighter, #e5e7eb);
   border-radius: 10px;
   overflow: hidden;
-  background: #fff;
+  background: var(--el-bg-color, #fff);
 }
 .kb-sheet.editable { border-color: #10b981; }
 .kb-sheet-bar {
@@ -698,14 +698,14 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 10px;
   padding: 7px 12px;
-  background: #f8fafc;
-  border-bottom: 1px solid var(--border, #e5e7eb);
+  background: var(--el-fill-color-light, #f8fafc);
+  border-bottom: 1px solid var(--el-border-color-lighter, #e5e7eb);
   font-size: 13px;
 }
-.kb-sheet-title { font-weight: 600; color: #334155; display: inline-flex; align-items: center; gap: 6px; }
+.kb-sheet-title { font-weight: 600; color: var(--el-text-color-primary, #334155); display: inline-flex; align-items: center; gap: 6px; }
 .kb-sheet-ico { flex: none; }
 .kb-sheet-status { font-size: 12px; }
-.kb-sheet-status.readonly { color: #94a3b8; }
+.kb-sheet-status.readonly { color: var(--el-text-color-secondary, #94a3b8); }
 .kb-sheet-status.editing { color: #10b981; }
 /* 在线协作者头像 */
 .kb-sheet-peers { display: inline-flex; align-items: center; gap: 4px; }
@@ -713,16 +713,16 @@ onBeforeUnmount(() => {
   width: 20px; height: 20px; border-radius: 50%;
   color: #fff; font-size: 11px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(15, 23, 42, .06);
+  border: 1.5px solid var(--el-bg-color, #fff); box-shadow: 0 0 0 1px rgba(15, 23, 42, .06);
   user-select: none;
 }
-.kb-sheet-peer-n { font-size: 12px; color: #94a3b8; margin-left: 2px; }
+.kb-sheet-peer-n { font-size: 12px; color: var(--el-text-color-secondary, #94a3b8); margin-left: 2px; }
 .kb-sheet-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-.kb-sheet-tip { font-size: 12px; color: #94a3b8; }
+.kb-sheet-tip { font-size: 12px; color: var(--el-text-color-secondary, #94a3b8); }
 .kb-st-btn {
-  border: 1px solid var(--border, #e5e7eb);
-  background: #fff;
-  color: #475569;
+  border: 1px solid var(--el-border-color, #e5e7eb);
+  background: var(--el-bg-color, #fff);
+  color: var(--el-text-color-regular, #475569);
   border-radius: 6px;
   padding: 3px 10px;
   font-size: 12px;
@@ -732,7 +732,7 @@ onBeforeUnmount(() => {
 .kb-st-btn:hover { opacity: 0.88; }
 /* 手机上列一多，表格比屏幕宽 —— 容器必须能横向滑动，否则被外层 .kb-sheet 的
    overflow:hidden 直接裁掉、怎么划都划不动。iOS 还要 -webkit-overflow-scrolling 才有惯性。 */
-.kb-sheet-stage { position: relative; overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+.kb-sheet-stage { position: relative; overflow: auto; -webkit-overflow-scrolling: touch; max-width: 100%; background: #fff; }
 .kb-sheet-canvas { height: 420px; position: relative; outline: none; }
 .kb-sheet-canvas.readonly { pointer-events: none; }
 /* 远端协作者高亮层（叠在 canvas 之上，不拦交互） */
@@ -751,9 +751,9 @@ onBeforeUnmount(() => {
 .kb-sheet-hint {
   padding: 5px 12px;
   font-size: 12px;
-  color: #94a3b8;
-  background: #fafbfc;
-  border-top: 1px dashed var(--border, #e5e7eb);
+  color: var(--el-text-color-secondary, #94a3b8);
+  background: var(--el-fill-color-light, #fafbfc);
+  border-top: 1px dashed var(--el-border-color-lighter, #e5e7eb);
 }
 .kb-sheet-wrap.ProseMirror-selectednode .kb-sheet { border-color: #10b981; }
 

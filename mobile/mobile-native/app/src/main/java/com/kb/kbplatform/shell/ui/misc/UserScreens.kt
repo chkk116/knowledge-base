@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -355,7 +356,7 @@ fun PostViewScreen(
             title = { Text("举报评论") },
             text = {
                 Column {
-                    Text("「${rc.optString("content").take(24)}」", fontSize = 12.sp, color = KbTextDim, maxLines = 2)
+                    Text("「${rc.optString("content").take(24)}」", fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))
                     reasons.chunked(3).forEach { row ->
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -521,6 +522,7 @@ fun PostViewScreen(
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium,
                                         maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     val views = r.optInt("views", 0)
                                     Text(
@@ -590,6 +592,7 @@ fun PostViewScreen(
                                 fontSize = 11.sp,
                                 color = KbTextDim,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(

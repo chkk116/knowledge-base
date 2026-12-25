@@ -67,12 +67,14 @@ const shown = computed(() => (onlyDiff.value ? ops.value.filter((o) => o.type !=
 .df-side.new { color: var(--el-color-success); }
 .df-arrow { color: var(--el-text-color-secondary); }
 .df-grow { flex: 1 1 auto; }
-.df-body { max-height: 68vh; overflow: auto; background: #fff; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 12px 14px; }
-.df-row { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.75; padding: 2px 0; border-radius: 4px; }
+.df-body { max-height: 68vh; overflow: auto; background: var(--el-bg-color); border: 1px solid var(--el-border-color-lighter); border-radius: 10px; padding: 12px 14px; }
+.df-row { display: flex; gap: 10px; font-size: 13.5px; line-height: 1.75; padding: 2px 6px; border-radius: 4px; }
 .df-mark { flex: none; width: 14px; text-align: center; font-weight: 700; }
 .df-text { white-space: pre-wrap; word-break: break-word; }
 .df-row.add { background: rgba(34, 197, 94, .1); color: #15803d; }
 .df-row.del { background: rgba(239, 68, 68, .09); color: #b91c1c; text-decoration: line-through; text-decoration-thickness: 1px; }
+:global(html.dark) .df-row.add { background: rgba(34, 197, 94, .16); color: #86efac; }
+:global(html.dark) .df-row.del { background: rgba(239, 68, 68, .16); color: #fca5a5; }
 .df-row.same { color: var(--el-text-color-regular); }
 .df-empty { text-align: center; color: var(--el-text-color-secondary); font-size: 13px; padding: 40px 0; }
 </style>

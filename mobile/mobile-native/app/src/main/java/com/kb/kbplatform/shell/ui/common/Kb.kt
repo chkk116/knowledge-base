@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -125,7 +126,7 @@ fun KbButton(
             ),
             modifier = scaled.height(if (small) 40.dp else 48.dp)
         ) {
-            Text(text, fontSize = if (small) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(text, fontSize = if (small) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     } else {
         Button(
@@ -136,7 +137,7 @@ fun KbButton(
             colors = ButtonDefaults.buttonColors(containerColor = bgColor, contentColor = fgColor),
             modifier = scaled.height(if (small) 40.dp else 48.dp)
         ) {
-            Text(text, fontSize = if (small) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(text, fontSize = if (small) 14.sp else 15.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

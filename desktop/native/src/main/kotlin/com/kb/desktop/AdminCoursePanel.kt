@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -269,7 +270,7 @@ internal fun CourseTab(session: Session) {
                             }
                             if (c.summary.isNotBlank()) {
                                 Spacer(Modifier.height(3.dp))
-                                Text(c.summary, fontSize = 11.sp, color = KbTextSub, maxLines = 1)
+                                Text(c.summary, fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

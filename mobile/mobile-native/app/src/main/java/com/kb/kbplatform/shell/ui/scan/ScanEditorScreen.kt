@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.AutoFixHigh
@@ -668,7 +669,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 KbCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text("PDF 已生成", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(f.absolutePath, fontSize = 10.sp, color = KbTextDim, maxLines = 2)
+                        Text(f.absolutePath, fontSize = 10.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         TextButton(onClick = {
                             val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
                             runCatching {

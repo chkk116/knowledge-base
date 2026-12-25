@@ -1519,7 +1519,7 @@ fun AdminAnnounceScreen(onBack: () -> Unit) {
                             Text(
                                 a.optString("content"),
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2
+                                maxLines = 2, overflow = TextOverflow.Ellipsis
                             )
                             Row(Modifier.padding(top = 6.dp)) {
                                 TextButton(onClick = { editTarget = a }) { Text("编辑", fontSize = 12.sp) }
@@ -2120,6 +2120,7 @@ private fun UserActionChip(
             fontSize = 11.5.sp,
             color = if (enabled) accent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

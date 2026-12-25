@@ -647,6 +647,7 @@ internal fun OrphanFilesTab(session: Session) {
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Row(Modifier.weight(1.2f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     if (confirming == f.url) {

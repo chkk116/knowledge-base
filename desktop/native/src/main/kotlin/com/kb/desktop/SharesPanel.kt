@@ -456,6 +456,7 @@ fun SharesPanel(session: Session) {
                         fontSize = 10.5.sp,
                         color = KbTextSub,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (spaceId != null && spaceId != ALL_SPACES) {
@@ -971,7 +972,7 @@ private fun SpaceRow(s: AgentSpace, sel: Boolean, onClick: () -> Unit) {
                     if (s.memberCount > 0) s.memberCount.toString() + " 人" else null,
                 ).joinToString(" · ")
                 if (sub.isNotBlank()) {
-                    Text(sub, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1)
+                    Text(sub, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (sel) {
@@ -1032,7 +1033,7 @@ private fun ShareDocRow(
                 }
                 // 多人共用的空间里标题可能重名，作者是列表里唯一能区分的线索，别为了简洁丢掉
                 if (d.ownerName.isNotBlank()) {
-                    Text(d.ownerName, fontSize = 10.sp, color = KbTextSub, maxLines = 1,
+                    Text(d.ownerName, fontSize = 10.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 64.dp))
                     Spacer(Modifier.width(4.dp))
                 }
@@ -1041,11 +1042,12 @@ private fun ShareDocRow(
                     fontSize = 10.sp,
                     color = KbTextSub,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 val size = fmtShareSize(d.size)
                 if (size.isNotBlank()) {
                     Spacer(Modifier.width(6.dp))
-                    Text("· $size", fontSize = 10.sp, color = KbTextSub, maxLines = 1)
+                    Text("· $size", fontSize = 10.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1071,12 +1073,14 @@ private fun AllDocsRow(sel: Boolean, count: Int, onClick: () -> Unit) {
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                     color = KbTextMain,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     if (sel && count > 0) "$count 篇 · 跨空间" else "跨空间检索",
                     fontSize = 10.5.sp,
                     color = KbTextSub,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (sel) Box(Modifier.size(5.dp).clip(CircleShape).background(KbAccent))
@@ -1398,7 +1402,7 @@ private fun ShareError(message: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(message, fontSize = 12.sp, color = ShareErrRed, textAlign = TextAlign.Center, maxLines = 4)
+        Text(message, fontSize = 12.sp, color = ShareErrRed, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onRetry) { Text("重试", fontSize = 12.sp) }
     }

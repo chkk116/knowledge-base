@@ -562,7 +562,7 @@ fun ArticleView(
                         .background(Color(0xFF323232))
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
-                    Text(t, fontSize = 12.sp, color = Color.White, maxLines = 2)
+                    Text(t, fontSize = 12.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -865,6 +865,7 @@ private fun ArticleHeader(
                     fontSize = 12.sp,
                     color = DocSub,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text("👁 ${doc.views}", fontSize = 12.sp, color = Color(0xFF94A3B8))
                 Spacer(Modifier.weight(1f))

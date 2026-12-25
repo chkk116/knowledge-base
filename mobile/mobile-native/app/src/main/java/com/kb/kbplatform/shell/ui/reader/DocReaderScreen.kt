@@ -528,7 +528,7 @@ private fun ShareLinkDialog(shareId: Long, docId: Long, docTitle: String, onClos
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 6.dp)
                             )
-                            Text(url, fontSize = 11.5.sp, maxLines = 2)
+                            Text(url, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Row(Modifier.padding(top = 2.dp)) {
                                 TextButton(onClick = { copyLink() }) { Text("复制", fontSize = 12.sp) }
                                 TextButton(onClick = { openLink() }) { Text("打开", fontSize = 12.sp) }

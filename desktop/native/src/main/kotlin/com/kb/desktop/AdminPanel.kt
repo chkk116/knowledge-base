@@ -566,7 +566,7 @@ internal fun AdminToast(text: String?) {
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF323232))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
-        ) { Text(text, fontSize = 12.sp, color = Color.White, maxLines = 2) }
+        ) { Text(text, fontSize = 12.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
 }
 

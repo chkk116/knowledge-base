@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -382,9 +383,9 @@ internal fun ExamManageTab(session: Session) {
                                 Box(Modifier.width(62.dp)) {
                                     AdminChip(qTypeText(row.type), KbPrimary.copy(alpha = 0.09f), KbPrimary)
                                 }
-                                Text(row.content, fontSize = 12.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text(row.content, fontSize = 12.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("L${row.difficulty}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(56.dp))
-                                Text(row.category.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(96.dp))
+                                Text(row.category.ifBlank { "—" }, fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(96.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Row(Modifier.width(116.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     AdminButton("编辑") { openEditQuestion(row) }
                                     AdminButton("删除", danger = true) {
@@ -449,7 +450,7 @@ internal fun ExamManageTab(session: Session) {
                             ) {
                                 Checkbox(checked = row.id in pSel, onCheckedChange = { c -> pSel = if (c) pSel + row.id else pSel - row.id })
                                 Text("${row.id}", fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(44.dp))
-                                Text(row.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1)
+                                Text(row.title, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     "${row.questionCount}题 · ${row.totalScore}分 / 及格${row.passScore}",
                                     fontSize = 11.sp, color = KbTextSub, modifier = Modifier.width(136.dp),

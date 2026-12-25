@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -174,7 +175,7 @@ internal fun BarChart(
                                 )
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(name, fontSize = 10.sp, color = KbTextSub, maxLines = 1, textAlign = TextAlign.Center)
+                        Text(name, fontSize = 10.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -239,7 +240,7 @@ internal fun LineChart(
             if (labels.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     for (l in labels) {
-                        Text(l, fontSize = 9.5.sp, color = KbTextSub, maxLines = 1)
+                        Text(l, fontSize = 9.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

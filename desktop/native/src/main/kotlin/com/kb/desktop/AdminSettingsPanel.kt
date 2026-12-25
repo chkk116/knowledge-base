@@ -149,6 +149,7 @@ internal fun SiteSettingsTab(session: Session) {
                                 color = if (sel) KbPrimary else KbTextMain,
                                 fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(1.dp))
                             Text(

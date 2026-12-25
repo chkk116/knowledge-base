@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
@@ -115,9 +116,17 @@ fun FeaturesScreen(onBack: () -> Unit) {
                                 Text("关闭模式：$cm", fontSize = 11.sp, color = KbTextDim)
                                 if (mm.isNotBlank()) {
                                     Spacer(Modifier.width(8.dp))
-                                    Text("公告：$mm", fontSize = 11.sp, color = KbTextDim, maxLines = 1)
+                                    Text(
+                                        "公告：$mm",
+                                        fontSize = 11.sp,
+                                        color = KbTextDim,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                } else {
+                                    Spacer(Modifier.weight(1f))
                                 }
-                                Spacer(Modifier.weight(1f))
                                 TextButton(onClick = { editTarget = f }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("维护信息", fontSize = 12.sp) }
                             }
                         }

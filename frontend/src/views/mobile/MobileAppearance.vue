@@ -49,8 +49,8 @@ function onReset() {
       <div class="m-card sec">
         <div class="m-sec-title">主题色</div>
         <div class="themes">
-          <button v-for="t in THEMES" :key="t.key" class="theme" type="button" @click="pickTheme(t.key)">
-            <span class="swatch" :style="{ background: t.primary }">
+          <button v-for="t in THEMES" :key="t.key" class="theme" :class="{ on: cur.theme === t.key }" type="button" @click="pickTheme(t.key)">
+            <span class="swatch" :class="{ on: cur.theme === t.key }" :style="{ background: t.primary, '--swatch': t.primary }">
               <el-icon v-if="cur.theme === t.key" :size="16"><Check /></el-icon>
             </span>
             <span class="t-name">{{ t.name }}</span>
@@ -109,9 +109,14 @@ function onReset() {
 .swatch {
   display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
   margin: 0 auto; color: #fff;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .12); transition: transform .15s, box-shadow .15s;
+}
+.swatch.on {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 3px var(--m-card), 0 0 0 5px var(--swatch, var(--m-primary)), 0 2px 8px rgba(0, 0, 0, .14);
 }
 .t-name { display: block; margin-top: 6px; font-size: 11.5px; color: var(--m-text-dim); }
+.theme.on .t-name { color: var(--m-primary); font-weight: 600; }
 
 /* 开关 */
 .sw {

@@ -342,7 +342,8 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
                                             n.str("summary"),
                                             fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))

@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -227,7 +228,7 @@ internal fun FeaturesTab(session: Session) {
                                         }
                                         if (f.description.isNotBlank()) {
                                             Spacer(Modifier.height(3.dp))
-                                            Text(f.description, fontSize = 11.sp, color = KbTextSub, maxLines = 2)
+                                            Text(f.description, fontSize = 11.sp, color = KbTextSub, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     Spacer(Modifier.width(10.dp))

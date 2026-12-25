@@ -625,13 +625,16 @@ async function downloadTpl() {
 .page { padding: 20px; max-width: 1000px; margin: 0 auto; }
 .bar { margin-bottom: 12px; display: flex; gap: 10px; }
 .score-set { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.ss-lab { font-size: 12.5px; color: #94a3b8; }
+.ss-lab { font-size: 12.5px; color: var(--el-text-color-secondary); }
 .cat-form { display: flex; flex-direction: column; gap: 12px; }
-.cf-row { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: #475569; }
-.cf-row b { color: #0f172a; font-weight: 600; }
-.cf-tip { font-size: 12px; color: #94a3b8; line-height: 1.5; }
-.mock-hint { margin-left: auto; font-size: 12px; color: #94a3b8; }
-.form-hint { margin-left: 10px; font-size: 12px; color: #94a3b8; }
+.cf-row { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; color: var(--el-text-color-regular); }
+.cf-row b { color: var(--el-text-color-primary); font-weight: 600; }
+.cf-tip { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.5; }
+.mock-hint { margin-left: auto; font-size: 12px; color: var(--el-text-color-secondary); }
+.form-hint { margin-left: 10px; font-size: 12px; color: var(--el-text-color-secondary); }
+.imp-sum { margin: 0 0 10px; font-size: 13.5px; color: var(--el-text-color-regular); }
+.imp-bad { color: var(--el-color-danger); }
+.imp-ok { margin: 6px 0 0; font-size: 13px; color: var(--el-color-success); }
 .opts { display: flex; flex-direction: column; gap: 8px; }
 .orow { display: flex; align-items: center; gap: 8px; }
 .orow .lab { width: 22px; font-weight: 700; }
