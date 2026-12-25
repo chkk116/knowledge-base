@@ -1141,7 +1141,7 @@ private fun AllDocsBatchTagsDialog(
     var done by remember { mutableStateOf("") }
 
     fun split(raw: String) =
-        raw.split(Regex("[,，、;；\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        raw.split(Regex("[,，、;；]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     fun submit() {
         val addList = split(add)

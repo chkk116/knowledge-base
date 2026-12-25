@@ -64,13 +64,13 @@ export function flattenToc(tree) {
   return out
 }
 
-/** 解析正文 HTML、给标题打 id、构建目录树；只在浏览器环境调用 */
+/** 解析正文 HTML、给标题打 id、构建目录树；走游离 DOMParser 避免 detached <img> 触发网络请求 */
 export function buildDocToc(html) {
   if (!html) return { html: '', toc: [] }
-  const div = document.createElement('div')
-  div.innerHTML = html
+  const doc = new DOMParser().parseFromString(String(html), 'text/html')
+  const root = doc.body
   const candidates = []
-  Array.from(div.querySelectorAll('h1, h2, h3, h4, h5, h6, p')).forEach((el) => {
+  Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6, p')).forEach((el) => {
     const tag = el.tagName.toLowerCase()
     const text = (el.textContent || '').trim()
     if (!text) return
@@ -82,5 +82,5 @@ export function buildDocToc(html) {
     el.id = id
     candidates.push({ id, text, level, children: [], open: true })
   })
-  return { html: div.innerHTML, toc: buildTocTree(candidates) }
+  return { html: root.innerHTML, toc: buildTocTree(candidates) }
 }

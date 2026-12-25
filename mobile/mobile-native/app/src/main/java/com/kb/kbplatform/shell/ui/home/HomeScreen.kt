@@ -32,7 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Close
@@ -358,7 +358,7 @@ fun HomeScreen(
                         Quick("软件库", Icons.Filled.Apps, KbToneKind.Purple, "software"),
                         Quick("搜索", Icons.Filled.Search, KbToneKind.Gray, "search"),
                         Quick("我的收藏", Icons.Filled.Star, KbToneKind.Orange, "favorites"),
-                        Quick("课程", Icons.Filled.MenuBook, KbToneKind.Blue, "courses"),
+                        Quick("课程", Icons.AutoMirrored.Filled.MenuBook, KbToneKind.Blue, "courses"),
                         Quick("考试", Icons.Filled.EmojiEvents, KbToneKind.Green, "exams"),
                         Quick("我的数据", Icons.Filled.Insights, KbToneKind.Red, "stats")
                     )

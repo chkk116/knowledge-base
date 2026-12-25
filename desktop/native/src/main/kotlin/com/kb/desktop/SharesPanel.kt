@@ -1425,11 +1425,12 @@ private fun permLabel(perm: String): String = when (perm.uppercase()) {
 private fun isEditablePerm(perm: String?): Boolean =
     perm.orEmpty().uppercase().let { it == "WRITE" || it == "EDIT" || it == "ADMIN" || it == "OWNER" }
 
-private val SHARED_TAG_SEP = Regex("[,，、;；\\s]+")
+// 与 Web splitTags 同口径：按中英文逗号/顿号/分号拆分，不按空格拆，保留「Vue 3」类含空格标签
+private val SHARED_TAG_SEP = Regex("[,，、;；]+")
 
 private fun splitSharedTags(raw: String?): List<String> {
     if (raw.isNullOrBlank()) return emptyList()
-    return raw.split(SHARED_TAG_SEP).map { it.trim() }.filter { it.isNotEmpty() }.take(4)
+    return raw.split(SHARED_TAG_SEP).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 }
 
 /** 字节数 → 人类可读（列表里显示文档占用） */
@@ -1437,8 +1438,8 @@ private fun fmtShareSize(bytes: Long): String = when {
     bytes <= 0 -> ""
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-    bytes < 1024L * 1024L * 1024L -> String.format("%.1f MB", bytes / 1024.0 / 1024.0)
-    else -> String.format("%.1f GB", bytes / 1024.0 / 1024.0 / 1024.0)
+    bytes < 1024L * 1024L * 1024L -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1024.0 / 1024.0)
+    else -> String.format(java.util.Locale.ROOT, "%.1f GB", bytes / 1024.0 / 1024.0 / 1024.0)
 }
 
 /** "2026-11-13T12:34:56" → "2026-11-13 12:34"（缺省显示 —） */
@@ -2160,7 +2161,7 @@ private fun DocOrganizeDialog(
                         Text(if (busy) "保存中…" else "保存标签", fontSize = 12.sp)
                     }
                     TextButton(
-                        enabled = !busy && splitSharedTags(doc.tags).isNotEmpty(),
+                        enabled = !busy && tags.isNotEmpty(),
                         onClick = { tags = "" },
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) { Text("清空输入", fontSize = 12.sp) }

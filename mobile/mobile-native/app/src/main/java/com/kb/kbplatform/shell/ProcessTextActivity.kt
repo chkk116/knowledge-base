@@ -43,14 +43,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Subject
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Subject
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -159,7 +159,7 @@ private val ACTIONS: List<QuickAction> = listOf(
     QuickAction(Icons.Filled.Lightbulb, "解释") { t ->
         "请用通俗易懂的语言解释下面这段内容，必要时举例说明：\n\n$t"
     },
-    QuickAction(Icons.Filled.Subject, "总结") { t ->
+    QuickAction(Icons.AutoMirrored.Filled.Subject, "总结") { t ->
         "请用 3-5 个要点总结下面这段内容，只输出要点：\n\n$t"
     },
     QuickAction(Icons.Filled.Translate, "翻译") { t ->
@@ -277,7 +277,7 @@ fun ProcessTextScreen(initialText: String, onClose: () -> Unit) {
                 title = { Text("问知识库", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

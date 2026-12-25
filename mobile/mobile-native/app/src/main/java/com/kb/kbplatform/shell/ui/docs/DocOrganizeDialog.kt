@@ -207,7 +207,7 @@ fun DocOrganizeDialog(
     }
 }
 
-private val TAG_SEP = Regex("[,，、;；\\s]+")
+private val TAG_SEP = Regex("[,，、;；]+")
 
 private fun splitTags(raw: String): List<String> {
     if (raw.isBlank()) return emptyList()
