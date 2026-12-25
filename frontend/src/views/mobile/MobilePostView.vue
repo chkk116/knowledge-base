@@ -102,11 +102,11 @@ function goAuthor() {
   if (uid) router.push('/user/' + uid)
 }
 
-async function loadAuthor() {
-  const uid = doc.value?.ownerId
+async function loadAuthor(uid, seq) {
   if (!uid) return
   try {
     const { data } = await getUserCard(uid)
+    if (seq !== docLoadSeq) return
     authorCard.value = data
     following.value = !!data?.isFollowing
   } catch { /* 拿不到就只显示名字 */ }
@@ -169,17 +169,21 @@ async function loadDoc(curId) {
   loading.value = true
   doc.value = null
   related.value = []
+  authorCard.value = null
+  following.value = false
+  faved.value = false
+  liked.value = false
+  // 收藏 / 点赞 / 相关阅读与正文同时并发起飞（省 1 个 RTT，慢响应按 seq 丢弃）
+  myFavoriteIds().then((r) => { if (seq === docLoadSeq) faved.value = (r.data || []).map(Number).includes(curId) }).catch(() => {})
+  myLikeIds().then((r) => { if (seq === docLoadSeq) liked.value = (r.data || []).map(Number).includes(curId) }).catch(() => {})
+  getRelatedDocs(curId, 5).then((r) => { if (seq === docLoadSeq) related.value = r.data || [] }).catch(() => {})
   try {
     const { data } = await getDoc(curId)
     if (seq !== docLoadSeq) return
     doc.value = data
     likeCount.value = data?.likes || 0
-    // 收藏 / 点赞状态（失败不阻塞阅读；慢响应不得跨代次覆盖）
-    myFavoriteIds().then((r) => { if (seq === docLoadSeq) faved.value = (r.data || []).map(Number).includes(curId) }).catch(() => {})
-    myLikeIds().then((r) => { if (seq === docLoadSeq) liked.value = (r.data || []).map(Number).includes(curId) }).catch(() => {})
-    getRelatedDocs(curId, 5).then((r) => { if (seq === docLoadSeq) related.value = r.data || [] }).catch(() => {})
-    // 作者信息要等 doc 落库后再取（依赖 doc.ownerId）
-    if (seq === docLoadSeq) nextTick(loadAuthor).catch(() => {})
+    // 作者信息依赖 doc.ownerId，拿到后立即发并按 seq 校验
+    if (seq === docLoadSeq && data?.ownerId) loadAuthor(data.ownerId, seq)
   } catch (e) {
     if (seq !== docLoadSeq) return
     window.__kbMsg?.error('无法打开文章：' + (e.response?.data?.error || e.message || '未知错误'))

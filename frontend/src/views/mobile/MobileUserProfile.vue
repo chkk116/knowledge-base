@@ -4,7 +4,7 @@ import { toDate } from '../../utils/time'
  * 移动端「他人主页」：作者卡片 + 关注/取关 + 徽章 + 已发布文章
  * 复用 api/kb.js 的 getUserCard / followUser / unfollowUser / getUserArticles / userBadges
  */
-import { onMounted, ref, computed } from 'vue'
+import { onMounted, ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getUserCard, followUser, unfollowUser, getUserArticles, userBadges } from '../../api/kb'
 import { resolveUrl } from '../../utils/runtimeBase'
@@ -13,16 +13,18 @@ import { useAuthStore } from '../../store/auth'
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const id = route.params.id
+const uid = computed(() => route.params.id)
 
 const loading = ref(true)
+const notFound = ref(false)
+const loadErr = ref('')
 const card = ref(null)
 const articles = ref([])
 const badges = ref([])
 const following = ref(false)
 const busy = ref(false)
 
-const isSelf = computed(() => auth.user && String(auth.user.id) === String(id))
+const isSelf = computed(() => auth.user && String(auth.user.id) === String(uid.value))
 const av = computed(() => (card.value?.avatar ? resolveUrl(card.value.avatar) : ''))
 
 function fmtDate(s) {
@@ -31,33 +33,51 @@ function fmtDate(s) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+let loadSeq = 0
 async function load() {
+  const curId = uid.value
+  const seq = ++loadSeq
   loading.value = true
+  notFound.value = false
+  loadErr.value = ''
+  card.value = null
+  articles.value = []
+  badges.value = []
+  following.value = false
   try {
-    const [c, a, b] = await Promise.all([
-      getUserCard(id).then((x) => x.data || x).catch(() => null),
-      getUserArticles(id, 0, 20).then((x) => x.data || x).catch(() => null),
-      userBadges(id).then((x) => (Array.isArray(x.data) ? x.data : [])).catch(() => [])
+    const [cardRes, a, b] = await Promise.all([
+      getUserCard(curId).then((x) => ({ ok: true, data: x.data || x }))
+        .catch((e) => ({ ok: false, status: e?.response?.status, msg: e?.response?.data?.error || e?.message || '加载失败' })),
+      getUserArticles(curId, 0, 20).then((x) => x.data || x).catch(() => null),
+      userBadges(curId).then((x) => (Array.isArray(x.data) ? x.data : [])).catch(() => [])
     ])
-    card.value = c
-    following.value = !!c?.isFollowing
+    if (seq !== loadSeq) return
+    if (!cardRes.ok) {
+      if (cardRes.status === 404) notFound.value = true
+      else loadErr.value = cardRes.msg
+      return
+    }
+    card.value = cardRes.data
+    following.value = !!cardRes.data?.isFollowing
     articles.value = (a && a.content) || (Array.isArray(a) ? a : [])
     badges.value = b
-  } finally { loading.value = false }
+  } finally { if (seq === loadSeq) loading.value = false }
 }
 
 async function toggleFollow() {
+  const curId = uid.value
   if (busy.value || isSelf.value) return
   busy.value = true
   try {
-    if (following.value) { await unfollowUser(id); following.value = false; window.__kbMsg?.success('已取消关注') }
-    else { await followUser(id); following.value = true; window.__kbMsg?.success('已关注') }
+    if (following.value) { await unfollowUser(curId); following.value = false; window.__kbMsg?.success('已取消关注') }
+    else { await followUser(curId); following.value = true; window.__kbMsg?.success('已关注') }
     if (card.value) { card.value.fans = Math.max(0, (card.value.fans || 0) + (following.value ? 1 : -1)) }
   } catch { window.__kbMsg?.error('操作失败') }
   finally { busy.value = false }
 }
 
 onMounted(load)
+watch(uid, (nv, ov) => { if (nv && nv !== ov) load() })
 </script>
 
 <template>
@@ -106,7 +126,15 @@ onMounted(load)
     </div>
     <div style="height:12px"></div>
   </div>
-  <div v-else class="loading">{{ loading ? '加载中…' : '用户不存在' }}</div>
+  <div v-else class="loading">
+    <template v-if="loading">加载中…</template>
+    <template v-else-if="notFound">用户不存在</template>
+    <template v-else-if="loadErr">
+      <div>{{ loadErr }}</div>
+      <button class="m-btn sm" style="margin-top:10px" type="button" @click="load">重试</button>
+    </template>
+    <template v-else>用户不存在</template>
+  </div>
 </template>
 
 <style scoped>

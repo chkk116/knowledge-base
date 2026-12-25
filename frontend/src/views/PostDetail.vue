@@ -307,10 +307,15 @@ const authorArticles = ref([])
 const authorLevel = computed(() => authorCard.value ? getLevel(authorCard.value.points || 0) : null)
 // 作者佩戴的勋章 id 列表（最多 3 枚，后端 getCard 返回 wornBadges）
 const authorWornIds = computed(() => authorCard.value?.wornBadges || [])
-const loadAuthorCard = async (ownerId) => {
+const loadAuthorCard = async (ownerId, seq) => {
   if (!ownerId) return
-  try { authorCard.value = (await getUserCard(ownerId)).data } catch (e) {}
-  try { authorArticles.value = (await getUserArticles(ownerId, 0, 5)).data.content || [] } catch (e) {}
+  const [cardRes, artsRes] = await Promise.all([
+    getUserCard(ownerId).catch(() => null),
+    getUserArticles(ownerId, 0, 5).catch(() => null),
+  ])
+  if (seq !== loadSeq) return
+  if (cardRes?.data) authorCard.value = cardRes.data
+  if (artsRes?.data) authorArticles.value = artsRes.data.content || []
 }
 const toggleFollow = async () => {
   if (!auth.loggedIn) {
@@ -398,21 +403,6 @@ const relatedDocs = ref([])
 const subscribed = ref(false)
 const subCount = ref(0)
 
-const loadRelated = async () => {
-  try {
-    const { data } = await getRelatedDocs(currentDocId(), 6)
-    relatedDocs.value = data || []
-  } catch (e) { relatedDocs.value = [] }   // 推荐失败不影响正文与评论
-}
-
-const loadSubscription = async () => {
-  try {
-    const { data } = await getDocSubscription(currentDocId())
-    subscribed.value = !!data?.subscribed
-    subCount.value = data?.count || 0
-  } catch (e) { subscribed.value = false; subCount.value = 0 }
-}
-
 const onToggleSubscribe = async () => {
   if (!auth.loggedIn) {
     ElMessage.warning('请先登录')
@@ -429,42 +419,47 @@ const onToggleSubscribe = async () => {
   }
 }
 
+let loadSeq = 0
 const load = async () => {
+  const seq = ++loadSeq
+  const id = currentDocId()
+  const numId = Number(id)
   loading.value = true
+  // 与正文互不依赖的辅助请求立即并发起飞（避免原先 6 路串行把 v-loading 拖到最后一条）
+  const crumbP = docBreadcrumb(id).then((r) => { if (seq === loadSeq) crumbs.value = r.data || [] }).catch(() => { if (seq === loadSeq) crumbs.value = [] })
+  const relatedP = getRelatedDocs(id, 6).then((r) => { if (seq === loadSeq) relatedDocs.value = r.data || [] }).catch(() => { if (seq === loadSeq) relatedDocs.value = [] })
+  const subP = getDocSubscription(id).then((r) => {
+    if (seq !== loadSeq) return
+    subscribed.value = !!r.data?.subscribed
+    subCount.value = r.data?.count || 0
+  }).catch(() => { if (seq === loadSeq) { subscribed.value = false; subCount.value = 0 } })
+  const commentsP = getComments(id).then((r) => {
+    if (seq !== loadSeq) return
+    comments.value = r.data || []
+    focusCommentFromQuery()   // 数据面板「点击直达」：?c=评论id → 滚动定位并高亮
+  }).catch(() => { if (seq === loadSeq) comments.value = [] })
+  if (auth.loggedIn) {
+    myFavoriteIds().then((r) => { if (seq === loadSeq) favorited.value = (r.data || []).map(Number).includes(numId) }).catch(() => {})
+    myLikeIds().then((r) => { if (seq === loadSeq) liked.value = (r.data || []).map(Number).includes(numId) }).catch(() => {})
+    myCommentLikes().then((r) => { if (seq === loadSeq) commentLikedIds.value = new Set(r.data || []) }).catch(() => {})
+  }
   try {
-    const { data } = await getDoc(currentDocId())
+    const { data } = await getDoc(id)
+    if (seq !== loadSeq) return
     doc.value = data
-    // 面包屑：层级链路（根→…→父→自身），平铺文档无 parent 时返回空，不展示
-    try {
-      crumbs.value = (await docBreadcrumb(currentDocId())).data || []
-    } catch (e) {
-      crumbs.value = []
-    }
     processContent(data.content)
     decorateContent()
-    loadRelated()
-    loadSubscription()
     // 记录浏览历史（localStorage，按本机存储）
     history.add({ id: data.id, title: data.title, category: data.category, author: data.authorName || data.ownerName || '', views: data.views })
-    loadAuthorCard(data.ownerId)
-    comments.value = (await getComments(currentDocId())).data || []
-    focusCommentFromQuery()   // 数据面板「点击直达」：?c=评论id → 滚动定位并高亮
-    if (auth.loggedIn) {
-      try {
-        favorited.value = ((await myFavoriteIds()).data || []).includes(Number(currentDocId()))
-      } catch (e) {}
-      try {
-        liked.value = ((await myLikeIds()).data || []).includes(Number(currentDocId()))
-      } catch (e) {}
-      try {
-        commentLikedIds.value = new Set((await myCommentLikes()).data || [])
-      } catch (e) {}
-    }
+    loadAuthorCard(data.ownerId, seq)
+    // 正文已就绪，立刻解除主区域加载遮罩；辅助请求继续在后台落位
+    loading.value = false
+    await Promise.allSettled([crumbP, relatedP, subP, commentsP])
   } catch (e) {
+    if (seq !== loadSeq) return
+    loading.value = false
     ElMessage.error('文档不存在或已下架')
     router.back()
-  } finally {
-    loading.value = false
   }
 }
 
@@ -647,7 +642,15 @@ watch(() => currentDocId(), (nid, old) => {
   if (!nid || nid === old) return
   // 重置上一篇的局部状态，避免串数据
   doc.value = null
+  crumbs.value = []
+  bannedHits.value = []
+  relatedDocs.value = []
   comments.value = []
+  favorited.value = false
+  liked.value = false
+  subscribed.value = false
+  subCount.value = 0
+  commentLikedIds.value = new Set()
   authorCard.value = null
   authorArticles.value = []
   toc.value = []
@@ -655,7 +658,6 @@ watch(() => currentDocId(), (nid, old) => {
   replyTo.value = null
   clearCommentBox()
   load()
-  decorateContent()
   const m = getMain()
   if (m) m.scrollTo({ top: 0 })
 })
@@ -678,8 +680,8 @@ async function focusCommentFromQuery() {
   while (waited < 3000) {
     if (focusAborted) return
     await nextTick()
-    // 深层回复折叠时不渲染（slice(0,3)），DOM 永远查不到：先按数据展开父楼，再等元素出现
-    const owner = comments.value.find((x) => (x.replies || []).some((r) => r.id === cid))
+    // 深层回复折叠时不渲染（slice(0,3)），DOM 永远查不到：先按建树后的 commentTree 展开父楼，再等元素出现
+    const owner = commentTree.value.find((x) => (x.replies || []).some((r) => r.id === cid))
     if (owner && !expandedReplies[owner.id]) {
       expandedReplies[owner.id] = true
       await nextTick()
