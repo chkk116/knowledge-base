@@ -120,9 +120,9 @@ html.dark .page-title { color: #e7e7ee; }
   cursor: pointer; line-height: 1; padding: 0; flex: none;
   transition: border-color .15s, color .15s, background-color .15s;
 }
-.info-circle:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); background: #eef2ff; }
+.info-circle:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 html.dark .info-circle { border-color: #5a5b6d; color: #9c9db0; }
-html.dark .info-circle:hover { border-color: #818cf8; color: #a5b4fc; background: #1a1f2e; }
+html.dark .info-circle:hover { border-color: var(--el-color-primary); color: var(--el-color-primary-dark-2); background: var(--el-color-primary-light-8); }
 
 /* 弹层内容：标题用深色，数值用品牌蓝点缀 */
 .pop-title { font-size: 13px; font-weight: 700; color: #1e293b; margin: 4px 0 6px; }
@@ -131,7 +131,7 @@ html.dark .pop-title { color: #e7e7ee; }
 html.dark .pop-rules { color: #a6a7b7; }
 .pop-rules li { margin: 3px 0; }
 .pop-rules b { color: var(--el-color-primary); font-weight: 700; }
-html.dark .pop-rules b { color: #a5b4fc; }
+html.dark .pop-rules b { color: var(--el-color-primary-dark-2); }
 .lv-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .lv-table td { padding: 3px 6px; border-bottom: 1px solid #f1f5f9; }
 html.dark .lv-table td { border-bottom-color: #2a2a35; }
@@ -168,10 +168,10 @@ html.dark .me-sub { color: #9c9db0; }
 .me-right { text-align: right; }
 .me-rank { font-size: 12px; color: #64748b; }
 html.dark .me-rank { color: #9c9db0; }
-.me-rank b { font-size: 20px; color: #1e293b; font-weight: 700; }
+.me-rank b { font-size: 20px; color: #1e293b; font-weight: 700; font-variant-numeric: tabular-nums; }
 html.dark .me-rank b { color: #e7e7ee; }
-.me-points { font-size: 13px; color: var(--el-color-primary); font-weight: 700; margin-top: 2px; }
-html.dark .me-points { color: #a5b4fc; }
+.me-points { font-size: 13px; color: var(--el-color-primary); font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+html.dark .me-points { color: var(--el-color-primary-dark-2); }
 
 /* 排行榜列表：白底卡片，mine 行只用浅灰，前三用金银铜 */
 .list { list-style: none; padding: 0; margin: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; overflow: hidden; }

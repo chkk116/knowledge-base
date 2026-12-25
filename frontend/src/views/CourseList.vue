@@ -70,7 +70,7 @@ const coverStyle = (c) => c.cover
 .tip, .empty { color: #94a3b8; padding: 40px 0; text-align: center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
 .card { background: #fff; border: 1px solid #eef2f7; border-radius: 14px; overflow: hidden; cursor: pointer; transition: .18s; }
-.card:hover { transform: translateY(-3px); box-shadow: 0 12px 30px rgba(99,102,241,.14); }
+.card:hover { transform: translateY(-3px); box-shadow: 0 12px 30px rgba(var(--el-color-primary-rgb, 99, 102, 241), .14); }
 .cover { height: 130px; background-size: cover; background-position: center; position: relative; }
 .lv { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.45); color: #fff; font-size: 12px; padding: 2px 9px; border-radius: 999px; }
 .body { padding: 14px 16px 16px; }
@@ -78,7 +78,7 @@ const coverStyle = (c) => c.cover
 .sum { margin: 0; color: #64748b; font-size: 13px; line-height: 1.6; height: 42px; overflow: hidden; }
 .meta { margin-top: 12px; color: #94a3b8; font-size: 12px; }
 html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
-html.dark .chip { background: #23234a; color: #a5b4fc; }
+html.dark .chip { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 html.dark .chip.on { background: var(--el-color-primary); color: #fff; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */

@@ -141,7 +141,7 @@ onMounted(load)
 
 /* 暗色模式适配 */
 html.dark .hint { color: var(--el-text-color-secondary); }
-html.dark .ttl { color: #a5b4fc; }
+html.dark .ttl { color: var(--el-color-primary-dark-2); }
 
 /* ============================================================
    响应式：顶部操作栏换行（表格横向溢出由 el-table 自带滚动条处理）

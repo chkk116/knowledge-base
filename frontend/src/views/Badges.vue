@@ -170,7 +170,7 @@ onMounted(async () => {
 .worn-count { font-size: 13px; color: #64748b; font-weight: 600; }
 .worn-count b { color: var(--el-color-primary); font-size: 15px; }
 html.dark .worn-count { color: #9aa0b4; }
-html.dark .worn-count b { color: #a5b4fc; }
+html.dark .worn-count b { color: var(--el-color-primary-dark-2); }
 .tiers { display: inline-flex; background: #f1f5f9; border-radius: 10px; padding: 3px; }
 .tier { border: none; background: transparent; padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; color: #64748b; font-weight: 600; }
 .tier.on { background: #fff; color: var(--el-color-primary); box-shadow: 0 1px 3px rgba(0,0,0,.08); }
@@ -187,10 +187,10 @@ html.dark .worn-count b { color: #a5b4fc; }
   background: linear-gradient(90deg, var(--c1, var(--el-color-primary)), var(--c2, #8b5cf6));
   opacity: 0; transition: opacity .18s ease;
 }
-.card:not(.locked):hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgba(79,70,229,.14); border-color: #dfe1ff; }
+.card:not(.locked):hover { transform: translateY(-3px); box-shadow: 0 14px 34px rgba(var(--el-color-primary-rgb, 79, 70, 229), .14); border-color: var(--el-color-primary-light-6); }
 .card:not(.locked):hover::before { opacity: 1; }
 .card.locked { background: #fafbfc; }
-.card.worn { border-color: var(--c2, #8b5cf6); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c2, #8b5cf6) 38%, transparent), 0 10px 26px rgba(79,70,229,.14); }
+.card.worn { border-color: var(--c2, #8b5cf6); box-shadow: 0 0 0 2px color-mix(in srgb, var(--c2, #8b5cf6) 38%, transparent), 0 10px 26px rgba(var(--el-color-primary-rgb, 79, 70, 229), .14); }
 
 .medal { position: relative; width: 80px; height: 80px; margin: 2px auto 14px; filter: drop-shadow(0 10px 20px var(--glow, transparent)); }
 /* 已解锁：轻微上下浮动 + 发光呼吸 */
@@ -228,8 +228,8 @@ html.dark .worn-count b { color: #a5b4fc; }
   font-size: 13px; font-weight: 700; border: 1.5px solid #e2e8f0; background: #fff; color: var(--el-color-primary);
   transition: all .15s ease;
 }
-.wear-btn:hover:not(:disabled) { border-color: #c7d2fe; background: #f5f3ff; }
-.wear-btn.on { background: linear-gradient(135deg, var(--c1, var(--el-color-primary)), var(--c2, #8b5cf6)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(79,70,229,.28); }
+.wear-btn:hover:not(:disabled) { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
+.wear-btn.on { background: linear-gradient(135deg, var(--c1, var(--el-color-primary)), var(--c2, #8b5cf6)); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(var(--el-color-primary-rgb, 79, 70, 229), .28); }
 .wear-btn:disabled { opacity: .6; cursor: default; }
 
 .empty { color: #94a3b8; font-size: 14px; padding: 40px 0; text-align: center; }
@@ -247,10 +247,10 @@ html.dark .worn-count b { color: #a5b4fc; }
 html.dark .hd h1 { color: #e8e8f0; }
 html.dark .tiers { background: #23232e; }
 html.dark .tier { color: #9aa0b4; }
-html.dark .tier.on { background: #2c2c3a; color: #a5b4fc; }
+html.dark .tier.on { background: #2c2c3a; color: var(--el-color-primary-dark-2); }
 html.dark .card { background: #1b1b26; border-color: #2c2c3a; }
 html.dark .card.locked { background: #16161f; }
-html.dark .card:not(.locked):hover { box-shadow: 0 14px 34px rgba(99,102,241,.26); border-color: #3a3a4e; }
+html.dark .card:not(.locked):hover { box-shadow: 0 14px 34px rgba(var(--el-color-primary-rgb, 99, 102, 241), .26); border-color: var(--el-color-primary-light-5); }
 html.dark .card::before { opacity: .9; }
 html.dark .name { color: #e8e8f0; }
 html.dark .desc { color: #9aa0b4; }

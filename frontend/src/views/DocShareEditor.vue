@@ -784,7 +784,7 @@ defineExpose({ insertMention })
   transition: background .12s, color .12s;
 }
 .tb-btn:hover { background: #f1f5f9; color: #1e293b; }
-.tb-btn.on { background: #eef2ff; color: var(--el-color-primary); }
+.tb-btn.on { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
 .tb-btn.txt { font-size: 12.5px; padding: 0 8px; }
 .tb-btn.txt.saving { color: #94a3b8; cursor: default; }
 .tb-btn.txt.danger:hover { background: #fef2f2; color: #dc2626; }
@@ -871,7 +871,7 @@ defineExpose({ insertMention })
 .page-inner :deep(.kb-collab-body ul.task-list li > div) { flex: 1; }
 .page-inner :deep(.kb-collab-body input[type='checkbox']) { accent-color: var(--el-color-primary); width: 15px; height: 15px; cursor: pointer; }
 .page-inner :deep(.kb-collab-body blockquote) {
-  border-left: 3px solid #a5b4fc; background: #f8faff; color: #4b5563;
+  border-left: 3px solid var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); color: #4b5563;
   margin: 10px 0; padding: 8px 16px; border-radius: 0 6px 6px 0;
 }
 .page-inner :deep(.kb-collab-body pre) {
@@ -901,7 +901,7 @@ defineExpose({ insertMention })
 .page-inner :deep(.kb-collab-body th > p) { margin: 0; }
 .page-inner :deep(.kb-collab-body .selectedCell::after) {
   content: ''; position: absolute; inset: 0;
-  background: rgba(99, 102, 241, .12); pointer-events: none;
+  background: rgba(var(--el-color-primary-rgb, 99, 102, 241), .12); pointer-events: none;
 }
 .page-inner :deep(.kb-collab-body .column-resize-handle) {
   position: absolute; right: -2px; top: 0; bottom: 0; width: 4px;
@@ -936,14 +936,14 @@ defineExpose({ insertMention })
 }
 @keyframes cur-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: .92; transform: translateY(2px); } }
 
-/* 本地选区（靛紫浅色，避免与系统默认蓝冲突） */
-.page-inner :deep(.kb-collab-body ::selection) { background: #c7d2fe; }
+/* 本地选区（跟随品牌主色浅色，避免与系统默认蓝冲突） */
+.page-inner :deep(.kb-collab-body ::selection) { background: var(--el-color-primary-light-7); }
 
 /* ---------- 暗黑模式 ---------- */
 html.dark .collab-toolbar { background: #17171f; border-bottom-color: #2a2a35; }
 html.dark .tb-btn { color: #c2c6d2; }
-html.dark .tb-btn:hover { background: #232347; color: #e7e7ee; }
-html.dark .tb-btn.on { background: #232347; color: #a5b4fc; }
+html.dark .tb-btn:hover { background: var(--el-color-primary-light-8); color: #e7e7ee; }
+html.dark .tb-btn.on { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 html.dark .tb-btn.txt.danger:hover { background: #2a1a1a; color: #f87171; }
 html.dark .tb-sep { background: #2a2a35; }
 html.dark .peer-count { color: #9aa0ad; }
@@ -959,17 +959,17 @@ html.dark .page-inner :deep(.kb-collab-body) { color: #e7e7ee; }
 html.dark .page-inner :deep(.kb-collab-body h1),
 html.dark .page-inner :deep(.kb-collab-body h2) { color: #f1f5f9; }
 html.dark .page-inner :deep(.kb-collab-body h3) { color: #e7e7ee; }
-html.dark .page-inner :deep(.kb-collab-body li::marker) { color: #a5b4fc; }
-html.dark .page-inner :deep(.kb-collab-body blockquote) { background: #1d1d27; color: #b8b9c4; border-left-color: #3b3b6b; }
+html.dark .page-inner :deep(.kb-collab-body li::marker) { color: var(--el-color-primary-dark-2); }
+html.dark .page-inner :deep(.kb-collab-body blockquote) { background: #1d1d27; color: #b8b9c4; border-left-color: var(--el-color-primary-light-5); }
 html.dark .page-inner :deep(.kb-collab-body pre) { background: #0d1117; color: #e2e8f0; }
-html.dark .page-inner :deep(.kb-collab-body code) { background: #23232e; color: #a5b4fc; }
+html.dark .page-inner :deep(.kb-collab-body code) { background: #23232e; color: var(--el-color-primary-dark-2); }
 html.dark .page-inner :deep(.kb-collab-body hr) { border-top-color: #2a2a35; }
-html.dark .page-inner :deep(.kb-collab-body a) { color: #a5b4fc; }
+html.dark .page-inner :deep(.kb-collab-body a) { color: var(--el-color-primary-dark-2); }
 html.dark .page-inner :deep(.kb-collab-body table) { border-color: #2a2a35; }
 html.dark .page-inner :deep(.kb-collab-body th) { background: #1d1d27; }
 html.dark .page-inner :deep(.kb-collab-body td),
 html.dark .page-inner :deep(.kb-collab-body th) { border-right-color: #2a2a35; border-bottom-color: #2a2a35; }
-html.dark .page-inner :deep(.kb-collab-body .selectedCell::after) { background: rgba(129, 140, 248, .18); }
+html.dark .page-inner :deep(.kb-collab-body .selectedCell::after) { background: rgba(var(--el-color-primary-rgb, 129, 140, 248), .18); }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 /* 平板 / 窄屏：工具栏整条独占一行并允许换行（不许被截断），

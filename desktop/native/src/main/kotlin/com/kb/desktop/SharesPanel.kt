@@ -3,6 +3,9 @@ package com.kb.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.horizontalScroll
@@ -1256,12 +1259,17 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
             for (l in links.out) {
                 val sid = l.shareId ?: 0L
                 val did = l.docId ?: 0L
+                val canOpen = l.resolved && sid > 0 && did > 0
+                val interaction = remember { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
-                        .let { if (l.resolved && sid > 0 && did > 0) it.pointerHoverIcon(PointerIcon.Hand) else it }
-                        .clickable(enabled = l.resolved && sid > 0 && did > 0) { onOpenLink(sid, did) }
+                        .background(if (hovered && canOpen) KbHoverBg else Color.Transparent)
+                        .hoverable(interaction)
+                        .let { if (canOpen) it.pointerHoverIcon(PointerIcon.Hand) else it }
+                        .clickable(enabled = canOpen) { onOpenLink(sid, did) }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1301,12 +1309,17 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
             for (l in links.back) {
                 val sid = l.shareId ?: 0L
                 val did = l.docId ?: 0L
+                val canOpen = sid > 0 && did > 0
+                val interaction = remember { MutableInteractionSource() }
+                val hovered by interaction.collectIsHoveredAsState()
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
-                        .let { if (sid > 0 && did > 0) it.pointerHoverIcon(PointerIcon.Hand) else it }
-                        .clickable(enabled = sid > 0 && did > 0) { onOpenLink(sid, did) }
+                        .background(if (hovered && canOpen) KbHoverBg else Color.Transparent)
+                        .hoverable(interaction)
+                        .let { if (canOpen) it.pointerHoverIcon(PointerIcon.Hand) else it }
+                        .clickable(enabled = canOpen) { onOpenLink(sid, did) }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1750,15 +1763,18 @@ private fun SharePermChip(perm: String, selected: Boolean, onClick: () -> Unit) 
 /** 通用选择小签（内容原样显示；有效期 / 复制限制这类非权限值用这个） */
 @Composable
 private fun ShareToggleChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Text(
         text,
         fontSize = 10.5.sp,
-        color = if (selected) KbTextMain else KbTextSub,
+        color = if (selected || hovered) KbTextMain else KbTextSub,
         modifier = Modifier
             .padding(horizontal = 2.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (selected) ShareRailBg else Color.Transparent)
-            .border(1.dp, if (selected) KbTextSub else KbBorder, RoundedCornerShape(6.dp))
+            .background(if (selected) ShareRailBg else if (hovered) KbHoverBg else Color.Transparent)
+            .border(1.dp, if (selected) KbTextSub else if (hovered) KbCardBorderHover else KbBorder, RoundedCornerShape(6.dp))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 2.dp),

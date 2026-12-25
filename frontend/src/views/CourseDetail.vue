@@ -193,7 +193,7 @@ onMounted(load)
 .body :deep(code) { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
 .body :deep(a) { color: var(--el-color-primary); }
 .body :deep(ul), .body :deep(ol) { padding-left: 22px; margin: 8px 0; }
-.body :deep(blockquote) { margin: 8px 0; padding: 6px 14px; border-left: 3px solid #c7d2fe; background: #f8fafc; color: #475569; }
+.body :deep(blockquote) { margin: 8px 0; padding: 6px 14px; border-left: 3px solid var(--el-color-primary-light-5); background: #f8fafc; color: #475569; }
 .bar { display: flex; justify-content: space-between; align-items: center; margin-top: 22px; color: #64748b; font-size: 13px; }
 .exam-card { margin-top: 22px; padding: 16px 18px; background: #fff; border: 1px solid #e9d5ff; border-radius: 12px; }
 .exam-hd { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }

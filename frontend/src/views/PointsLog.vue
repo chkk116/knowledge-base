@@ -276,7 +276,7 @@ function goBack() { router.push('/profile') }
 .pl-ov-level { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
 .pl-lv-tag {
   font-size: 12px; font-weight: 500; color: var(--pl-primary);
-  background: #eef2ff; border: 1px solid #d3e2fb;
+  background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7);
   padding: 2px 8px; border-radius: 4px;
 }
 .pl-lv-tip { font-size: 12px; color: var(--pl-text-3); }

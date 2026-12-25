@@ -159,7 +159,7 @@ const retake = (row) => router.push('/exams/' + row.paperId + '/take')
 .score.wait { color: #b45309; }
 
 html.dark .stat { background: #1b1b2e; border-color: #2c2c44; }
-html.dark .stat .v { color: #818cf8; }
+html.dark .stat .v { color: var(--el-color-primary-dark-2); }
 html.dark .stat .v .u { color: #64748b; }
 html.dark .pt { color: #e2e8f0; }
 html.dark .tbl { background: #1b1b2e; }

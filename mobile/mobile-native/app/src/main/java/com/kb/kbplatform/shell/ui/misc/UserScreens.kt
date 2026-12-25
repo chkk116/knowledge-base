@@ -128,7 +128,7 @@ fun UserProfileScreen(
         )
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "用户主页", onBack = onBack)
         when (state) {
             L2.Loading -> KbLoading()

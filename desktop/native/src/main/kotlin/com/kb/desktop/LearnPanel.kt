@@ -365,12 +365,21 @@ private fun CourseRow(c: CourseItem, sel: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ChapterRow(index: Int, title: String, finished: Boolean, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         Modifier
             .fillMaxWidth()
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .background(
+                when {
+                    sel -> KbSidebarSelected
+                    hovered -> KbHoverBg
+                    else -> Color.Transparent
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -632,12 +641,21 @@ fun ExamsPanel(session: Session) {
 
 @Composable
 private fun ExamRow(p: ExamPaperItem, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Column(
         Modifier
             .fillMaxWidth()
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .background(
+                when {
+                    sel -> KbSidebarSelected
+                    hovered -> KbHoverBg
+                    else -> Color.Transparent
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Text(
@@ -773,14 +791,24 @@ private fun ExamMetric(label: String, value: String, modifier: Modifier = Modifi
 
 @Composable
 private fun LearnButton(label: String, primary: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Text(
         label,
         fontSize = 12.sp,
         color = if (primary) Color.White else KbPrimary,
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (primary) KbPrimary else Color.White)
+            .background(
+                when {
+                    primary && hovered -> KbAccentHover
+                    primary -> KbPrimary
+                    hovered -> KbAccentSoft
+                    else -> Color.White
+                }
+            )
             .border(1.dp, if (primary) KbPrimary else KbPrimary.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -791,10 +819,12 @@ private fun LearnButton(label: String, primary: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun LearnChip(label: String, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Text(
         label,
         fontSize = 10.5.sp,
-        color = if (sel) KbPrimary else KbTextSub,
+        color = if (sel || hovered) KbPrimary else KbTextSub,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -802,7 +832,8 @@ private fun LearnChip(label: String, sel: Boolean, onClick: () -> Unit) {
             // 单独限宽：超长分类名自己省略，不要把整行推出面板右缘（N97）
             .widthIn(max = 132.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(if (sel) KbSidebarSelected else Color(0xFFF1F5F9))
+            .background(if (sel) KbSidebarSelected else if (hovered) KbAccentSoft else Color(0xFFF1F5F9))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 3.dp),

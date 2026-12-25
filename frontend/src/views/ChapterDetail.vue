@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
 .content :deep(code) { background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
 .content :deep(a) { color: var(--el-color-primary); }
 .content :deep(ul), .content :deep(ol) { padding-left: 22px; margin: 8px 0; }
-.content :deep(blockquote) { margin: 8px 0; padding: 6px 14px; border-left: 3px solid #c7d2fe; background: #f8fafc; color: #475569; }
+.content :deep(blockquote) { margin: 8px 0; padding: 6px 14px; border-left: 3px solid var(--el-color-primary-light-5); background: #f8fafc; color: #475569; }
 .nav { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; }
 .auto-next { display: flex; align-items: center; gap: 10px; margin: 18px 0 0;
   padding: 10px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
@@ -323,7 +323,7 @@ onBeforeUnmount(() => {
 html.dark .auto-next { background: #1b1b2e; border-color: #2c2c44; }
 html.dark .auto-next .an-text { color: #a5a7bd; }
 .nav-btn { border: 1px solid #e2e8f0; background: #fff; border-radius: 10px; padding: 9px 18px; cursor: pointer; color: #475569; font-size: 14px; transition: .15s; }
-.nav-btn:hover:not(:disabled) { border-color: #c7d2fe; color: var(--el-color-primary); }
+.nav-btn:hover:not(:disabled) { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
 .nav-btn:disabled { opacity: .45; cursor: not-allowed; }
 .nav-btn.primary { background: var(--el-color-primary); color: #fff; border-color: var(--el-color-primary); }
 .nav-btn.primary:hover:not(:disabled) { background: var(--el-color-primary); }

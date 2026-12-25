@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -72,7 +73,7 @@ fun OfflineDocsScreen(onBack: () -> Unit, openDoc: (Long, Long, String) -> Unit)
     }
     LaunchedEffect(Unit) { reload() }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "离线文档", onBack = onBack, actions = {
             if (docs.isNotEmpty()) {
                 TextButton(onClick = { confirmClear = true }) {

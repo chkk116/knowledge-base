@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -167,7 +168,7 @@ fun SoftwareStoreScreen(onBack: () -> Unit, openDetail: (Long, String) -> Unit) 
     }
     LaunchedEffect(Unit) { load(userRefresh = false) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "软件库", onBack = onBack)
         Column(
             Modifier
@@ -328,7 +329,7 @@ fun SoftwareDetailScreen(id: Long, titleHint: String, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = d?.str("name")?.ifBlank { titleHint } ?: titleHint, onBack = onBack)
         when {
             loading -> KbSkeletonPage(count = 4)
@@ -424,7 +425,7 @@ fun AdminSoftwareScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { load(0) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "软件库管理", onBack = onBack, actions = {
             TextButton(onClick = { editing = null; showForm = true }) { Text("上传", fontSize = 13.sp) }
         })

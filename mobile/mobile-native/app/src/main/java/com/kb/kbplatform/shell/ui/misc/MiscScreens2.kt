@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -113,7 +114,7 @@ fun CoursesScreen(onBack: () -> Unit, openCourse: (Long, String) -> Unit) {
             state = L2.Empty
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "课程中心", onBack = onBack)
         when (state) {
             L2.Loading -> KbLoading()
@@ -179,7 +180,7 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = titleHint.ifBlank { "课程" }, onBack = onBack)
         if (msg.isNotEmpty()) Text(msg, fontSize = 12.sp, color = KbGreen, modifier = Modifier.padding(horizontal = 16.dp))
         when (state) {
@@ -283,7 +284,7 @@ fun WrongBookScreen(onBack: () -> Unit) {
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "错题本", onBack = onBack)
         when (state) {
             L2.Loading -> KbLoading()
@@ -340,7 +341,7 @@ fun BadgesScreen(onBack: () -> Unit) {
             state = L2.Empty
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "徽章成就", onBack = onBack)
         if (msg.isNotEmpty()) Text(msg, fontSize = 12.sp, color = KbGreen, modifier = Modifier.padding(horizontal = 16.dp))
         if (state == L2.Ok) {
@@ -457,7 +458,7 @@ fun FilesScreen(onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的文件", onBack = onBack, actions = {
             TextButton(enabled = !uploading, onClick = { picker.launch(PICK_MIMES) }) {
                 Text(if (uploading) "上传中…" else "上传", fontSize = 13.sp)
@@ -567,7 +568,7 @@ fun VersionsScreen(shareId: Long, docId: Long, onBack: () -> Unit) {
             state = L2.Empty
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "历史版本", onBack = onBack)
         if (msg.isNotEmpty()) Text(msg, fontSize = 12.sp, color = KbGreen, modifier = Modifier.padding(horizontal = 16.dp))
         when (state) {
@@ -670,7 +671,7 @@ fun AdminRolesScreen(onBack: () -> Unit) {
             state = if (items.isEmpty()) L2.Empty else L2.Ok
         } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "角色管理", onBack = onBack) {
             TextButton(onClick = { createOpen = true }) { Text("＋ 新建", fontSize = 13.sp) }
         }
@@ -912,7 +913,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { load() }
     // 状态筛选在本地做：adminDocs 一次最多回 50 条，客户端过滤足够且切筛选不必再请求
     val shown = if (statusFilter.isEmpty()) items else items.filter { it.optString("status") == statusFilter }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "帖子管理", onBack = onBack)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -1065,7 +1066,7 @@ fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
 
     LaunchedEffect(sort) { load(userRefresh = false) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "发现文章", onBack = onBack)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -1292,7 +1293,7 @@ fun StatsScreen(onBack: () -> Unit) {
             state = L2.Empty
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的数据", onBack = onBack)
         when (state) {
             L2.Loading -> KbLoading()

@@ -80,7 +80,7 @@ async function join() {
 <style scoped>
 .join-page { min-height: 60vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .join-card { width: 100%; max-width: 460px; background: #fff; border: 1px solid #ebeef5; border-radius: 14px; padding: 28px; box-shadow: 0 6px 24px rgba(15, 23, 42, .06); }
-.join-tag { display: inline-block; font-size: 12px; color: var(--el-color-primary); background: #eef2ff; border-radius: 6px; padding: 3px 10px; margin-bottom: 16px; }
+.join-tag { display: inline-block; font-size: 12px; color: var(--el-color-primary); background: var(--el-color-primary-light-9); border-radius: 6px; padding: 3px 10px; margin-bottom: 16px; }
 .join-card h2 { margin: 0 0 10px; font-size: 22px; color: #1e293b; }
 .join-tip { color: #64748b; font-size: 14px; line-height: 1.7; margin: 0 0 16px; }
 .join-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: #94a3b8; margin-bottom: 18px; }
@@ -88,5 +88,5 @@ async function join() {
 .join-note { font-size: 12px; color: #94a3b8; margin: 14px 0 0; line-height: 1.6; }
 html.dark .join-card { background: #1f2133; border-color: #2f2f4a; }
 html.dark .join-card h2 { color: #e5e7f3; }
-html.dark .join-tag { background: rgb(99 102 241 / .18); color: #a5b4fc; }
+html.dark .join-tag { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 </style>

@@ -95,14 +95,14 @@ const goMock = () => router.push({ path: '/exams/practice', query: { paperId: mo
 .stats { display: flex; flex-wrap: wrap; gap: 12px; color: #94a3b8; font-size: 12px; margin-bottom: 14px; }
 .acts { display: flex; gap: 10px; }
 .mock { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; margin: 0 0 16px;
-  background: #eef2ff; border: 1px solid #dbe3ff; border-radius: 14px; }
+  background: var(--el-color-primary-light-9); border: 1px solid var(--el-color-primary-light-7); border-radius: 14px; }
 .mock-info { display: flex; flex-direction: column; gap: 4px; }
-.mock-info b { font-size: 15px; color: #312e81; }
+.mock-info b { font-size: 15px; color: var(--el-color-primary-dark-2); }
 .mock-info span { font-size: 12px; color: var(--el-color-primary); }
 html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
-html.dark .mock { background: rgb(99 102 241 / .15); border-color: rgb(165 180 252 / .25); }
-html.dark .mock-info b { color: #e0e7ff; }
-html.dark .mock-info span { color: #a5b4fc; }
+html.dark .mock { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); }
+html.dark .mock-info b { color: #e5e7eb; }
+html.dark .mock-info span { color: var(--el-color-primary-dark-2); }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

@@ -355,7 +355,7 @@ html.dark .mc-switch span.on { background: #2f2f4a; color: #a9c2ff; box-shadow: 
 .item:hover { border-color: var(--el-color-primary); }
 /* 未读：左侧强调条 + 浅底色 + 正文加粗；已读：白底 + 正文/摘要降饱和，一眼可分 */
 .item.unread {
-  background: #eef2ff; border-color: #c7d2fe;
+  background: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-5);
   box-shadow: inset 3px 0 0 0 var(--el-color-primary);   /* inset 阴影代替 border-left，避免挤压内容 */
 }
 .item.unread .line { font-weight: 600; color: #0f172a; }
@@ -385,8 +385,8 @@ html.dark .tabs button.active { background: var(--el-color-primary); border-colo
 html.dark .selall { color: var(--el-text-color-secondary); }
 html.dark .group-title { color: var(--el-text-color-secondary); }
 html.dark .item { border-color: var(--el-border-color-light); }
-html.dark .item:hover { border-color: #818cf8; }
-html.dark .item.unread { background: rgba(99,102,241,.14); border-color: rgba(129,140,248,.35); box-shadow: inset 3px 0 0 0 #818cf8; }
+html.dark .item:hover { border-color: var(--el-color-primary); }
+html.dark .item.unread { background: var(--el-color-primary-light-8); border-color: var(--el-color-primary-light-5); box-shadow: inset 3px 0 0 0 var(--el-color-primary); }
 html.dark .item.unread .line { color: var(--el-text-color-primary); }
 html.dark .item:not(.unread) .line,
 html.dark .item:not(.unread) .txt { color: var(--el-text-color-disabled); }

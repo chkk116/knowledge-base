@@ -252,7 +252,7 @@ html.dark .mp-pill.on { background: var(--el-color-primary); border-color: var(-
 html.dark .hint { color: var(--el-text-color-secondary); }
 html.dark .reason { color: #fbbf24; }
 html.dark .muted { color: var(--el-text-color-placeholder); }
-html.dark .ttl { color: #a5b4fc; }
+html.dark .ttl { color: var(--el-color-primary-dark-2); }
 
 /* ============================================================
    响应式：顶部操作栏换行（表格横向溢出由 el-table 自带滚动条处理）

@@ -99,7 +99,7 @@ const rm = (id) => history.remove(id)
   padding: 12px 14px; border: 1px solid #eef2f7; border-radius: 10px;
   margin-bottom: 10px; background: #fff; cursor: pointer; transition: .15s;
 }
-.hi:hover { border-color: #c7d2fe; box-shadow: 0 2px 8px rgba(99, 102, 241, .08); }
+.hi:hover { border-color: var(--el-color-primary-light-5); box-shadow: 0 2px 8px rgba(var(--el-color-primary-rgb, 99, 102, 241), .08); }
 .ht { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .title { font-weight: 600; color: #1e293b; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .x {
@@ -108,7 +108,7 @@ const rm = (id) => history.remove(id)
 }
 .x:hover { color: #ef4444; }
 .hm { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 6px; color: #94a3b8; font-size: 12px; }
-.cat { color: var(--el-color-primary); background: #eef2ff; padding: 1px 8px; border-radius: 10px; }
+.cat { color: var(--el-color-primary); background: var(--el-color-primary-light-9); padding: 1px 8px; border-radius: 10px; }
 .au { color: #475569; }
 
 /* 暗色适配 */
@@ -116,7 +116,7 @@ html.dark .hist { color: #e7e9ee; }
 html.dark .hi { background: #181820; border-color: #2c2c36; }
 html.dark .hi:hover { border-color: var(--el-color-primary); }
 html.dark .title { color: #e7e9ee; }
-html.dark .cat { background: #232347; color: #a5b4fc; }
+html.dark .cat { background: var(--el-color-primary-light-8); color: var(--el-color-primary-dark-2); }
 html.dark .au { color: #c2c6d2; }
 
 /* ---------- 响应式布局（断点统一 1024 / 640）---------- */

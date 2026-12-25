@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -103,7 +104,7 @@ fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
     }
     LaunchedEffect(tick) { load(userRefresh = false) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的帖子", onBack = onBack, actions = {
             TextButton(onClick = { tick++ }) { Text("刷新", fontSize = 13.sp) }
         })

@@ -183,7 +183,7 @@ onMounted(reload)
 html.dark .stats, html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
 html.dark .c-q, html.dark .st b, html.dark .empty-t { color: #e5e7eb; }
 html.dark .c-docs { background: rgb(99 102 241 / .12); border-color: rgb(165 180 252 / .22); }
-html.dark .c-docs-t { color: #a5b4fc; }
+html.dark .c-docs-t { color: var(--el-color-primary-dark-2); }
 html.dark .c-doc { background: #222238; border-color: #30304d; }
 html.dark .c-doc-t { color: #e5e7f3; }
 html.dark .c-doc-s { color: #9ca3b8; }

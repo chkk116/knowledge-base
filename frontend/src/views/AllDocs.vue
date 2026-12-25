@@ -437,7 +437,7 @@ html.dark .summary { color: #94a3b8; }
 .batch-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: var(--el-color-primary-light-9, #eef2ff); border: 1px solid var(--el-color-primary-light-7, #c7d2fe); }
 .batch-bar .bb-count { font-size: 13px; color: var(--el-color-primary); font-weight: 500; }
 html.dark .batch-bar { background: rgb(99 102 241 / .15); border-color: rgb(165 180 252 / .25); }
-html.dark .batch-bar .bb-count { color: #a5b4fc; }
+html.dark .batch-bar .bb-count { color: var(--el-color-primary-dark-2); }
 .dlg-label { font-size: 12.5px; color: #64748b; margin-bottom: 6px; }
 html.dark .dlg-label { color: #94a3b8; }
 

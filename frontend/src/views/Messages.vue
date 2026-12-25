@@ -898,7 +898,7 @@ html.dark .dm-search :deep(.el-input__wrapper.is-focus) { box-shadow: 0 0 0 1.5p
 .dm-tools { display: flex; align-items: center; gap: 2px; }
 .tool { width: 30px; height: 30px; border: 0; background: transparent; border-radius: 8px; cursor: pointer;
   font-size: 16px; color: #64748b; display: inline-flex; align-items: center; justify-content: center; }
-.tool:hover, .tool.on { background: #eef2ff; color: var(--el-color-primary); }
+.tool:hover, .tool.on { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
 .tool:disabled { opacity: .4; cursor: default; }
 .tool-hint { font-size: 11px; color: #b6bdc9; margin-left: 4px; white-space: nowrap; }
 .dm-editor { position: relative; width: 100%; }

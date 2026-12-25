@@ -1263,9 +1263,13 @@ private fun SectionCard(
 
 @Composable
 private fun HomeDocRow(d: DocSummary, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         Modifier
             .fillMaxWidth()
+            .background(if (hovered) KbHoverBg else Color.Transparent)
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -1308,11 +1312,14 @@ private fun HomeDocRow(d: DocSummary, onClick: () -> Unit) {
 
 @Composable
 private fun QuickCard(title: String, desc: String, kind: MenuKind, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .background(if (hovered) KbHoverBg else Color.White)
+            .border(1.dp, if (hovered) KbCardBorderHover else KbBorder, RoundedCornerShape(12.dp))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 14.dp),
@@ -1482,12 +1489,15 @@ private fun NotificationsPanel(
             else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items.size) { i ->
                     val n = items[i]
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (n.read) Color.White else Color(0xFFEFF6FF))
-                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .background(if (n.read) (if (hovered) KbHoverBg else Color.White) else Color(0xFFEFF6FF))
+                            .border(1.dp, if (hovered) KbCardBorderHover else KbBorder, RoundedCornerShape(10.dp))
+                            .hoverable(interaction)
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable {
                                 if (!n.read) {
@@ -3037,11 +3047,14 @@ private fun MineWideCard(
         "DRAFT" -> "草稿" to KbTone.Neutral
         else -> (item.status.ifBlank { "—" }) to KbTone.Neutral
     }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color.White)
-            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+            .background(if (hovered) KbHoverBg else Color.White)
+            .border(1.dp, if (hovered) KbCardBorderHover else KbBorder, RoundedCornerShape(12.dp))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onOpen)
             .padding(horizontal = 18.dp, vertical = 14.dp),
@@ -3167,14 +3180,17 @@ internal fun SearchBox(
 
 @Composable
 internal fun SortChip(label: String, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Text(
         label,
         fontSize = 10.5.sp,
-        color = if (sel) KbPrimary else KbTextSub,
+        color = if (sel || hovered) KbPrimary else KbTextSub,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (sel) KbSidebarSelected else Color.Transparent)
+            .background(if (sel) KbSidebarSelected else if (hovered) KbHoverBg else Color.Transparent)
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 7.dp, vertical = 3.dp),
@@ -3183,15 +3199,18 @@ internal fun SortChip(label: String, sel: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun ModeChip(label: String, sel: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Text(
         label,
         fontSize = 11.sp,
-        color = if (sel) Color.White else KbTextSub,
+        color = if (sel) Color.White else if (hovered) KbPrimary else KbTextSub,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (sel) KbPrimary else Color.Transparent)
-            .border(1.dp, if (sel) KbPrimary else KbBorder, RoundedCornerShape(6.dp))
+            .background(if (sel) KbPrimary else if (hovered) KbAccentSoft else Color.Transparent)
+            .border(1.dp, if (sel) KbPrimary else if (hovered) KbCardBorderHover else KbBorder, RoundedCornerShape(6.dp))
+            .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
             .clickable(onClick = onClick)
             .padding(horizontal = 9.dp, vertical = 3.dp),

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -99,7 +100,7 @@ fun InboxScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRoute
     }
     LaunchedEffect(Unit) { load() }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "待整理箱", onBack = onBack)
         if (msg.isNotEmpty()) Text(msg, fontSize = 12.sp, color = KbRed, modifier = Modifier.padding(horizontal = 16.dp))
         when (state) {
@@ -210,7 +211,7 @@ fun FavoritesScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openR
     val shownArticles = if (kw.isBlank()) articles else articles.filter { it.optString("title").contains(kw, true) }
     val shownBookmarks = if (kw.isBlank()) bookmarks else bookmarks.filter { it.title.contains(kw, true) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的收藏", onBack = onBack)
         OutlinedTextField(
             value = kw,
@@ -298,7 +299,7 @@ fun ExamMineScreen(onBack: () -> Unit) {
             state = Load.Error
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的考试", onBack = onBack)
         when (state) {
             Load.Loading -> KbLoading()
@@ -365,7 +366,7 @@ fun PointsScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) { load(0) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "积分明细", onBack = onBack)
         when (state) {
             Load.Loading -> KbLoading()
@@ -435,7 +436,7 @@ fun RankingScreen(onBack: () -> Unit) {
             state = Load.Error
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "积分排行榜", onBack = onBack)
         when (state) {
             Load.Loading -> KbLoading()
@@ -507,7 +508,7 @@ fun SubscriptionsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit = {
     }
     LaunchedEffect(Unit) { load() }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的订阅", onBack = onBack)
         when (state) {
             Load.Loading -> KbLoading()
@@ -579,7 +580,7 @@ fun RecycleScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { load() }
     val shown = if (kw.isBlank()) items else items.filter { it.optString("title").contains(kw, true) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "回收站", onBack = onBack)
         OutlinedTextField(
             value = kw,
@@ -660,7 +661,7 @@ fun NotesScreen(onBack: () -> Unit) {
             state = Load.Error
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的摘录", onBack = onBack)
         when (state) {
             Load.Loading -> KbLoading()
@@ -789,7 +790,7 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
         kwOk && tagOk && typeOk && timeOk
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "全部文档", onBack = onBack)
         Row(
             Modifier
@@ -1247,7 +1248,7 @@ fun HistoryScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(refresh) { items = HistoryStore.list(ctx) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "浏览历史", onBack = onBack) {
             TextButton(onClick = { HistoryStore.clear(ctx); refresh++ }) { Text("清空", fontSize = 13.sp) }
         }
