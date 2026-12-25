@@ -89,6 +89,9 @@ const snippetOf = (c) => {
   return text.length > 90 ? text.slice(0, 90) + '…' : text
 }
 
+// 首页排列方式：默认双列卡片（grid），可选单列列表（list）
+const isListLayout = computed(() => prefs.state.homeLayout === 'list')
+
 // 列表封面图：受偏好设置 showCovers 控制；失败过的 id 静默降级为无图（不留破图框）
 const brokenCovers = ref(new Set())
 const coverOf = (d) => {
@@ -506,9 +509,15 @@ onMounted(async () => {
                         :title="likeIds.has(d.id) ? '取消点赞' : '点赞'"
                         @click.stop="onToggleLike(d)"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M2 21h2V9H2v12zm20-10.09c0-.58-.47-1.05-1.05-1.05H13.8l.94-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.3 1.3 6.72 7.9A1.98 1.98 0 0 0 5.3 9.3v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1.91z"/></svg>{{ d.likes || 0 }}</button>
               </div>
-              <p class="snippet">{{ d.snippet || snippetOf(d.content) }}</p>
+              <div class="card-excerpt-row">
+                <p class="snippet">{{ d.snippet || snippetOf(d.content) }}</p>
+                <div v-if="coverOf(d) && !isListLayout" class="card-cover card-cover-inline">
+                  <!-- App 内置资源模式下相对路径会被当成本地文件 → 与 PostDetail 一致过 resolveUrl -->
+                  <img :src="resolveUrl(coverOf(d))" :alt="d.title" loading="lazy" @error="onCoverErr(d.id)" />
+                </div>
+              </div>
             </div>
-            <div v-if="coverOf(d)" class="card-cover">
+            <div v-if="coverOf(d) && isListLayout" class="card-cover card-cover-side">
               <!-- App 内置资源模式下相对路径会被当成本地文件 → 与 PostDetail 一致过 resolveUrl -->
               <img :src="resolveUrl(coverOf(d))" :alt="d.title" loading="lazy" @error="onCoverErr(d.id)" />
             </div>
@@ -554,7 +563,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.page { max-width: 1080px; margin: 0 auto; padding: 24px; color: #0f172a; box-sizing: border-box; width: 100%; }
+.page { max-width: 1280px; margin: 0 auto; padding: 24px; color: #0f172a; box-sizing: border-box; width: 100%; }
 /* 主内容区 + 右侧边栏两栏布局 */
 .content { display: flex; gap: 20px; align-items: flex-start; margin-top: 4px; }
 .list { flex: 1; min-width: 0; }
@@ -641,21 +650,24 @@ html.dark .empty-state .es-ico path:not(.es-plus) { stroke: #6b73a8; }
 .state.err { color: #ef4444; display: flex; align-items: center; gap: 10px; }
 .state .retry { border: 1px solid #ef4444; color: #ef4444; background: #fff; border-radius: 6px; padding: 3px 12px; cursor: pointer; font-size: 13px; }
 .state .retry:hover { background: #ef4444; color: #fff; }
-.grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-/* 首页排列方式：默认双列卡片（封面置顶铺满卡片宽，不挤压标题）；可选单列横排列表（右侧大封面） */
-.grid.layout-list { grid-template-columns: minmax(0, 1fr); }
-.card { min-width: 0; display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; cursor: pointer; transition: .15s;
+.grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* 首页排列方式：默认双列卡片（标题/元信息占满整卡宽，摘要与右侧缩略图并排，有图/无图等高不空旷）；可选单列横排列表 */
+.grid.layout-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.card { min-width: 0; display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: .15s;
   /* 屏外卡片跳过布局/绘制：长列表滚动不卡、保留的显示列表内存骤降（旧机友好，零行为风险） */
-  content-visibility: auto; contain-intrinsic-size: auto 180px; }
+  content-visibility: auto; contain-intrinsic-size: auto 176px; }
 .card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(var(--el-color-primary-rgb, 79, 70, 229), .12); }
 .card-body { display: flex; gap: 18px; align-items: center; flex: 1; }
-.card-main { flex: 1; min-width: 0; }
-.card-cover { width: 168px; height: 108px; border-radius: 10px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; }
+.grid.layout-grid .card-body { align-items: flex-start; }
+.card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.card-excerpt-row { display: flex; align-items: flex-start; gap: 12px; margin-top: 6px; }
+.card-excerpt-row .snippet { flex: 1; min-width: 0; margin: 0; }
+.card-cover { border-radius: 8px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; }
+.card-cover-inline { width: 126px; height: 80px; }
+.card-cover-side { width: 168px; height: 104px; border-radius: 10px; }
 .card-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
-/* 双列模式：封面图放顶部全宽，标题与摘要享整卡宽度，既保持左右双列又不挤成细竖条 */
-.grid.layout-grid .card-body { flex-direction: column-reverse; align-items: stretch; justify-content: flex-end; gap: 10px; }
-.grid.layout-grid .card-cover { width: 100%; height: 144px; border-radius: 8px; }
 .grid.layout-grid .title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; }
+.grid.layout-grid .snippet { -webkit-line-clamp: 3; font-size: 13.5px; line-height: 1.6; }
 html.dark .card-cover { border-color: #2f3240; background: #1f222d; }
 .row { display: flex; align-items: center; gap: 9px; }
 .row .title { flex: 1; min-width: 0; }
@@ -728,9 +740,10 @@ html.dark .like { color: #8b8fa0; }
   .side { flex-wrap: wrap; row-gap: 4px; }
   .meta { flex-wrap: wrap; gap: 6px; font-size: 12px; }
   .snippet { font-size: 13px; }
-  /* 窄屏（<=640px）改为顶部全宽封面图，避免 92px 侧图再次挤压标题与摘要 */
-  .card-body { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
-  .card-cover { width: 100%; height: 148px; }
+  /* 窄屏（<=640px）单列，侧图改顶部全宽，内联图收紧为紧凑右侧缩略图 */
+  .card-body, .grid.layout-grid .card-body { flex-direction: column-reverse; align-items: stretch; gap: 10px; }
+  .card-cover-side { width: 100%; height: 148px; }
+  .card-cover-inline { width: 104px; height: 70px; }
   .author-banner { padding: 8px 12px; }
 }
 
