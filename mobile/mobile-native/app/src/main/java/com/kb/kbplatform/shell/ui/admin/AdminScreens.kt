@@ -105,6 +105,9 @@ import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import com.kb.kbplatform.shell.ui.theme.KbWarn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -145,15 +148,24 @@ fun AdminHomeScreen(
     var pendingReview by remember { mutableIntStateOf(0) }
     var pendingAvatar by remember { mutableIntStateOf(0) }
     var pendingGrading by remember { mutableIntStateOf(0) }
-    LaunchedEffect(isAdmin) {
-        if (isAdmin || TokenStore.hasPerm("STATS_VIEW")) {
-            runCatching { KbApi.adminStats().optInt("docPending", 0) }.onSuccess { pendingReview = it }
-        }
-        if (isAdmin || TokenStore.hasPerm("AVATAR_REVIEW")) {
-            runCatching { KbApi.adminPendingAvatars().length() }.onSuccess { pendingAvatar = it }
-        }
-        if (isAdmin || TokenStore.hasPerm("EXAM_MANAGE")) {
-            runCatching { KbApi.adminGradingPending().length() }.onSuccess { pendingGrading = it }
+    LaunchedEffect(info) {
+        val canStats = isAdmin || TokenStore.hasPerm("STATS_VIEW")
+        val canAvatar = isAdmin || TokenStore.hasPerm("AVATAR_REVIEW")
+        val canGrading = isAdmin || TokenStore.hasPerm("EXAM_MANAGE")
+        if (!canStats && !canAvatar && !canGrading) return@LaunchedEffect
+        coroutineScope {
+            val reviewJob = if (canStats) async {
+                try { KbApi.adminStats().optInt("docPending", 0) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            } else null
+            val avatarJob = if (canAvatar) async {
+                try { KbApi.adminPendingAvatars().length() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            } else null
+            val gradingJob = if (canGrading) async {
+                try { KbApi.adminGradingPending().length() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            } else null
+            reviewJob?.await()?.let { pendingReview = it }
+            avatarJob?.await()?.let { pendingAvatar = it }
+            gradingJob?.await()?.let { pendingGrading = it }
         }
     }
     var entryQuery by remember { mutableStateOf("") }
@@ -1646,7 +1658,19 @@ private fun UserProfileDialog(
         loading = true
         err = ""
         try {
-            val u = KbApi.adminUserDetail(userId)
+            val (u, deptResult) = coroutineScope {
+                val uJob = async { KbApi.adminUserDetail(userId) }
+                val dJob = async {
+                    try {
+                        Result.success(KbApi.adminDepartments().objects())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
+                uJob.await() to dJob.await()
+            }
             displayName = u.str("displayName")
             email = u.str("email")
             position = u.str("position")
@@ -1656,18 +1680,15 @@ private fun UserProfileDialog(
             origDeptId = deptId
             val quota = u.optLong("storageQuota", 0L)
             // 0 表示系统默认，展示为空（不填即不改）
-            quotaGb = if (quota > 0) String.format(java.util.Locale.US, "%.2f", quota / 1024.0 / 1024.0 / 1024.0)
+            quotaGb = if (quota > 0) String.format(java.util.Locale.ROOT, "%.2f", quota / 1024.0 / 1024.0 / 1024.0)
                 .trimEnd('0').trimEnd('.') else ""
-            try {
-                depts = KbApi.adminDepartments().objects()
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+            deptResult.onSuccess { depts = it }.onFailure {
                 // 部门列表拉不到却显示「未分配」，会诱导管理员误清空部门
                 err = "部门列表加载失败，请稍后再试"
                 loadFailed = true
             }
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             err = e.message ?: "加载失败"
             loadFailed = true   // 没读到原资料就保存会把空串写回去清掉用户信息
         } finally {

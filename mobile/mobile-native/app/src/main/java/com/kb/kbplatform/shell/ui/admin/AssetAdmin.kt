@@ -48,6 +48,9 @@ import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import com.kb.kbplatform.shell.ui.theme.KbWarn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -95,12 +98,18 @@ fun AssetAdminScreen(onBack: () -> Unit) {
     LaunchedEffect(tick, statusFilter) {
         loading = true; err = ""
         try {
-            val page = KbApi.adminAssets(keyword.trim(), statusFilter, "", 0, 100)
+            val (page, st) = coroutineScope {
+                val pageJob = async { KbApi.adminAssets(keyword.trim(), statusFilter, "", 0, 100) }
+                val stJob = async {
+                    try { KbApi.adminAssetStats() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                }
+                pageJob.await() to stJob.await()
+            }
             rows = page.optJSONArray("content")?.objects() ?: emptyList()
             total = page.optInt("totalElements", rows.size)
-            stats = runCatching { KbApi.adminAssetStats() }.getOrNull()
+            stats = st
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             err = e.message ?: "加载失败"
         } finally {
             loading = false
@@ -256,8 +265,16 @@ private fun AssetDetailDialog(asset: JSONObject, onClose: () -> Unit, onChanged:
     var pendingReturn by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(id, tick) {
-        runCatching { borrows = KbApi.adminAssetBorrows(id).objects() }
-        runCatching { logs = KbApi.adminAssetLogs(id).objects() }
+        coroutineScope {
+            val bJob = async {
+                try { KbApi.adminAssetBorrows(id).objects() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            }
+            val lJob = async {
+                try { KbApi.adminAssetLogs(id).objects() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            }
+            bJob.await()?.let { borrows = it }
+            lJob.await()?.let { logs = it }
+        }
     }
 
     AlertDialog(

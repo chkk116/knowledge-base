@@ -364,7 +364,8 @@ async function doBatch() {
         </template>
       </el-table-column>
       <template #empty>
-        <el-empty :description="filtersActive ? '没有符合条件的文档' : '还没有可显示的文档'" />
+        <el-empty v-if="!loading" :description="filtersActive ? '没有符合条件的文档' : '还没有可显示的文档'" />
+        <span v-else class="tbl-loading-empty">加载中…</span>
       </template>
     </el-table>
 

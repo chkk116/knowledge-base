@@ -39,6 +39,9 @@ import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -174,15 +177,24 @@ fun DownloadCenterScreen(onBack: () -> Unit) {
     LaunchedEffect(tick) {
         loading = true; err = ""
         try {
-            val c = KbApi.downloadCenterConfig()
+            val (c, nv, dv) = coroutineScope {
+                val cfgJob = async { KbApi.downloadCenterConfig() }
+                val nvJob = async {
+                    try { KbApi.appVersionOf("native") } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                }
+                val dvJob = async {
+                    try { KbApi.appVersionOf("desktop") } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                }
+                Triple(cfgJob.await(), nvJob.await(), dvJob.await())
+            }
             enabled = c.optBoolean("enabled", true)
             showApp = c.optBoolean("app", true)
             showDesktop = c.optBoolean("desktop", true)
             title = c.str("title", "客户端下载").ifBlank { "客户端下载" }
             desc = c.str("desc").ifBlank { "下载知识库客户端，随时随地使用" }
-            nativeVer = runCatching { KbApi.appVersionOf("native") }.getOrNull()
-            desktopVer = runCatching { KbApi.appVersionOf("desktop") }.getOrNull()
-        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; err = e.message ?: "加载下载配置失败" } finally { loading = false }
+            nativeVer = nv
+            desktopVer = dv
+        } catch (e: Exception) { if (e is CancellationException) throw e; err = e.message ?: "加载下载配置失败" } finally { loading = false }
     }
 
     fun save() {

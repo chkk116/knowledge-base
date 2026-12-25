@@ -45,6 +45,9 @@ import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,17 +87,22 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
         loading = true
         err = ""
         try {
-            members = KbApi.shareMembers(shareId).objects()
-            runCatching { KbApi.myShares() }.getOrNull()?.let { arr ->
-                arr.objects().firstOrNull { it.optLong("id", 0) == shareId }?.let { s ->
-                    ownerName = s.str("ownerName")
-                    myPerm = s.optString("myPermission")
-                    used = s.optLong("used", 0)
-                    capacity = s.optLong("capacity", 0)
+            val (memArr, sharesArr) = coroutineScope {
+                val memJob = async { KbApi.shareMembers(shareId) }
+                val sharesJob = async {
+                    try { KbApi.myShares() } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                 }
+                memJob.await() to sharesJob.await()
+            }
+            members = memArr.objects()
+            sharesArr?.objects()?.firstOrNull { it.optLong("id", 0) == shareId }?.let { s ->
+                ownerName = s.str("ownerName")
+                myPerm = s.optString("myPermission")
+                used = s.optLong("used", 0)
+                capacity = s.optLong("capacity", 0)
             }
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is CancellationException) throw e
             err = e.message ?: "成员列表加载失败"
         } finally {
             loading = false
