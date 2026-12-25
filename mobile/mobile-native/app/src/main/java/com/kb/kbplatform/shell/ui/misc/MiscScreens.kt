@@ -758,17 +758,17 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
     }
 
     // 筛选一变可见集合就变，旧勾选留着会批量到当前看不见的文档
-    LaunchedEffect(keyword) {
+    LaunchedEffect(keyword, tag, typeFilter, daysFilter) {
         picked = emptySet()
         selecting = false
     }
 
     fun docIdOf(d: JSONObject) = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
 
-    // 标签清单：与 Web allTags 同口径（小写去重、保留原始大小写、按名称排序）
+    // 标签清单：与 Web allTags 同口径（按中英文逗号/分号拆，不按空格拆，保留含空格标签）
     val allTags = remember(items) {
         items.flatMap { d ->
-            d.str("tags").split(Regex("[,，、;；\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            d.str("tags").split(Regex("[,，;；]+")).map { it.trim() }.filter { it.isNotEmpty() }
         }.groupBy { it.lowercase() }.values.map { it.first() }.sorted()
     }
 
@@ -779,9 +779,10 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
         val tags = d.str("tags")
         val kwOk = keyword.isBlank() || d.optString("title").contains(keyword, ignoreCase = true) ||
             tags.contains(keyword, ignoreCase = true)
-        val tagOk = pickedTag == null || tags.split(Regex("[,，、;；\\s]+"))
+        val tagOk = pickedTag == null || tags.split(Regex("[,，;；]+"))
             .any { it.trim().equals(pickedTag, ignoreCase = true) }
-        val typeOk = pickedType == null || d.optString("contentType").equals(pickedType, ignoreCase = true)
+        val effType = effectiveAllDocType(d)
+        val typeOk = pickedType == null || effType.equals(pickedType, ignoreCase = true)
         // 时间解析失败按「不满足」处理：不让陈旧文档混进「近 7 天」
         val timeOk = since == null || (docMillis(d.optString("updatedAt")) ?: 0L) >= since
         kwOk && tagOk && typeOk && timeOk
@@ -898,7 +899,28 @@ fun AllDocsScreen(onBack: () -> Unit, openWeb: (String, String) -> Unit, openRou
                                 Spacer(Modifier.width(10.dp))
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(d.optString("title").ifBlank { "未命名文档" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                val kindLabel = canvasDocKindLabel(d.str("docType"))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        d.optString("title").ifBlank { "未命名文档" },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 2,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (kindLabel != null) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            kindLabel,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = KbBlue,
+                                            modifier = Modifier
+                                                .background(KbBlue.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
                                 Text(
                                     listOf(
                                         d.optString("spaceName").ifBlank { "空间" },
@@ -1013,6 +1035,19 @@ private fun shareExportedZip(context: android.content.Context, file: java.io.Fil
  * updatedAt 是 ISO local（`2026-11-29T10:00:00`，可能带毫秒）。
  * minSdk 24 且未开 desugaring，不能用 java.time，只能用 SimpleDateFormat。
  */
+private fun effectiveAllDocType(d: JSONObject): String {
+    val dt = d.str("docType").trim().uppercase()
+    if (dt == "MINDMAP" || dt == "FLOWCHART" || dt == "SHEET") return dt
+    return d.str("contentType").trim().ifEmpty { "TEXT" }
+}
+
+private fun canvasDocKindLabel(docType: String): String? = when (docType.trim().uppercase()) {
+    "MINDMAP" -> "思维导图"
+    "FLOWCHART" -> "流程图"
+    "SHEET" -> "表格"
+    else -> null
+}
+
 private fun docMillis(raw: String): Long? = runCatching {
     java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
         .parse(raw.trim().replace(' ', 'T').take(19))?.time
@@ -1029,8 +1064,9 @@ private fun AllDocsFilterDialog(
     var pickedType by remember { mutableStateOf(type) }
     var pickedDays by remember { mutableStateOf(days) }
     val types: List<Pair<String?, String>> = listOf(
-        null to "全部", "TEXT" to "文字", "IMAGE" to "图片",
-        "VIDEO" to "视频", "AUDIO" to "音频", "FILE" to "附件",
+        null to "全部", "TEXT" to "文字",
+        "MINDMAP" to "思维导图", "FLOWCHART" to "流程图", "SHEET" to "表格",
+        "IMAGE" to "图片", "VIDEO" to "视频", "AUDIO" to "音频", "FILE" to "附件",
     )
     val times: List<Pair<Int?, String>> = listOf(
         null to "全部", 7 to "近 7 天", 30 to "近 30 天", 90 to "近 90 天",

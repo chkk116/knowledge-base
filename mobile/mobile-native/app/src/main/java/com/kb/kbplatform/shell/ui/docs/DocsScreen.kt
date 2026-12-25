@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -384,13 +385,36 @@ fun DocsScreen(
                             Column(Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
+                                        val kindLabel = when (d.str("docType").uppercase()) {
+                                            "MINDMAP" -> "思维导图"
+                                            "FLOWCHART" -> "流程图"
+                                            "SHEET" -> "表格"
+                                            else -> null
+                                        }
                                         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2)
                                         Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            formatDateTime(d.optString("updatedAt")),
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (kindLabel != null) {
+                                                Text(
+                                                    kindLabel,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier
+                                                        .background(
+                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                            RoundedCornerShape(4.dp)
+                                                        )
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            Text(
+                                                formatDateTime(d.optString("updatedAt")),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                     // 用明确的「⋯」而不是长按：改标签 / 移动到其他空间
                                     IconButton(onClick = { organizing = d }) {

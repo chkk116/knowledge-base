@@ -29,6 +29,9 @@ const timeFilter = ref('')
 
 const TYPES = [
   { value: 'TEXT', label: '文字' },
+  { value: 'MINDMAP', label: '思维导图' },
+  { value: 'FLOWCHART', label: '流程图' },
+  { value: 'SHEET', label: '表格' },
   { value: 'IMAGE', label: '图片' },
   { value: 'VIDEO', label: '视频' },
   { value: 'AUDIO', label: '音频' },
@@ -44,6 +47,8 @@ function tagsOf(d) {
   if (Array.isArray(d?.tags)) return d.tags.map((x) => String(x).trim()).filter(Boolean)
   return splitTags(d?.tags)
 }
+const CANVAS_TYPES = new Set(['MINDMAP', 'FLOWCHART', 'SHEET'])
+const effectiveType = (d) => (CANVAS_TYPES.has(d?.docType) ? d.docType : (d?.contentType || 'TEXT'))
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label || '文字'
 
 function fmtTime(s) {
@@ -72,7 +77,7 @@ const shown = computed(() => {
       && !contentMatches(d, q)) return false
     if (tagFilter.value && !tags.some((t) => t.toLowerCase() === tagFilter.value.toLowerCase())) return false
     if (spaceFilter.value && Number(d.shareId) !== Number(spaceFilter.value)) return false
-    if (typeFilter.value && d.contentType !== typeFilter.value) return false
+    if (typeFilter.value && effectiveType(d) !== typeFilter.value) return false
     if (from) {
       const dt = parseLocalTime(d.updatedAt || d.createdAt)
       const t = dt ? dt.getTime() : 0
@@ -92,7 +97,10 @@ const filtersActive = computed(() => !!(keyword.value.trim() || tagFilter.value 
 const page = ref(1)
 const pageSize = ref(50)
 const paged = computed(() => shown.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
-watch([keyword, tagFilter, spaceFilter, typeFilter, timeFilter], () => { page.value = 1 })
+watch([keyword, tagFilter, spaceFilter, typeFilter, timeFilter], () => {
+  page.value = 1
+  clearSelection()
+})
 // 数据集缩小 / 每页条数变化时，当前页可能越界（空白表格），夹回合法范围
 watch([pageSize, () => shown.value.length], () => {
   const maxPage = Math.max(1, Math.ceil(shown.value.length / pageSize.value))
@@ -336,8 +344,10 @@ async function doBatch() {
           <el-tag v-if="row.spaceType === 'PERSONAL'" size="small" effect="plain" style="margin-left:6px">个人</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="类型" width="90">
-        <template #default="{ row }">{{ typeLabel(row.contentType) }}</template>
+      <el-table-column label="类型" width="106">
+        <template #default="{ row }">
+          <span class="t-type" :class="'tp-' + effectiveType(row).toLowerCase()">{{ typeLabel(effectiveType(row)) }}</span>
+        </template>
       </el-table-column>
       <el-table-column label="权限" width="90">
         <template #default="{ row }">{{ row.myPerm || '—' }}</template>
@@ -439,6 +449,17 @@ html.dark .t-hit { color: #94a3b8; }
 .t-tags :deep(.el-tag) { cursor: pointer; }
 .t-space { font-size: 13px; color: #475569; }
 html.dark .t-space { color: #cbd5e1; }
+.t-type { font-size: 12.5px; color: #64748b; }
+.t-type.tp-mindmap, .t-type.tp-flowchart, .t-type.tp-sheet {
+  display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 500;
+}
+.t-type.tp-mindmap { background: #eef2ff; color: #4f46e5; }
+.t-type.tp-flowchart { background: #e0f2fe; color: #0284c7; }
+.t-type.tp-sheet { background: #ecfdf5; color: #059669; }
+html.dark .t-type { color: #94a3b8; }
+html.dark .t-type.tp-mindmap { background: rgb(99 102 241 / .2); color: #a5b4fc; }
+html.dark .t-type.tp-flowchart { background: rgb(2 132 199 / .2); color: #7dd3fc; }
+html.dark .t-type.tp-sheet { background: rgb(5 150 105 / .2); color: #6ee7b7; }
 
 .dlg-sub { font-size: 13px; color: #64748b; margin-bottom: 10px; }
 .dlg-hint { margin-top: 8px; font-size: 12px; color: #94a3b8; line-height: 1.6; }

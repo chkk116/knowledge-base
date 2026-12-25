@@ -820,6 +820,8 @@ async function copyPubUrl() {
                :class="{ active: activeDoc?.id === d.id }" @click="selectDoc(d)">
             <el-icon size="14" class="doc-ic"><Document /></el-icon>
             <span class="doc-title">{{ d.title }}</span>
+            <span v-if="d.docType === 'MINDMAP' || d.docType === 'FLOWCHART' || d.docType === 'SHEET'"
+                  class="doc-kind" :class="'dk-' + d.docType.toLowerCase()">{{ d.docType === 'MINDMAP' ? '导图' : d.docType === 'FLOWCHART' ? '流程' : '表格' }}</span>
             <!-- 飞书式 ⋯ 菜单：重命名 / 移动 / 删除 / 详情（文档所有者或空间管理员可管理） -->
             <el-dropdown v-if="canManageDoc(d)" trigger="click" @command="(c) => {
               if (c === 'rename') openRename(d)
@@ -1199,6 +1201,10 @@ async function copyPubUrl() {
 .doc-item.active .doc-title { color: var(--el-color-primary); font-weight: 600; }
 .doc-ic { color: #94a3b8; flex-shrink: 0; }
 .doc-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-kind { flex-shrink: 0; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 500; line-height: 16px; }
+.doc-kind.dk-mindmap { background: #eef2ff; color: #4f46e5; }
+.doc-kind.dk-flowchart { background: #e0f2fe; color: #0284c7; }
+.doc-kind.dk-sheet { background: #ecfdf5; color: #059669; }
 .doc-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .doc-menu { color: #94a3b8; padding: 0 2px; }
 .doc-menu:hover { color: var(--el-color-primary); }
@@ -1277,6 +1283,9 @@ html.dark .doc-item { color: #c2c6d2; }
 html.dark .doc-item:hover { background: #23232e; }
 html.dark .doc-item.active { background: #232347; }
 html.dark .doc-item.active .doc-title { color: #a5b4fc; }
+html.dark .doc-kind.dk-mindmap { background: rgb(99 102 241 / .22); color: #a5b4fc; }
+html.dark .doc-kind.dk-flowchart { background: rgb(2 132 199 / .22); color: #7dd3fc; }
+html.dark .doc-kind.dk-sheet { background: rgb(5 150 105 / .22); color: #6ee7b7; }
 html.dark .doc-menu { color: #9aa0ad; }
 html.dark .doc-menu:hover { color: #a5b4fc; }
 html.dark .doc-meta { color: #7b8190; }

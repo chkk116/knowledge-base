@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { listAllShareDocs, listMyShares, setShareDocTags, exportAllShareDocs } from '../../api/docShare'
 import { contentMatches, snippetOf, clearDocSearchCache } from '../../utils/docSearch'
 import { saveBinaryFile } from '../../utils/shareOut'
+import { splitTags } from '../../utils/text'
 
 const router = useRouter()
 const loading = ref(true)
@@ -19,15 +20,20 @@ const sheetDoc = ref(null)
 
 const TYPES = [
   { value: 'TEXT', label: '文字' },
+  { value: 'MINDMAP', label: '思维导图' },
+  { value: 'FLOWCHART', label: '流程图' },
+  { value: 'SHEET', label: '表格' },
   { value: 'IMAGE', label: '图片' },
   { value: 'VIDEO', label: '视频' },
   { value: 'AUDIO', label: '音频' },
   { value: 'FILE', label: '附件' }
 ]
+const CANVAS_TYPES = new Set(['MINDMAP', 'FLOWCHART', 'SHEET'])
+function effectiveType(doc) { return CANVAS_TYPES.has(doc?.docType) ? doc.docType : (doc?.contentType || 'TEXT') }
 
 function tagsOf(doc) {
   if (Array.isArray(doc?.tags)) return doc.tags.map((x) => String(x).trim()).filter(Boolean)
-  return String(doc?.tags || '').split(',').map((x) => x.trim()).filter(Boolean)
+  return splitTags(doc?.tags)
 }
 function typeLabel(type) { return TYPES.find((x) => x.value === type)?.label || '文字' }
 function fmtTime(value) {
@@ -60,7 +66,7 @@ const shown = computed(() => {
       && !contentMatches(doc, q)) return false
     if (tagFilter.value && !tags.some((t) => t.toLocaleLowerCase() === tagFilter.value.toLocaleLowerCase())) return false
     if (spaceFilter.value && String(doc.shareId) !== spaceFilter.value) return false
-    if (typeFilter.value && doc.contentType !== typeFilter.value) return false
+    if (typeFilter.value && effectiveType(doc) !== typeFilter.value) return false
     if (from) {
       const stamp = new Date(doc.updatedAt || doc.createdAt || 0).getTime()
       if (!stamp || stamp < from) return false
@@ -230,7 +236,7 @@ onMounted(load)
             <span class="doc-meta">
               <span class="space-name">{{ doc.spaceName || '文档空间' }}</span>
               <span class="dot-sep">·</span>
-              <span>{{ typeLabel(doc.contentType) }}</span>
+              <span :class="{ 'dtype-pill': CANVAS_TYPES.has(effectiveType(doc)) }">{{ typeLabel(effectiveType(doc)) }}</span>
               <span class="dot-sep">·</span>
               <span>{{ fmtTime(doc.updatedAt || doc.createdAt) }}</span>
             </span>
@@ -306,6 +312,7 @@ html.dark .load-more { border-top-color: #2f2f42; color: #a5b4fc; }
 .doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; color: var(--m-text-dim); font-size: 11px; }
 .space-name { max-width: 125px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m-primary); }
 .dot-sep { opacity: .55; }
+.dtype-pill { padding: 1px 6px; border-radius: 6px; background: var(--m-primary-soft); color: var(--m-primary); font-weight: 600; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .tag-pill { max-width: 150px; padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 999px; background: var(--m-primary-soft); color: var(--m-primary); font: inherit; font-size: 10.5px; }
 /* 正文命中的上下文片段：比标题淡、比 meta 深，一眼看出「为什么搜到这条」 */

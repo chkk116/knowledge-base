@@ -168,8 +168,8 @@ fun SharesPanel(session: Session) {
         showBatchTags = false
     }
 
-    // 搜索词一变可见集合就变了，旧勾选留着会批量到当前看不见的文档
-    LaunchedEffect(q) { picked = emptySet() }
+    // 搜索词或筛选条件一变可见集合就变了，旧勾选留着会批量到当前看不见的文档
+    LaunchedEffect(q, tag, typeFilter, daysFilter) { picked = emptySet() }
 
     /**
      * 导出全部共享文档（zip）到系统「下载」目录。
@@ -388,7 +388,7 @@ fun SharesPanel(session: Session) {
                 (d.tags?.contains(kw, ignoreCase = true) == true)
             val tagOk = pickedTag == null || (d.tags ?: "").split(SHARED_TAG_SEP)
                 .any { it.trim().equals(pickedTag, ignoreCase = true) }
-            val typeOk = pickedType == null || d.contentType.equals(pickedType, ignoreCase = true)
+            val typeOk = pickedType == null || effectiveShareDocType(d).equals(pickedType, ignoreCase = true)
             // 时间取不到（空 / 格式异常）时按「不满足」处理：宁可少显示，也不要让陈旧文档混进「近 7 天」
             val timeOk = since == null || (sharedDocMillis(d.updatedAt) ?: 0L) >= since
             kwOk && tagOk && typeOk && timeOk
@@ -996,15 +996,23 @@ private fun ShareDocRow(
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Text(
-                d.title.ifBlank { "（无标题）" },
-                fontSize = 12.5.sp,
-                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                color = KbTextMain,
-                maxLines = 2,
-                lineHeight = 17.sp,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val kindBadge = shareDocTypeBadge(d.docType, short = true)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    d.title.ifBlank { "（无标题）" },
+                    fontSize = 12.5.sp,
+                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                    color = KbTextMain,
+                    maxLines = 2,
+                    lineHeight = 17.sp,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (kindBadge != null) {
+                    Spacer(Modifier.width(4.dp))
+                    KbTag(kindBadge.first, kindBadge.second)
+                }
+            }
             // 标签：批量改标签后列表里要看得见结果，否则用户会以为没生效（Web 列表同样显示标签）
             val tagList = splitSharedTags(d.tags).take(2)
             if (tagList.isNotEmpty()) {
@@ -1137,6 +1145,9 @@ private fun ShareReader(
                             if (spaceName.isNotBlank()) {
                                 KbTag(spaceName, KbTone.Primary)
                             }
+                            shareDocTypeBadge(doc.docType, short = false)?.let { (lbl, tone) ->
+                                KbTag(lbl, tone)
+                            }
                             // 正文来源：协同实时（relay 5s 内落库）/ 保存快照
                             if (live) KbTag("协同实时", KbTone.Success)
                             else KbTag("快照", KbTone.Neutral)
@@ -1175,6 +1186,11 @@ private fun ShareReader(
                             yjsNote.contains("404") ->
                                 "这篇文档的正文保存在协同状态里，而服务端还没有提供读取接口" +
                                     "（需要部署后端 1.1.3+）。桌面端暂时读不到正文。"
+                            shareDocTypeBadge(doc.docType, short = false) != null -> {
+                                val kind = shareDocTypeBadge(doc.docType, short = false)!!.first
+                                "这篇文档为「$kind」，画布结构保存在协同状态中，桌面端只读视图暂不直接绘制该画布；" +
+                                    "可点右上角「编辑（协同）」或在浏览器中打开查看完整画布。"
+                            }
                             yjsNote == "tooLarge" ->
                                 "这篇文档的协同状态超过 8MB，服务端不下发。请用 Web 端打开阅读。"
                             yjsNote == "parse" ->
@@ -1309,6 +1325,20 @@ private fun ShareLinksSection(links: DocLinks, onOpenLink: (Long, Long) -> Unit)
         )
     }
 }
+
+private fun effectiveShareDocType(d: SharedDocItem): String {
+    val dt = d.docType?.trim()?.uppercase()
+    if (dt == "MINDMAP" || dt == "FLOWCHART" || dt == "SHEET") return dt
+    return d.contentType?.trim()?.ifEmpty { "TEXT" } ?: "TEXT"
+}
+
+private fun shareDocTypeBadge(docType: String?, short: Boolean): Pair<String, KbTone>? =
+    when (docType?.trim()?.uppercase()) {
+        "MINDMAP" -> (if (short) "导图" else "思维导图") to KbTone.Primary
+        "FLOWCHART" -> (if (short) "流程" else "流程图") to KbTone.Warning
+        "SHEET" -> (if (short) "表格" else "在线表格") to KbTone.Success
+        else -> null
+    }
 
 @Composable
 private fun ShareChip(text: String, bg: Color, fg: Color) {
@@ -2235,8 +2265,9 @@ private fun FilterDialog(
     var pickedType by remember { mutableStateOf(type) }
     var pickedDays by remember { mutableStateOf(days) }
     val types: List<Pair<String?, String>> = listOf(
-        null to "全部", "TEXT" to "文字", "IMAGE" to "图片",
-        "VIDEO" to "视频", "AUDIO" to "音频", "FILE" to "附件",
+        null to "全部", "TEXT" to "文字",
+        "MINDMAP" to "思维导图", "FLOWCHART" to "流程图", "SHEET" to "表格",
+        "IMAGE" to "图片", "VIDEO" to "视频", "AUDIO" to "音频", "FILE" to "附件",
     )
     val times: List<Pair<Int?, String>> = listOf(
         null to "全部", 7 to "近 7 天", 30 to "近 30 天", 90 to "近 90 天",

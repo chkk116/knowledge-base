@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -84,6 +85,7 @@ fun DocReaderScreen(
     val ctx = LocalContext.current
     var title by remember { mutableStateOf(titleHint) }
     var html by remember { mutableStateOf<String?>(null) }
+    var docType by remember { mutableStateOf("") }
     var offline by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -101,6 +103,7 @@ fun DocReaderScreen(
     LaunchedEffect(shareId, docId, refreshKey) {
         if (refreshKey > 0) refreshing = true else loading = true
         error = ""
+        docType = ""
         // 刷新时先清掉上一次的双链：这次只拿到正文、双链接口失败时不能还挂着旧数据（约束见下方注释）
         linkOut = emptyList()
         linkBack = emptyList()
@@ -113,6 +116,7 @@ fun DocReaderScreen(
             val c = d.str("content")
             title = t
             html = c
+            docType = d.str("docType")
             updatedAt = d.str("updatedAt")
             offline = false
             OfflineCache.saveDocContent(ctx, shareId, docId, t, c)
@@ -213,9 +217,31 @@ fun DocReaderScreen(
             )
         }
 
+        val canvasKindLabel = when (docType.uppercase()) {
+            "MINDMAP" -> "思维导图"
+            "FLOWCHART" -> "流程图"
+            "SHEET" -> "在线表格"
+            else -> null
+        }
         when {
             loading -> CenterHint("加载中…", loading = true)
             error.isNotEmpty() -> CenterHint(error)
+            html?.isBlank() == true && canvasKindLabel != null ->
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    Text(
+                        "这篇文档为「$canvasKindLabel」，画布数据保存在协同状态中",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.Button(onClick = onEdit) {
+                        Text("打开协同画布查看")
+                    }
+                }
             html?.isBlank() == true ->
                 CenterHint("这篇文档还没有正文。图块（导图/流程图/表格）请到网页端或编辑页查看")
             html != null -> Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -228,7 +254,24 @@ fun DocReaderScreen(
                     it is com.kb.kbplatform.shell.ui.diagram.DocPiece.Diagram ||
                         it is com.kb.kbplatform.shell.ui.diagram.DocPiece.DiagramShell
                 }
+                val plainEmpty = !hasDiagram && canvasKindLabel != null &&
+                    html!!.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").isBlank()
                 when {
+                    plainEmpty -> Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                    ) {
+                        Text(
+                            "这篇文档为「$canvasKindLabel」，画布数据保存在协同状态中",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                        androidx.compose.material3.Button(onClick = onEdit) {
+                            Text("打开协同画布查看")
+                        }
+                    }
                     // 有图块（含「没有 data 的空壳」）：原生混排渲染，空壳给占位卡而不是空白 WebView
                     hasDiagram -> NativeDocContent(pieces, onEdit)
                     needsRichWebView(html!!) -> ReaderWebView(html!!)

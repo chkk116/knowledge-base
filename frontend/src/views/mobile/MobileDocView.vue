@@ -59,6 +59,13 @@ const fromCache = ref(false)
 const scrolled = ref(false)
 
 const html = computed(() => doc.value?.content || '')
+const canvasKindName = computed(() => {
+  const t = doc.value?.docType
+  if (t === 'MINDMAP') return '思维导图'
+  if (t === 'FLOWCHART') return '流程图'
+  if (t === 'SHEET') return '在线表格'
+  return ''
+})
 
 // 只读编辑器：只为把图块（流程图 / 脑图 / 电子表格）正确画出来，不参与协同、不可编辑
 const editor = useEditor({
@@ -568,13 +575,18 @@ function fmtDate(s) {
 
           <div class="dv-meta">
             <span>{{ fmtDate(doc.updatedAt || doc.createdAt) }}</span>
+            <span v-if="canvasKindName" class="m-chip blue">{{ canvasKindName }}</span>
             <span v-if="fromCache" class="m-chip orange">离线缓存</span>
           </div>
         </div>
         <div class="body">
           <!-- 走 Tiptap 只读实例渲染：这样流程图 / 脑图 / 电子表格这类组件节点才能画出来 -->
           <EditorContent :editor="editor" />
-          <p v-if="!html" style="color:var(--m-text-dim)">（空文档）</p>
+          <div v-if="!html && canvasKindName" class="canvas-hint">
+            <div class="ch-txt">此文档为「{{ canvasKindName }}」，画布数据保存在协同状态中。</div>
+            <button type="button" class="m-btn sm" @click="canEditDoc ? goEdit() : openInEditor()">打开协同画布查看</button>
+          </div>
+          <p v-else-if="!html" style="color:var(--m-text-dim)">（空文档）</p>
         </div>
 
         <!-- 评论（二级回复 / 排序 / 表情 / 点赞 / 删除，见 MobileCommentSection） -->
@@ -863,4 +875,10 @@ html.dark .m-prose mark.kb-anno { background: rgba(255, 177, 64, .22); }
 }
 .anno-note:focus { border-color: var(--m-primary); }
 .m-sheet-item.primary { color: var(--m-primary); font-weight: 600; }
+.canvas-hint {
+  margin: 8px 0 12px; padding: 14px 16px; border-radius: 12px;
+  background: var(--m-card-2); border: 1px solid var(--m-border);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+}
+.canvas-hint .ch-txt { font-size: 13.5px; line-height: 1.6; color: var(--m-text-sub); }
 </style>

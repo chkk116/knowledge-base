@@ -49,11 +49,18 @@ function fmtTime(s) {
 }
 
 /** 从 HTML 取纯文本摘要 */
+function docKindLabel(d) {
+  if (d?.docType === 'MINDMAP') return '思维导图'
+  if (d?.docType === 'FLOWCHART') return '流程图'
+  if (d?.docType === 'SHEET') return '在线表格'
+  return ''
+}
+
 function summary(html) {
   if (!html) return ''
-  const d = document.createElement('div')
-  d.innerHTML = html
-  return (d.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60)
+  const raw = new DOMParser().parseFromString(String(html), 'text/html').body.textContent || ''
+  return raw.replace(/\s+/g, ' ').trim().slice(0, 60)
+
 }
 
 async function load() {
@@ -185,8 +192,11 @@ onMounted(load)
       <div v-else-if="shown.length" class="m-card">
         <div v-for="d in shown" :key="d.id" class="docrow">
           <button class="dr-main" @click="openDoc(d)">
-            <span class="dr-title">{{ d.title || '未命名文档' }}</span>
-            <span class="dr-desc">{{ summary(d.content) || '空文档' }}</span>
+            <span class="dr-title-row">
+              <span v-if="docKindLabel(d)" class="dr-kind">{{ docKindLabel(d) }}</span>
+              <span class="dr-title">{{ d.title || '未命名文档' }}</span>
+            </span>
+            <span class="dr-desc">{{ summary(d.content) || (docKindLabel(d) ? '协同画布文档，点击查看' : '空文档') }}</span>
             <span class="dr-time">{{ fmtTime(d.updatedAt || d.createdAt) }}</span>
           </button>
           <button class="dr-more" @click.stop="openSheet(d)"><el-icon><MoreFilled /></el-icon></button>
@@ -269,7 +279,9 @@ html.dark .offline-note { background: #3f1d1d; color: #fca5a5; }
   display: flex; flex-direction: column; gap: 3px;
 }
 .dr-main:active { background: var(--m-card-2); }
-.dr-title { font-size: 15px; font-weight: 500; color: var(--m-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dr-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dr-kind { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--m-primary-soft); color: var(--m-primary); font-size: 10.5px; font-weight: 600; }
+.dr-title { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 500; color: var(--m-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dr-desc { font-size: 12.5px; color: var(--m-text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dr-time { font-size: 11.5px; color: var(--m-text-dim); }
 .dr-more {
