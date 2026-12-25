@@ -1,5 +1,6 @@
 package com.kb.desktop
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,7 +48,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -719,7 +729,7 @@ private fun ActionRail(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         RailBtn(
-            glyph = "👍",
+            icon = RailIcon.LIKE,
             label = if (liked) "已赞" else "点赞",
             count = likeCount,
             active = liked,
@@ -727,16 +737,16 @@ private fun ActionRail(
             onClick = onLike,
         )
         RailBtn(
-            glyph = "★",
+            icon = RailIcon.FAV,
             label = if (favorited) "已藏" else "收藏",
             count = null,
             active = favorited,
             activeColor = Color(0xFFF59E0B),
             onClick = onFav,
         )
-        RailBtn(glyph = "💬", label = "评论", count = commentCount, active = false, activeColor = KbPrimary, onClick = onComment)
+        RailBtn(icon = RailIcon.COMMENT, label = "评论", count = commentCount, active = false, activeColor = KbPrimary, onClick = onComment)
         RailBtn(
-            glyph = if (subscribed) "🔔" else "🔕",
+            icon = if (subscribed) RailIcon.BELL else RailIcon.BELL_OFF,
             label = if (subscribed) "已订阅" else "订阅",
             count = subCount.toInt(),
             active = subscribed,
@@ -744,7 +754,7 @@ private fun ActionRail(
             onClick = onSubscribe,
         )
         RailBtn(
-            glyph = "⇩",
+            icon = RailIcon.EXPORT,
             label = if (exporting) "导出中" else "导出",
             count = null,
             active = false,
@@ -752,16 +762,16 @@ private fun ActionRail(
             onClick = onExport,
         )
         // 举报这篇文章（POST /api/reports，targetType=POST；管理员可在举报处理里下架）
-        RailBtn(glyph = "⚑", label = "举报", count = null, active = false, activeColor = KbTextSub, onClick = onReport)
+        RailBtn(icon = RailIcon.FLAG, label = "举报", count = null, active = false, activeColor = KbTextSub, onClick = onReport)
         if (showTop) {
-            RailBtn(glyph = "↑", label = "顶部", count = null, active = false, activeColor = KbTextSub, onClick = onTop)
+            RailBtn(icon = RailIcon.TOP, label = "顶部", count = null, active = false, activeColor = KbTextSub, onClick = onTop)
         }
     }
 }
 
 @Composable
 private fun RailBtn(
-    glyph: String,
+    icon: RailIcon,
     label: String,
     count: Int?,
     active: Boolean,
@@ -796,8 +806,13 @@ private fun RailBtn(
             .padding(vertical = 9.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(glyph, fontSize = 17.sp)
-        Spacer(Modifier.height(2.dp))
+        RailVectorIcon(
+            icon = icon,
+            tint = if (active) activeColor else if (hovered) KbPrimary else Color(0xFF475569),
+            filled = active && (icon == RailIcon.LIKE || icon == RailIcon.FAV || icon == RailIcon.HEART),
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.height(3.dp))
         Text(
             label,
             fontSize = 11.sp,
@@ -891,7 +906,15 @@ private fun ArticleHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text("👁 ${doc.views}", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RailVectorIcon(
+                        icon = RailIcon.EYE,
+                        tint = Color(0xFF94A3B8),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("${doc.views}", fontSize = 12.sp, color = Color(0xFF94A3B8))
+                }
                 Spacer(Modifier.weight(1f))
                 val st = doc.status
                 if (st != null && st != "PUBLISHED") {
@@ -997,7 +1020,7 @@ private fun ArticleHeader(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MiniAction("✎ 编辑", onEdit)
+                MiniAction("编辑", onEdit)
                 Spacer(Modifier.weight(1f))
             }
         }
@@ -1187,12 +1210,23 @@ private fun CommentRow(
                     color = KbTextSub,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onReply).padding(horizontal = 5.dp, vertical = 2.dp),
                 )
-                Text(
-                    (if (liked) "❤ " else "🤍 ") + c.likes,
-                    fontSize = 11.5.sp,
-                    color = if (liked) Color(0xFFEF4444) else KbTextSub,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onLike).padding(horizontal = 5.dp, vertical = 2.dp),
-                )
+                ) {
+                    RailVectorIcon(
+                        icon = RailIcon.HEART,
+                        tint = if (liked) Color(0xFFEF4444) else KbTextSub,
+                        filled = liked,
+                        modifier = Modifier.size(12.dp),
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        c.likes.toString(),
+                        fontSize = 11.5.sp,
+                        color = if (liked) Color(0xFFEF4444) else KbTextSub,
+                    )
+                }
                 if (mine) {
                     Text(
                         if (confirming) "确认删除?" else "删除",
@@ -1237,4 +1271,154 @@ private fun splitTags(raw: String?): List<String> {
 private fun fmtDocTime(raw: String?): String {
     if (raw.isNullOrBlank()) return "—"
     return raw.replace('T', ' ').take(16)
+}
+
+
+// ---------- 自绘矢量图标（替代 emoji：无 emoji 字体的 Linux/Windows 系统不再显示 □ 豆腐块） ----------
+
+private enum class RailIcon { LIKE, FAV, COMMENT, BELL, BELL_OFF, EXPORT, FLAG, TOP, EYE, HEART }
+
+/** 在 24×24 坐标系下描边/填充绘制，等比缩放到指定尺寸（与 LoginScreen.FieldGlyph 同思路，免引 material-icons） */
+@Composable
+private fun RailVectorIcon(icon: RailIcon, tint: Color, modifier: Modifier = Modifier, filled: Boolean = false) {
+    Canvas(modifier) {
+        val k = minOf(size.width, size.height) / 24f
+        val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        withTransform({
+            scale(k, k, pivot = Offset.Zero)
+        }) {
+            when (icon) {
+                RailIcon.LIKE -> {
+                    drawRoundRect(tint, topLeft = Offset(3f, 10f), size = Size(4.2f, 10f), cornerRadius = CornerRadius(1.2f, 1.2f), style = stroke)
+                    val p = Path().apply {
+                        moveTo(9.2f, 19.8f)
+                        lineTo(16.8f, 19.8f)
+                        cubicTo(18f, 19.8f, 18.8f, 19.1f, 19.1f, 18f)
+                        lineTo(20.6f, 12.4f)
+                        cubicTo(20.9f, 11.1f, 20f, 10f, 18.7f, 10f)
+                        lineTo(14.3f, 10f)
+                        lineTo(15.1f, 5.8f)
+                        cubicTo(15.4f, 4.3f, 14.4f, 3.1f, 12.9f, 3.1f)
+                        lineTo(12.2f, 3.1f)
+                        lineTo(9.2f, 8.8f)
+                        close()
+                    }
+                    if (filled) drawPath(p, tint, style = Fill) else drawPath(p, tint, style = stroke)
+                }
+                RailIcon.FAV -> {
+                    val p = Path()
+                    for (i in 0 until 10) {
+                        val r = if (i % 2 == 0) 9.2f else 3.8f
+                        val a = Math.toRadians((-90 + i * 36).toDouble())
+                        val x = (12f + r * kotlin.math.cos(a)).toFloat()
+                        val y = (12.6f + r * kotlin.math.sin(a)).toFloat()
+                        if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+                    }
+                    p.close()
+                    if (filled) drawPath(p, tint, style = Fill) else drawPath(p, tint, style = stroke)
+                }
+                RailIcon.COMMENT -> {
+                    val p = Path().apply {
+                        moveTo(6.5f, 4f)
+                        lineTo(17.5f, 4f)
+                        cubicTo(19.4f, 4f, 21f, 5.6f, 21f, 7.5f)
+                        lineTo(21f, 14f)
+                        cubicTo(21f, 15.9f, 19.4f, 17.5f, 17.5f, 17.5f)
+                        lineTo(11.2f, 17.5f)
+                        lineTo(6.2f, 20.8f)
+                        lineTo(6.8f, 17.5f)
+                        cubicTo(4.6f, 17.2f, 3f, 15.9f, 3f, 14f)
+                        lineTo(3f, 7.5f)
+                        cubicTo(3f, 5.6f, 4.6f, 4f, 6.5f, 4f)
+                        close()
+                    }
+                    drawPath(p, tint, style = stroke)
+                }
+                RailIcon.BELL, RailIcon.BELL_OFF -> {
+                    val p = Path().apply {
+                        moveTo(12f, 3.2f)
+                        cubicTo(7.8f, 3.2f, 6f, 6f, 6f, 10f)
+                        lineTo(6f, 14.3f)
+                        lineTo(3.9f, 17f)
+                        cubicTo(3.4f, 17.7f, 3.9f, 18.4f, 4.8f, 18.4f)
+                        lineTo(19.2f, 18.4f)
+                        cubicTo(20.1f, 18.4f, 20.6f, 17.7f, 20.1f, 17f)
+                        lineTo(18f, 14.3f)
+                        lineTo(18f, 10f)
+                        cubicTo(18f, 6f, 16.2f, 3.2f, 12f, 3.2f)
+                        close()
+                    }
+                    drawPath(p, tint, style = stroke)
+                    val clapper = Path().apply {
+                        moveTo(9.8f, 19.8f)
+                        quadraticBezierTo(12f, 22.4f, 14.2f, 19.8f)
+                    }
+                    drawPath(clapper, tint, style = stroke)
+                    if (icon == RailIcon.BELL_OFF) {
+                        drawLine(tint, Offset(4.5f, 4.5f), Offset(19.5f, 19.5f), strokeWidth = 1.8f, cap = StrokeCap.Round)
+                    }
+                }
+                RailIcon.EXPORT -> {
+                    drawLine(tint, Offset(12f, 3.8f), Offset(12f, 15.2f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(7.5f, 10.8f), Offset(12f, 15.3f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(16.5f, 10.8f), Offset(12f, 15.3f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    val tray = Path().apply {
+                        moveTo(4.5f, 14.5f)
+                        lineTo(4.5f, 18.5f)
+                        cubicTo(4.5f, 19.6f, 5.4f, 20.5f, 6.5f, 20.5f)
+                        lineTo(17.5f, 20.5f)
+                        cubicTo(18.6f, 20.5f, 19.5f, 19.6f, 19.5f, 18.5f)
+                        lineTo(19.5f, 14.5f)
+                    }
+                    drawPath(tray, tint, style = stroke)
+                }
+                RailIcon.FLAG -> {
+                    drawLine(tint, Offset(5.5f, 3.2f), Offset(5.5f, 20.8f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    val cloth = Path().apply {
+                        moveTo(5.5f, 4.5f)
+                        cubicTo(8.2f, 2.6f, 10.8f, 4.6f, 13.4f, 4f)
+                        cubicTo(15.8f, 3.5f, 17.6f, 4f, 19f, 4.6f)
+                        lineTo(19f, 12.2f)
+                        cubicTo(16.4f, 10.8f, 13.2f, 12.8f, 10.2f, 11.8f)
+                        lineTo(5.5f, 12f)
+                        close()
+                    }
+                    drawPath(cloth, tint, style = stroke)
+                }
+                RailIcon.TOP -> {
+                    drawLine(tint, Offset(5f, 4.2f), Offset(19f, 4.2f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(12f, 8f), Offset(12f, 20f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(7.5f, 12.2f), Offset(12f, 7.7f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(16.5f, 12.2f), Offset(12f, 7.7f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                }
+                RailIcon.EYE -> {
+                    val p = Path().apply {
+                        moveTo(2.5f, 12f)
+                        cubicTo(5.2f, 7f, 8.6f, 5.4f, 12f, 5.4f)
+                        cubicTo(15.4f, 5.4f, 18.8f, 7f, 21.5f, 12f)
+                        cubicTo(18.8f, 17f, 15.4f, 18.6f, 12f, 18.6f)
+                        cubicTo(8.6f, 18.6f, 5.2f, 17f, 2.5f, 12f)
+                        close()
+                    }
+                    drawPath(p, tint, style = stroke)
+                    drawCircle(tint, radius = 2.9f, center = Offset(12f, 12f), style = stroke)
+                }
+                RailIcon.HEART -> {
+                    val p = Path().apply {
+                        moveTo(12f, 20.2f)
+                        cubicTo(11.5f, 20.2f, 11.1f, 20f, 10.8f, 19.7f)
+                        cubicTo(6f, 15.6f, 3f, 12.8f, 3f, 9.2f)
+                        cubicTo(3f, 6.1f, 5.4f, 4f, 8f, 4f)
+                        cubicTo(9.7f, 4f, 11.2f, 4.8f, 12f, 6f)
+                        cubicTo(12.8f, 4.8f, 14.3f, 4f, 16f, 4f)
+                        cubicTo(18.6f, 4f, 21f, 6.1f, 21f, 9.2f)
+                        cubicTo(21f, 12.8f, 18f, 15.6f, 13.2f, 19.7f)
+                        cubicTo(12.9f, 20f, 12.5f, 20.2f, 12f, 20.2f)
+                        close()
+                    }
+                    if (filled) drawPath(p, tint, style = Fill) else drawPath(p, tint, style = stroke)
+                }
+            }
+        }
+    }
 }

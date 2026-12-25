@@ -2056,7 +2056,7 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                 if (visibleCards.isEmpty()) {
                     KbSurface(Modifier.fillMaxWidth()) {
                         KbEmptyState(
-                            glyph = "🔍",
+                            glyph = "查",
                             title = "没有匹配的设置项",
                             desc = "换个关键词或切回「全部设置」查看",
                             actionText = "重置筛选",
