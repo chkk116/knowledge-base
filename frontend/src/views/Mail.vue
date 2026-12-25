@@ -712,8 +712,8 @@ function onOauthMsg(ev) {
 
 onMounted(async () => {
   window.addEventListener('message', onOauthMsg)
-  await loadProviders()
-  await loadAccounts()
+  // 服务商预设与已绑邮箱列表互不依赖：并发拉取，少等 1 个 RTT
+  await Promise.all([loadProviders(), loadAccounts()])
   await loadList()
 })
 

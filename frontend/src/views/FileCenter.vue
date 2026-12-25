@@ -97,6 +97,16 @@ const usedPercent = computed(() => {
 
 async function load() {
   loading.value = true
+  // 文件列表与存储用量互不依赖：并发起飞，用量失败不影响文件列表展示
+  const storageP = getStorage()
+    .then(({ data }) => {
+      if (data && (data.used != null || data.quota != null)) {
+        storage.used = Number(data.used || 0)
+        storage.quota = Number(data.quota || 0)
+        storage.has = true
+      }
+    })
+    .catch(() => { /* 忽略 */ })
   try {
     const { data } = await listMyFiles()
     files.value = Array.isArray(data) ? data : []
@@ -105,15 +115,7 @@ async function load() {
   } finally {
     loading.value = false
   }
-  // 用量单独取，失败不影响列表
-  try {
-    const { data } = await getStorage()
-    if (data && (data.used != null || data.quota != null)) {
-      storage.used = Number(data.used || 0)
-      storage.quota = Number(data.quota || 0)
-      storage.has = true
-    }
-  } catch { /* 忽略 */ }
+  await storageP
 }
 
 async function uploadAll(list) {

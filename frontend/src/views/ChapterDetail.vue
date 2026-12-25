@@ -29,13 +29,17 @@ const load = () => {
   loading.value = true
   const courseId = route.params.courseId
   const chapterId = Number(route.params.chapterId)
-  getCourse(courseId).then(r => {
+  // 课程详情与学习进度互不依赖：登录态下并发拉取，少等 1 个 RTT
+  const progP = auth.loggedIn
+    ? courseProgress(courseId).then(x => (x.data || x) || []).catch(() => [])
+    : Promise.resolve([])
+  Promise.all([getCourse(courseId), progP]).then(([r, prog]) => {
     const d = r.data || r
     course.value = d.course
     chapters.value = d.chapters || []
     chapter.value = chapters.value.find(c => c.id === chapterId) || null
     if (!chapter.value) { ElMessage.error('章节不存在'); router.replace('/study/courses/' + courseId); return }
-    if (auth.loggedIn) courseProgress(courseId).then(x => { progress.value = (x.data || x) || [] }).catch(() => {})
+    progress.value = prog
   }).catch(() => { ElMessage.error('课程不存在'); router.replace('/study/courses') })
     .finally(() => { loading.value = false })
 }

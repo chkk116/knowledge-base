@@ -455,9 +455,11 @@ onUnmounted(() => window.removeEventListener('kb-unauthorized', onUnauthorized))
     </div>
 
     <div class="m-view">
-      <router-view v-slot="{ Component }">
+      <!-- 按 route.path 建 key：同组件切换路径参数（如章节上/下一章、空间/私信/用户切换）时重建实例并触发转场，
+           同时不因 query 变化（如 /search?q=）误重建导致输入框失焦 -->
+      <router-view v-slot="{ Component, route: viewRoute }">
         <transition name="fade-page" mode="out-in">
-          <component :is="Component" />
+          <component :is="Component" :key="viewRoute.path" />
         </transition>
       </router-view>
     </div>
