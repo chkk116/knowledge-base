@@ -197,7 +197,10 @@ fun AppRoot() {
                 }, openRoute = { r -> safeNav(r) })
             }
             composable("ai") {
-                AiChatScreen(onBack = { nav.popBackStack() })
+                AiChatScreen(
+                    onBack = { nav.popBackStack() },
+                    openRoute = { r -> safeNav(r) },
+                )
             }
             composable("cards") { CardsScreen() }
             composable("practice") { ExamPracticeScreen(onBack = { nav.popBackStack() }) }

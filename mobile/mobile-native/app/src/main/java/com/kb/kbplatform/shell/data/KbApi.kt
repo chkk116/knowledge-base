@@ -1407,6 +1407,56 @@ object KbApi {
         ApiClient.delete("/api/ai/conversations/$convId")
     }
 
+    /** POST /ai/agent/step { question } → { answer }（Agent 单步推理，不落会话） */
+    suspend fun aiAgentStep(question: String): String = withContext(Dispatchers.IO) {
+        val o = ApiClient.postLong("/api/ai/agent/step", JSONObject().put("question", question))
+        o.optString("answer")
+    }
+
+    /** POST /ai/agent/save { conversationId, question, answer }（Agent 结束后保存一轮问答） */
+    suspend fun aiAgentSave(conversationId: Long, question: String, answer: String): Unit =
+        withContext(Dispatchers.IO) {
+            ApiClient.post(
+                "/api/ai/agent/save",
+                JSONObject()
+                    .put("conversationId", conversationId)
+                    .put("question", question)
+                    .put("answer", answer)
+            )
+        }
+
+    /** POST /ai/feedback { qaId, rating, reason }（赞=1 / 踩=-1 / 取消=0） */
+    suspend fun aiFeedback(qaId: Long, rating: Int, reason: String = ""): Unit =
+        withContext(Dispatchers.IO) {
+            ApiClient.post(
+                "/api/ai/feedback",
+                JSONObject()
+                    .put("qaId", qaId)
+                    .put("rating", rating)
+                    .put("reason", reason)
+            )
+        }
+
+    /** GET /search?q= → [{ id, title, snippet, ... }]（Agent 知识库检索工具用） */
+    suspend fun aiSearchDocs(query: String): JSONArray = withContext(Dispatchers.IO) {
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        ApiClient.getArray("/api/search?q=$enc")
+    }
+
+    /** POST /docs { title, content, status } → (id, status)（Agent 新建文档工具用） */
+    suspend fun aiCreateDoc(title: String, html: String, draft: Boolean): Pair<Long, String> =
+        withContext(Dispatchers.IO) {
+            val status = if (draft) "DRAFT" else "PENDING_REVIEW"
+            val o = ApiClient.post(
+                "/api/docs",
+                JSONObject()
+                    .put("title", title)
+                    .put("content", html)
+                    .put("status", status)
+            )
+            o.optLong("id", 0L) to o.optString("status").ifBlank { status }
+        }
+
     // ---------- 后台管理 ----------
 
     /** GET /admin/users → Spring Page {content:[…], totalElements, …} */
