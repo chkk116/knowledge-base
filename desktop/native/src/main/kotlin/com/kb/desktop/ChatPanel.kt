@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -746,7 +747,9 @@ private fun ChatMsgRow(m: ChatMsg, onOpenDoc: (Long) -> Unit, rateMsg: (ChatMsg,
                             .background(KbPrimary)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        Text(m.content, fontSize = 13.sp, lineHeight = 20.sp, color = Color.White)
+                        SelectionContainer {
+                            Text(m.content, fontSize = 13.sp, lineHeight = 20.sp, color = Color.White)
+                        }
                     }
                 }
             }
@@ -775,7 +778,9 @@ private fun ChatMsgRow(m: ChatMsg, onOpenDoc: (Long) -> Unit, rateMsg: (ChatMsg,
                         color = KbTextSub,
                     )
                 } else if (m.content.isNotBlank()) {
-                    MdText(m.content)
+                    SelectionContainer {
+                        MdText(m.content)
+                    }
                 }
                 if (m.sources.isNotEmpty()) SourcesRow(m.sources, onOpenDoc)
                 if (m.qaId != null && !m.streaming) FeedbackRow(m, rateMsg)

@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -502,77 +504,85 @@ private fun MailDetail(
             TextButton(onClick = { confirming = true }) { Text("删除", color = KbRed, fontSize = 13.sp) }
         })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Text(d.optString("subject").ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
-                Spacer(Modifier.height(10.dp))
-                val sender = d.optString("fromName").ifBlank { d.optString("fromAddr") }.ifBlank { "未知发件人" }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(KbBlue.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(sender.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = KbBlue)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            sender + (if (d.optString("fromAddr").isNotBlank() && d.optString("fromAddr") != sender) "  <${d.optString("fromAddr")}>" else ""),
-                            fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
-                        )
-                        if (d.optString("toAddrs").isNotBlank()) {
-                            Text("收件人：" + d.optString("toAddrs"), fontSize = 11.5.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Text(formatDateTime(d.optString("sentAt")), fontSize = 11.sp, color = KbTextDim)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                androidx.compose.material3.HorizontalDivider()
-                Spacer(Modifier.height(14.dp))
-                when {
-                    // 正文加载不是列表形状：这里用文字提示，别拿卡片骨架屏（加载完会整块跳变，还会多出一层横向内边距）
-                    loading -> Text("正文加载中…", fontSize = 13.sp, color = KbTextDim)
-                    err.isNotEmpty() -> Text("正文加载失败：$err", fontSize = 13.sp, color = KbRed)
-                    body.isBlank() -> Text("（这封邮件没有可显示的正文）", fontSize = 13.sp, color = KbTextDim)
-                    else -> Text(body, fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
-                }
-            // 附件：后端把 attachments 存成 JSON 字符串，形如 [{"name":"a.pdf","size":123,"url":"/uploads/…"}]
-            val atts = runCatching { JSONArray(d.optString("attachments")) }.getOrNull()
-            if (atts != null && atts.length() > 0) {
-                Spacer(Modifier.height(16.dp))
-                Text("附件（${atts.length()}）", fontSize = 12.sp, color = KbTextDim)
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                for (i in 0 until atts.length()) {
-                    val a = atts.optJSONObject(i) ?: continue
-                    val name = a.optString("name").ifBlank { "附件 ${i + 1}" }
-                    val url = a.optString("url")
-                    Text(
-                        "📎 " + name,
-                        fontSize = 12.5.sp,
-                        color = KbBlue,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(KbBlue.copy(alpha = 0.08f))
-                            .clickable {
-                                if (url.isNotBlank()) {
-                                    val full = com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl.trimEnd('/') + url
-                                    runCatching {
-                                        ctx.startActivity(
-                                            android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                                                setData(android.net.Uri.parse(full))
-                                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                        )
-                                    }
-                                }
+            SelectionContainer {
+                Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text(d.optString("subject").ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
+                    Spacer(Modifier.height(10.dp))
+                    val sender = d.optString("fromName").ifBlank { d.optString("fromAddr") }.ifBlank { "未知发件人" }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        DisableSelection {
+                            Box(
+                                Modifier.size(34.dp).clip(CircleShape).background(KbBlue.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(sender.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = KbBlue)
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                    Spacer(Modifier.height(6.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                sender + (if (d.optString("fromAddr").isNotBlank() && d.optString("fromAddr") != sender) "  <${d.optString("fromAddr")}>" else ""),
+                                fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                            )
+                            if (d.optString("toAddrs").isNotBlank()) {
+                                Text("收件人：" + d.optString("toAddrs"), fontSize = 11.5.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(formatDateTime(d.optString("sentAt")), fontSize = 11.sp, color = KbTextDim)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    androidx.compose.material3.HorizontalDivider()
+                    Spacer(Modifier.height(14.dp))
+                    when {
+                        // 正文加载不是列表形状：这里用文字提示，别拿卡片骨架屏（加载完会整块跳变，还会多出一层横向内边距）
+                        loading -> Text("正文加载中…", fontSize = 13.sp, color = KbTextDim)
+                        err.isNotEmpty() -> Text("正文加载失败：$err", fontSize = 13.sp, color = KbRed)
+                        body.isBlank() -> Text("（这封邮件没有可显示的正文）", fontSize = 13.sp, color = KbTextDim)
+                        else -> Text(body, fontSize = 14.sp, lineHeight = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                // 附件：后端把 attachments 存成 JSON 字符串，形如 [{"name":"a.pdf","size":123,"url":"/uploads/…"}]
+                val atts = runCatching { JSONArray(d.optString("attachments")) }.getOrNull()
+                if (atts != null && atts.length() > 0) {
+                    DisableSelection {
+                        Column {
+                            Spacer(Modifier.height(16.dp))
+                            Text("附件（${atts.length()}）", fontSize = 12.sp, color = KbTextDim)
+                            val ctx = androidx.compose.ui.platform.LocalContext.current
+                            for (i in 0 until atts.length()) {
+                                val a = atts.optJSONObject(i) ?: continue
+                                val name = a.optString("name").ifBlank { "附件 ${i + 1}" }
+                                val url = a.optString("url")
+                                Text(
+                                    "📎 " + name,
+                                    fontSize = 12.5.sp,
+                                    color = KbBlue,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(KbBlue.copy(alpha = 0.08f))
+                                        .clickable {
+                                            if (url.isNotBlank()) {
+                                                val full = com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl.trimEnd('/') + url
+                                                runCatching {
+                                                    ctx.startActivity(
+                                                        android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                                            setData(android.net.Uri.parse(full))
+                                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                        }
+                    }
                 }
-            }
-            if (deleteErr.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(deleteErr, fontSize = 12.sp, color = KbRed)
-            }
+                if (deleteErr.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(deleteErr, fontSize = 12.sp, color = KbRed)
+                }
+                }
             }
         }
     }

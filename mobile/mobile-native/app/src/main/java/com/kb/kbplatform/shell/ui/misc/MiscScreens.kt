@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -670,25 +671,27 @@ fun NotesScreen(onBack: () -> Unit) {
             Load.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items, key = { it.optString("id", it.hashCode().toString()) + it.hashCode() }) { n ->
                     KbCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(
-                                n.optString("text").ifBlank { n.optString("content") },
-                                fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis
-                            )
-                            if (n.optString("note").isNotEmpty()) {
-                                Spacer(Modifier.height(4.dp))
+                        SelectionContainer {
+                            Column(Modifier.padding(12.dp)) {
                                 Text(
-                                    "笔记：${n.optString("note")}",
-                                    fontSize = 12.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    n.optString("text").ifBlank { n.optString("content") },
+                                    fontSize = 14.sp, lineHeight = 21.sp,
+                                )
+                                if (n.optString("note").isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        "笔记：${n.optString("note")}",
+                                        fontSize = 12.sp, color = KbTextDim, lineHeight = 18.sp,
+                                    )
+                                }
+                                Text(
+                                    listOf(
+                                        n.optString("docTitle").ifBlank { "文档" },
+                                        formatDateTime(n.optString("createdAt"))
+                                    ).joinToString(" · "),
+                                    fontSize = 11.sp, color = KbTextDim
                                 )
                             }
-                            Text(
-                                listOf(
-                                    n.optString("docTitle").ifBlank { "文档" },
-                                    formatDateTime(n.optString("createdAt"))
-                                ).joinToString(" · "),
-                                fontSize = 11.sp, color = KbTextDim
-                            )
                         }
                     }
                 }

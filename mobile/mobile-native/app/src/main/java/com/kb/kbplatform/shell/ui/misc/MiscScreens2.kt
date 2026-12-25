@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -235,12 +236,14 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
                                     android.text.Html.fromHtml(ch.optString("content"), android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
                                 }
                                 val expanded = chId in expandedIds
-                                Text(
-                                    chapterText,
-                                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = if (expanded) Int.MAX_VALUE else 6,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        chapterText,
+                                        fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = if (expanded) Int.MAX_VALUE else 6,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 if (chapterText.length > 160 || chapterText.count { it == '\n' } >= 5) {
                                     TextButton(
                                         onClick = {
@@ -294,17 +297,19 @@ fun WrongBookScreen(onBack: () -> Unit) {
             L2.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { q ->
                     KbCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(q.optString("content"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            val ca = q.optJSONArray("correctAnswer")?.objects()
-                                ?.joinToString("　") { "${it.optString("label")}. ${it.optString("content")}" }
-                            if (!ca.isNullOrEmpty()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text("正确：$ca", fontSize = 12.sp, color = KbGreen)
-                            }
-                            if (q.optString("analysis").isNotEmpty()) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(q.optString("analysis"), fontSize = 12.sp, color = KbTextDim)
+                        SelectionContainer {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(q.optString("content"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                val ca = q.optJSONArray("correctAnswer")?.objects()
+                                    ?.joinToString("　") { "${it.optString("label")}. ${it.optString("content")}" }
+                                if (!ca.isNullOrEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("正确：$ca", fontSize = 12.sp, color = KbGreen)
+                                }
+                                if (q.optString("analysis").isNotEmpty()) {
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(q.optString("analysis"), fontSize = 12.sp, color = KbTextDim)
+                                }
                             }
                         }
                     }

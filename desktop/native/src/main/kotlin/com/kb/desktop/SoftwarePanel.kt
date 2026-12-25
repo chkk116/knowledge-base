@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -330,27 +331,29 @@ internal fun SoftwarePanel(session: Session) {
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (s.summary.isNotBlank()) {
-                        Text(s.summary, fontSize = 12.5.sp, color = KbTextMain, lineHeight = 19.sp)
-                    }
-                    if (s.description.isNotBlank()) {
-                        Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(KbHoverBg).padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text("功能说明 / 更新日志", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                            Text(s.description, fontSize = 12.sp, color = KbTextSub, lineHeight = 18.sp)
+                SelectionContainer {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (s.summary.isNotBlank()) {
+                            Text(s.summary, fontSize = 12.5.sp, color = KbTextMain, lineHeight = 19.sp)
                         }
+                        if (s.description.isNotBlank()) {
+                            Column(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(KbHoverBg).padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("功能说明 / 更新日志", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                Text(s.description, fontSize = 12.sp, color = KbTextSub, lineHeight = 18.sp)
+                            }
+                        }
+                        Text(
+                            listOfNotNull(
+                                s.category.takeIf { it.isNotBlank() }?.let { "分类：$it" },
+                                s.publisher.takeIf { it.isNotBlank() }?.let { "发布：$it" },
+                                "下载 ${s.downloadCount} 次",
+                            ).joinToString(" · "),
+                            fontSize = 11.sp, color = KbTextSub,
+                        )
                     }
-                    Text(
-                        listOfNotNull(
-                            s.category.takeIf { it.isNotBlank() }?.let { "分类：$it" },
-                            s.publisher.takeIf { it.isNotBlank() }?.let { "发布：$it" },
-                            "下载 ${s.downloadCount} 次",
-                        ).joinToString(" · "),
-                        fontSize = 11.sp, color = KbTextSub,
-                    )
                 }
             },
             confirmButton = {

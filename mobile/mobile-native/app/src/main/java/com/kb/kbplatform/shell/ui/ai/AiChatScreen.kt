@@ -40,6 +40,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -483,24 +484,25 @@ fun AiChatScreen(onBack: () -> Unit) {
                     ) {
                         if (m.role == "user") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                // 用户消息：品牌渐变气泡，长按复制
-                                Text(
-                                    m.content,
-                                    color = Color.White,
-                                    fontSize = 14.5.sp,
-                                    lineHeight = 22.sp,
+                                // 用户消息：品牌渐变气泡，支持原生自由长按选词复制
+                                Box(
                                     modifier = Modifier
                                         .widthIn(max = 300.dp)
                                         .background(BrandGradient, RoundedCornerShape(18.dp, 6.dp, 18.dp, 18.dp))
-                                        .combinedClickable(
-                                            onClick = {},
-                                            onLongClick = { copyAiText(ctx, m.content) },
-                                        )
                                         .padding(horizontal = 13.dp, vertical = 10.dp),
-                                )
+                                ) {
+                                    SelectionContainer {
+                                        Text(
+                                            m.content,
+                                            color = Color.White,
+                                            fontSize = 14.5.sp,
+                                            lineHeight = 22.sp,
+                                        )
+                                    }
+                                }
                             }
                         } else {
-                            // AI 回答：渐变头像 + 可折叠「深度思考」卡片 + 浅底正文气泡
+                            // AI 回答：渐变头像 + 可折叠「深度思考」卡片 + 可自由选词复制正文气泡 + 一键复制全文
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                                 Box(
                                     Modifier
@@ -533,26 +535,40 @@ fun AiChatScreen(onBack: () -> Unit) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp, 18.dp, 18.dp, 18.dp),
                                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                            modifier = Modifier.combinedClickable(
-                                                onClick = {},
-                                                onLongClick = { copyAiText(ctx, m.content) },
-                                            ),
                                         ) {
-                                            Column(Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
-                                                MarkdownLite(m.content)
+                                            SelectionContainer {
+                                                Column(Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
+                                                    MarkdownLite(m.content)
+                                                }
                                             }
                                         }
                                     } else if (m.reasoning.isEmpty()) {
                                         // 非思考模型等首字：三点呼吸占位，不再是一条黑粗线
                                         ThinkingDots()
                                     }
-                                    if (m.modelName.isNotBlank() && !m.streaming) {
-                                        Text(
-                                            m.modelName,
-                                            fontSize = 10.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 4.dp, top = 3.dp),
-                                        )
+                                    if (!m.streaming && m.content.isNotBlank()) {
+                                        Row(
+                                            Modifier.padding(start = 4.dp, top = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            if (m.modelName.isNotBlank()) {
+                                                Text(
+                                                    m.modelName,
+                                                    fontSize = 10.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Text(
+                                                "复制全文",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .clickable { copyAiText(ctx, m.content) }
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

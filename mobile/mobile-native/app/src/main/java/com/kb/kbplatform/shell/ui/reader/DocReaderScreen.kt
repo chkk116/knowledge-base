@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
@@ -331,32 +333,36 @@ private fun NativeDocContent(
     pieces: List<com.kb.kbplatform.shell.ui.diagram.DocPiece>,
     onEdit: () -> Unit = {}
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        pieces.forEach { piece ->
-            when (piece) {
-                is com.kb.kbplatform.shell.ui.diagram.DocPiece.Html -> Text(
-                    text = AnnotatedString.fromHtml(piece.html),
-                    fontSize = 16.sp,
-                    lineHeight = 28.sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                is com.kb.kbplatform.shell.ui.diagram.DocPiece.Diagram -> {
-                    Text(
-                        text = piece.title,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
+    SelectionContainer {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            pieces.forEach { piece ->
+                when (piece) {
+                    is com.kb.kbplatform.shell.ui.diagram.DocPiece.Html -> Text(
+                        text = AnnotatedString.fromHtml(piece.html),
+                        fontSize = 16.sp,
+                        lineHeight = 28.sp,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    com.kb.kbplatform.shell.ui.diagram.NativeDiagram(piece.data)
-                }
-                is com.kb.kbplatform.shell.ui.diagram.DocPiece.DiagramShell -> {
-                    DiagramShellCard(piece.kind, piece.title, onEdit)
+                    is com.kb.kbplatform.shell.ui.diagram.DocPiece.Diagram -> DisableSelection {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = piece.title,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            com.kb.kbplatform.shell.ui.diagram.NativeDiagram(piece.data)
+                        }
+                    }
+                    is com.kb.kbplatform.shell.ui.diagram.DocPiece.DiagramShell -> DisableSelection {
+                        DiagramShellCard(piece.kind, piece.title, onEdit)
+                    }
                 }
             }
         }

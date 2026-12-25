@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -430,10 +432,12 @@ fun PostViewScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                 ) {
-                    Text(
-                        article?.optString("title").orEmpty().ifBlank { "未命名" },
-                        fontSize = 20.sp, fontWeight = FontWeight.Bold
-                    )
+                    SelectionContainer {
+                        Text(
+                            article?.optString("title").orEmpty().ifBlank { "未命名" },
+                            fontSize = 20.sp, fontWeight = FontWeight.Bold
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -693,12 +697,29 @@ private fun CommentCard(
                 Text(formatDateTime(c.optString("createdAt")), fontSize = 10.sp, color = KbTextDim)
             }
             Spacer(Modifier.height(4.dp))
-            Text(c.optString("content"), fontSize = 13.sp)
+            SelectionContainer {
+                Text(c.optString("content"), fontSize = 13.sp, lineHeight = 20.sp)
+            }
+            val commentCtx = LocalContext.current
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TextButton(
+                    onClick = {
+                        val txt = c.optString("content")
+                        if (txt.isNotBlank()) {
+                            val cm = commentCtx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("comment", txt))
+                            android.widget.Toast.makeText(commentCtx, "已复制评论", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 6.dp)
+                ) {
+                    Text("复制", fontSize = 12.sp, color = KbTextDim)
+                }
                 TextButton(onClick = onReply, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("回复", fontSize = 12.sp, color = KbTextDim)
                 }
@@ -811,68 +832,72 @@ private fun PostBody(raw: String) {
     var previewIndex by remember(raw) { mutableStateOf<Int?>(null) }
 
     val bodyColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-    Column(Modifier.fillMaxWidth()) {
-        blocks.forEachIndexed { bi, block ->
-            when (block) {
-                is BodyBlock.Text -> Text(
-                    AnnotatedString.fromHtml(block.html),
-                    fontSize = 14.sp,
-                    lineHeight = 23.sp,
-                    color = bodyColor,
-                )
-                is BodyBlock.Image -> if (block.src.isBlank()) {
-                    // 只有 alt 没有 src（思维导图 / 流程图空壳）：给提示卡，别留空白（同文档阅读页口径）
-                    Text(
-                        "📊 " + block.alt.ifBlank { "图表" } + "：该图块需要在 App 编辑页或网页端查看",
-                        fontSize = 12.sp,
-                        color = KbTextDim,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                            .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
-                            .padding(12.dp),
+    SelectionContainer {
+        Column(Modifier.fillMaxWidth()) {
+            blocks.forEachIndexed { bi, block ->
+                when (block) {
+                    is BodyBlock.Text -> Text(
+                        AnnotatedString.fromHtml(block.html),
+                        fontSize = 14.sp,
+                        lineHeight = 23.sp,
+                        color = bodyColor,
                     )
-                } else {
-                    // 站内 /uploads/ 图走 /api/thumb?w=800 省流量；按真实比例居中展示并限制最大高度，避免小图被拉伸或长图占满屏
-                    val abs = remember(block.src) { resolveArticleImgUrl(block.src, width = 800) }
-                    var failed by remember(abs) { mutableStateOf(false) }
-                    val lbIdx = blockToLightboxIdx[bi]
-                    if (abs == null || failed) {
-                        Text(
-                            if (block.alt.isNotBlank()) "图片加载失败：${block.alt}" else "图片加载失败",
-                            fontSize = 12.sp,
-                            color = KbTextDim,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                                .padding(12.dp),
-                        )
-                    } else {
-                        Box(
-                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            coil.compose.AsyncImage(
-                                model = coil.request.ImageRequest.Builder(ctx)
-                                    .data(abs)
-                                    .crossfade(true)
-                                    .build(),
-                                contentDescription = block.alt.ifBlank { "点击查看大图" },
-                                contentScale = ContentScale.Fit,
-                                onError = { failed = true },
+                    is BodyBlock.Image -> DisableSelection {
+                        if (block.src.isBlank()) {
+                            // 只有 alt 没有 src（思维导图 / 流程图空壳）：给提示卡，别留空白（同文档阅读页口径）
+                            Text(
+                                "📊 " + block.alt.ifBlank { "图表" } + "：该图块需要在 App 编辑页或网页端查看",
+                                fontSize = 12.sp,
+                                color = KbTextDim,
                                 modifier = Modifier
-                                    .heightIn(max = 420.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .then(
-                                        if (lbIdx != null) Modifier.clickable { previewIndex = lbIdx } else Modifier
-                                    )
-                                    .border(
-                                        0.6.dp,
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                                        RoundedCornerShape(10.dp),
-                                    ),
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                                    .padding(12.dp),
                             )
+                        } else {
+                            // 站内 /uploads/ 图走 /api/thumb?w=800 省流量；按真实比例居中展示并限制最大高度，避免小图被拉伸或长图占满屏
+                            val abs = remember(block.src) { resolveArticleImgUrl(block.src, width = 800) }
+                            var failed by remember(abs) { mutableStateOf(false) }
+                            val lbIdx = blockToLightboxIdx[bi]
+                            if (abs == null || failed) {
+                                Text(
+                                    if (block.alt.isNotBlank()) "图片加载失败：${block.alt}" else "图片加载失败",
+                                    fontSize = 12.sp,
+                                    color = KbTextDim,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                        .padding(12.dp),
+                                )
+                            } else {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    coil.compose.AsyncImage(
+                                        model = coil.request.ImageRequest.Builder(ctx)
+                                            .data(abs)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = block.alt.ifBlank { "点击查看大图" },
+                                        contentScale = ContentScale.Fit,
+                                        onError = { failed = true },
+                                        modifier = Modifier
+                                            .heightIn(max = 420.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .then(
+                                                if (lbIdx != null) Modifier.clickable { previewIndex = lbIdx } else Modifier
+                                            )
+                                            .border(
+                                                0.6.dp,
+                                                MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                                RoundedCornerShape(10.dp),
+                                            ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

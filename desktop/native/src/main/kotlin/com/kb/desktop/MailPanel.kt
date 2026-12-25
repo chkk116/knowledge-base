@@ -24,6 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -402,61 +404,69 @@ internal fun MailPanel(session: Session) {
                     }
                 }
                 HorizontalDivider(color = KbBorder)
-                Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp)) {
-                    Text(s.subject.ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val senderLabel = s.fromName.ifBlank { s.fromAddr }
-                        Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(senderLabel.ifBlank { "?" }.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                senderLabel + (if (s.fromAddr.isNotBlank() && s.fromAddr != senderLabel) "  <${s.fromAddr}>" else ""),
-                                fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain,
-                            )
-                            detail?.toAddrs?.takeIf { it.isNotBlank() }?.let {
-                                Text("收件人：$it", fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                SelectionContainer {
+                    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp)) {
+                        Text(s.subject.ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val senderLabel = s.fromName.ifBlank { s.fromAddr }
+                            DisableSelection {
+                                Box(
+                                    Modifier.size(34.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(senderLabel.ifBlank { "?" }.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+                                }
                             }
-                            Text(s.sentAt.replace('T', ' '), fontSize = 10.5.sp, color = KbTextSub)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    senderLabel + (if (s.fromAddr.isNotBlank() && s.fromAddr != senderLabel) "  <${s.fromAddr}>" else ""),
+                                    fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain,
+                                )
+                                detail?.toAddrs?.takeIf { it.isNotBlank() }?.let {
+                                    Text("收件人：$it", fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(s.sentAt.replace('T', ' '), fontSize = 10.5.sp, color = KbTextSub)
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = KbBorder)
-                    Spacer(Modifier.height(14.dp))
-                    when {
-                        detailLoading -> KbSkeletonList(rows = 4)
-                        detail == null -> Text("正文加载失败（可再点一次列表）", fontSize = 12.sp, color = KbTileRose.second)
-                        else -> {
-                            val d = detail!!
-                            val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
-                            Text(
-                                body.ifBlank { "（这封邮件没有可显示的正文）" },
-                                fontSize = 13.sp, lineHeight = 22.sp, color = KbTextMain,
-                            )
-                            if (d.attachments.isNotEmpty()) {
-                                Spacer(Modifier.height(16.dp))
-                                Text("附件（${d.attachments.size}）", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
-                                Spacer(Modifier.height(4.dp))
-                                d.attachments.forEach { (name, url) ->
-                                    val attHoverSrc = remember { MutableInteractionSource() }
-                                    val attHovered by attHoverSrc.collectIsHoveredAsState()
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(if (attHovered) KbHoverBg else Color.Transparent)
-                                            .hoverable(attHoverSrc)
-                                            .pointerHoverIcon(PointerIcon.Hand)
-                                            .clickable { openInBrowser(session.server, url) }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        KbPaperclipIcon(KbPrimary, Modifier.size(12.dp))
-                                        Text(name, fontSize = 11.5.sp, color = KbPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(color = KbBorder)
+                        Spacer(Modifier.height(14.dp))
+                        when {
+                            detailLoading -> KbSkeletonList(rows = 4)
+                            detail == null -> Text("正文加载失败（可再点一次列表）", fontSize = 12.sp, color = KbTileRose.second)
+                            else -> {
+                                val d = detail!!
+                                val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
+                                Text(
+                                    body.ifBlank { "（这封邮件没有可显示的正文）" },
+                                    fontSize = 13.sp, lineHeight = 22.sp, color = KbTextMain,
+                                )
+                                if (d.attachments.isNotEmpty()) {
+                                    DisableSelection {
+                                        Column {
+                                            Spacer(Modifier.height(16.dp))
+                                            Text("附件（${d.attachments.size}）", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                                            Spacer(Modifier.height(4.dp))
+                                            d.attachments.forEach { (name, url) ->
+                                                val attHoverSrc = remember { MutableInteractionSource() }
+                                                val attHovered by attHoverSrc.collectIsHoveredAsState()
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(if (attHovered) KbHoverBg else Color.Transparent)
+                                                        .hoverable(attHoverSrc)
+                                                        .pointerHoverIcon(PointerIcon.Hand)
+                                                        .clickable { openInBrowser(session.server, url) }
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    KbPaperclipIcon(KbPrimary, Modifier.size(12.dp))
+                                                    Text(name, fontSize = 11.5.sp, color = KbPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

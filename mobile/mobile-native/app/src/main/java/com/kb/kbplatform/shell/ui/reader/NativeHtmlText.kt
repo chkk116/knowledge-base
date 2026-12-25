@@ -7,6 +7,7 @@ package com.kb.kbplatform.shell.ui.reader
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,17 +35,21 @@ fun NativeHtmlText(html: String, modifier: Modifier = Modifier) {
         // fromHtml 支持 b/strong/i/em/u/h1-h6/p/br/ul/ol/li/a/font 等基础标签
         AnnotatedString.fromHtml(html)
     }
-    Text(
-        text = styled,
+    SelectionContainer(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
-        fontSize = 16.sp,
-        // 行高 1.75 对齐套壳 .m-prose
-        lineHeight = 28.sp,
-        color = MaterialTheme.colorScheme.onSurface
-    )
+    ) {
+        Text(
+            text = styled,
+            modifier = Modifier.fillMaxWidth(),
+            fontSize = 16.sp,
+            // 行高 1.75 对齐套壳 .m-prose
+            lineHeight = 28.sp,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
 }
 
 /**

@@ -35,6 +35,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -337,40 +339,46 @@ fun SoftwareDetailScreen(id: Long, titleHint: String, onBack: () -> Unit) {
             d == null -> CenterHint("软件不存在或已下架")
             else -> {
                 val item = d!!   // 上一分支已挡住 null
-                Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SoftIcon(item.str("iconUrl"), item.str("name"), item.str("platform"), 64)
-                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                            Text(item.str("name"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                listOfNotNull(platformLabel(item.str("platform")), item.str("versionName").takeIf { it.isNotBlank() }?.let { "v$it" }, fmtSize(item.optLong("fileSize", 0))).joinToString(" · "),
-                                fontSize = 12.sp, color = KbTextDim
-                            )
-                            Text("下载 ${item.optLong("downloadCount", 0)}" + (item.str("publisher").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), fontSize = 11.5.sp, color = KbTextDim)
+                SelectionContainer {
+                    Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            DisableSelection {
+                                SoftIcon(item.str("iconUrl"), item.str("name"), item.str("platform"), 64)
+                            }
+                            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                                Text(item.str("name"), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    listOfNotNull(platformLabel(item.str("platform")), item.str("versionName").takeIf { it.isNotBlank() }?.let { "v$it" }, fmtSize(item.optLong("fileSize", 0))).joinToString(" · "),
+                                    fontSize = 12.sp, color = KbTextDim
+                                )
+                                Text("下载 ${item.optLong("downloadCount", 0)}" + (item.str("publisher").takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), fontSize = 11.5.sp, color = KbTextDim)
+                            }
                         }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(item.str("summary").ifBlank { "暂无简介" }, fontSize = 13.5.sp)
-                    Spacer(Modifier.height(10.dp))
-                    KbButton(
-                        text = if (downloading) "下载中 $progress%" else if (item.str("platform").equals("ANDROID", true)) "下载并安装" else "下载",
-                        enabled = !downloading,
-                        onClick = { startDownload() },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (downloading) {
-                        Spacer(Modifier.height(8.dp))
-                        LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-                    }
-                    if (tip.isNotEmpty()) {
-                        Text(tip, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
-                    }
-                    val desc = item.str("description")
-                    if (desc.isNotBlank()) {
-                        Spacer(Modifier.height(18.dp))
-                        Text("软件说明", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text(stripHtml(desc), fontSize = 13.sp, lineHeight = 20.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Text(item.str("summary").ifBlank { "暂无简介" }, fontSize = 13.5.sp)
+                        Spacer(Modifier.height(10.dp))
+                        DisableSelection {
+                            KbButton(
+                                text = if (downloading) "下载中 $progress%" else if (item.str("platform").equals("ANDROID", true)) "下载并安装" else "下载",
+                                enabled = !downloading,
+                                onClick = { startDownload() },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (downloading) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                        }
+                        if (tip.isNotEmpty()) {
+                            Text(tip, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                        }
+                        val desc = item.str("description")
+                        if (desc.isNotBlank()) {
+                            Spacer(Modifier.height(18.dp))
+                            Text("软件说明", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text(stripHtml(desc), fontSize = 13.sp, lineHeight = 20.sp)
+                        }
                     }
                 }
             }

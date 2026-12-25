@@ -29,8 +29,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -496,6 +499,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
     var inputBlocked by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
     var menuTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var selectTextTarget by remember { mutableStateOf<String?>(null) }
     var recallTarget by remember { mutableStateOf<JSONObject?>(null) }
     val listState = rememberLazyListState()
     val ctx = LocalContext.current
@@ -992,14 +996,27 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (kind != "IMAGE") {
+                        val plain = foldDmEmoji(m.optString("content"))
                         TextButton(
                             onClick = {
-                                clipboard.setText(AnnotatedString(foldDmEmoji(m.optString("content"))))
+                                clipboard.setText(AnnotatedString(plain))
+                                android.widget.Toast.makeText(ctx, "已复制", android.widget.Toast.LENGTH_SHORT).show()
                                 menuTarget = null
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("复制文本", modifier = Modifier.fillMaxWidth())
+                            Text("复制全文", modifier = Modifier.fillMaxWidth())
+                        }
+                        if (plain.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    menuTarget = null
+                                    selectTextTarget = plain
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("自由选词复制", modifier = Modifier.fillMaxWidth())
+                            }
                         }
                     }
                     if (kind == "IMAGE") {
@@ -1039,6 +1056,34 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             },
             confirmButton = {},
             dismissButton = { TextButton(onClick = { menuTarget = null }) { Text("关闭") } },
+        )
+    }
+
+    selectTextTarget?.let { txt ->
+        AlertDialog(
+            onDismissRequest = { selectTextTarget = null },
+            title = { Text("长按拖动选择文字", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        txt,
+                        fontSize = 14.5.sp,
+                        lineHeight = 22.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(txt))
+                    android.widget.Toast.makeText(ctx, "已复制全文", android.widget.Toast.LENGTH_SHORT).show()
+                    selectTextTarget = null
+                }) { Text("复制全部") }
+            },
+            dismissButton = { TextButton(onClick = { selectTextTarget = null }) { Text("关闭") } },
         )
     }
 
