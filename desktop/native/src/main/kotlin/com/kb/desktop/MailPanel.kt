@@ -1,6 +1,7 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,6 +29,8 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +96,27 @@ internal fun MailPanel(session: Session) {
     var folder by remember(session.server, session.token) { mutableStateOf("INBOX") }
     var page by remember(session.server, session.token) { mutableStateOf(0) }
     var signingAccount by remember(session.server, session.token) { mutableStateOf<MailAccountItem?>(null) }
+    // 防套娃侧栏：支持收起最左账号列（收起后在邮件列表顶栏下拉切账号）及全宽阅读模式
+    var accountsCollapsed by remember { mutableStateOf(false) }
+    var listCollapsed by remember { mutableStateOf(false) }
+    var accMenuOpen by remember { mutableStateOf(false) }
+    var copiedMail by remember(sel?.id) { mutableStateOf(false) }
+    var copiedAddr by remember(sel?.id) { mutableStateOf(false) }
+    LaunchedEffect(copiedMail) {
+        if (copiedMail) {
+            delay(1600)
+            copiedMail = false
+        }
+    }
+    LaunchedEffect(copiedAddr) {
+        if (copiedAddr) {
+            delay(1600)
+            copiedAddr = false
+        }
+    }
+    LaunchedEffect(sel) {
+        if (sel == null) listCollapsed = false
+    }
 
     LaunchedEffect(session.server, session.token, refresh) {
         runCatching { api.mailAccounts(session.token) }.onSuccess {
@@ -155,100 +179,180 @@ internal fun MailPanel(session: Session) {
     }
 
     Row(Modifier.fillMaxSize()) {
-        // ---------- 左：账号 ----------
-        Column(Modifier.width(210.dp).fillMaxHeight().background(Color_kbBgPanel)) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("邮箱", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+        // ---------- 左：账号（可收起，消除与主侧栏/邮件列表的三层嵌套） ----------
+        if (!accountsCollapsed && !listCollapsed) {
+            Column(Modifier.width(196.dp).fillMaxHeight().background(Color_kbBgPanel)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("邮箱账号", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { bindOpen = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text("绑定", fontSize = 11.sp)
+                    }
+                    KbMiniIconButton("‹", "收起账号栏") { accountsCollapsed = true }
+                }
+                HorizontalDivider(color = KbBorder)
+
+                AccountRow("全部邮箱", accounts.size.toString(), sel = accId <= 0L, onClick = { accId = 0L })
+                accounts.forEach { a ->
+                    val ok = a.status == "OK"
+                    AccountRow(
+                        a.email.ifBlank { a.provider.ifBlank { "邮箱 ${a.id}" } },
+                        if (ok) a.provider else "异常",
+                        sel = accId == a.id,
+                        warn = !ok,
+                        onClick = { accId = a.id },
+                    )
+                }
+
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { bindOpen = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("绑定", fontSize = 11.sp)
-                }
-            }
-            HorizontalDivider(color = KbBorder)
-
-            AccountRow("全部邮箱", accounts.size.toString(), sel = accId <= 0L, onClick = { accId = 0L })
-            accounts.forEach { a ->
-                val ok = a.status == "OK"
-                AccountRow(
-                    a.email.ifBlank { a.provider.ifBlank { "邮箱 ${a.id}" } },
-                    if (ok) a.provider else "异常",
-                    sel = accId == a.id,
-                    warn = !ok,
-                    onClick = { accId = a.id },
-                )
-            }
-
-            Spacer(Modifier.weight(1f))
-            HorizontalDivider(color = KbBorder)
-            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (accId > 0L) {
-                    TextButton(onClick = {
-                        msg = "同步中…"
-                        scope.launch {
-                            msg = try {
-                                val added = api.mailSync(session.token, accId)
-                                "同步完成，新增 ${added} 封"
-                            } catch (e: Exception) {
-                                e.rethrowCancel()
-                                e.message ?: "同步失败"
+                HorizontalDivider(color = KbBorder)
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (accId > 0L) {
+                        TextButton(onClick = {
+                            msg = "同步中…"
+                            scope.launch {
+                                msg = try {
+                                    val added = api.mailSync(session.token, accId)
+                                    "同步完成，新增 ${added} 封"
+                                } catch (e: Exception) {
+                                    e.rethrowCancel()
+                                    e.message ?: "同步失败"
+                                }
+                                refresh++
                             }
-                            refresh++
-                        }
-                    }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("同步此邮箱", fontSize = 11.sp) }
-                    TextButton(
-                        onClick = {
-                            signingAccount = accounts.firstOrNull { it.id == accId }
-                        },
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                    ) { Text("签名", fontSize = 11.sp) }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp)) { Text("同步此邮箱", fontSize = 11.sp) }
+                        TextButton(
+                            onClick = {
+                                signingAccount = accounts.firstOrNull { it.id == accId }
+                            },
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                        ) { Text("签名", fontSize = 11.sp) }
+                    }
+                    Text(
+                        if (accounts.isEmpty()) "还没有绑定邮箱" else "共 ${accounts.size} 个邮箱",
+                        fontSize = 10.5.sp, color = KbTextSub,
+                    )
                 }
-                Text(
-                    if (accounts.isEmpty()) "还没有绑定邮箱" else "共 ${accounts.size} 个邮箱",
-                    fontSize = 10.5.sp, color = KbTextSub,
-                )
             }
+
+            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
         }
 
-        Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-
-        // ---------- 中：列表 ----------
-        Column(Modifier.width(336.dp).fillMaxHeight().background(Color.White)) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    when (folder) {
-                        "DRAFT" -> "草稿箱"
-                        "SENT" -> "已发送"
-                        else -> "收件箱"
-                    },
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = KbTextMain,
-                )
-                if (total > 0) {
-                    KbTag("$total", KbTone.Neutral)
-                }
-                Spacer(Modifier.weight(1f))
-                if (accounts.isNotEmpty()) {
-                    KbPrimaryAction("写邮件") {
-                        composeTo = ""
-                        composeSubject = ""
-                        composeReplyTo = null
-                        composeBody = ""
-                        composeDraftId = null
-                        composeOpen = true
+        // ---------- 中：列表（阅读长邮件时可一键收起进入全宽模式） ----------
+        if (!listCollapsed) {
+            Column(Modifier.width(324.dp).fillMaxHeight().background(Color.White)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (accountsCollapsed) {
+                        KbMiniIconButton("›", "展开账号栏") { accountsCollapsed = false }
                     }
+                    Box(Modifier.weight(1f)) {
+                        val curAccLabel = remember(accId, accounts) {
+                            if (accId <= 0L) "全部邮箱"
+                            else accounts.firstOrNull { it.id == accId }?.email?.ifBlank { "邮箱 #$accId" } ?: "邮箱 #$accId"
+                        }
+                        Row(
+                            Modifier
+                                .then(
+                                    if (accountsCollapsed) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { accMenuOpen = true }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    } else Modifier
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                if (accountsCollapsed) "$curAccLabel ▾"
+                                else when (folder) {
+                                    "DRAFT" -> "草稿箱"
+                                    "SENT" -> "已发送"
+                                    else -> "收件箱"
+                                },
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = KbTextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (total > 0) {
+                                KbTag("$total", KbTone.Neutral)
+                            }
+                        }
+                        if (accountsCollapsed) {
+                            DropdownMenu(expanded = accMenuOpen, onDismissRequest = { accMenuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text((if (accId <= 0L) "● " else "") + "全部邮箱（${accounts.size}）", fontSize = 12.sp) },
+                                    onClick = { accId = 0L; accMenuOpen = false },
+                                )
+                                accounts.forEach { a ->
+                                    val label = a.email.ifBlank { a.provider.ifBlank { "邮箱 ${a.id}" } }
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                (if (accId == a.id) "● " else "") + label + (if (a.status != "OK") "（异常）" else ""),
+                                                fontSize = 12.sp,
+                                                color = if (a.status != "OK") KbTileRose.second else KbTextMain,
+                                            )
+                                        },
+                                        onClick = { accId = a.id; accMenuOpen = false },
+                                    )
+                                }
+                                HorizontalDivider(color = KbBorder)
+                                if (accId > 0L) {
+                                    DropdownMenuItem(
+                                        text = { Text("↻ 同步当前邮箱", fontSize = 12.sp, color = KbPrimary) },
+                                        onClick = {
+                                            accMenuOpen = false
+                                            msg = "同步中…"
+                                            scope.launch {
+                                                msg = try {
+                                                    val added = api.mailSync(session.token, accId)
+                                                    "同步完成，新增 ${added} 封"
+                                                } catch (e: Exception) {
+                                                    e.rethrowCancel()
+                                                    e.message ?: "同步失败"
+                                                }
+                                                refresh++
+                                            }
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("编辑发信签名", fontSize = 12.sp) },
+                                        onClick = {
+                                            accMenuOpen = false
+                                            signingAccount = accounts.firstOrNull { it.id == accId }
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("＋ 绑定新邮箱", fontSize = 12.sp, color = KbPrimary) },
+                                    onClick = { accMenuOpen = false; bindOpen = true },
+                                )
+                            }
+                        }
+                    }
+                    if (accounts.isNotEmpty()) {
+                        KbPrimaryAction("写邮件") {
+                            composeTo = ""
+                            composeSubject = ""
+                            composeReplyTo = null
+                            composeBody = ""
+                            composeDraftId = null
+                            composeOpen = true
+                        }
+                    }
+                    KbMiniIconButton("↻", "刷新") { refresh++ }
                 }
-                TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("刷新", fontSize = 11.5.sp)
-                }
-            }
             SearchBox(
                 value = q,
                 onValue = { q = it },
@@ -324,9 +428,10 @@ internal fun MailPanel(session: Session) {
                     }
                 }
             }
-        }
+            }
 
-        Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
+            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
+        }
 
         // ---------- 右：阅读 ----------
         Column(Modifier.weight(1f).fillMaxHeight().background(KbBg)) {
@@ -357,9 +462,14 @@ internal fun MailPanel(session: Session) {
                 }
             } else {
                 Row(
-                    Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    KbGhostAction(if (listCollapsed) "» 展开列表" else "« 全宽阅读") {
+                        listCollapsed = !listCollapsed
+                    }
+                    Spacer(Modifier.width(4.dp))
                     Text("邮件详情", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
                     Spacer(Modifier.weight(1f))
                     if (folder == "DRAFT") {
@@ -388,6 +498,29 @@ internal fun MailPanel(session: Session) {
                     }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                         Text(if (curUnread) "标为已读" else "标为未读", fontSize = 11.5.sp)
                     }
+                    TextButton(
+                        enabled = detail != null,
+                        onClick = {
+                            val d = detail ?: return@TextButton
+                            val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
+                            val full = buildString {
+                                append("主题：").append(s.subject.ifBlank { "（无主题）" }).append('\n')
+                                append("发件人：").append(s.fromName.ifBlank { s.fromAddr })
+                                if (s.fromAddr.isNotBlank() && s.fromAddr != s.fromName) append(" <").append(s.fromAddr).append('>')
+                                append('\n')
+                                append("时间：").append(s.sentAt.replace('T', ' ')).append("\n\n")
+                                append(body)
+                            }
+                            if (copyToSystemClipboard(full)) copiedMail = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                    ) {
+                        Text(
+                            if (copiedMail) "已复制 ✓" else "复制正文",
+                            fontSize = 11.5.sp,
+                            color = if (copiedMail) KbTileGreen.second else KbPrimary,
+                        )
+                    }
                     TextButton(onClick = {
                         composeTo = s.fromAddr
                         composeSubject = "Re: " + s.subject
@@ -405,32 +538,59 @@ internal fun MailPanel(session: Session) {
                 }
                 HorizontalDivider(color = KbBorder)
                 SelectionContainer {
-                    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(20.dp)) {
-                        Text(s.subject.ifBlank { "（无主题）" }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxSize().background(Color.White).verticalScroll(rememberScrollState()).padding(22.dp)) {
+                        Text(s.subject.ifBlank { "（无主题）" }, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFF8FAFC))
+                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             val senderLabel = s.fromName.ifBlank { s.fromAddr }
                             DisableSelection {
                                 Box(
-                                    Modifier.size(34.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
+                                    Modifier.size(36.dp).clip(CircleShape).background(KbPrimary.copy(alpha = 0.12f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(senderLabel.ifBlank { "?" }.take(1).uppercase(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
                                 }
                             }
                             Column(Modifier.weight(1f)) {
-                                Text(
-                                    senderLabel + (if (s.fromAddr.isNotBlank() && s.fromAddr != senderLabel) "  <${s.fromAddr}>" else ""),
-                                    fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        senderLabel + (if (s.fromAddr.isNotBlank() && s.fromAddr != senderLabel) "  <${s.fromAddr}>" else ""),
+                                        fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (s.fromAddr.isNotBlank()) {
+                                        DisableSelection {
+                                            Text(
+                                                if (copiedAddr) "已复制" else "复制地址",
+                                                fontSize = 10.5.sp,
+                                                color = if (copiedAddr) KbTileGreen.second else KbPrimary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(if (copiedAddr) Color(0xFFECFDF5) else Color(0xFFEEF2FF))
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable { if (copyToSystemClipboard(s.fromAddr)) copiedAddr = true }
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
                                 detail?.toAddrs?.takeIf { it.isNotBlank() }?.let {
+                                    Spacer(Modifier.height(2.dp))
                                     Text("收件人：$it", fontSize = 11.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
+                                Spacer(Modifier.height(2.dp))
                                 Text(s.sentAt.replace('T', ' '), fontSize = 10.5.sp, color = KbTextSub)
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        HorizontalDivider(color = KbBorder)
                         Spacer(Modifier.height(14.dp))
                         when {
                             detailLoading -> KbSkeletonList(rows = 4)
@@ -438,9 +598,11 @@ internal fun MailPanel(session: Session) {
                             else -> {
                                 val d = detail!!
                                 val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
+                                    .replace(Regex("\n{3,}"), "\n\n")
+                                    .trim()
                                 Text(
                                     body.ifBlank { "（这封邮件没有可显示的正文）" },
-                                    fontSize = 13.sp, lineHeight = 22.sp, color = KbTextMain,
+                                    fontSize = 13.5.sp, lineHeight = 23.sp, color = KbTextMain,
                                 )
                                 if (d.attachments.isNotEmpty()) {
                                     DisableSelection {

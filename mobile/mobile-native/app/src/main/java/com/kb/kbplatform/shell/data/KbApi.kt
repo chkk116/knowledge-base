@@ -527,6 +527,16 @@ object KbApi {
         ApiClient.download("/api/doc-shares/$shareId/docs/$docId/export/office?format=$format", destFile)
     }
 
+    /** POST /api/doc-shares/{sid}/docs/import → 从本地 Office / WPS / Markdown / PDF 文件导入为新共享文档 */
+    suspend fun importShareDoc(shareId: Long, file: java.io.File, mime: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", file.name, file.asRequestBody(mime.toMediaType()))
+                .build()
+            ApiClient.postBody("/api/doc-shares/$shareId/docs/import", body)
+        }
+
     /**
      * GET …/docs/{docId}/links → `{out:[{title,resolved,shareId,docId,spaceName}], back:[…]}`。
      * `out` 是本文 `[[标题]]` 引用的，`back` 是引用本文的；`resolved=false` 表示标题没对上任何可读文档。

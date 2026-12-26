@@ -174,7 +174,9 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var nativeWebViewActive by remember { mutableStateOf(false) }
     LaunchedEffect(selected) {
         if (selected != MenuKind.SHARES) focusRail = false
-        if (selected != MenuKind.SHARES && selected != MenuKind.DOCS) nativeWebViewActive = false
+        if (selected != MenuKind.SHARES && selected != MenuKind.DOCS && selected != MenuKind.FILES) {
+            nativeWebViewActive = false
+        }
     }
 
     BoxWithConstraints(
@@ -292,7 +294,10 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             MenuKind.POINTS -> PointsPanel(session)
                             MenuKind.DM -> DmPanel(session)
                             MenuKind.CARDS -> CardsPanel(session)
-                            MenuKind.FILES -> FilesPanel(session)
+                            MenuKind.FILES -> FilesPanel(
+                                session = session,
+                                onWebViewActiveChange = { active -> nativeWebViewActive = active },
+                            )
                             MenuKind.MAIL -> MailPanel(session)
                             MenuKind.SOFTWARE -> SoftwarePanel(session)
                             MenuKind.ADMIN -> AdminPanel(
@@ -3155,7 +3160,10 @@ private fun ModeChip(label: String, sel: Boolean, onClick: () -> Unit) {
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun FilesPanel(session: Session) {
+private fun FilesPanel(
+    session: Session,
+    onWebViewActiveChange: (Boolean) -> Unit = {},
+) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
     val awtFrame = LocalAwtWindow.current as? Frame
@@ -3167,8 +3175,24 @@ private fun FilesPanel(session: Session) {
     var uploading by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var pendingDel by remember { mutableStateOf<Long?>(null) }
-    // 右侧预览选中项
+    // 右侧预览选中项 + 列表可收起进入全宽预览
     var sel by remember(session.server, session.token) { mutableStateOf<FileItem?>(null) }
+    var listCollapsed by remember { mutableStateOf(false) }
+    var copiedId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(copiedId) {
+        if (copiedId != null) {
+            delay(1600)
+            copiedId = null
+        }
+    }
+    LaunchedEffect(sel) {
+        if (sel == null) listCollapsed = false
+        val usesWebView = sel != null && !isImageFile(sel!!)
+        onWebViewActiveChange(usesWebView)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onWebViewActiveChange(false) }
+    }
     var fileQ by remember(session.server, session.token) { mutableStateOf("") }
     var fileKind by remember(session.server, session.token) { mutableStateOf("all") }
     val filteredFiles = remember(files, fileQ, fileKind) {
@@ -3232,6 +3256,33 @@ private fun FilesPanel(session: Session) {
         }
     }
 
+    fun copyFileUrl(f: FileItem) {
+        val full = if (f.url.startsWith("http")) f.url else session.server.trimEnd('/') + f.url
+        if (copyToSystemClipboard(full)) {
+            copiedId = f.id
+            msg = "已复制文件链接：${f.name}"
+        } else {
+            msg = "复制链接失败"
+        }
+    }
+
+    fun requestDeleteFile(f: FileItem) {
+        if (pendingDel == f.id) {
+            pendingDel = null
+            scope.launch {
+                runCatching { api.deleteMyFile(session.token, f.id) }
+                    .onSuccess {
+                        if (sel?.id == f.id) sel = null
+                        msg = "已删除：${f.name}"
+                        refresh++
+                    }
+                    .onFailure { msg = it.message ?: "删除失败" }
+            }
+        } else {
+            pendingDel = f.id
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
@@ -3244,13 +3295,11 @@ private fun FilesPanel(session: Session) {
                 color = KbTextSub,
             )
             Spacer(Modifier.weight(1f))
-            SearchBox(fileQ, { fileQ = it }, Modifier.width(200.dp), placeholder = "按文件名筛选")
+            SearchBox(fileQ, { fileQ = it }, Modifier.width(210.dp), placeholder = "按文件名筛选")
             KbPrimaryAction(if (uploading) "上传中…" else "+ 上传") {
                 if (!uploading) pickAndUpload()
             }
-            TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("刷新", fontSize = 11.5.sp, color = KbTextSub)
-            }
+            KbGhostAction("刷新") { refresh++ }
         }
         Row(
             Modifier.fillMaxWidth().background(KbRailBg).padding(horizontal = 14.dp, vertical = 6.dp),
@@ -3261,96 +3310,157 @@ private fun FilesPanel(session: Session) {
             QuietCatPill("图片", fileKind == "img") { fileKind = "img" }
             QuietCatPill("PDF", fileKind == "pdf") { fileKind = "pdf" }
             QuietCatPill("音视频", fileKind == "media") { fileKind = "media" }
-        }
-        if (msg.isNotEmpty()) {
-            Text(
-                msg, fontSize = 11.sp, color = KbPrimary,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.weight(1f))
+            if (msg.isNotEmpty()) {
+                Text(
+                    msg, fontSize = 11.sp, color = KbPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 360.dp),
+                )
+            }
         }
         HorizontalDivider()
         Row(Modifier.weight(1f)) {
-            // 左：文件列表（点一下即选中并在右侧预览）
-            Column(Modifier.width(320.dp).fillMaxHeight()) {
-        Box(Modifier.weight(1f)) {
-            when {
-                loading -> KbSkeletonList(rows = 5)
-                error != null -> Column(
-                    Modifier.fillMaxSize().padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(error ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
-                }
-                files.isEmpty() -> KbEmptyState(glyph = "文件", title = "暂无文件", desc = "上传的图片、PDF 与音视频会出现在这里")
-                filteredFiles.isEmpty() -> PanelHint("没有匹配的文件")
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(filteredFiles, key = { it.id }) { f ->
-                        FileRow(
-                            session = session,
-                            f = f,
-                            selected = sel?.id == f.id,
-                            onSelect = { sel = f },
-                            confirming = pendingDel == f.id,
-                            onCopy = {
-                                runCatching {
-                                    java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(
-                                        java.awt.datatransfer.StringSelection(f.url), null,
+            // 左：文件列表（点一下即选中并在右侧预览；支持全宽预览时收起）
+            if (!listCollapsed) {
+                Column(Modifier.width(310.dp).fillMaxHeight()) {
+                    Box(Modifier.weight(1f)) {
+                        when {
+                            loading -> KbSkeletonList(rows = 5)
+                            error != null -> Column(
+                                Modifier.fillMaxSize().padding(16.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(error ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                                Spacer(Modifier.height(8.dp))
+                                TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
+                            }
+                            files.isEmpty() -> KbEmptyState(MenuKind.FILES, "暂无文件", "上传的图片、PDF 与音视频会出现在这里")
+                            filteredFiles.isEmpty() -> PanelHint("没有匹配的文件")
+                            else -> LazyColumn(
+                                Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                items(filteredFiles, key = { it.id }) { f ->
+                                    FileRow(
+                                        f = f,
+                                        selected = sel?.id == f.id,
+                                        copied = copiedId == f.id,
+                                        confirming = pendingDel == f.id,
+                                        onSelect = { sel = f; pendingDel = null },
+                                        onCopy = { copyFileUrl(f) },
+                                        onDelete = { requestDeleteFile(f) },
                                     )
-                                    msg = "已复制文件链接"
-                                }.onFailure { msg = "复制失败：${it.message}" }
-                            },
-                            onDelete = {
-                                if (pendingDel == f.id) {
-                                    pendingDel = null
-                                    scope.launch {
-                                        runCatching { api.deleteMyFile(session.token, f.id) }
-                                            .onSuccess { msg = "已删除：${f.name}"; refresh++ }
-                                            .onFailure { msg = it.message ?: "删除失败" }
-                                    }
-                                } else {
-                                    pendingDel = f.id   // 第一次点只进入「确认删除?」，再点才真正删
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
                 }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
             }
-        }
-            }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-            // 右：预览（图片原生渲染，PDF / 文本 / 其它交给 WebView）
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            // 右：预览（含专属文件顶栏：文件名/类型/大小 + 全宽切换/复制链接/浏览器打开/删除）
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF8FAFC))) {
                 val cur = sel
-                if (cur == null) PanelHint("选择一个文件查看预览")
-                else FilePreview(session, cur)
+                if (cur == null) {
+                    KbEmptyState(
+                        MenuKind.FILES,
+                        "选择左侧文件查看预览",
+                        "图片支持点击放大灯箱预览，PDF 与音视频支持原生内嵌查看",
+                    )
+                } else {
+                    val badge = fileTypeBadge(cur)
+                    Column(Modifier.fillMaxSize()) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(Color.White)
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            KbGhostAction(if (listCollapsed) "» 展开列表" else "« 全宽预览") {
+                                listCollapsed = !listCollapsed
+                            }
+                            Box(Modifier.width(1.dp).height(16.dp).background(KbBorder))
+                            KbTag(badge.first, badge.third)
+                            SelectionContainer(Modifier.weight(1f)) {
+                                Column {
+                                    Text(
+                                        cur.name.ifBlank { "（未命名文件）" },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = KbTextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        listOfNotNull(
+                                            humanSize(cur.size).takeIf { it.isNotBlank() },
+                                            fmtTime(cur.createdAt).takeIf { it.isNotBlank() },
+                                        ).joinToString(" · "),
+                                        fontSize = 10.5.sp,
+                                        color = KbTextSub,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            KbGhostAction(if (copiedId == cur.id) "已复制 ✓" else "复制链接") {
+                                copyFileUrl(cur)
+                            }
+                            KbGhostAction("浏览器打开") { openInBrowser(session.server, cur.url) }
+                            TextButton(
+                                onClick = { requestDeleteFile(cur) },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                            ) {
+                                Text(
+                                    if (pendingDel == cur.id) "确认删除?" else "删除",
+                                    fontSize = 11.5.sp,
+                                    color = if (pendingDel == cur.id) Color(0xFFDC2626) else KbTextSub,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            FilePreview(session, cur)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+private fun fileTypeBadge(f: FileItem): Triple<String, Pair<Color, Color>, KbTone> {
+    val ct = f.contentType.orEmpty().lowercase()
+    val ext = f.name.substringAfterLast('.', "").lowercase()
+    return when {
+        ct.startsWith("image/") || ext in FILE_IMG_EXTS -> Triple(ext.uppercase().ifBlank { "IMG" }, KbTileBlue, KbTone.Primary)
+        ct == "application/pdf" || ext == "pdf" -> Triple("PDF", KbTileRose, KbTone.Danger)
+        ct.startsWith("video/") || ext in setOf("mp4", "webm", "mov") -> Triple(ext.uppercase().ifBlank { "MP4" }, KbTileTeal, KbTone.Success)
+        ct.startsWith("audio/") || ext in setOf("mp3", "wav", "ogg", "m4a", "flac", "aac") -> Triple(ext.uppercase().ifBlank { "AUDIO" }, KbTileViolet, KbTone.Primary)
+        else -> Triple(ext.uppercase().ifBlank { "FILE" }, KbTileAmber, KbTone.Warning)
+    }
+}
+
 @Composable
 private fun FileRow(
-    session: Session,
     f: FileItem,
     selected: Boolean = false,
-    onSelect: () -> Unit = {},
+    copied: Boolean = false,
     confirming: Boolean = false,
+    onSelect: () -> Unit = {},
     onCopy: () -> Unit = {},
     onDelete: () -> Unit = {},
 ) {
-    // 左栏文件行补 hover：原来只有选中态，鼠标扫过没有任何反馈，列表显得「死」
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val badge = remember(f.id, f.name, f.contentType) { fileTypeBadge(f) }
     Row(
         Modifier
             .fillMaxWidth()
-            .hoverable(interaction)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onSelect)
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 when {
                     selected -> KbSidebarSelected
@@ -3358,21 +3468,37 @@ private fun FileRow(
                     else -> Color.Transparent
                 }
             )
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .border(
+                width = 1.dp,
+                color = if (selected) KbPrimary.copy(alpha = 0.25f) else Color.Transparent,
+                shape = RoundedCornerShape(9.dp),
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(30.dp)
+                .size(32.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(KbIconGradient(KbTileAmber.first, KbTileAmber.second)),
+                .background(KbIconGradient(badge.second.first, badge.second.second)),
             contentAlignment = Alignment.Center,
-        ) { MenuGlyph(MenuKind.FILES, Color.White, Modifier.size(17.dp)) }
+        ) {
+            Text(
+                badge.first.take(3),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+        }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 f.name.ifBlank { "（未命名）" },
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = KbTextMain,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -3389,18 +3515,21 @@ private fun FileRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        TextButton(onClick = { openInBrowser(session.server, f.url) }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text("打开", fontSize = 11.sp)
-        }
-        TextButton(onClick = onCopy, contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text("复制", fontSize = 11.sp)
-        }
-        TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 6.dp)) {
-            Text(
-                if (confirming) "确认删除?" else "删除",
-                fontSize = 11.sp,
-                color = if (confirming) Color(0xFFDC2626) else KbTextSub,
-            )
+        if (hovered || selected || copied || confirming) {
+            TextButton(onClick = onCopy, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                Text(
+                    if (copied) "已复制" else "链接",
+                    fontSize = 10.5.sp,
+                    color = if (copied) KbTileGreen.second else KbPrimary,
+                )
+            }
+            TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                Text(
+                    if (confirming) "确认?" else "删",
+                    fontSize = 10.5.sp,
+                    color = if (confirming) Color(0xFFDC2626) else KbTextSub,
+                )
+            }
         }
     }
 }
@@ -3789,20 +3918,29 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     // 单条操作（取消收藏）失败只提示这一行，不能写进 err——err 一非空整个列表就被「加载失败」替掉
     var actErr by remember { mutableStateOf<String?>(null) }
     var q by remember(session.server, session.token) { mutableStateOf("") }
+    var favOrder by remember(session.server, session.token) { mutableStateOf("time") }
     var groups by remember(session.server, session.token) { mutableStateOf(cachedFav?.groups ?: emptyList()) }
     var groupMap by remember(session.server, session.token) { mutableStateOf(cachedFav?.groupMap ?: emptyMap()) }
     var activeGroup by remember(session.server, session.token) { mutableStateOf("") }   // "" = 全部；GROUP_NONE = 未分组
     var groupDlgFor by remember { mutableStateOf<DocSummary?>(null) }
     var groupInput by remember { mutableStateOf("") }
     var groupBusy by remember { mutableStateOf(false) }
-    val shown = remember(rows, q, activeGroup, groupMap) {
+    val shown = remember(rows, q, favOrder, activeGroup, groupMap) {
         val kw = q.trim()
-        var list = if (kw.isEmpty()) rows else rows.filter { it.title.contains(kw, ignoreCase = true) }
+        var list = if (kw.isEmpty()) rows else rows.filter {
+            it.title.contains(kw, ignoreCase = true) ||
+                it.snippet.orEmpty().contains(kw, ignoreCase = true) ||
+                it.category.orEmpty().contains(kw, ignoreCase = true)
+        }
         if (activeGroup.isNotEmpty()) {
             list = if (activeGroup == GROUP_NONE) list.filter { groupMap[it.id].isNullOrBlank() }
             else list.filter { groupMap[it.id] == activeGroup }
         }
-        list
+        when (favOrder) {
+            "title" -> list.sortedBy { it.title.lowercase() }
+            "views" -> list.sortedByDescending { it.views }
+            else -> list.sortedByDescending { it.updatedAt }
+        }
     }
 
     LaunchedEffect(session.server, session.token, tick) {
@@ -3837,12 +3975,14 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("共 ${shown.size} 篇", fontSize = 12.sp, color = KbTextSub)
+            Text("共 ${shown.size} 篇收藏", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+            Spacer(Modifier.width(6.dp))
+            SortChip("最近更新", favOrder == "time") { favOrder = "time" }
+            SortChip("标题", favOrder == "title") { favOrder = "title" }
+            SortChip("最热", favOrder == "views") { favOrder = "views" }
             Spacer(Modifier.weight(1f))
-            SearchBox(q, { q = it }, Modifier.width(220.dp), placeholder = "搜索收藏标题")
-            TextButton(onClick = { tick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("刷新", fontSize = 11.5.sp, color = KbTextSub)
-            }
+            SearchBox(q, { q = it }, Modifier.width(230.dp), placeholder = "搜索收藏标题 / 摘要 / 分类")
+            KbGhostAction("刷新") { tick++ }
         }
         HorizontalDivider()
         if (actErr != null) {
@@ -3886,8 +4026,8 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     Spacer(Modifier.height(10.dp))
                     TextButton(onClick = { tick++ }) { Text("重试", fontSize = 12.sp) }
                 }
-                rows.isEmpty() -> PanelHint("还没有收藏\n打开文章后点「收藏」会出现在这里")
-                shown.isEmpty() -> PanelHint("没有匹配的收藏\n换个关键词试试")
+                rows.isEmpty() -> KbEmptyState(MenuKind.FAVORITES, "还没有收藏文章", "打开任意文章点击「收藏」后会集中展示在这里")
+                shown.isEmpty() -> KbEmptyState(MenuKind.FAVORITES, "没有匹配的收藏", "换个关键词或切换分组试试")
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
@@ -3896,59 +4036,77 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     items(shown, key = { it.id }) { d ->
                         val favGroup = groupMap[d.id]?.takeIf { it.isNotBlank() }
                         val cat = d.category?.takeIf { it.isNotBlank() }
+                        val snippet = d.snippet?.trim()?.takeIf { it.isNotEmpty() }
+                        val cardSrc = remember { MutableInteractionSource() }
+                        val cardHovered by cardSrc.collectIsHoveredAsState()
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             Row(
                                 Modifier
                                     .widthIn(max = 920.dp)
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White)
-                                    .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                                    .background(if (cardHovered) Color(0xFFFAFBFD) else Color.White)
+                                    .border(
+                                        1.dp,
+                                        if (cardHovered) KbCardBorderHover else KbBorder,
+                                        RoundedCornerShape(12.dp),
+                                    )
+                                    .hoverable(cardSrc)
                                     .pointerHoverIcon(PointerIcon.Hand)
                                     .clickable { onOpenDoc(d.id) }
                                     .padding(horizontal = 18.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    ) {
-                                        if (favGroup != null) KbTag(favGroup, KbTone.Primary)
-                                        if (cat != null) KbTag(cat, KbTone.Neutral)
+                                SelectionContainer(Modifier.weight(1f)) {
+                                    Column {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        ) {
+                                            if (favGroup != null) KbTag(favGroup, KbTone.Primary)
+                                            if (cat != null) KbTag(cat, KbTone.Neutral)
+                                            Text(
+                                                d.title.ifBlank { "（无标题）" },
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (cardHovered) KbPrimary else KbTextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                        }
+                                        if (snippet != null) {
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                snippet,
+                                                fontSize = 12.sp,
+                                                lineHeight = 18.sp,
+                                                color = KbTextSub,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(6.dp))
                                         Text(
-                                            d.title.ifBlank { "（无标题）" },
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = KbTextMain,
+                                            listOfNotNull(
+                                                d.ownerName.takeIf { it.isNotBlank() },
+                                                fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
+                                                if (d.views > 0) "${d.views} 浏览" else null,
+                                                if (d.likes > 0) "${d.likes} 赞" else null,
+                                            ).joinToString(" · ").ifBlank { "—" },
+                                            fontSize = 11.sp,
+                                            color = KbTextSub,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
                                         )
                                     }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        listOfNotNull(
-                                            d.ownerName.takeIf { it.isNotBlank() },
-                                            fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
-                                        ).joinToString(" · ").ifBlank { "—" },
-                                        fontSize = 11.5.sp,
-                                        color = KbTextSub,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = { onOpenDoc(d.id) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                                        Text("打开", fontSize = 11.5.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    KbGhostAction("打开") { onOpenDoc(d.id) }
+                                    KbGhostAction(if (favGroup == null) "归组" else "改分组") {
+                                        groupInput = groupMap[d.id].orEmpty()
+                                        groupDlgFor = d
                                     }
-                                    TextButton(
-                                        onClick = {
-                                            groupInput = groupMap[d.id].orEmpty()
-                                            groupDlgFor = d
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp),
-                                    ) { Text(if (favGroup == null) "归组" else "改分组", fontSize = 11.5.sp) }
                                     TextButton(
                                         enabled = busyId != d.id,
                                         onClick = {

@@ -5,6 +5,10 @@
 package com.kb.kbplatform.shell.ui.docs
 
 import com.kb.kbplatform.shell.str
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +51,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -108,7 +116,50 @@ fun DocsScreen(
     // 扩容申请对话框
     var showCapacity by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val docsLoaded = remember { mutableStateOf(mutableMapOf<Long, List<JSONObject>>()) }
+    var importingDoc by remember { mutableStateOf(false) }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val sp = selectedSpace ?: return@rememberLauncherForActivityResult
+        val sid = sp.optLong("id", 0)
+        if (uri == null || sid <= 0 || importingDoc) return@rememberLauncherForActivityResult
+        importingDoc = true
+        scope.launch {
+            try {
+                val (tmpFile, mime) = withContext(Dispatchers.IO) {
+                    var displayName = "document.docx"
+                    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) {
+                            c.getString(0)?.takeIf { it.isNotBlank() }?.let { displayName = it }
+                        }
+                    }
+                    val safeName = displayName.replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]+"), "_").ifBlank { "import.docx" }
+                    val cacheDir = java.io.File(ctx.cacheDir, "doc_import").apply { mkdirs() }
+                    val out = java.io.File(cacheDir, safeName)
+                    ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        out.outputStream().use { output -> input.copyTo(output) }
+                    } ?: throw IllegalStateException("无法读取所选文件")
+                    val resolvedMime = ctx.contentResolver.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
+                    out to resolvedMime
+                }
+                try {
+                    val created = KbApi.importShareDoc(sid, tmpFile, mime)
+                    val title = created.optString("title").ifBlank { tmpFile.nameWithoutExtension }
+                    Toast.makeText(ctx, "已导入「$title」", Toast.LENGTH_SHORT).show()
+                    refreshKey++
+                } finally {
+                    runCatching { tmpFile.delete() }
+                }
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(ctx, e.message ?: "导入失败（支持 docx/xlsx/xls/wps/md/html/txt/pdf）", Toast.LENGTH_LONG).show()
+            } finally {
+                importingDoc = false
+            }
+        }
+    }
 
     // 换空间时清空检索关键字（排序偏好保留）
     LaunchedEffect(selectedSpace) { query = "" }
@@ -201,6 +252,15 @@ fun DocsScreen(
                 title = space.optString("name").ifBlank { "文档库" },
                 onBack = { selectedSpace = null },
                 actions = {
+                    val spPerm = space.optString("myPermission").uppercase()
+                    if (spPerm == "OWNER" || spPerm == "ADMIN" || spPerm == "WRITE" || spPerm == "EDIT") {
+                        TextButton(
+                            enabled = !importingDoc,
+                            onClick = { importPicker.launch(arrayOf("*/*")) }
+                        ) {
+                            Text(if (importingDoc) "导入中…" else "导入", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                     IconButton(
                         onClick = {
                             val sid = space.optLong("id", 0)
@@ -392,6 +452,13 @@ fun DocsScreen(
                                             "SHEET" -> "表格"
                                             else -> null
                                         }
+                                        val secLabel = when {
+                                            d.optBoolean("noCapture", false) -> "🛡 防截屏"
+                                            d.optBoolean("noCopy", false) -> "🛡 禁复制"
+                                            d.optBoolean("noExport", false) -> "🛡 禁导出"
+                                            d.optBoolean("watermark", false) -> "🛡 水印"
+                                            else -> null
+                                        }
                                         Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.height(4.dp))
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -404,6 +471,21 @@ fun DocsScreen(
                                                     modifier = Modifier
                                                         .background(
                                                             MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                                                            RoundedCornerShape(4.dp)
+                                                        )
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                                )
+                                                Spacer(Modifier.width(6.dp))
+                                            }
+                                            if (secLabel != null) {
+                                                Text(
+                                                    secLabel,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color(0xFFB45309),
+                                                    modifier = Modifier
+                                                        .background(
+                                                            Color(0xFFFEF3C7),
                                                             RoundedCornerShape(4.dp)
                                                         )
                                                         .padding(horizontal = 5.dp, vertical = 1.dp),
