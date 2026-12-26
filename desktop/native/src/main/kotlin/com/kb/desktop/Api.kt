@@ -1198,6 +1198,8 @@ class ApiClient(private val base: String) {
         val name: String,
         val desc: String,
         val icon: String,
+        val color: String = "",
+        val tier: String = "",
         val earned: Boolean,
         val current: Long,
         val threshold: Long,
@@ -1223,6 +1225,8 @@ class ApiClient(private val base: String) {
                 name = j.str("name").orEmpty(),
                 desc = j.str("desc").orEmpty(),
                 icon = j.str("icon").orEmpty(),
+                color = j.str("color").orEmpty(),
+                tier = j.str("tier").orEmpty(),
                 earned = j.bool("earned") ?: false,
                 current = j.long("current") ?: 0,
                 threshold = j.long("threshold") ?: 0,
@@ -1231,6 +1235,15 @@ class ApiClient(private val base: String) {
             )
         }
         BadgeWall(rows, o.int("earned") ?: 0, o.int("total") ?: rows.size)
+    }
+
+    /** POST /api/badges/wear {badgeId} → 佩戴或卸下已获得徽章（传空串清空全部佩戴），返回最新已佩戴列表 */
+    suspend fun wearBadge(token: String, badgeId: String): List<String> = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/badges/wear", token, """{"badgeId":${jsonStr(badgeId)}}"""))
+            ?: throw ApiError("徽章佩戴响应异常")
+        (o["wornBadges"] as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() }
+        }
     }
     data class RankRow(val rank: Int, val username: String, val displayName: String, val points: Long)
 

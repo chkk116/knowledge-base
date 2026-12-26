@@ -1233,6 +1233,30 @@ object KbApi {
     /** GET /flashcards/due → 到期卡片（实体数组：id/front/back/dueAt/...） */
     suspend fun dueCards(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/flashcards/due") }
 
+    /** GET /flashcards → 全部复习卡片 */
+    suspend fun allCards(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/flashcards") }
+
+    /** GET /flashcards/summary → { total, due, learned, new } */
+    suspend fun cardsSummary(): JSONObject = withContext(Dispatchers.IO) { ApiClient.get("/api/flashcards/summary") }
+
+    /** POST /flashcards → 新建卡片 */
+    suspend fun createCard(front: String, back: String, source: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("front", front).put("back", back)
+        if (source.isNotBlank()) body.put("source", source)
+        ApiClient.post("/api/flashcards", body)
+    }
+
+    /** PUT /flashcards/{id} → 更新卡片 */
+    suspend fun updateCard(id: Long, front: String, back: String, source: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("front", front).put("back", back).put("source", source)
+        ApiClient.put("/api/flashcards/$id", body)
+    }
+
+    /** DELETE /flashcards/{id} → 删除卡片 */
+    suspend fun deleteCard(id: Long) {
+        withContext(Dispatchers.IO) { ApiClient.delete("/api/flashcards/$id") }
+    }
+
     /** POST /flashcards/{id}/review { grade: again|hard|good|easy } → 更新后的卡片 */
     suspend fun reviewCard(id: Long, grade: String): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.post("/api/flashcards/$id/review", JSONObject().put("grade", grade))
