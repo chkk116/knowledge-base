@@ -1300,7 +1300,8 @@ fun PointsScreen(onBack: () -> Unit) {
 
     LaunchedEffect(Unit) { load(0, "") }
 
-    val latestBal = items.firstOrNull()?.optInt("balance", earned - spent) ?: (earned - spent)
+    val spentAbs = kotlin.math.abs(spent)
+    val latestBal = items.firstOrNull()?.optInt("balance", earned - spentAbs) ?: (earned - spentAbs)
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "积分明细", onBack = onBack) {
@@ -1341,7 +1342,7 @@ fun PointsScreen(onBack: () -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("累计支出", fontSize = 11.5.sp, color = Color.White.copy(alpha = 0.85f))
-                        Text("-$spent", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color.White, style = TextStyle(fontFeatureSettings = "tnum"))
+                        Text("-$spentAbs", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color.White, style = TextStyle(fontFeatureSettings = "tnum"))
                     }
                 }
             }

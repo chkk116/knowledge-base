@@ -217,7 +217,9 @@ fun CardsScreen() {
                 AppSwrCache.invalidate("cards-v2")
                 AppSwrCache.invalidate("tab-home")
                 allCards = allCards.filterNot { it.optLong("id", 0) == id }
+                val oldIdx = queue.indexOfFirst { it.optLong("id", 0) == id }
                 queue = queue.filterNot { it.optLong("id", 0) == id }
+                if (oldIdx in 0 until pos) pos -= 1
                 if (pos >= queue.size) pos = (queue.size - 1).coerceAtLeast(0)
                 revealed = false
                 pendingDeleteId = null
@@ -338,6 +340,8 @@ fun CardsScreen() {
                 if (editingCard == null) {
                     allCards = listOf(saved) + allCards
                     queue = queue + saved
+                    pos = (queue.size - 1).coerceAtLeast(0)
+                    revealed = false
                     done = false
                 } else {
                     allCards = allCards.map { if (it.optLong("id", 0) == sid) saved else it }

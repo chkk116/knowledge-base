@@ -110,7 +110,9 @@ import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import com.kb.kbplatform.shell.ui.theme.KbToneKind
 import com.kb.kbplatform.shell.ui.theme.kbIconGradient
 import com.kb.kbplatform.shell.ui.theme.kbTone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -137,18 +139,33 @@ fun ProfileScreen(
     var spaceCount by remember { mutableStateOf(cachedStats?.spaceCount ?: -1L) }
 
     LaunchedEffect(Unit) {
-        // 身份、全站文档数、空间数互不依赖：并发拉取，且失败保留旧缓存不闪回「—」
+        // 身份、我的文档数、空间数互不依赖并发拉取：
+        // 1) 不用 runCatching（会把协程取消 CancellationException 吞掉导致切 Tab 后卡住不加载），取消一律向上抛；
+        // 2) 网络偶发失败 1s 后重试一次，避免一直停在「—」；
+        // 3) 「文档」口径与点进去的「我的帖子」一致（myDocs），不再显示全站 totalDocs（154）。
+        suspend fun <T> fetchRetry(block: suspend () -> T): T? {
+            repeat(2) { attempt ->
+                try {
+                    return block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (attempt == 0) delay(1000)
+                }
+            }
+            return null
+        }
         coroutineScope {
-            val meJob = async { runCatching { KbApi.me() }.getOrNull() }
-            val docJob = async { runCatching { KbApi.overview().optLong("totalDocs", -1) }.getOrNull() }
-            val spJob = async { runCatching { KbApi.myShares().objects().size.toLong() }.getOrNull() }
+            val meJob = async { fetchRetry { KbApi.me() } }
+            val docJob = async { fetchRetry { KbApi.myDocs().objects().size.toLong() } }
+            val spJob = async { fetchRetry { KbApi.myShares().objects().size.toLong() } }
             meJob.await()?.let { m ->
                 me = m
                 TokenStore.setInfo(m)
             }
-            docJob.await()?.let { docCount = it }
-            spJob.await()?.let { spaceCount = it }
-            if (docCount >= 0 || spaceCount >= 0) {
+            docJob.await()?.let { if (it >= 0) docCount = it }
+            spJob.await()?.let { if (it >= 0) spaceCount = it }
+            if (docCount >= 0 && spaceCount >= 0) {
                 AppSwrCache.put("tab-profile-stats", ProfileStatsSnap(docCount, spaceCount))
             }
         }

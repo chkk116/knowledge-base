@@ -491,7 +491,23 @@ private fun ReaderWebView(
     }
     val doc = prepared.first
     val latestImages by rememberUpdatedState(prepared.second)
+    var renderGone by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableIntStateOf(0) }
 
+    if (renderGone) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(32.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("正文渲染进程被系统回收", fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.Button(onClick = { renderGone = false; reloadTick++ }) { Text("重新加载正文") }
+        }
+        return
+    }
+
+    androidx.compose.runtime.key(reloadTick) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
@@ -527,6 +543,7 @@ private fun ReaderWebView(
                         detail: android.webkit.RenderProcessGoneDetail?
                     ): Boolean {
                         android.util.Log.w("KbReader", "阅读页 WebView 渲染进程已回收，已拦截防闪退")
+                        renderGone = true
                         runCatching {
                             (view.parent as? android.view.ViewGroup)?.removeView(view)
                             view.destroy()
@@ -550,10 +567,11 @@ private fun ReaderWebView(
         }
     ) { view ->
         // 避免点击图片弹/关灯箱引起重组时重复 loadDataWithBaseURL 导致页面滚回顶部
-        if (view.tag != doc) {
+        if (!renderGone && view.tag != doc) {
             view.tag = doc
             view.loadDataWithBaseURL(base + "/", doc, "text/html", "utf-8", null)
         }
+    }
     }
 }
 

@@ -166,6 +166,7 @@ export async function cacheDoc(spaceId, doc, html) {
     key, spaceId, docId: doc.id,
     userId: currentUserId(),        // 缓存归属：换号后不给他人复用（外部复审修正）
     title: doc.title,
+    docType: doc.docType || '',
     html: html || doc.content || '',
     updatedAt: doc.updatedAt || doc.createdAt || '',
     cachedAt: Date.now()

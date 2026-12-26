@@ -31,6 +31,7 @@ import SpreadsheetNode from '../../extensions/SpreadsheetNode'
 import ImageNode from '../../extensions/ImageNode'
 import VideoNode from '../../extensions/VideoNode'
 import { absolutizeMediaHtml } from '../../utils/mediaEnhance'
+import { resolveUrl } from '../../utils/runtimeBase'
 
 const route = useRoute()
 const router = useRouter()
@@ -102,6 +103,7 @@ watch(editor, (ed) => {
 async function load() {
   loading.value = true
   loadErr.value = ''
+  docType.value = ''
   try {
     if (docId > 0) {
       try {
@@ -115,6 +117,7 @@ async function load() {
         const c = await getCachedDoc(spaceId, docId).catch(() => null)
         if (c) {
           title.value = c.title || ''
+          docType.value = c.docType || ''
           const html = c.html || ''
           if (!setBody(html)) pendingBody.value = html
           window.__kbMsg?.warning('离线，已载入本地缓存')
@@ -138,7 +141,11 @@ async function load() {
 async function save() {
   if (saving.value) return
   saving.value = true
-  const html = editor.value ? editor.value.getHTML() : ''
+  const rawHtml = editor.value ? editor.value.getHTML() : ''
+  // 编辑器展示时补过绝对地址（Capacitor 下指向远端），入库前还原回相对路径，避免写死域名
+  const root = resolveUrl('/')
+  const origin = root.startsWith('http') ? root.replace(/\/$/, '') : ''
+  const html = origin ? rawHtml.split('="' + origin + '/').join('="/') : rawHtml
   const t = title.value.trim() || '未命名文档'
   try {
     if (online.value && docId > 0) {
