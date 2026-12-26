@@ -1068,7 +1068,7 @@ class ApiClient(private val base: String) {
         }
     }
 
-    /** 复习卡片（GET /api/flashcards/due） */
+    /** 复习卡片（GET /api/flashcards、/api/flashcards/due） */
     data class CardItem(
         val id: Long,
         val front: String,
@@ -1076,24 +1076,48 @@ class ApiClient(private val base: String) {
         val source: String,
         val intervalDays: Int,
         val dueAt: String,
+        val easeFactor: Double = 2.5,
+        val reps: Int = 0,
+        val lapses: Int = 0,
+        val lastReviewedAt: String = "",
+        val createdAt: String = "",
     )
 
     /** 卡片统计（GET /api/flashcards/summary） */
     data class CardSummary(val total: Int, val due: Int, val learned: Int, val newCount: Int)
+
+    private fun parseCardItem(j: JsonObject): CardItem? {
+        val id = j.long("id") ?: return null
+        return CardItem(
+            id = id,
+            front = j.str("front").orEmpty(),
+            back = j.str("back").orEmpty(),
+            source = j.str("source").orEmpty(),
+            intervalDays = j.int("intervalDays") ?: 0,
+            dueAt = j.str("dueAt").orEmpty(),
+            easeFactor = j.str("easeFactor")?.toDoubleOrNull() ?: 2.5,
+            reps = j.int("reps") ?: 0,
+            lapses = j.int("lapses") ?: 0,
+            lastReviewedAt = j.str("lastReviewedAt").orEmpty(),
+            createdAt = j.str("createdAt").orEmpty(),
+        )
+    }
+
+    suspend fun flashcardsAll(token: String): List<CardItem> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/flashcards", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            parseCardItem(j)
+        }
+    }
 
     suspend fun flashcardsDue(token: String): List<CardItem> = withContext(Dispatchers.IO) {
         val e = runCatching { Json.parseToJsonElement(getAuth("/api/flashcards/due", token)) }.getOrNull()
             ?: return@withContext emptyList()
         (e as? JsonArray).orEmpty().mapNotNull { item ->
             val j = item as? JsonObject ?: return@mapNotNull null
-            CardItem(
-                id = j.long("id") ?: return@mapNotNull null,
-                front = j.str("front").orEmpty(),
-                back = j.str("back").orEmpty(),
-                source = j.str("source").orEmpty(),
-                intervalDays = j.int("intervalDays") ?: 0,
-                dueAt = j.str("dueAt").orEmpty(),
-            )
+            parseCardItem(j)
         }
     }
 
@@ -1105,6 +1129,35 @@ class ApiClient(private val base: String) {
             learned = o.int("learned") ?: 0,
             newCount = o.int("new") ?: 0,
         )
+    }
+
+    /** POST /api/flashcards → 新建卡片 */
+    suspend fun createFlashcard(token: String, front: String, back: String, source: String = ""): CardItem =
+        withContext(Dispatchers.IO) {
+            val body = buildString {
+                append("""{"front":${jsonStr(front)},"back":${jsonStr(back)}""")
+                if (source.isNotBlank()) append(""","source":${jsonStr(source)}""")
+                append("}")
+            }
+            val o = parse(authReq("POST", "/api/flashcards", token, body))
+                ?: throw ApiError("创建卡片响应异常")
+            parseCardItem(o) ?: throw ApiError("创建卡片响应异常")
+        }
+
+    /** PUT /api/flashcards/{id} → 更新卡片 */
+    suspend fun updateFlashcard(token: String, id: Long, front: String, back: String, source: String = ""): CardItem =
+        withContext(Dispatchers.IO) {
+            val body = """{"front":${jsonStr(front)},"back":${jsonStr(back)},"source":${jsonStr(source)}}"""
+            val o = parse(authReq("PUT", "/api/flashcards/$id", token, body))
+                ?: throw ApiError("保存卡片响应异常")
+            parseCardItem(o) ?: throw ApiError("保存卡片响应异常")
+        }
+
+    /** DELETE /api/flashcards/{id} → 删除卡片 */
+    suspend fun deleteFlashcard(token: String, id: Long) {
+        withContext(Dispatchers.IO) {
+            authReq("DELETE", "/api/flashcards/$id", token)
+        }
     }
 
     /** POST /api/flashcards/{id}/review {grade} → grade: again / hard / good / easy */
