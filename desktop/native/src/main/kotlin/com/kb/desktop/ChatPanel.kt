@@ -74,9 +74,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -100,6 +102,7 @@ import javax.imageio.ImageWriteParam
 import javax.imageio.stream.MemoryCacheImageOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -118,7 +121,7 @@ private val ChatChipBg = Color(0xFFF3F6FD)
 private val ChatReasonBg = Color(0xFFF8F9FB)
 private val ChatErrRed = Color(0xFFDC2626)
 
-/** 一条渲染中的消息：流式期间 content/reasoning 递增，结束后补 sources/qaId。 */
+/** 一条渲染中的消息：流式期间 content/reasoning 递增，结束后补 sources/qaId/elapsedMs。 */
 private data class ChatMsg(
     val role: String,
     val content: String = "",
@@ -130,6 +133,10 @@ private data class ChatMsg(
     val fbRating: Int = 0,   // 1=赞 -1=踩 0=无（仅本会话新产生的回答可评价，历史消息没有 qaId）
     val images: List<String> = emptyList(),   // 用户随问附带的图片 dataURL（仅当次可见，后端不落历史）
     val steps: List<String> = emptyList(),    // Agent 模式：已执行步骤（仅本地展示，不进后端）
+    val startedAtMs: Long = 0L,
+    val elapsedMs: Long = 0L,
+    val modelName: String = "",
+    val stopped: Boolean = false,
 )
 
 /** 一条待发送的图片附件（本地已压缩成 dataURL）。 */
@@ -159,7 +166,17 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     var input by remember { mutableStateOf("") }
     var streaming by remember { mutableStateOf(false) }
     var agentCancelled by remember { mutableStateOf(false) }
+    var streamStopped by remember { mutableStateOf(false) }
     val streamHandle = remember { mutableStateOf<ChatStream?>(null) }
+    var liveNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(streaming) {
+        if (streaming) {
+            while (true) {
+                liveNowMs = System.currentTimeMillis()
+                delay(100)
+            }
+        }
+    }
     // 会话重命名：rail 行内编辑
     var editingConvId by remember { mutableStateOf<Long?>(null) }
     var renameInput by remember { mutableStateOf("") }
@@ -326,6 +343,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     // Agent 模式：ReAct 循环；步骤写进 reasoning 折叠区，最终答案写 content，来源汇总到 sources
     suspend fun runAgent(qText: String) {
         agentCancelled = false
+        val startMs = System.currentTimeMillis()
         try {
             var conv = currentConv
             if (conv == null) {
@@ -336,7 +354,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             val convId = conv.id
             msgs = msgs + ChatMsg(role = "user", content = qText, mode = "agent")
             val aiIdx = msgs.size
-            msgs = msgs + ChatMsg(role = "ai", mode = "agent", streaming = true)
+            msgs = msgs + ChatMsg(role = "ai", mode = "agent", streaming = true, startedAtMs = startMs)
 
             val agent = DesktopAgent(
                 api = api,
@@ -360,8 +378,16 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                 shouldStop = { agentCancelled },
             )
             val r = agent.run(qText)
+            val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
             msgs = msgs.mapIndexed { i, m ->
-                if (i == aiIdx) m.copy(streaming = false, content = r.answer, sources = r.sources) else m
+                if (i == aiIdx) m.copy(
+                    streaming = false,
+                    content = r.answer,
+                    sources = r.sources,
+                    elapsedMs = elapsed,
+                    modelName = "Agent",
+                    stopped = agentCancelled,
+                ) else m
             }
             // 落库最终问答（不触发模型）：失败只提示，**不清**本地已展示的答案与当前会话，
             // 用户可继续阅读/复制，也可等网络恢复后重问一次（会再次保存）。
@@ -377,12 +403,18 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             throw e
         } catch (e: Exception) {
             val at = msgs.indexOfFirst { it.streaming }
+            val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
             if (at >= 0) {
                 msgs = msgs.mapIndexed { i, m ->
-                    if (i == at) m.copy(streaming = false, content = "（出错：${e.message ?: "网络错误"}）") else m
+                    if (i == at) m.copy(
+                        streaming = false,
+                        content = "（出错：${e.message ?: "网络错误"}）",
+                        elapsedMs = elapsed,
+                        stopped = agentCancelled,
+                    ) else m
                 }
             } else {
-                msgs = msgs + ChatMsg(role = "ai", mode = "agent", content = "（出错：${e.message ?: "网络错误"}）")
+                msgs = msgs + ChatMsg(role = "ai", mode = "agent", content = "（出错：${e.message ?: "网络错误"}）", elapsedMs = elapsed)
             }
         } finally {
             streaming = false
@@ -402,16 +434,19 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         if (!streaming && qText.isNotEmpty()) {
             val images = atts.map { it.dataUrl }
             val sentAtts = atts
+            val pickedModelName = selModel?.name.orEmpty()
             input = ""
             atts = emptyList()
             attachError = null
             saveError = null   // 新一轮提问：清掉上一轮「未保存」提示
+            streamStopped = false
             streaming = true   // 先置位再起协程，双击不会发两问
             scope.launch {
                 if (mode == "agent") {
                     runAgent(qText)
                     return@launch
                 }
+                val startMs = System.currentTimeMillis()
                 try {
                     var conv = currentConv
                     if (conv == null) {
@@ -422,7 +457,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     val convId = conv.id
                     msgs = msgs + ChatMsg(role = "user", content = q, mode = mode, images = images)
                     val aiIdx = msgs.size
-                    msgs = msgs + ChatMsg(role = "ai", mode = mode, streaming = true)
+                    msgs = msgs + ChatMsg(role = "ai", mode = mode, streaming = true, startedAtMs = startMs)
 
                     val handle = api.askStreamStart(
                         token = session.token,
@@ -436,6 +471,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     streamHandle.value = handle
 
                     var result: AiAskResult? = null
+                    var serverLatencyMs = 0L
                     var pendingEvent = "message"
                     val datas = ArrayList<String>()
                     fun dispatch() {
@@ -445,15 +481,18 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                         pendingEvent = "message"
                         val payload = runCatching { Json.parseToJsonElement(json).jsonObject }.getOrNull() ?: return
                         when (ev) {
-                            "done" -> result = AiAskResult(
-                                conversationId = payload.jLong("conversationId") ?: 0L,
-                                title = payload.jStr("title").orEmpty(),
-                                answer = payload.jStr("answer").orEmpty(),
-                                qaId = payload.jLong("qaId"),
-                                sources = parseSourceList(payload["sources"]),
-                                modelName = payload.jStr("modelName"),
-                                reasoning = payload.jStr("reasoning"),
-                            )
+                            "done" -> {
+                                serverLatencyMs = payload.jLong("latencyMs") ?: 0L
+                                result = AiAskResult(
+                                    conversationId = payload.jLong("conversationId") ?: 0L,
+                                    title = payload.jStr("title").orEmpty(),
+                                    answer = payload.jStr("answer").orEmpty(),
+                                    qaId = payload.jLong("qaId"),
+                                    sources = parseSourceList(payload["sources"]),
+                                    modelName = payload.jStr("modelName"),
+                                    reasoning = payload.jStr("reasoning"),
+                                )
+                            }
                             "error" -> throw ApiError(payload.jStr("error") ?: "AI 生成中断，请重试")
                             else -> {
                                 val delta = payload.jStr("delta")
@@ -481,6 +520,9 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     }
 
                     val r = result
+                    val finalElapsed = if (serverLatencyMs > 0L) serverLatencyMs
+                        else (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                    val resolvedModel = r?.modelName.orEmpty().ifBlank { pickedModelName }
                     msgs = msgs.mapIndexed { i, m ->
                         if (i == aiIdx) m.copy(
                             streaming = false,
@@ -488,6 +530,9 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                             sources = r?.sources ?: m.sources,
                             reasoning = r?.reasoning ?: m.reasoning,
                             qaId = r?.qaId ?: m.qaId,
+                            elapsedMs = finalElapsed,
+                            modelName = resolvedModel,
+                            stopped = streamStopped,
                         ) else m
                     }
                     if (r != null && r.title.isNotBlank()) {
@@ -499,16 +544,28 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                 } catch (e: Exception) {
                     // 出错写进气泡，保留已生成内容（口径同 Web 端）
                     val at = msgs.indexOfFirst { it.streaming }
+                    val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
                     if (at >= 0) {
                         val m = msgs[at]
-                        val prefix = if (m.content.isBlank()) "" else "${m.content}\n\n"
+                        val nextContent = if (streamStopped) {
+                            m.content.ifBlank { "（已停止生成）" }
+                        } else {
+                            val prefix = if (m.content.isBlank()) "" else "${m.content}\n\n"
+                            "$prefix（出错：${e.message ?: "网络错误"}）"
+                        }
                         msgs = msgs.mapIndexed { i, mm ->
-                            if (i == at) mm.copy(streaming = false, content = "$prefix（出错：${e.message ?: "网络错误"}）") else mm
+                            if (i == at) mm.copy(
+                                streaming = false,
+                                content = nextContent,
+                                elapsedMs = elapsed,
+                                modelName = pickedModelName,
+                                stopped = streamStopped,
+                            ) else mm
                         }
                     } else {
                         // 失败发生在追加 AI 气泡之前（例如新建会话就失败）：
                         // 补一条错误气泡并还原输入与附件，避免问题凭空消失、界面毫无提示
-                        msgs = msgs + ChatMsg(role = "ai", content = "（出错：${e.message ?: "网络错误"}）")
+                        msgs = msgs + ChatMsg(role = "ai", content = "（出错：${e.message ?: "网络错误"}）", elapsedMs = elapsed)
                         input = q
                         atts = sentAtts
                     }
@@ -582,7 +639,9 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
-                            itemsIndexed(msgs) { _, m -> ChatMsgRow(m, onOpenDoc = onOpenDoc, rateMsg = rateMsg) }
+                            itemsIndexed(msgs) { _, m ->
+                                ChatMsgRow(m, liveNowMs = liveNowMs, onOpenDoc = onOpenDoc, rateMsg = rateMsg)
+                            }
                         }
                     }
                 }
@@ -703,7 +762,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                     )
                     if (streaming) {
                         Button(
-                            onClick = { streamHandle.value?.abort(); agentCancelled = true },
+                            onClick = { streamStopped = true; streamHandle.value?.abort(); agentCancelled = true },
                             modifier = Modifier.height(48.dp).pointerHoverIcon(PointerIcon.Hand),
                             shape = RoundedCornerShape(11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64748B), contentColor = Color.White),
@@ -730,7 +789,12 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
 }
 
 @Composable
-private fun ChatMsgRow(m: ChatMsg, onOpenDoc: (Long) -> Unit, rateMsg: (ChatMsg, Int) -> Unit) {
+private fun ChatMsgRow(
+    m: ChatMsg,
+    liveNowMs: Long,
+    onOpenDoc: (Long) -> Unit,
+    rateMsg: (ChatMsg, Int) -> Unit,
+) {
     if (m.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.End) {
@@ -755,6 +819,7 @@ private fun ChatMsgRow(m: ChatMsg, onOpenDoc: (Long) -> Unit, rateMsg: (ChatMsg,
             }
         }
     } else {
+        val liveElapsed = if (m.streaming && m.startedAtMs > 0L) (liveNowMs - m.startedAtMs).coerceAtLeast(0L) else 0L
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Box(
                 Modifier
@@ -768,24 +833,57 @@ private fun ChatMsgRow(m: ChatMsg, onOpenDoc: (Long) -> Unit, rateMsg: (ChatMsg,
                 if (m.mode == "agent" && m.steps.isNotEmpty()) StepsBox(m.steps, streaming = m.streaming)
                 if (m.reasoning.isNotBlank()) ReasoningBox(m.reasoning)
                 if (m.content.isBlank() && m.streaming) {
-                    Text(
-                        when {
-                            m.steps.isNotEmpty() -> "正在执行…"
-                            m.reasoning.isNotBlank() -> "生成中…"
-                            else -> "思考中…"
-                        },
-                        fontSize = 12.5.sp,
-                        color = KbTextSub,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            when {
+                                m.steps.isNotEmpty() -> "正在执行…"
+                                m.reasoning.isNotBlank() -> "生成中…"
+                                else -> "思考中…"
+                            },
+                            fontSize = 12.5.sp,
+                            color = KbTextSub,
+                        )
+                        if (liveElapsed > 0L) {
+                            LiveRuntimePill(liveElapsed)
+                        }
+                    }
                 } else if (m.content.isNotBlank()) {
                     SelectionContainer {
                         MdText(m.content)
                     }
+                    if (m.streaming && liveElapsed > 0L) {
+                        Spacer(Modifier.height(5.dp))
+                        LiveRuntimePill(liveElapsed, prefix = "生成中 · 已运行 ")
+                    }
                 }
                 if (m.sources.isNotEmpty()) SourcesRow(m.sources, onOpenDoc)
-                if (m.qaId != null && !m.streaming) FeedbackRow(m, rateMsg)
+                if (!m.streaming && m.content.isNotBlank()) MsgFooterRow(m, rateMsg)
             }
         }
+    }
+}
+
+@Composable
+private fun LiveRuntimePill(elapsedMs: Long, prefix: String = "已运行 ") {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(ChatChipBg)
+            .border(0.6.dp, KbPrimary.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ChatVectorIcon(ChatGlyph.CLOCK, KbPrimary, Modifier.size(11.dp))
+        Text(
+            "$prefix${fmtElapsedMs(elapsedMs)}",
+            fontSize = 10.5.sp,
+            color = KbPrimary,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
     }
 }
 
@@ -825,8 +923,10 @@ private fun StepsBox(steps: List<String>, streaming: Boolean) {
         ) {
             Text(if (open) "▾" else "▸", fontSize = 10.sp, color = KbTextSub)
             Spacer(Modifier.width(4.dp))
+            ChatVectorIcon(ChatGlyph.AGENT, KbPrimary, Modifier.size(12.dp))
+            Spacer(Modifier.width(4.dp))
             Text(
-                if (streaming) "⚙ 执行中 · 已走 ${steps.size} 步" else "⚙ 已执行 ${steps.size} 步（点开回看）",
+                if (streaming) "执行中 · 已走 ${steps.size} 步" else "已执行 ${steps.size} 步（点开回看）",
                 fontSize = 11.sp,
                 color = KbTextSub,
             )
@@ -917,21 +1017,93 @@ private fun SourcesRow(sources: List<AiSource>, onOpenDoc: (Long) -> Unit) {
     }
 }
 
-/** 赞/踩行（本会话新产生的回答才有 qaId；再点同键取消，与 Web 端一致）。 */
+/** AI 回复底栏：运行耗时 / 模型名 / 一键复制 + 赞踩反馈（仅本会话带 qaId 时显示赞踩）。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeedbackRow(m: ChatMsg, rateMsg: (ChatMsg, Int) -> Unit) {
-    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        FbButton(ChatGlyph.THUMB_UP, "有帮助", m.fbRating == 1) { rateMsg(m, 1) }
-        Spacer(Modifier.width(6.dp))
-        FbButton(ChatGlyph.THUMB_DOWN, "没帮助", m.fbRating == -1) { rateMsg(m, -1) }
-        if (m.fbRating == 1) {
-            Spacer(Modifier.width(6.dp))
-            Text("已赞，再点一次可取消", fontSize = 10.sp, color = KbTextSub)
-        } else if (m.fbRating == -1) {
-            Spacer(Modifier.width(6.dp))
-            Text("已反馈，再点一次可取消", fontSize = 10.sp, color = KbTextSub)
+private fun MsgFooterRow(m: ChatMsg, rateMsg: (ChatMsg, Int) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(m.content) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
         }
     }
+    FlowRow(
+        modifier = Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (m.elapsedMs > 0L) {
+            val stepSuffix = if (m.mode == "agent" && m.steps.isNotEmpty()) " · ${m.steps.size} 步" else ""
+            val prefix = if (m.stopped) "已停止 · 耗时 " else "耗时 "
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(ChatReasonBg)
+                    .border(0.6.dp, KbBorder, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ChatVectorIcon(ChatGlyph.CLOCK, KbTextSub, Modifier.size(11.dp))
+                Text(
+                    "$prefix${fmtElapsedMs(m.elapsedMs)}$stepSuffix",
+                    fontSize = 10.5.sp,
+                    color = KbTextSub,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+        if (m.modelName.isNotBlank()) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(ChatReasonBg)
+                    .border(0.6.dp, KbBorder, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    m.modelName,
+                    fontSize = 10.5.sp,
+                    color = KbTextSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        FbButton(ChatGlyph.COPY, if (copied) "已复制" else "复制", copied) {
+            clipboard.setText(AnnotatedString(m.content))
+            copied = true
+        }
+        if (m.qaId != null) {
+            FbButton(ChatGlyph.THUMB_UP, "有帮助", m.fbRating == 1) { rateMsg(m, 1) }
+            FbButton(ChatGlyph.THUMB_DOWN, "没帮助", m.fbRating == -1) { rateMsg(m, -1) }
+            if (m.fbRating == 1) {
+                Text(
+                    "已赞，再点一次可取消",
+                    fontSize = 10.sp,
+                    color = KbTextSub,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+            } else if (m.fbRating == -1) {
+                Text(
+                    "已反馈，再点一次可取消",
+                    fontSize = 10.sp,
+                    color = KbTextSub,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+            }
+        }
+    }
+}
+
+private fun fmtElapsedMs(ms: Long): String {
+    if (ms <= 0L) return "0.0s"
+    if (ms < 60_000L) return String.format("%.1fs", ms / 1000.0)
+    val mins = ms / 60_000L
+    val remSec = (ms % 60_000L) / 1000.0
+    return "${mins}m ${String.format("%.1fs", remSec)}"
 }
 
 @Composable
@@ -1273,7 +1445,7 @@ private fun ModePill(icon: ChatGlyph, label: String, sel: Boolean, onClick: () -
     }
 }
 
-private enum class ChatGlyph { BOOK, SPARKLE, AGENT, THUMB_UP, THUMB_DOWN }
+private enum class ChatGlyph { BOOK, SPARKLE, AGENT, THUMB_UP, THUMB_DOWN, CLOCK, COPY }
 
 /** AI 面板 24×24 自绘矢量图标（替代 📚✨🤖👍👎 emoji，彻底消除无 emoji 字体环境豆腐块） */
 @Composable
@@ -1357,6 +1529,38 @@ private fun ChatVectorIcon(icon: ChatGlyph, tint: Color, modifier: Modifier = Mo
                         }
                         if (filled) drawPath(p, tint, style = Fill) else drawPath(p, tint, style = stroke)
                     }
+                }
+                ChatGlyph.CLOCK -> {
+                    drawCircle(tint, radius = 8.6f, center = Offset(12f, 12f), style = stroke)
+                    drawLine(tint, Offset(12f, 7.2f), Offset(12f, 12.2f), strokeWidth = 1.9f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(12f, 12.2f), Offset(15.6f, 14.2f), strokeWidth = 1.9f, cap = StrokeCap.Round)
+                }
+                ChatGlyph.COPY -> {
+                    drawRoundRect(
+                        tint.copy(alpha = if (filled) 0.16f else 0f),
+                        topLeft = Offset(8.5f, 8.5f),
+                        size = Size(11.5f, 12f),
+                        cornerRadius = CornerRadius(2.2f, 2.2f),
+                        style = Fill,
+                    )
+                    drawRoundRect(
+                        tint,
+                        topLeft = Offset(8.5f, 8.5f),
+                        size = Size(11.5f, 12f),
+                        cornerRadius = CornerRadius(2.2f, 2.2f),
+                        style = stroke,
+                    )
+                    val back = Path().apply {
+                        moveTo(15.5f, 6.2f)
+                        lineTo(15.5f, 5.2f)
+                        cubicTo(15.5f, 4.1f, 14.6f, 3.3f, 13.5f, 3.3f)
+                        lineTo(6.2f, 3.3f)
+                        cubicTo(5.1f, 3.3f, 4.2f, 4.1f, 4.2f, 5.2f)
+                        lineTo(4.2f, 14.5f)
+                        cubicTo(4.2f, 15.6f, 5.1f, 16.4f, 6.2f, 16.4f)
+                        lineTo(6.8f, 16.4f)
+                    }
+                    drawPath(back, tint, style = stroke)
                 }
             }
         }

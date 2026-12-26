@@ -1,18 +1,21 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,12 +27,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,12 +57,20 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -65,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -106,8 +121,15 @@ fun ArticleView(
     var commentText by remember(doc.id) { mutableStateOf("") }
     var posting by remember(doc.id) { mutableStateOf(false) }
     var commentErr by remember(doc.id) { mutableStateOf<String?>(null) }
-    // 回复目标：顶层评论 (id, 显示名)。与 Web 端口径一致——回复统一挂到顶层，最多两层
-    var replyTo by remember(doc.id) { mutableStateOf<Pair<Long, String>?>(null) }
+    var commentSort by remember(doc.id) { mutableStateOf("latest") }
+    var showEmojiPanel by remember(doc.id) { mutableStateOf(false) }
+    var emojiTab by remember(doc.id) { mutableStateOf(0) } // 0=颜文字 1=常用表情
+    var showLinkDlg by remember(doc.id) { mutableStateOf(false) }
+    var linkUrlInput by remember(doc.id) { mutableStateOf("") }
+    var linkLabelInput by remember(doc.id) { mutableStateOf("") }
+    var lightboxImg by remember(doc.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
+    // 回复目标：顶层评论 (id, 显示名, username)。与 Web 端口径一致——回复统一挂到顶层，最多两层
+    var replyTo by remember(doc.id) { mutableStateOf<Triple<Long, String, String>?>(null) }
     val commentFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     // 编辑权限：管理员或作者本人（/api/auth/me）；拉取失败时保留按钮，由后端 updateOwn 兜底
     var canEdit by remember(doc.id) { mutableStateOf(true) }
@@ -171,9 +193,14 @@ fun ArticleView(
         }
     }
 
-    // 顶层评论按时间正序，回复紧跟其父（Web 端 commentTree 同序）
-    val commentRows = remember(comments) {
-        val tops = comments.filter { it.parentId == null }.sortedBy { it.createdAt }
+    // 顶层评论按最新/最热排序，子回复按时间正序紧跟其父
+    val commentRows = remember(comments, commentSort) {
+        val tops = if (commentSort == "hot") {
+            comments.filter { it.parentId == null }
+                .sortedWith(compareByDescending<CommentItem> { it.likes }.thenByDescending { it.createdAt })
+        } else {
+            comments.filter { it.parentId == null }.sortedByDescending { it.createdAt }
+        }
         val out = ArrayList<CommentItem>(comments.size)
         for (t in tops) {
             out.add(t)
@@ -294,26 +321,28 @@ fun ArticleView(
     fun postComment() {
         val text = commentText.trim()
         if (text.isEmpty() || posting) return
+        val payloadHtml = formatCommentHtml(text)
         val target = replyTo
         scope.launch {
             posting = true
             commentErr = null
             try {
-                // 评论正文与 Web 端一致走 HTML（纯文本包一层 <p>，表情图片由用户输入/后端净化）
-                val c = api.addDocComment(token, doc.id, text, target?.first)
+                // 评论正文与 Web 端一致走 HTML（[文字](url) 转为安全 <a> 链接，其余交给后端净化）
+                val c = api.addDocComment(token, doc.id, payloadHtml, target?.first)
                 comments = comments + c
                 commentText = ""
                 replyTo = null
+                showEmojiPanel = false
                 toast = if (target != null) "回复成功" else "评论成功"
-                // 顶层评论滚到末尾；回复滚到父评论附近（含其下所有子回复）
+                // 顶层最新评论排在首位，直接滚到评论列表顶部；回复滚到父评论附近
                 val idx = if (target == null) {
-                    commentHeaderIndex(blocks.size) + 1 + commentRows.size
+                    commentHeaderIndex(blocks.size) + 1
                 } else {
                     val parent = commentRows.indexOfFirst { it.id == target.first }
                     if (parent >= 0) commentHeaderIndex(blocks.size) + 1 + parent
                     else commentHeaderIndex(blocks.size)
                 }
-                listState.animateScrollToItem(idx)
+                listState.animateScrollToItem(idx.coerceAtLeast(0))
             } catch (e: Exception) {
                 if (!e.canceled()) commentErr = e.message ?: "评论失败"
             } finally {
@@ -326,7 +355,25 @@ fun ArticleView(
     fun startReply(c: CommentItem) {
         val topId = c.parentId ?: c.id
         val name = parentNames[topId] ?: c.username
-        replyTo = topId to name
+        val targetUser = c.username.ifBlank { name }
+        replyTo = Triple(topId, name, targetUser)
+        scope.launch {
+            listState.animateScrollToItem(commentHeaderIndex(blocks.size))
+            runCatching { commentFocus.requestFocus() }
+        }
+    }
+
+    /** 拍一拍：填入带 @username 的趣味互动文案（后端会触发 @提及通知）并聚焦输入框 */
+    fun insertPoke(targetUser: String, replyTarget: CommentItem? = null) {
+        if (replyTarget != null) {
+            val topId = replyTarget.parentId ?: replyTarget.id
+            val name = parentNames[topId] ?: replyTarget.username
+            replyTo = Triple(topId, name, replyTarget.username.ifBlank { name })
+        }
+        val who = targetUser.trim().ifBlank { doc.ownerName?.takeIf { it.isNotBlank() } ?: author?.displayName ?: "作者" }
+        val phrase = POKE_TEMPLATES.random().replace("{target}", "@$who")
+        commentText = if (commentText.isBlank()) phrase else "${commentText.trimEnd()} $phrase"
+        toast = "已填入拍一拍，点击发表评论发送"
         scope.launch {
             listState.animateScrollToItem(commentHeaderIndex(blocks.size))
             runCatching { commentFocus.requestFocus() }
@@ -381,7 +428,12 @@ fun ArticleView(
                     }
                     itemsIndexed(blocks) { _, b ->
                         SelectionContainer {
-                            DocBlockView(b, server, Modifier.fillMaxWidth())
+                            DocBlockView(
+                                b = b,
+                                server = server,
+                                modifier = Modifier.fillMaxWidth(),
+                                onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                            )
                         }
                     }
                     if (blocks.isEmpty()) {
@@ -405,6 +457,32 @@ fun ArticleView(
                                     fontWeight = FontWeight.Bold,
                                     color = KbTextMain,
                                 )
+                                Spacer(Modifier.weight(1f))
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFF1F2F4))
+                                        .padding(2.dp),
+                                ) {
+                                    for ((key, label) in listOf("latest" to "最新", "hot" to "最热")) {
+                                        val active = commentSort == key
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (active) Color.White else Color.Transparent)
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable { commentSort = key }
+                                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                        ) {
+                                            Text(
+                                                label,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (active) KbPrimary else KbTextSub,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(10.dp))
                             // 回复提示条：显示目标并支持取消（Web 端 reply-hint 同口径）
@@ -435,7 +513,7 @@ fun ArticleView(
                                 modifier = Modifier.fillMaxWidth().focusRequester(commentFocus),
                                 placeholder = {
                                     Text(
-                                        if (rt != null) "回复 @${rt.second}…" else "写下你的评论…",
+                                        if (rt != null) "回复 @${rt.second}…（支持 @提及 和 [标题](链接)）" else "写下你的评论…（支持表情、插入链接、拍一拍与 @提及）",
                                         fontSize = 12.5.sp,
                                         color = KbTextSub,
                                     )
@@ -456,8 +534,32 @@ fun ArticleView(
                             }
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                CommentToolChip(
+                                    label = if (showEmojiPanel) "收起表情" else "表情 / 颜文字",
+                                    active = showEmojiPanel,
+                                    onClick = { showEmojiPanel = !showEmojiPanel },
+                                )
+                                CommentToolChip(
+                                    label = "插入链接",
+                                    active = showLinkDlg,
+                                    onClick = {
+                                        linkUrlInput = ""
+                                        linkLabelInput = ""
+                                        showLinkDlg = true
+                                    },
+                                )
+                                CommentToolChip(
+                                    label = if (rt != null) "拍一拍 @${rt.second}" else "拍一拍作者",
+                                    active = false,
+                                    onClick = {
+                                        val targetName = rt?.third ?: doc.ownerName?.takeIf { it.isNotBlank() } ?: author?.displayName ?: "作者"
+                                        insertPoke(targetName)
+                                    },
+                                )
+                                Spacer(Modifier.weight(1f))
                                 Button(
                                     onClick = { postComment() },
                                     enabled = commentText.isNotBlank() && !posting,
@@ -468,6 +570,17 @@ fun ArticleView(
                                         disabledContainerColor = Color(0xFFC7CBDA),
                                     ),
                                 ) { Text(if (posting) "发送中…" else "发表评论", fontSize = 12.sp) }
+                            }
+                            if (showEmojiPanel) {
+                                Spacer(Modifier.height(8.dp))
+                                CommentEmojiTray(
+                                    tab = emojiTab,
+                                    onTab = { emojiTab = it },
+                                    onPick = { tokenStr ->
+                                        commentText += tokenStr
+                                        runCatching { commentFocus.requestFocus() }
+                                    },
+                                )
                             }
                             Spacer(Modifier.height(6.dp))
                         }
@@ -492,6 +605,8 @@ fun ArticleView(
                             mine = c.username.isNotBlank() && c.username == username,
                             confirming = pendingDel == c.id,
                             onReply = { startReply(c) },
+                            onPoke = { insertPoke(c.username.ifBlank { c.displayName.orEmpty() }, replyTarget = c) },
+                            onImageClick = { bmp, url -> lightboxImg = bmp to url },
                             onReport = {
                                 reportTarget = c
                                 reportReason = "垃圾广告"
@@ -582,6 +697,56 @@ fun ArticleView(
                 }
             }
         }
+    }
+
+    // 正文/评论图片大图预览灯箱
+    lightboxImg?.let { (bmp, url) ->
+        DocImageLightbox(
+            bitmap = bmp,
+            url = url,
+            onDismiss = { lightboxImg = null },
+        )
+    }
+
+    // 评论插入链接对话框
+    if (showLinkDlg) {
+        KbDialog(
+            onDismissRequest = { showLinkDlg = false },
+            title = { Text("插入链接", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = linkUrlInput,
+                        onValueChange = { linkUrlInput = it },
+                        label = { Text("链接地址（https://…）", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = linkLabelInput,
+                        onValueChange = { linkLabelInput = it },
+                        label = { Text("显示文字（选填，留空则显示链接本身）", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = linkUrlInput.isNotBlank(),
+                    onClick = {
+                        val rawUrl = linkUrlInput.trim()
+                        val safeUrl = if (rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true)) rawUrl else "https://$rawUrl"
+                        val label = linkLabelInput.trim().ifBlank { safeUrl }
+                        val md = "[$label]($safeUrl)"
+                        commentText = if (commentText.isBlank()) md else "${commentText.trimEnd()} $md "
+                        showLinkDlg = false
+                        runCatching { commentFocus.requestFocus() }
+                    },
+                ) { Text("插入", fontSize = 12.5.sp) }
+            },
+            dismissButton = { TextButton(onClick = { showLinkDlg = false }) { Text("取消", fontSize = 12.5.sp) } },
+        )
     }
 
     // 举报他人评论（原因必填；后端 10 分钟内同一对象只收录一次）
@@ -1167,7 +1332,17 @@ private fun CommentRow(
     onLike: () -> Unit,
     onDelete: () -> Unit,
     onReport: () -> Unit = {},
+    onPoke: () -> Unit = {},
+    onImageClick: ((ImageBitmap, String) -> Unit)? = null,
 ) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember(c.id, c.content) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -1203,7 +1378,32 @@ private fun CommentRow(
                 Text(fmtDocTime(c.createdAt), fontSize = 11.sp, color = KbTextSub)
                 Spacer(Modifier.weight(1f))
                 // 评论正文是净化过的 HTML（可能带表情图片/粗体/链接），复用正文渲染器
-                // 操作：回复 / 赞 / 删除（自己的）
+                // 操作：复制 / 拍一拍 / 回复 / 赞 / 删除（自己的）或举报
+                Text(
+                    if (copied) "已复制" else "复制",
+                    fontSize = 11.5.sp,
+                    color = if (copied) KbPrimary else KbTextSub,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable {
+                            clipboard.setText(AnnotatedString(stripCommentHtml(c.content)))
+                            copied = true
+                        }
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+                if (!mine && c.username.isNotBlank()) {
+                    Text(
+                        "拍一拍",
+                        fontSize = 11.5.sp,
+                        color = KbTextSub,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(onClick = onPoke)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    )
+                }
                 Text(
                     "回复",
                     fontSize = 11.5.sp,
@@ -1247,17 +1447,314 @@ private fun CommentRow(
             Spacer(Modifier.height(3.dp))
             val parts = remember(c.content) { DocHtml.parse(c.content) }
             if (parts.isEmpty()) {
-                Text(c.content, fontSize = 12.5.sp, lineHeight = 19.sp, color = Color(0xFF374151))
+                SelectionContainer {
+                    Text(c.content, fontSize = 12.5.sp, lineHeight = 19.sp, color = Color(0xFF374151))
+                }
             } else {
                 SelectionContainer {
                     Column {
-                        for (b in parts) DocBlockView(b, server = server, Modifier.fillMaxWidth())
+                        for (b in parts) DocBlockView(b, server = server, Modifier.fillMaxWidth(), onImageClick = onImageClick)
                     }
                 }
             }
         }
     }
 }
+
+// ---------- 评论互动工具栏与大图预览灯箱 ----------
+
+private val POKE_TEMPLATES = listOf(
+    "拍了拍 {target} 的肩膀",
+    "轻轻拍了拍 {target} 并递上一杯咖啡",
+    "戳了戳 {target} 表示赞同",
+    "拍了拍 {target}：这篇写得很赞！",
+)
+
+private val COMMENT_KAOMOJI = listOf(
+    "(￣▽￣)ノ", "(๑•̀ㅂ•́)و✧", "(ง •̀_•́)ง", "ヾ(≧▽≦*)o",
+    "(｡･ω･｡)ﾉ♡", "(つд⊂)", "(⊙_⊙)?", "(*/ω＼*)",
+    "(*^▽^*)", "(￣ω￣;)", "٩(๑òωó๑)۶", "( ´∀`)σ",
+    "（づ￣3￣）づ", "(╯°□°）╯︵ ┻━┻", "┬─┬ノ( º _ ºノ)", "(o´▽`o)ﾉ",
+    "(๑´ڡ`๑)", "(=^･ω･^=)",
+)
+
+private val COMMENT_EMOJIS = listOf(
+    "👍", "👏", "❤️", "🎉", "🔥", "💡", "✨", "✅",
+    "😄", "😊", "🤔", "😮", "😂", "🙏", "💪", "🚀",
+    "📌", "📝", "☕", "🌟", "💯", "👀", "🤝", "🎯",
+)
+
+@Composable
+private fun CommentToolChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(
+                when {
+                    active -> KbSidebarSelected
+                    hovered -> Color(0xFFF3F4F6)
+                    else -> Color(0xFFF9FAFB)
+                }
+            )
+            .border(
+                0.8.dp,
+                if (active) KbPrimary.copy(alpha = 0.55f) else KbBorder,
+                RoundedCornerShape(7.dp),
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(
+            label,
+            fontSize = 11.5.sp,
+            color = if (active) KbPrimary else KbTextMain,
+            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CommentEmojiTray(tab: Int, onTab: (Int) -> Unit, onPick: (String) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFFFAFBFD))
+            .border(0.8.dp, KbBorder, RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            for ((idx, title) in listOf(0 to "颜文字", 1 to "常用表情")) {
+                val sel = tab == idx
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (sel) KbSidebarSelected else Color.Transparent)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onTab(idx) }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        title,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (sel) KbPrimary else KbTextSub,
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text("点击直接插入评论框", fontSize = 10.5.sp, color = KbTextSub)
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val items = if (tab == 0) COMMENT_KAOMOJI else COMMENT_EMOJIS
+            for (item in items) {
+                val itInt = remember { MutableInteractionSource() }
+                val hov by itInt.collectIsHoveredAsState()
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (hov) KbSidebarSelected else Color.White)
+                        .border(0.6.dp, if (hov) KbPrimary.copy(alpha = 0.45f) else KbBorder, RoundedCornerShape(6.dp))
+                        .hoverable(itInt)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onPick(item) }
+                        .padding(horizontal = if (tab == 0) 8.dp else 9.dp, vertical = 4.dp),
+                ) {
+                    Text(item, fontSize = if (tab == 0) 11.5.sp else 14.sp, color = KbTextMain)
+                }
+            }
+        }
+    }
+}
+
+/** 桌面端文章/评论大图缩放灯箱：支持缩放（50% ~ 300%）、双击切换、滚动查看细节、Esc 或点背景关闭。 */
+@Composable
+private fun DocImageLightbox(
+    bitmap: ImageBitmap,
+    url: String,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    var zoom by remember(bitmap) { mutableStateOf(1f) }
+    val vScroll = rememberScrollState()
+    val hScroll = rememberScrollState()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xDE0B101B))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                // 顶部控制条
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xCC111827))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "${bitmap.width} × ${bitmap.height}",
+                        fontSize = 12.sp,
+                        color = Color(0xFFD1D5DB),
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    LightboxActionBtn("−") { zoom = (zoom - 0.25f).coerceAtLeast(0.5f) }
+                    Text(
+                        "${(zoom * 100).toInt()}%",
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    LightboxActionBtn("+") { zoom = (zoom + 0.25f).coerceAtMost(3.0f) }
+                    LightboxActionBtn("还原") { zoom = 1f }
+                    if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                        LightboxActionBtn("浏览器打开") { runCatching { uriHandler.openUri(url) } }
+                    }
+                    LightboxActionBtn("关闭") { onDismiss() }
+                }
+
+                // 中央图片预览区
+                BoxWithConstraints(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val baseMaxW = (maxWidth - 24.dp).coerceAtLeast(200.dp)
+                    val baseMaxH = (maxHeight - 24.dp).coerceAtLeast(200.dp)
+                    val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()).coerceIn(0.15f, 6f)
+                    val fitW = if (baseMaxW / ratio <= baseMaxH) baseMaxW else baseMaxH * ratio
+                    val fitH = fitW / ratio
+                    val dispW = fitW * zoom
+                    val dispH = fitH * zoom
+
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(vScroll)
+                            .horizontalScroll(hScroll),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(dispW, dispH)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .pointerInput(bitmap) {
+                                    detectTapGestures(
+                                        onTap = { /* 吞掉点击，避免误关 */ },
+                                        onDoubleTap = { zoom = if (zoom > 1.15f) 1f else 2f },
+                                    )
+                                },
+                        ) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "双击图片快速切换放大/还原 · 点击空白处或按 Esc 关闭",
+                        fontSize = 11.sp,
+                        color = Color(0xFF9CA3AF),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LightboxActionBtn(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (hovered) Color(0xFF374151) else Color(0xFF1F2937))
+            .border(0.6.dp, Color(0xFF4B5563), RoundedCornerShape(6.dp))
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(label, fontSize = 11.5.sp, color = Color.White)
+    }
+}
+
+/** 将评论中 `[label](https://...)` 安全转为 HTML <a> 标签，其余字符做 HTML 转义避免 XSS。 */
+private fun formatCommentHtml(raw: String): String {
+    val mdLink = Regex("""\[([^\]]+)\]\((https?://[^)\s]+)\)""")
+    if (!mdLink.containsMatchIn(raw)) return raw
+    fun esc(s: String) = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+    val sb = StringBuilder()
+    var last = 0
+    for (m in mdLink.findAll(raw)) {
+        if (m.range.first > last) sb.append(esc(raw.substring(last, m.range.first)))
+        val label = esc(m.groupValues[1])
+        val href = esc(m.groupValues[2])
+        sb.append("""<a href="$href" target="_blank" rel="noopener noreferrer">$label</a>""")
+        last = m.range.last + 1
+    }
+    if (last < raw.length) sb.append(esc(raw.substring(last)))
+    return sb.toString().replace("\n", "<br>")
+}
+
+/** 提取评论纯文本用于一键复制。 */
+private fun stripCommentHtml(html: String): String = html
+    .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+    .replace(Regex("</(p|div|li)>", RegexOption.IGNORE_CASE), "\n")
+    .replace(Regex("<[^>]+>"), "")
+    .replace("&nbsp;", " ")
+    .replace("&amp;", "&")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+    .replace("&quot;", "\"")
+    .replace("&#39;", "'")
+    .replace(Regex("\\n{3,}"), "\n\n")
+    .trim()
 
 // ---------- 小工具 ----------
 

@@ -1119,6 +1119,7 @@ object KbApi {
         mode: String = "kb",
         modelId: Long? = null,
         userModelId: Long? = null,
+        images: List<String> = emptyList(),
         onDelta: (String) -> Unit,
         onReasoning: (String) -> Unit
     ): JSONObject = withContext(Dispatchers.IO) {
@@ -1127,6 +1128,11 @@ object KbApi {
         conversationId?.let { body.put("conversationId", it) }
         modelId?.let { body.put("modelId", it) }
         userModelId?.let { body.put("userModelId", it) }
+        if (images.isNotEmpty()) {
+            val arr = JSONArray()
+            images.take(4).forEach { arr.put(it) }
+            body.put("images", arr)
+        }
         val builder = okhttp3.Request.Builder()
             .url(AppConfig.effectiveBaseUrl + "/api/ai/ask/stream")
             .header("User-Agent", ApiClient.USER_AGENT)
@@ -1400,6 +1406,11 @@ object KbApi {
     /** GET /ai/conversations/{id}/messages → [{id, role, content, sources, mode, createdAt}] */
     suspend fun aiMessages(convId: Long): JSONArray = withContext(Dispatchers.IO) {
         ApiClient.getArray("/api/ai/conversations/$convId/messages")
+    }
+
+    /** PUT /ai/conversations/{id} {title} → 重命名会话 */
+    suspend fun aiRenameConversation(convId: Long, title: String): Unit = withContext(Dispatchers.IO) {
+        ApiClient.put("/api/ai/conversations/$convId", JSONObject().put("title", title))
     }
 
     /** DELETE /ai/conversations/{id} → {ok} */

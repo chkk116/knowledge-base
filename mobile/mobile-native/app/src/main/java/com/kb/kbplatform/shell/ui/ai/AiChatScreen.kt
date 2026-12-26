@@ -7,8 +7,13 @@ package com.kb.kbplatform.shell.ui.ai
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
+import android.util.Base64
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -60,9 +65,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SmartToy
@@ -101,7 +109,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -110,18 +120,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.ApiError
+import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 import com.kb.kbplatform.shell.ui.common.CenterHint
+import com.kb.kbplatform.shell.ui.common.KbBitmapLightbox
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 
 private fun copyAiText(ctx: Context, s: String) {
@@ -162,6 +177,11 @@ private fun parseSourcesArray(arr: JSONArray?): List<AiSourceRef> {
     return out
 }
 
+private data class AiAttImg(
+    val bitmap: Bitmap,
+    val dataUrl: String,
+)
+
 private data class AiMsg(
     val role: String,                            // user | assistant
     val content: String,
@@ -179,6 +199,7 @@ private data class AiMsg(
     val sources: List<AiSourceRef> = emptyList(),
     val qaId: Long = 0L,
     val fbRating: Int = 0,                       // 1=有帮助 / -1=没帮助 / 0=未评价
+    val images: List<AiAttImg> = emptyList(),    // 用户随问附带的图片（本地预览 + 多模态问答）
 )
 
 private data class AiModelOpt(val id: Long, val name: String, val scope: String)
@@ -236,6 +257,46 @@ fun AiChatScreen(
     var convOpen by remember { mutableStateOf(false) }
     var convs by remember { mutableStateOf<List<AiConv>>(emptyList()) }
     var convsLoading by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<AiConv?>(null) }
+    var renameText by remember { mutableStateOf("") }
+
+    // 多模态图片附件（最多 4 张，自动缩放压缩成 JPEG base64 dataURL）
+    val pendingImages = remember { mutableStateListOf<AiAttImg>() }
+    var encodingImage by remember { mutableStateOf(false) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val remain = (4 - pendingImages.size).coerceAtLeast(0)
+        if (remain <= 0) {
+            Toast.makeText(ctx, "一次最多附带 4 张图片", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        encodingImage = true
+        scope.launch {
+            try {
+                val added = withContext(Dispatchers.IO) {
+                    uris.take(remain).mapNotNull { u ->
+                        val bmp = ctx.contentResolver.openInputStream(u)?.use { ins ->
+                            ImageDecode.decodeScaled(ins, ctx.cacheDir, maxEdge = 1280)
+                        } ?: return@mapNotNull null
+                        val baos = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 84, baos)
+                        val bytes = baos.toByteArray()
+                        if (bytes.size > 2_000_000) return@mapNotNull null
+                        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                        AiAttImg(bitmap = bmp, dataUrl = "data:image/jpeg;base64,$b64")
+                    }
+                }
+                pendingImages.addAll(added)
+                if (added.isEmpty()) Toast.makeText(ctx, "图片过大或无法读取", Toast.LENGTH_SHORT).show()
+            } finally {
+                encodingImage = false
+            }
+        }
+    }
 
     val loggedIn = TokenStore.token.collectAsState().value != null
 
@@ -358,18 +419,28 @@ fun AiChatScreen(
     }
 
     fun send(overrideQuestion: String? = null) {
-        val q = (overrideQuestion ?: input).trim()
-        if (q.isEmpty() || sending) return
+        val rawQ = (overrideQuestion ?: input).trim()
+        val hasImgs = overrideQuestion == null && pendingImages.isNotEmpty()
+        if ((rawQ.isEmpty() && !hasImgs) || sending) return
         if (!loggedIn) {
             error = "请先登录后再使用 AI 助手"
             return
         }
         val activeMode = mode
-        if (overrideQuestion == null) input = ""
+        if (activeMode == "agent" && hasImgs) {
+            error = "Agent 模式暂不支持图片附件，请切换到「知识库」或「通用」模式发送（图片已保留）"
+            return
+        }
+        val q = rawQ.ifBlank { "请识别并说明这些图片的内容" }
+        val sentImgs = if (hasImgs) pendingImages.toList() else emptyList()
+        if (overrideQuestion == null) {
+            input = ""
+            if (hasImgs) pendingImages.clear()
+        }
         error = ""
         val startedAt = System.currentTimeMillis()
         liveNowMs = startedAt
-        msgs.add(AiMsg(role = "user", content = q, mode = activeMode))
+        msgs.add(AiMsg(role = "user", content = rawQ.ifBlank { "（看图提问）" }, mode = activeMode, images = sentImgs))
         msgs.add(
             AiMsg(
                 role = "assistant",
@@ -478,6 +549,7 @@ fun AiChatScreen(
                     mode = activeMode,
                     modelId = sysId,
                     userModelId = userId,
+                    images = sentImgs.map { it.dataUrl },
                     onDelta = { d ->
                         val cur = msgs[idx]
                         val firstToken = cur.content.isEmpty() && d.isNotEmpty()
@@ -722,20 +794,44 @@ fun AiChatScreen(
                     ) {
                         if (m.role == "user") {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Box(
-                                    modifier = Modifier
-                                        .widthIn(max = 300.dp)
-                                        .clip(RoundedCornerShape(18.dp, 6.dp, 18.dp, 18.dp))
-                                        .background(brandBrush)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                Column(
+                                    Modifier.widthIn(max = 300.dp),
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    SelectionContainer {
-                                        Text(
-                                            m.content,
-                                            color = Color.White,
-                                            fontSize = 14.5.sp,
-                                            lineHeight = 22.sp,
-                                        )
+                                    if (m.images.isNotEmpty()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            m.images.take(4).forEach { att ->
+                                                val imgBmp = remember(att.bitmap) { att.bitmap.asImageBitmap() }
+                                                Image(
+                                                    bitmap = imgBmp,
+                                                    contentDescription = "已发送图片",
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier
+                                                        .size(72.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .border(0.7.dp, primary.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                                        .clickable { previewBitmap = att.bitmap },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (m.content.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(18.dp, 6.dp, 18.dp, 18.dp))
+                                                .background(brandBrush)
+                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        ) {
+                                            SelectionContainer {
+                                                Text(
+                                                    m.content,
+                                                    color = Color.White,
+                                                    fontSize = 14.5.sp,
+                                                    lineHeight = 22.sp,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -789,6 +885,50 @@ fun AiChatScreen(
             )
         }
 
+        // ---------- 待发送图片缩略图预览条 ----------
+        if (pendingImages.isNotEmpty() || encodingImage) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                pendingImages.forEachIndexed { pi, att ->
+                    val imgBmp = remember(att.bitmap) { att.bitmap.asImageBitmap() }
+                    Box(Modifier.size(62.dp)) {
+                        Image(
+                            bitmap = imgBmp,
+                            contentDescription = "待发送图片",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                                .clickable { previewBitmap = att.bitmap },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(2.dp)
+                                .size(18.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xB8000000))
+                                .clickable { pendingImages.removeAt(pi) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "移除图片", tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                    }
+                }
+                if (encodingImage) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+
         // ---------- 底部输入栏 ----------
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         Row(
@@ -796,18 +936,38 @@ fun AiChatScreen(
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
                 .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // 图片附件按钮（看图问答，最多 4 张）
+            IconButton(
+                onClick = {
+                    if (mode == "agent") {
+                        Toast.makeText(ctx, "Agent 模式暂不支持图片，请切到知识库或通用模式识图", Toast.LENGTH_SHORT).show()
+                    } else {
+                        imagePicker.launch("image/*")
+                    }
+                },
+                enabled = !sending && !encodingImage,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Image,
+                    contentDescription = "添加图片",
+                    tint = if (pendingImages.isNotEmpty()) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 placeholder = {
                     Text(
-                        when (mode) {
-                            "agent" -> "描述一个任务，Agent 会调用工具完成…"
-                            "general" -> "输入任意问题，支持写作 / 代码 / 翻译…"
+                        when {
+                            pendingImages.isNotEmpty() -> "输入关于图片的问题（可留空直接识别）"
+                            mode == "agent" -> "描述一个任务，Agent 会调用工具完成…"
+                            mode == "general" -> "输入任意问题，支持写作 / 代码 / 翻译…"
                             else -> "向知识库提问，精准检索文档作答…"
                         },
                         fontSize = 13.5.sp,
@@ -836,7 +996,7 @@ fun AiChatScreen(
                     }
                 },
             )
-            val canSend = input.isNotBlank() && loggedIn && !sending
+            val canSend = (input.isNotBlank() || pendingImages.isNotEmpty()) && loggedIn && !sending
             Box(
                 Modifier
                     .size(44.dp)
@@ -910,6 +1070,17 @@ fun AiChatScreen(
                                     )
                                 }
                                 IconButton(onClick = {
+                                    renameTarget = c
+                                    renameText = c.title
+                                }) {
+                                    Icon(
+                                        Icons.Filled.Edit,
+                                        contentDescription = "重命名会话",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                                IconButton(onClick = {
                                     scope.launch {
                                         try {
                                             KbApi.aiDeleteConversation(c.id)
@@ -935,6 +1106,51 @@ fun AiChatScreen(
             confirmButton = {
                 TextButton(onClick = { convOpen = false }) { Text("关闭") }
             },
+        )
+    }
+
+    // ---------- 会话重命名弹窗 ----------
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("重命名会话", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) },
+            text = {
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it.take(40) },
+                    singleLine = true,
+                    placeholder = { Text("输入会话标题") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameText.trim().isNotEmpty(),
+                    onClick = {
+                        val nextTitle = renameText.trim()
+                        renameTarget = null
+                        scope.launch {
+                            runCatching { KbApi.aiRenameConversation(target.id, nextTitle) }
+                                .onSuccess {
+                                    convs = convs.map { if (it.id == target.id) it.copy(title = nextTitle) else it }
+                                    Toast.makeText(ctx, "已重命名", Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure {
+                                    Toast.makeText(ctx, it.message ?: "重命名失败", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    },
+                ) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("取消") } },
+        )
+    }
+
+    // ---------- 图片附件全屏预览 ----------
+    previewBitmap?.let { bmp ->
+        KbBitmapLightbox(
+            bitmap = bmp,
+            onDismiss = { previewBitmap = null },
         )
     }
 }

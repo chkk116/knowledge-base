@@ -3,8 +3,12 @@ package com.kb.desktop
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -739,7 +746,12 @@ private fun sizeWithinLimit(w: Int, h: Int): Boolean =
 
 /** 单张正文图片：占位 → 加载 → 失败/超限提示；结果进内存缓存（同页翻回来秒开）。 */
 @Composable
-fun DocImage(src: String, server: String, modifier: Modifier = Modifier) {
+fun DocImage(
+    src: String,
+    server: String,
+    modifier: Modifier = Modifier,
+    onImageClick: ((ImageBitmap, String) -> Unit)? = null,
+) {
     val url = remember(src, server) { resolveDocImgUrl(src, server) }
     var bitmap by remember(url) { mutableStateOf(DocImgCache.map[url]) }
     var failed by remember(url) { mutableStateOf(false) }
@@ -770,15 +782,47 @@ fun DocImage(src: String, server: String, modifier: Modifier = Modifier) {
             val maxH = 460.dp
             val fitW = if (maxW / ratio <= maxH) maxW else maxH * ratio
             val fitH = fitW / ratio
-            Image(
-                bitmap = bmp,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(fitW, fitH)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(0.6.dp, DocBorder.copy(alpha = 0.75f), RoundedCornerShape(10.dp)),
-                contentScale = ContentScale.Fit,
-            )
+            val imgInteraction = remember { MutableInteractionSource() }
+            val imgHovered by imgInteraction.collectIsHoveredAsState()
+            DisableSelection {
+                Box(
+                    modifier = Modifier
+                        .size(fitW, fitH)
+                        .clip(RoundedCornerShape(10.dp))
+                        .border(
+                            if (onImageClick != null && imgHovered) 1.2.dp else 0.6.dp,
+                            if (onImageClick != null && imgHovered) KbPrimary.copy(alpha = 0.65f) else DocBorder.copy(alpha = 0.75f),
+                            RoundedCornerShape(10.dp),
+                        )
+                        .then(
+                            if (onImageClick != null) {
+                                Modifier
+                                    .hoverable(imgInteraction)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { onImageClick(bmp, url) }
+                            } else Modifier
+                        ),
+                ) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                    if (onImageClick != null && imgHovered) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xB3111827))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text("点击查看大图", fontSize = 10.5.sp, color = Color.White)
+                        }
+                    }
+                }
+            }
         }
     } else {
         Box(
@@ -845,7 +889,12 @@ private fun DocText(
 
 /** 渲染单个块（文章正文与评论正文共用）。 */
 @Composable
-fun DocBlockView(b: DocBlock, server: String, modifier: Modifier = Modifier) {
+fun DocBlockView(
+    b: DocBlock,
+    server: String,
+    modifier: Modifier = Modifier,
+    onImageClick: ((ImageBitmap, String) -> Unit)? = null,
+) {
     when (b) {
         is DbHead -> {
             // 阅读页大标题由页面头部承担，正文内标题按层级递减
@@ -915,6 +964,7 @@ fun DocBlockView(b: DocBlock, server: String, modifier: Modifier = Modifier) {
         is DbImg -> DocImage(
             b.src, server,
             modifier.fillMaxWidth().padding(vertical = 4.dp),
+            onImageClick = onImageClick,
         )
         is DbTable -> Column(
             modifier
