@@ -1480,6 +1480,7 @@ private fun ShareReader(
 ) {
     val blocks = remember(doc.id, html) { DocHtml.parse(html) }
     var lightboxImg by remember(doc.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
+    var moreMenuOpen by remember(doc.id) { mutableStateOf(false) }
     val isAdmin = isAdminPerm(doc.myPerm)
     val canWrite = isEditablePerm(doc.myPerm)
     val canExport = !security.noExport || isAdmin
@@ -1500,30 +1501,25 @@ private fun ShareReader(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 22.dp, end = 24.dp, top = 16.dp, bottom = 40.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 40.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             item {
                 Column(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // 顶栏 1：精炼操作工具条（不与标题争抢水平宽度，彻底杜绝标题竖排挤压）
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         KbGhostAction(if (navCollapsed) "» 展开目录" else "« 收起目录", onClick = onToggleNav)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            doc.title.ifBlank { "（无标题）" },
-                            fontSize = 22.sp,
-                            lineHeight = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KbTextMain,
-                            modifier = Modifier.weight(1f),
-                        )
                         val perm = doc.myPerm
                         if (!perm.isNullOrBlank()) {
-                            Text(permLabel(perm), fontSize = 10.5.sp, color = Color(0xFF94A3B8))
-                            Spacer(Modifier.width(6.dp))
+                            KbTag(permLabel(perm), KbTone.Neutral)
                         }
+                        Spacer(Modifier.weight(1f))
                         if (onOpenEditor != null) {
-                            KbGhostAction("编辑（协同）", onClick = onOpenEditor)
-                            Spacer(Modifier.width(4.dp))
+                            KbPrimaryAction("编辑（协同）", onClick = onOpenEditor)
                         }
                         if (canExport) {
                             ShareOfficeMenuButton(
@@ -1534,10 +1530,8 @@ private fun ShareReader(
                                 onOpenApp = onOpenExternalOffice,
                                 onImportOverwrite = onImportOverwrite,
                             )
-                            Spacer(Modifier.width(4.dp))
                         } else {
                             ShareChip("禁止导出", Color(0xFFFEF2F2), ShareErrRed)
-                            Spacer(Modifier.width(4.dp))
                         }
                         if (onOpenSecurity != null) {
                             KbGhostAction(
@@ -1545,14 +1539,48 @@ private fun ShareReader(
                                 onClick = onOpenSecurity,
                             )
                         }
-                        KbGhostAction("分享", onClick = onOpenShare)
-                        KbGhostAction("权限", onClick = onOpenPerm)
-                        KbGhostAction("整理", onClick = onOpenOrganize)
-                        KbGhostAction("版本", onClick = onOpenVersions)
-                        KbGhostAction("Web 端", onClick = onOpenInBrowser)
+                        Box {
+                            KbGhostAction("更多 ▾") { moreMenuOpen = true }
+                            DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("外部分享链接", fontSize = 12.sp) },
+                                    onClick = { moreMenuOpen = false; onOpenShare() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("文档成员权限", fontSize = 12.sp) },
+                                    onClick = { moreMenuOpen = false; onOpenPerm() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("整理（标签 / 移动）", fontSize = 12.sp) },
+                                    onClick = { moreMenuOpen = false; onOpenOrganize() },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("历史版本", fontSize = 12.sp) },
+                                    onClick = { moreMenuOpen = false; onOpenVersions() },
+                                )
+                                HorizontalDivider(color = KbBorder)
+                                DropdownMenuItem(
+                                    text = { Text("在浏览器 Web 端打开 ↗", fontSize = 12.sp, color = KbPrimary) },
+                                    onClick = { moreMenuOpen = false; onOpenInBrowser() },
+                                )
+                            }
+                        }
                     }
+                    Spacer(Modifier.height(14.dp))
+                    // 顶栏 2：独占整行的大标题（无论目录是否展开都保持横向完整排版）
+                    val titleText: @Composable () -> Unit = {
+                        Text(
+                            doc.title.ifBlank { "（无标题）" },
+                            fontSize = 23.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KbTextMain,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    if (security.noCopy) titleText() else SelectionContainer { titleText() }
                     if (security.anyEnabled) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         SecurityStatusStrip(
                             security = security,
                             screenProtectApplied = screenProtectApplied,
@@ -1560,7 +1588,7 @@ private fun ShareReader(
                         )
                     }
                     if (activeOffice != null) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         ActiveOfficeSyncBanner(
                             session = activeOffice,
                             modified = officeModified,
@@ -1572,18 +1600,19 @@ private fun ShareReader(
                         )
                     }
                     if (officeNotice != null) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         OfficeNoticeBanner(
                             isError = officeNotice.first,
                             text = officeNotice.second,
                             onDismiss = onDismissNotice,
                         )
                     }
-                    Spacer(Modifier.height(6.dp))
-                    // 元信息分两行：标签单独一行（数量不定），作者/时间单独一行（可省略）
+                    Spacer(Modifier.height(8.dp))
+                    // 元信息分两行：标签行可横向滚动防挤压，作者/时间单独一行
                     Column(Modifier.fillMaxWidth()) {
                         if (spaceName.isNotBlank() || splitSharedTags(doc.tags).isNotEmpty()) {
                             Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1598,11 +1627,11 @@ private fun ShareReader(
                                 else KbTag("快照", KbTone.Neutral)
                                 // 兜底正文来自历史版本时标出来源，别让人误以为是当前内容
                                 if (versionNote.isNotBlank()) KbTag(versionNote, KbTone.Warning)
-                                for (t in splitSharedTags(doc.tags).take(3)) {
+                                for (t in splitSharedTags(doc.tags).take(5)) {
                                     KbTag(t, KbTone.Neutral)
                                 }
                             }
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(6.dp))
                         }
                         Text(
                             listOfNotNull(
@@ -1825,6 +1854,7 @@ private fun ShareChip(text: String, bg: Color, fg: Color) {
         fontSize = 11.sp,
         color = fg,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .widthIn(max = 140.dp)
@@ -3537,6 +3567,7 @@ private fun ShareWebEditor(
     }
     var triedSso by remember(editorUrl) { mutableStateOf(false) }
     var hostPanel by remember(editorUrl) { mutableStateOf<WryWebViewPanel?>(null) }
+    var edMoreOpen by remember(editorUrl) { mutableStateOf(false) }
 
     // 外部 Office / WPS 同步回云端后刷新内嵌协同编辑器，立刻呈现最新正文
     LaunchedEffect(reloadSignal) {
@@ -3615,8 +3646,9 @@ private fun ShareWebEditor(
                 fontWeight = FontWeight.SemiBold,
                 color = KbTextMain,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
             )
             // 实时载入/就绪状态胶囊
             Row(
@@ -3634,20 +3666,21 @@ private fun ShareWebEditor(
                         .background(if (isLoading) KbPrimary else Color(0xFF10B981)),
                 )
                 Text(
-                    if (isLoading) "正在载入编辑区…" else "实时协同",
+                    if (isLoading) "载入中…" else "实时协同",
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = if (isLoading) KbPrimary else Color(0xFF059669),
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
             if (security.noCapture) {
                 ShareChip(
-                    if (screenProtectApplied) "系统级防截屏中" else "防截屏保护中",
+                    if (screenProtectApplied) "系统防截屏" else "防截屏",
                     Color(0xFFFEF2F2),
                     ShareErrRed,
                 )
             }
-            Spacer(Modifier.weight(1f))
             if (!security.noExport || canAdminDoc) {
                 ShareOfficeMenuButton(
                     apps = officeApps,
@@ -3658,14 +3691,29 @@ private fun ShareWebEditor(
                     onImportOverwrite = onImportOverwrite,
                 )
             }
-            if (canAdminDoc) {
-                KbGhostAction(if (security.anyEnabled) "安全 ●" else "安全属性", onClick = onOpenSecurity)
+            Box {
+                KbGhostAction("更多 ▾") { edMoreOpen = true }
+                DropdownMenu(expanded = edMoreOpen, onDismissRequest = { edMoreOpen = false }) {
+                    if (canAdminDoc) {
+                        DropdownMenuItem(
+                            text = { Text(if (security.anyEnabled) "安全属性（保护中）" else "安全属性", fontSize = 12.sp) },
+                            onClick = { edMoreOpen = false; onOpenSecurity() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("刷新编辑区", fontSize = 12.sp) },
+                        onClick = {
+                            edMoreOpen = false
+                            triedSso = false
+                            state.content = WebContent.Url(editorUrl)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("在浏览器中打开 ↗", fontSize = 12.sp, color = KbPrimary) },
+                        onClick = { edMoreOpen = false; openShareInBrowser(server, editorPath) },
+                    )
+                }
             }
-            KbGhostAction("刷新") {
-                triedSso = false
-                state.content = WebContent.Url(editorUrl)
-            }
-            KbGhostAction("浏览器打开") { openShareInBrowser(server, editorPath) }
             Box(
                 Modifier
                     .clip(RoundedCornerShape(7.dp))
@@ -3675,7 +3723,7 @@ private fun ShareWebEditor(
                     .clickable(onClick = onExit)
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
-                Text("完成并返回", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+                Text("完成并返回", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary, maxLines = 1, softWrap = false)
             }
         }
         // 顶栏底部细线：加载期间切换为渐变进度条，就绪后恢复 1dp 分隔线
@@ -3802,6 +3850,8 @@ private fun ShareOfficeMenuButton(
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = KbPrimary,
+                maxLines = 1,
+                softWrap = false,
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -3929,6 +3979,8 @@ private fun ActiveOfficeSyncBanner(
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

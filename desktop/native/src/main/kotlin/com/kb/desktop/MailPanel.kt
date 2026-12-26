@@ -470,7 +470,7 @@ internal fun MailPanel(session: Session) {
                         listCollapsed = !listCollapsed
                     }
                     Spacer(Modifier.width(4.dp))
-                    Text("邮件详情", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                    Text("邮件详情", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub, maxLines = 1, softWrap = false)
                     Spacer(Modifier.weight(1f))
                     if (folder == "DRAFT") {
                         TextButton(onClick = {
@@ -481,7 +481,7 @@ internal fun MailPanel(session: Session) {
                             composeDraftId = s.id.takeIf { it > 0L }
                             composeOpen = true
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("编辑草稿", fontSize = 11.5.sp)
+                            Text("编辑草稿", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
                     }
                     // 选中未读邮件时上面的 LaunchedEffect 会自动标已读并刷新 mails，但不会更新 sel；
@@ -496,7 +496,7 @@ internal fun MailPanel(session: Session) {
                             }
                         }
                     }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text(if (curUnread) "标为已读" else "标为未读", fontSize = 11.5.sp)
+                        Text(if (curUnread) "标为已读" else "标为未读", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                     }
                     TextButton(
                         enabled = detail != null,
@@ -519,6 +519,8 @@ internal fun MailPanel(session: Session) {
                             if (copiedMail) "已复制 ✓" else "复制正文",
                             fontSize = 11.5.sp,
                             color = if (copiedMail) KbTileGreen.second else KbPrimary,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                     TextButton(onClick = {
@@ -530,10 +532,10 @@ internal fun MailPanel(session: Session) {
                         composeDraftId = null
                         composeOpen = true
                     }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("回复", fontSize = 11.5.sp)
+                        Text("回复", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                     }
                     TextButton(onClick = { confirmingDelete = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("删除", fontSize = 11.5.sp, color = KbTileRose.second)
+                        Text("删除", fontSize = 11.5.sp, color = KbTileRose.second, maxLines = 1, softWrap = false)
                     }
                 }
                 HorizontalDivider(color = KbBorder)

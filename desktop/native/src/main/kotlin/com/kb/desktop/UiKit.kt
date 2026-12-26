@@ -246,6 +246,7 @@ fun KbTag(text: String, tone: KbTone = KbTone.Neutral, maxWidth: Int = 160) {
         fontWeight = FontWeight.Medium,
         color = fg,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .widthIn(max = maxWidth.dp)
@@ -301,6 +302,8 @@ fun KbGhostAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
                 text,
                 fontSize = 12.sp,
                 color = if (enabled) KbTextMain else KbTextSub,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }
