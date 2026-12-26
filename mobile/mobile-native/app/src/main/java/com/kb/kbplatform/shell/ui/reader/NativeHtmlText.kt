@@ -41,24 +41,23 @@ fun NativeHtmlText(html: String, modifier: Modifier = Modifier, allowCopy: Boole
         .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp)
     if (allowCopy) {
         SelectionContainer(modifier = scrollMod) {
-            Text(
-                text = styled,
-                modifier = Modifier.fillMaxWidth(),
-                fontSize = 16.sp,
-                // 行高 1.75 对齐套壳 .m-prose
-                lineHeight = 28.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            NativeHtmlBody(styled, Modifier.fillMaxWidth())
         }
     } else {
-        Text(
-            text = styled,
-            modifier = scrollMod,
-            fontSize = 16.sp,
-            lineHeight = 28.sp,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        NativeHtmlBody(styled, scrollMod)
     }
+}
+
+@Composable
+private fun NativeHtmlBody(styled: AnnotatedString, modifier: Modifier) {
+    Text(
+        text = styled,
+        modifier = modifier,
+        fontSize = 16.sp,
+        // 行高 1.75 对齐套壳 .m-prose
+        lineHeight = 28.sp,
+        color = MaterialTheme.colorScheme.onSurface
+    )
 }
 
 /**

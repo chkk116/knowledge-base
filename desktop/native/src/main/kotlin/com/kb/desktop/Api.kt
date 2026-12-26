@@ -697,6 +697,7 @@ class ApiClient(private val base: String) {
             headers.add("Authorization" to "Bearer $token")
             if (payload != null && type != null) headers.add("Content-Type" to type)
             val builder = HttpRequest.newBuilder(current)
+                .header("User-Agent", USER_AGENT)
                 .timeout(Duration.ofSeconds(timeoutSeconds))
                 .method(
                     verb,
@@ -746,6 +747,7 @@ class ApiClient(private val base: String) {
 
     private fun post(path: String, body: String): String =
         send(HttpRequest.newBuilder(uri(path))
+            .header("User-Agent", USER_AGENT)
             .header("Content-Type", "application/json")
             .timeout(Duration.ofSeconds(20))
             .POST(HttpRequest.BodyPublishers.ofString(body))
@@ -753,6 +755,7 @@ class ApiClient(private val base: String) {
 
     private fun get(path: String): String =
         send(HttpRequest.newBuilder(uri(path))
+            .header("User-Agent", USER_AGENT)
             .timeout(Duration.ofSeconds(20))
             .GET()
             .build()).body()
@@ -815,7 +818,7 @@ class ApiClient(private val base: String) {
     }
 
     private fun bytes(url: String): ByteArray = try {
-        http.send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
+        http.send(HttpRequest.newBuilder(URI.create(url)).header("User-Agent", USER_AGENT).GET().build(),
             HttpResponse.BodyHandlers.ofByteArray()).body()
     } catch (e: Exception) {
         ByteArray(0)
@@ -1378,6 +1381,8 @@ class ApiClient(private val base: String) {
     suspend fun canSeeAdmin(token: String): Boolean = adminAccess(token).canSeeAdmin
 
     private companion object {
+        /** 官方桌面客户端 UA：后端据此识别原生客户端（不再把默认 Java-http-client 当脚本告警），登录滑块豁免同口径 */
+        const val USER_AGENT: String = "KbDesktop/1.1"
         val ADMIN_ENTRY_PERMS = setOf(
             "USER_MANAGE", "AI_MANAGE", "DOC_REVIEW", "ANNOUNCEMENT_MANAGE", "POST_MANAGE",
             "STATS_VIEW", "BANNED_WORDS_MANAGE", "TAXONOMY_MANAGE", "AUDIT_VIEW", "LOGIN_LOG_VIEW",
@@ -4856,6 +4861,7 @@ class ApiClient(private val base: String) {
                     os.write(tail)
                 }
                 val req = HttpRequest.newBuilder(uri("/api/admin/software/upload"))
+                    .header("User-Agent", USER_AGENT)
                     .timeout(Duration.ofMinutes(15))
                     .header("Authorization", "Bearer $token")
                     .header("Content-Type", "multipart/form-data; boundary=$boundary")

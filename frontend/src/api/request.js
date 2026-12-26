@@ -39,7 +39,8 @@ function tokenAlive(token) {
 /** 跳登录页：按当前入口选路由表，公开页不踢 */
 function redirectToLogin() {
   const mobile = !!window.__KB_MOBILE__
-  import(mobile ? '../router/mobile' : '../router').then((m) => {
+  const loadRouter = mobile ? () => import('../router/mobile') : () => import('../router')
+  loadRouter().then((m) => {
     // 用当前地址解析目标路由（首次导航未完成时 currentRoute 还停在 START_LOCATION，
     // 直接读 meta 会误判，所以按 pathname 重新 resolve 一次）
     const r = m.default.resolve(window.location.pathname)

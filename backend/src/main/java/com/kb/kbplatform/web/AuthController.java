@@ -301,11 +301,12 @@ public class AuthController {
         String uname = r.username == null ? "" : r.username.trim().toLowerCase();
         // IP 维度限流放到验证码之后：否则任何人裸刷 10 次就能烧掉同一出口 IP 下所有用户的登录额度
         // （共享出口 / NAT 环境下一个脚本就能把整栋楼锁在门外）。
-        // 原生 App 一律不出滑块：手机端拖拼图体验差、误判率高（Robo 类自动化也过不去），
+        // 原生 App / 官方桌面客户端一律不出滑块：原生端拖拼图体验差、误判率高，
         // 大厂 App 的做法同样是不用滑块——靠设备侧长期会话 + 服务端风控限流。
         // 这里的 UA 可伪造，但它只决定"要不要多要一张验证码"，真正的闸门是下面的双维限流。
         String userAgent = request.getHeader("User-Agent");
-        boolean nativeApp = userAgent != null && userAgent.contains("KbNativeShell");
+        boolean nativeApp = userAgent != null
+                && (userAgent.contains("KbNativeShell") || userAgent.startsWith("KbDesktop/"));
         // 浏览器 / 桌面按风险触发：平时账密直接登录，同 IP 或同账号近期有失败才要滑块。
         if (!nativeApp && !captchaService.consume(r.captchaToken) && captchaRequired(ip, uname)) {
             throw new BizException("请先完成滑动验证或刷新后重试", "CAPTCHA_REQUIRED");
@@ -330,12 +331,14 @@ public class AuthController {
                     logName, true, null, request);
             // 高危登录告警（2026-09-12 新增）：管理员账号经非浏览器客户端（python-urllib/curl/java 等
             // 脚本 UA）成功登录 → 立即通知全体管理员。判定：UA 为空或不含 Mozilla（所有主流浏览器
-            // UA 都以 Mozilla/ 开头）。告警失败不影响登录本身。
+            // UA 都以 Mozilla/ 开头）——但官方桌面客户端 UA（KbDesktop/x.y，JDK HttpClient 非浏览器内核）
+            // 属于正常原生客户端，不计入可疑脚本。告警失败不影响登录本身。
             try {
                 User lu = (uid instanceof Number)
                         ? userRepo.findById(((Number) uid).longValue()).orElse(null) : null;
                 String ua = request.getHeader("User-Agent");
-                boolean suspiciousClient = ua == null || !ua.contains("Mozilla");
+                boolean officialDesktop = ua != null && ua.startsWith("KbDesktop/");
+                boolean suspiciousClient = ua == null || (!ua.contains("Mozilla") && !officialDesktop);
                 // 与 TokenClaims.isAdmin() 语义对齐（2026-09-21 ocr 评审）：真实 ADMIN 或权限覆盖全集的
                 // 账号都按管理员告警——否则全权限角色拿到完整管理 API 却绕过告警，留下覆盖缺口。
                 // effectivePerms 是逗号分隔字符串（AuthService 直接透传）；经 OrgService.effectivePermissions 的 Perm.valid 过滤，
