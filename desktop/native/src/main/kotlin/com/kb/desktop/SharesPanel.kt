@@ -1,5 +1,11 @@
 package com.kb.desktop
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
@@ -55,9 +62,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.kdroidfilter.webview.web.LoadingState
 import io.github.kdroidfilter.webview.web.WebContent
 import io.github.kdroidfilter.webview.web.WebView
 import io.github.kdroidfilter.webview.web.WebViewState
+import io.github.kdroidfilter.webview.wry.WryWebViewPanel
 import java.awt.Desktop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -706,34 +715,37 @@ fun SharesPanel(
                     session = session,
                     shareId = editSid,
                     docId = editDid,
+                    docTitle = d?.title?.ifBlank { null } ?: docs.firstOrNull { it.id == editDid }?.title.orEmpty(),
+                    docType = d?.docType ?: docs.firstOrNull { it.id == editDid }?.docType.orEmpty(),
                     navCollapsed = navCollapsed,
                     onToggleNav = { navCollapsed = !navCollapsed },
                     onExit = {
+                        onEditorModeChange(false)
                         showEditor = false
                         navCollapsed = false
                         detailTick++
                     },
                 )
             } else when {
-                spaceId == null -> Box(Modifier.fillMaxSize()) {
+                spaceId == null -> Box(Modifier.fillMaxSize().background(Color(0xFFF6F8FC))) {
                     if (navCollapsed) {
                         Box(Modifier.align(Alignment.TopStart).padding(12.dp)) {
                             KbGhostAction("» 展开目录") { navCollapsed = false }
                         }
                     }
-                    ShareHint("选择空间与文档后在这里阅读")
+                    ShareHint("选择空间与文档后在这里阅读\n点击左侧任意协作空间，即可浏览文档或进入实时协同编辑")
                 }
-                docId == null -> Box(Modifier.fillMaxSize()) {
+                docId == null -> Box(Modifier.fillMaxSize().background(Color(0xFFF6F8FC))) {
                     if (navCollapsed) {
                         Box(Modifier.align(Alignment.TopStart).padding(12.dp)) {
                             KbGhostAction("» 展开目录") { navCollapsed = false }
                         }
                     }
-                    ShareHint("在左侧目录选择一篇文档")
+                    ShareHint("在左侧目录选择一篇文档\n支持只读浏览、双链跳转、历史版本回滚与实时协同编辑")
                 }
-                detailLoading -> ShareHint("加载中…", glyph = "⏳")
+                detailLoading -> ShareDocSkeleton()
                 detailErr != null -> ShareError(detailErr ?: "", onRetry = { detailTick++ })
-                d == null -> ShareHint("加载中…", glyph = "⏳")
+                d == null -> ShareDocSkeleton()
                 else -> ShareReader(
                     doc = d,
                     spaceName = space?.name.orEmpty(),
@@ -756,8 +768,14 @@ fun SharesPanel(
                     onOpenShare = { showShareLink = true },
                     onOpenPerm = { showDocPerm = true },
                     onOpenOrganize = { showOrganize = true },
-                    onOpenEditor = if (isEditablePerm(d.myPerm))
-                        { { showEditor = true } } else null,
+                    onOpenEditor = if (isEditablePerm(d.myPerm)) {
+                        {
+                            // 先同步切好瞬切态与目录收起，避免主侧栏 180ms 动画与 WebView2 挂载叠在一起出黑边
+                            onEditorModeChange(true)
+                            navCollapsed = true
+                            showEditor = true
+                        }
+                    } else null,
                     onOpenInBrowser = {
                         val sid = docShareId
                         if (sid == null || sid <= 0) {
@@ -1488,36 +1506,94 @@ private fun ShareChip(text: String, bg: Color, fg: Color) {
 
 @Composable
 private fun ShareHint(text: String, glyph: String? = null) {
-    // 加载中 / 空态统一：圆底图标 + 主文案（多行文案用 \n 拆成标题+说明）
     val parts = text.split("\n")
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier
+                .widthIn(max = 360.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.White)
+                .border(1.dp, KbBorder, RoundedCornerShape(16.dp))
+                .padding(horizontal = 28.dp, vertical = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(KbAccentSoft),
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFFEEF2FF)),
                 contentAlignment = Alignment.Center,
             ) {
-                // 别从文案里猜图标：未传 glyph 时用共享空间矢量图标，避免无 emoji 字体下显示 □
-                if (glyph != null) Text(glyph, fontSize = 17.sp)
-                else MenuGlyph(MenuKind.SHARES, KbAccent, Modifier.size(20.dp))
+                if (glyph != null && glyph != "⏳" && glyph != "⚠") {
+                    Text(glyph, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbPrimary)
+                } else if (glyph == "⚠") {
+                    Text("!", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD97706))
+                } else {
+                    MenuGlyph(MenuKind.SHARES, KbPrimary, Modifier.size(22.dp))
+                }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 parts.firstOrNull().orEmpty(),
-                fontSize = 12.5.sp,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = KbTextMain,
                 textAlign = TextAlign.Center,
-                lineHeight = 19.sp,
+                lineHeight = 20.sp,
             )
             if (parts.size > 1) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(5.dp))
                 Text(
                     parts.drop(1).joinToString("\n"),
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     color = KbTextSub,
                     textAlign = TextAlign.Center,
-                    lineHeight = 17.sp,
+                    lineHeight = 18.sp,
                 )
             }
+        }
+    }
+}
+
+/** 共享文档加载骨架屏（纸张式柔和呼吸占位，取代简陋漏斗图标） */
+@Composable
+private fun ShareDocSkeleton() {
+    val pulse by rememberInfiniteTransition(label = "share-doc-skel").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+        label = "alpha",
+    )
+    val barColor = Color(0xFFE5EAF2).copy(alpha = pulse)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF2F3F5))
+            .padding(horizontal = 24.dp, vertical = 22.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 820.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White)
+                .border(1.dp, Color(0xFFEAECEF), RoundedCornerShape(12.dp))
+                .padding(horizontal = 42.dp, vertical = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(0.46f).height(24.dp).clip(RoundedCornerShape(7.dp)).background(barColor))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.width(72.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
+                Box(Modifier.width(108.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth(0.95f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
+            Box(Modifier.fillMaxWidth(0.88f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
+            Box(Modifier.fillMaxWidth(0.76f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
+            Spacer(Modifier.height(4.dp))
+            Box(Modifier.fillMaxWidth(0.92f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
+            Box(Modifier.fillMaxWidth(0.64f).height(13.dp).clip(RoundedCornerShape(6.dp)).background(barColor))
         }
     }
 }
@@ -3071,18 +3147,25 @@ private fun CapacityRequestDialog(
  *
  * 前端版本过旧（不认识该参数）会停在 /login：检测到后自动退回 `/sso?token=` 回调通道。
  */
+private val ShareEditorCanvasBg = Color(0xFFF2F3F5)
+private val ShareEditorAwtBg = java.awt.Color(0xF2, 0xF3, 0xF5)
+
 @Composable
 private fun ShareWebEditor(
     session: Session,
     shareId: Long,
     docId: Long,
+    docTitle: String,
+    docType: String,
     navCollapsed: Boolean,
     onToggleNav: () -> Unit,
     onExit: () -> Unit,
 ) {
     // 没有 WebView2 运行时的话这里会是一块空白面板，连原因都看不出来（文件预览那边已有同款检测）
     if (!hasWebView2Runtime()) {
-        ShareHint("内嵌编辑需要 WebView2 运行时\n可先点「浏览器打开」在系统浏览器里编辑，或安装 WebView2 后重试", glyph = "⚠")
+        Box(Modifier.fillMaxSize().background(ShareEditorCanvasBg)) {
+            ShareHint("内嵌编辑需要 WebView2 运行时\n可先点「浏览器打开」在系统浏览器里编辑，或安装 WebView2 后重试", glyph = "⚠")
+        }
         return
     }
     val server = session.server.trimEnd('/')
@@ -3094,24 +3177,30 @@ private fun ShareWebEditor(
     val ssoUrl = "$server/sso?token=$token"
     val state = remember(editorUrl) {
         WebViewState(WebContent.Url(editorUrl)).apply {
-            // 令牌会被前端写进这个 WebView 的 localStorage：用匿名档案，进程退出即丢，
-            // 不落进与文件预览共用的那份档案（否则退出编辑后仍能从 user-data 目录读出来）
+            // 关键：WebSettings 默认 backgroundColor = Color.Transparent，在 Win32 WebView2 下会落成 RGB(0,0,0) 纯黑底！
+            // 显式指定与编辑器画布一致的浅灰底 #F2F3F5 + 不透明，彻底消除首屏与缩放时的黑边闪屏。
+            webSettings.backgroundColor = ShareEditorCanvasBg
+            webSettings.desktopWebSettings.transparent = false
             webSettings.desktopWebSettings.incognito = true
-            // 主通道：页面脚本执行前注入 token（与「文档编辑视图」同一手法，WebView2 下已验证）。
-            // 不依赖前端是否支持 URL 参数——生产上前端若还是旧 bundle，hash 通道会失效，
-            // 但 initScript 仍能保证路由守卫首次导航时就已有会话。
-            // 令牌必须过 jsStr：直接插值的话，令牌里出现单引号/反斜杠/换行就会拼坏整段脚本，
-            // 结果是 localStorage 没写进去、路由守卫把人踢回登录页，而且完全不报错。
             webSettings.desktopWebSettings.initScript =
                 "try{localStorage.setItem('kb_token',${jsStr(session.token)})}catch(e){}"
         }
     }
     var triedSso by remember(editorUrl) { mutableStateOf(false) }
+    var hostPanel by remember(editorUrl) { mutableStateOf<WryWebViewPanel?>(null) }
+
+    // 展开/收起左侧目录后主动触发一次面板重排，确保原生 HWND bounds 立刻贴合不残留缝隙
+    LaunchedEffect(navCollapsed) {
+        val p = hostPanel ?: return@LaunchedEffect
+        javax.swing.SwingUtilities.invokeLater {
+            p.revalidate()
+            p.repaint()
+        }
+    }
 
     // 兜底探测：旧前端不认识 __kb_token → 路由守卫落到 /login。命中即改走 SSO 回调。
-    // 只在协程里改 Compose 状态，回调线程只写 AtomicBoolean。
     LaunchedEffect(editorUrl) {
-        runCatching { state.webSettings.isJavaScriptEnabled = true } // 探测与编辑器都依赖 JS
+        runCatching { state.webSettings.isJavaScriptEnabled = true }
         val onLogin = java.util.concurrent.atomic.AtomicBoolean(false)
         repeat(8) { // 约 6.4s
             kotlinx.coroutines.delay(800)
@@ -3129,27 +3218,113 @@ private fun ShareWebEditor(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    val isLoading = state.loadingState !is LoadingState.Finished
+    val loadFraction = when (val ls = state.loadingState) {
+        is LoadingState.Loading -> ls.progress.coerceIn(0.08f, 0.96f)
+        is LoadingState.Initializing -> 0.28f
+        else -> 1f
+    }
+    val typeTag = when (docType.uppercase()) {
+        "FLOWCHART" -> "流程图" to Color(0xFF0284C7)
+        "MINDMAP" -> "思维导图" to Color(0xFF4F46E5)
+        "SHEET" -> "电子表格" to Color(0xFF059669)
+        else -> "协同文档" to KbPrimary
+    }
+
+    Column(Modifier.fillMaxSize().background(ShareEditorCanvasBg)) {
+        // 顶部精炼协同工具栏
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .background(Color.White)
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            KbGhostAction(if (navCollapsed) "» 展开目录" else "« 收起目录", onClick = onToggleNav)
-            Spacer(Modifier.width(10.dp))
-            Text("协同编辑", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-            Spacer(Modifier.width(6.dp))
-            Text("（Web 端编辑器 · 实时协同）", fontSize = 10.5.sp, color = KbTextSub)
+            KbGhostAction(if (navCollapsed) "» 目录" else "« 收起", onClick = onToggleNav)
+            Box(Modifier.width(1.dp).height(16.dp).background(KbBorder))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(typeTag.second.copy(alpha = 0.11f))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+            ) {
+                Text(typeTag.first, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = typeTag.second)
+            }
+            Text(
+                docTitle.ifBlank { "协同编辑" },
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KbTextMain,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            // 实时载入/就绪状态胶囊
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (isLoading) Color(0xFFEEF2FF) else Color(0xFFECFDF5))
+                    .padding(horizontal = 8.dp, vertical = 2.5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (isLoading) KbPrimary else Color(0xFF10B981)),
+                )
+                Text(
+                    if (isLoading) "正在载入编辑区…" else "实时协同",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isLoading) KbPrimary else Color(0xFF059669),
+                )
+            }
             Spacer(Modifier.weight(1f))
-            KbGhostAction("重新登录并刷新") {
+            KbGhostAction("刷新") {
                 triedSso = false
                 state.content = WebContent.Url(editorUrl)
             }
-            Spacer(Modifier.width(6.dp))
             KbGhostAction("浏览器打开") { openShareInBrowser(server, editorPath) }
-            Spacer(Modifier.width(6.dp))
-            KbGhostAction("返回只读", onClick = onExit)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(KbPrimary.copy(alpha = 0.11f))
+                    .border(0.8.dp, KbPrimary.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(onClick = onExit)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text("完成并返回", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbPrimary)
+            }
         }
-        HorizontalDivider(color = KbBorder)
-        WebView(state, Modifier.fillMaxSize())
+        // 顶栏底部细线：加载期间切换为渐变进度条，就绪后恢复 1dp 分隔线
+        if (isLoading) {
+            Box(Modifier.fillMaxWidth().height(2.5.dp).background(Color(0xFFE5EAF5))) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(loadFraction)
+                        .background(Brush.horizontalGradient(listOf(KbPrimary, Color(0xFF8B5CF6)))),
+                )
+            }
+        } else {
+            HorizontalDivider(color = KbBorder)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().background(ShareEditorCanvasBg)) {
+            WebView(
+                state = state,
+                modifier = Modifier.fillMaxSize().background(ShareEditorCanvasBg),
+                onCreated = { panel: WryWebViewPanel ->
+                    panel.background = ShareEditorAwtBg
+                    panel.isOpaque = true
+                    hostPanel = panel
+                },
+                onDispose = { hostPanel = null },
+            )
+        }
     }
 }

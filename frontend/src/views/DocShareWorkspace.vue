@@ -88,6 +88,7 @@ const docCanWrite = computed(() => {
 })
 
 const shareFailed = ref(false)   // 空间信息拉取失败：别再拿 "没有权限" 的文案糊弄
+const docLoading = ref(false)
 const loadShare = async () => {
   try {
     const { data } = await getShare(shareId.value)
@@ -96,7 +97,7 @@ const loadShare = async () => {
   } catch (e) {
     shareFailed.value = true
     ElMessage.error(errMsg(e, '加载空间失败'))
-    router.push('/doc-shares')
+    if (!embedded.value) router.push('/doc-shares')
   }
 }
 
@@ -112,14 +113,26 @@ const loadMembers = async () => {
 
 const load = async () => {
   loading.value = true
+  shareFailed.value = false
+  const want = Number(route.query.doc)
+  if (embedded.value && want) {
+    // 内嵌编辑模式不显示左侧文档列表与容量条：直接并发拉取空间信息、成员与目标文档，
+    // 省掉等待 loadDocs + 串行 selectDoc 的往返，彻底消灭「等待桌面端打开文档」占位闪屏。
+    docLoading.value = true
+    await Promise.all([
+      loadShare(),
+      loadMembers().catch(() => {}),
+      selectDoc({ id: want }),
+    ])
+    docLoading.value = false
+    loading.value = false
+    return
+  }
   await loadShare()
   await Promise.all([loadDocs(), loadMembers(), loadStorage()])
-  if (!activeDoc.value) {
-    // 支持 ?doc=<文档id> 深链：从导入页「打开文档」跳进来时，直接定位到那篇文档。
-    // 没有深链就停在列表页——此前无条件打开第一篇，用户永远回不到「没打开任何文档」的状态（N51）。
-    const want = Number(route.query.doc)
-    const target = want ? docs.value.find(d => d.id === want) : null
-    if (target) selectDoc(target)
+  if (!activeDoc.value && want) {
+    const target = docs.value.find(d => d.id === want)
+    if (target) await selectDoc(target)
   }
   loading.value = false
 }
@@ -146,6 +159,7 @@ const spaceCapText = computed(() => {
 
 const selectDoc = async (doc) => {
   if (!doc) return
+  docLoading.value = true
   try {
     const { data } = await getShareDoc(shareId.value, doc.id)
     activeDoc.value = data
@@ -153,6 +167,8 @@ const selectDoc = async (doc) => {
     syncDocToUrl(doc.id)
   } catch (e) {
     ElMessage.error('读取文档失败')
+  } finally {
+    docLoading.value = false
   }
 }
 // ---------- 双向链接（正文里的 [[文档名]]） ----------
@@ -765,7 +781,7 @@ async function copyPubUrl() {
 </script>
 
 <template>
-  <div class="wrap" :class="{ reading: readingMode, embed: embedded }" v-loading="loading">
+  <div class="wrap" :class="{ reading: readingMode, embed: embedded }" v-loading="loading && !embedded && !!activeDoc">
     <div class="topbar" v-if="share && !embedded">
       <div class="left">
         <el-button text @click="router.push('/doc-shares')"><el-icon><Document /></el-icon> 返回</el-button>
@@ -901,13 +917,65 @@ async function copyPubUrl() {
       </main>
 
       <div v-else class="editor empty">
-        <!-- 空间还没加载完时先别说权限结论：原来 canWrite 初始为 false，会先闪一句「只有只读权限」，
-             加载完又变回「开始协作」，看着像权限前后矛盾（N65） -->
-        <el-empty :description="shareFailed
-          ? (embedded ? '文档加载失败，请重新打开' : '空间信息加载失败，请返回列表重试')
-          : (loading || !share
-            ? '正在加载空间…'
-            : (canWrite ? (embedded ? '等待桌面端打开文档' : '选择左侧文档开始协作，或点击新建') : '选择左侧文档查看（你对这个空间只有只读权限）'))" />
+        <!-- 打开/切换文档加载期间：用飞书式纸张骨架屏承接，取代突兀的灰色 el-empty 占位与双重转圈 -->
+        <div v-if="!shareFailed && (loading || docLoading || (embedded && route.query.doc))" class="ed-skel">
+          <div class="ed-skel-bar">
+            <span class="sk-pill w42"></span>
+            <span class="sk-pill w28"></span>
+            <span class="sk-pill w28"></span>
+            <span class="sk-sep"></span>
+            <span class="sk-pill w54"></span>
+            <span class="sk-pill w54"></span>
+            <span class="sk-pill w42 right"></span>
+          </div>
+          <div class="ed-skel-canvas">
+            <div class="ed-skel-sheet">
+              <div class="sk-title"></div>
+              <div class="sk-meta">
+                <span class="sk-dot"></span>
+                <span class="sk-line w120"></span>
+                <span class="sk-line w80"></span>
+              </div>
+              <div class="sk-body">
+                <div class="sk-line w96"></div>
+                <div class="sk-line w88"></div>
+                <div class="sk-line w72"></div>
+                <div class="sk-gap"></div>
+                <div class="sk-line w92"></div>
+                <div class="sk-line w80"></div>
+                <div class="sk-line w54"></div>
+              </div>
+              <div class="sk-foot">
+                <span class="sk-pulse-dot"></span>
+                <span>正在准备实时协同编辑区…</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 失败态 -->
+        <div v-else-if="shareFailed" class="ed-placeholder">
+          <div class="ed-ph-ic warn">!</div>
+          <div class="ed-ph-title">{{ embedded ? '文档加载失败' : '空间信息加载失败' }}</div>
+          <div class="ed-ph-desc">请检查网络连接后重试，或在浏览器中打开查看</div>
+          <el-button type="primary" size="small" @click="load">重新加载</el-button>
+        </div>
+
+        <!-- 空态（未选择文档） -->
+        <div v-else class="ed-placeholder">
+          <div class="ed-ph-ic"><el-icon :size="24"><Document /></el-icon></div>
+          <div class="ed-ph-title">{{ embedded ? '请选择一篇协作文档' : '开始协同创作' }}</div>
+          <div class="ed-ph-desc">
+            {{ canWrite
+              ? (embedded ? '点击左上角「目录」切换文档进行实时编辑' : '选择左侧文档继续编辑，或立即新建空白文档、思维导图、流程图与电子表格')
+              : '选择左侧文档查看内容（你对该空间拥有只读权限）' }}
+          </div>
+          <div v-if="!embedded && canWrite" class="ed-ph-acts">
+            <el-button type="primary" size="small" @click="createDoc('doc')">新建空白文档</el-button>
+            <el-button size="small" @click="createDoc('flowchart')">新建流程图</el-button>
+            <el-button size="small" @click="createDoc('mindmap')">新建思维导图</el-button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1216,7 +1284,90 @@ async function copyPubUrl() {
 .ava-tx { background: var(--el-color-primary); color: #fff; font-size: 10px; font-weight: 600; }
 .ava-tx.sm { width: 20px; height: 20px; font-size: 11px; vertical-align: middle; }
 .editor { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: #f2f3f5; }
-.editor.empty { align-items: center; justify-content: center; }
+.editor.empty { align-items: stretch; justify-content: center; }
+
+/* ---- 编辑器载入纸张骨架屏 + 精致空态卡片 ---- */
+.ed-skel { flex: 1; display: flex; flex-direction: column; min-height: 0; background: #f2f3f5; }
+.ed-skel-bar {
+  height: 43px; padding: 0 18px; background: #fff; border-bottom: 1px solid #eef0f3;
+  display: flex; align-items: center; gap: 8px; flex: none;
+}
+.sk-pill {
+  height: 22px; border-radius: 6px;
+  background: linear-gradient(90deg, #eef1f6 25%, #f6f8fb 50%, #eef1f6 75%);
+  background-size: 200% 100%; animation: ed-shimmer 1.4s ease-in-out infinite;
+}
+.sk-pill.w28 { width: 28px; }
+.sk-pill.w42 { width: 42px; }
+.sk-pill.w54 { width: 54px; }
+.sk-pill.right { margin-left: auto; width: 76px; border-radius: 999px; }
+.sk-sep { width: 1px; height: 16px; background: #e8ecf2; margin: 0 4px; }
+.ed-skel-canvas { flex: 1; overflow: hidden; padding: 24px 20px 32px; display: flex; justify-content: center; }
+.ed-skel-sheet {
+  width: min(860px, 100%); background: #fff; border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 6px 20px rgba(15, 23, 42, .04);
+  padding: 40px 56px 32px; box-sizing: border-box;
+  display: flex; flex-direction: column;
+}
+.sk-title {
+  width: 44%; height: 28px; border-radius: 7px;
+  background: linear-gradient(90deg, #e8edf4 25%, #f4f6fa 50%, #e8edf4 75%);
+  background-size: 200% 100%; animation: ed-shimmer 1.4s ease-in-out infinite;
+}
+.sk-meta { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.sk-dot { width: 20px; height: 20px; border-radius: 50%; background: #eef1f6; }
+.sk-body { margin-top: 28px; display: flex; flex-direction: column; gap: 13px; flex: 1; }
+.sk-line {
+  height: 13px; border-radius: 6px;
+  background: linear-gradient(90deg, #eef1f6 25%, #f7f9fc 50%, #eef1f6 75%);
+  background-size: 200% 100%; animation: ed-shimmer 1.4s ease-in-out infinite;
+}
+.sk-line.w120 { width: 120px; height: 11px; }
+.sk-line.w80 { width: 80px; height: 11px; }
+.sk-line.w96 { width: 96%; }
+.sk-line.w92 { width: 92%; }
+.sk-line.w88 { width: 88%; }
+.sk-line.w72 { width: 72%; }
+.sk-line.w54 { width: 54%; }
+.sk-gap { height: 10px; }
+.sk-foot {
+  margin-top: auto; padding-top: 20px; display: inline-flex; align-items: center; gap: 8px;
+  font-size: 12px; color: #94a3b8;
+}
+.sk-pulse-dot {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--el-color-primary, #4f46e5);
+  animation: ed-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ed-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+@keyframes ed-pulse { 0%, 100% { opacity: .35; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.1); } }
+
+.ed-placeholder {
+  margin: auto; max-width: 400px; width: calc(100% - 32px);
+  background: #fff; border: 1px solid #eaeef4; border-radius: 16px;
+  padding: 32px 28px; text-align: center;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, .04);
+  display: flex; flex-direction: column; align-items: center;
+}
+.ed-ph-ic {
+  width: 52px; height: 52px; border-radius: 14px;
+  background: var(--el-color-primary-light-9, #eef2ff); color: var(--el-color-primary, #4f46e5);
+  display: inline-flex; align-items: center; justify-content: center; margin-bottom: 14px;
+}
+.ed-ph-ic.warn { background: #fef3c7; color: #d97706; font-size: 22px; font-weight: 800; }
+.ed-ph-title { font-size: 15.5px; font-weight: 700; color: #0f172a; }
+.ed-ph-desc { font-size: 12.5px; color: #64748b; line-height: 1.6; margin-top: 6px; }
+.ed-ph-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
+html.dark .ed-skel { background: #0e0e12; }
+html.dark .ed-skel-bar { background: #17171f; border-bottom-color: #2a2a35; }
+html.dark .sk-sep { background: #2a2a35; }
+html.dark .ed-skel-sheet { background: #17171f; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
+html.dark .sk-pill, html.dark .sk-title, html.dark .sk-line {
+  background: linear-gradient(90deg, #23232e 25%, #2d2d3b 50%, #23232e 75%); background-size: 200% 100%;
+}
+html.dark .sk-dot { background: #262634; }
+html.dark .ed-placeholder { background: #17171f; border-color: #2a2a35; }
+html.dark .ed-ph-title { color: #e7e7ee; }
+html.dark .ed-ph-desc { color: #9aa0ad; }
 .title-bar { background: #f2f3f5; padding: 20px 0 0; position: relative; }
 /* 全屏阅读开关：平时淡，hover 才明显，避免抢标题的视觉焦点 */
 .reading-btn {

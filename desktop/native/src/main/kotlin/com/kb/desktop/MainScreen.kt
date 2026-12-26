@@ -43,6 +43,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,11 +165,15 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
         }
     }
 
-    // 主侧栏折叠状态：userRail 为用户主动收起（Ctrl+B 或顶栏/侧栏按钮），focusRail 为进入协同编辑时自动收起让出画布
+    // 主侧栏折叠状态：userRail 为用户主动收起（Ctrl+B 或顶栏/侧栏按钮），focusRail 为进入协同编辑时自动收起让出画布；
+    // nativeWebViewActive 追踪当前页面是否挂载了原生 WebView2（重组件 HWND）：存在重组件时侧栏采用单帧瞬切而非 180ms 逐帧动画，
+    // 彻底避免逐帧缩放 HWND 产生的黑边与重组件短暂覆盖展开中菜单栏的问题。
     var userRail by remember { mutableStateOf(false) }
     var focusRail by remember { mutableStateOf(false) }
+    var nativeWebViewActive by remember { mutableStateOf(false) }
     LaunchedEffect(selected) {
         if (selected != MenuKind.SHARES) focusRail = false
+        if (selected != MenuKind.SHARES && selected != MenuKind.DOCS) nativeWebViewActive = false
     }
 
     BoxWithConstraints(
@@ -207,6 +212,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                 selected = selected,
                 onSelect = { selected = it },
                 rail = effectiveRail,
+                instantSnap = nativeWebViewActive,
                 onToggleRail = {
                     if (focusRail) {
                         focusRail = false
@@ -262,10 +268,17 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                                     selected = MenuKind.DOCS
                                 },
                             )
-                            MenuKind.DOCS -> DocsPanel(session, jumpDocId) { jumpDocId = null }
+                            MenuKind.DOCS -> DocsPanel(
+                                session = session,
+                                jumpDocId = jumpDocId,
+                                onEditorModeChange = { editing -> nativeWebViewActive = editing },
+                            ) { jumpDocId = null }
                             MenuKind.SHARES -> SharesPanel(
                                 session = session,
-                                onEditorModeChange = { editing -> focusRail = editing },
+                                onEditorModeChange = { editing ->
+                                    nativeWebViewActive = editing
+                                    focusRail = editing
+                                },
                             )
                             MenuKind.COURSES -> CoursesPanel(session)
                             MenuKind.EXAMS -> ExamsPanel(session)
@@ -352,6 +365,7 @@ private fun Sidebar(
     selected: MenuKind,
     onSelect: (MenuKind) -> Unit,
     rail: Boolean,
+    instantSnap: Boolean = false,
     onToggleRail: () -> Unit,
     onLogout: () -> Unit,
     notiUnread: Int = 0,
@@ -366,11 +380,14 @@ private fun Sidebar(
             collapsedGroups = collapsedGroups - owner
         }
     }
-    val sidebarWidth by animateDpAsState(
-        targetValue = if (rail) 58.dp else 212.dp,
+    val targetSidebarWidth = if (rail) 58.dp else 212.dp
+    val animatedSidebarWidth by animateDpAsState(
+        targetValue = targetSidebarWidth,
         animationSpec = tween(180),
         label = "main-sidebar-width",
     )
+    // 原生 WebView2（重组件 HWND）在场时使用单帧瞬切，杜绝 180ms 逐帧动画引发的黑边与菜单遮挡
+    val sidebarWidth = if (instantSnap) targetSidebarWidth else animatedSidebarWidth
 
     Column(
         Modifier
@@ -2037,6 +2054,7 @@ private data class DocsFirstPageSnap(val items: List<DocSummary>, val total: Lon
 private fun DocsPanel(
     session: Session,
     jumpDocId: Long? = null,
+    onEditorModeChange: (Boolean) -> Unit = {},
     onJumpConsumed: () -> Unit = {},
 ) {
     val api = remember(session) { ApiClient(session.server) }
@@ -2122,6 +2140,9 @@ private fun DocsPanel(
     }
     val webState = remember(session) {
         WebViewState(WebContent.Data(BLANK_READER, null)).apply {
+            // 显式设纯白不透明背景：避免 WebView2 默认 Transparent 在 Win32 下落成纯黑底（缩放/加载闪黑边）
+            webSettings.backgroundColor = Color.White
+            webSettings.desktopWebSettings.transparent = false
             // 编辑视图加载 Web 端 SPA 页：页面脚本执行前注入 token（会话内存值，匿名档案不落盘）
             webSettings.desktopWebSettings.incognito = true
             webSettings.desktopWebSettings.initScript =
@@ -2256,6 +2277,13 @@ private fun DocsPanel(
         wv2Ok = hasWebView2Runtime()
     }
 
+    LaunchedEffect(editing) {
+        onEditorModeChange(editing)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onEditorModeChange(false) }
+    }
+
     LaunchedEffect(session.server, session.token, editing, editTarget) {
         if (editing) {
             val root = session.server.trimEnd('/')
@@ -2267,7 +2295,7 @@ private fun DocsPanel(
 
     when {
         // ── 编辑视图（全宽 WebView 编辑器） ──
-        editing -> Column(Modifier.fillMaxSize()) {
+        editing -> Column(Modifier.fillMaxSize().background(Color.White)) {
             Row(
                 Modifier.fillMaxWidth().height(42.dp).background(Color.White).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -2280,10 +2308,17 @@ private fun DocsPanel(
                 Text("在页面内保存后点返回，列表会自动刷新", fontSize = 11.sp, color = KbTextSub)
             }
             HorizontalDivider()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(Color.White)) {
                 when {
                     wv2Ok == false -> PanelHint("缺少 WebView2 运行时：请安装微软 Edge WebView2 Evergreen Runtime 后重试")
-                    else -> WebView(webState, Modifier.fillMaxSize())
+                    else -> WebView(
+                        state = webState,
+                        modifier = Modifier.fillMaxSize().background(Color.White),
+                        onCreated = { panel: io.github.kdroidfilter.webview.wry.WryWebViewPanel ->
+                            panel.background = java.awt.Color.WHITE
+                            panel.isOpaque = true
+                        },
+                    )
                 }
             }
         }
@@ -3405,8 +3440,20 @@ private fun FilePreview(session: Session, f: FileItem) {
         }
     } else {
         val full = session.server.trimEnd('/') + f.url
-        val st = remember(full) { WebViewState(WebContent.Url(full)) }
-        WebView(st, Modifier.fillMaxSize())
+        val st = remember(full) {
+            WebViewState(WebContent.Url(full)).apply {
+                webSettings.backgroundColor = Color.White
+                webSettings.desktopWebSettings.transparent = false
+            }
+        }
+        WebView(
+            state = st,
+            modifier = Modifier.fillMaxSize().background(Color.White),
+            onCreated = { panel: io.github.kdroidfilter.webview.wry.WryWebViewPanel ->
+                panel.background = java.awt.Color.WHITE
+                panel.isOpaque = true
+            },
+        )
     }
 }
 
