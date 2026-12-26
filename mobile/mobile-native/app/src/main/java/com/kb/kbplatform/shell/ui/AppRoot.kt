@@ -441,8 +441,8 @@ fun AppRoot() {
                     docId = did,
                     titleHint = t,
                     onBack = { nav.popBackStack() },
-                    onEdit = {
-                        safeNav("doc-edit/$sid/$did?title=${Uri.encode(t)}")
+                    onEdit = { kind ->
+                        safeNav("doc-edit/$sid/$did?title=${Uri.encode(t)}&docType=${Uri.encode(kind)}")
                     },
                     onOpenDoc = { s2, d2, t2 ->
                         safeNav("reader/$s2/$d2?title=${Uri.encode(t2)}")
@@ -466,18 +466,23 @@ fun AppRoot() {
                 )
             }
             composable(
-                route = "doc-edit/{shareId}/{docId}?title={title}",
+                route = "doc-edit/{shareId}/{docId}?title={title}&docType={docType}",
                 arguments = listOf(
                     navArgument("shareId") { type = NavType.LongType },
                     navArgument("docId") { type = NavType.LongType },
-                    navArgument("title") { type = NavType.StringType; defaultValue = "编辑" }
+                    navArgument("title") { type = NavType.StringType; defaultValue = "编辑" },
+                    navArgument("docType") { type = NavType.StringType; defaultValue = "" }
                 )
             ) { entry ->
                 val sid = entry.arguments?.getLong("shareId") ?: return@composable
                 val did = entry.arguments?.getLong("docId") ?: return@composable
                 val t = entry.arguments?.getString("title").orEmpty().ifBlank { "编辑" }
+                val dt = entry.arguments?.getString("docType").orEmpty()
                 com.kb.kbplatform.shell.ui.edit.DocEditScreen(
-                    shareId = sid, docId = did, titleHint = t.removePrefix("编辑 · "),
+                    shareId = sid,
+                    docId = did,
+                    titleHint = t.removePrefix("编辑 · "),
+                    docType = dt,
                     onBack = { nav.popBackStack() }
                 )
             }

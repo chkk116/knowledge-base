@@ -36,11 +36,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -51,15 +51,26 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindow
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.rememberDialogState
 
 /**
  * 桌面端轻量 UI 套件（对标 Web 端的 Element Plus 观感）。
@@ -483,36 +494,84 @@ fun KbDialog(
     text: (@Composable () -> Unit)? = null,
     width: Dp = 520.dp,
 ) {
-    Dialog(onDismissRequest = onDismissRequest) {
-        KbSurface(shape = RoundedCornerShape(14.dp)) {
-            // 宽度跟随内容（存量对话框多是 460dp 的固定宽 Column），最少 320 以免窄成一列
-            Column(Modifier.widthIn(min = 320.dp, max = width).padding(horizontal = 20.dp, vertical = 16.dp)) {
+    // 使用系统原生 DialogWindow（JDialog）而非轻量 Compose Dialog：
+    // 1) 彻底解决与 WebView2（协同编辑 / 文件预览）重组件的 Z 序遮挡问题，永不被编辑器压住或吞点击；
+    // 2) 自带系统标题栏与窗口缩放，支持自由拖动与调整大小，按 Esc 或点 × 均可随时关闭。
+    val targetW = (width + 44.dp).coerceIn(400.dp, 760.dp)
+    val density = LocalDensity.current
+    val dialogState = rememberDialogState(
+        position = WindowPosition(Alignment.Center),
+        size = DpSize(targetW, 440.dp),
+    )
+    var autoFitted by remember { mutableStateOf(false) }
+
+    DialogWindow(
+        onCloseRequest = onDismissRequest,
+        state = dialogState,
+        title = "知识库",
+        resizable = true,
+        onPreviewKeyEvent = { e ->
+            if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
+                onDismissRequest()
+                true
+            } else false
+        },
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Color.White)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            if (title != null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { title?.invoke() }
+                    Box(Modifier.weight(1f)) { title() }
                     Spacer(Modifier.width(8.dp))
                     KbMiniIconButton("✕", "关闭") { onDismissRequest() }
                 }
                 Spacer(Modifier.height(10.dp))
                 HorizontalRule()
                 Spacer(Modifier.height(12.dp))
-                // 限高之外还要能滚：超长表单直接 overflow 会压住下面的按钮，末尾字段永远点不到
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 Box(
-                    Modifier.fillMaxWidth().heightIn(max = 560.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) { text?.invoke() }
-                if (dismissButton != null || confirmButton !== EMPTY_CONTENT) {
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalRule()
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        dismissButton?.invoke()
-                        Spacer(Modifier.width(8.dp))
-                        confirmButton()
-                    }
+                    Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { sz ->
+                            val bodyDp = with(density) { sz.height.toDp() }
+                            val chromeDp = (if (title != null) 56.dp else 16.dp) +
+                                (if (dismissButton != null || confirmButton !== EMPTY_CONTENT) 66.dp else 16.dp) +
+                                56.dp // 系统标题栏 + 内边距余量
+                            val idealH = (bodyDp + chromeDp).coerceIn(220.dp, 640.dp)
+                            // 首次测量或异步数据加载变高时自动适配窗口高度，不干扰用户手动缩放
+                            if (!autoFitted || idealH > dialogState.size.height + 24.dp) {
+                                autoFitted = true
+                                if (kotlin.math.abs((dialogState.size.height - idealH).value) > 16f) {
+                                    dialogState.size = DpSize(dialogState.size.width, idealH)
+                                }
+                            }
+                        },
+                ) {
+                    text?.invoke()
+                }
+            }
+            if (dismissButton != null || confirmButton !== EMPTY_CONTENT) {
+                Spacer(Modifier.height(12.dp))
+                HorizontalRule()
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    dismissButton?.invoke()
+                    Spacer(Modifier.width(8.dp))
+                    confirmButton()
                 }
             }
         }

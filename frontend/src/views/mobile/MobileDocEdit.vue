@@ -28,21 +28,36 @@ import Placeholder from '@tiptap/extension-placeholder'
 import MindmapNode from '../../extensions/MindmapNode'
 import FlowchartNode from '../../extensions/FlowchartNode'
 import SpreadsheetNode from '../../extensions/SpreadsheetNode'
+import ImageNode from '../../extensions/ImageNode'
+import VideoNode from '../../extensions/VideoNode'
+import { absolutizeMediaHtml } from '../../utils/mediaEnhance'
 
 const route = useRoute()
 const router = useRouter()
 
 const spaceId = Number(route.params.spaceId)
 const docId = Number(route.params.docId)
+const embedded = computed(() => String(route.query.embed || '') === '1')
 
 const title = ref('')
+const docType = ref('')
 const loading = ref(true)
+const loadErr = ref('')
 const saving = ref(false)
 const dirty = ref(false)
 const online = ref(navigator.onLine)
 const textLen = ref(0)   // 正文字数（由编辑器的 update 事件维护）
 // 工具栏展开状态（手机上默认收起，省屏幕；点击「工具」按钮展开）
 const barOpen = ref(false)
+
+const isCollabCanvasDoc = computed(() =>
+  ['MINDMAP', 'FLOWCHART', 'SHEET'].includes(String(docType.value || '').toUpperCase())
+)
+const emptySnapshot = computed(() => !loading.value && docId > 0 && isCollabCanvasDoc.value && textLen.value === 0)
+
+function openCollabCanvas() {
+  window.location.href = `/doc-shares/${spaceId}?doc=${docId}&embed=1`
+}
 
 const editor = useEditor({
   content: '',
@@ -54,6 +69,8 @@ const editor = useEditor({
     Table.configure({ resizable: true }),
     TableRow, TableHeader, TableCell,
     MindmapNode, FlowchartNode, SpreadsheetNode,
+    // 补齐 Image/Video 节点：StarterKit 不含它们，缺了会导致打开含图文档时图片被 ProseMirror 静默丢弃
+    ImageNode, VideoNode,
     // 占位提示依赖该扩展注入 is-editor-empty 类（此前 CSS 写了却永不生效，外部复审 2026-10-08）
     Placeholder.configure({ placeholder: '开始写点什么…' }),
   ],
@@ -67,39 +84,54 @@ const editor = useEditor({
 
 /** 用编辑器 HTML 覆盖正文（loaded=false 时不触发 update，避免误标 dirty） */
 function setBody(html) {
-  if (!editor.value) return
-  editor.value.commands.setContent(html || '', false)
+  if (!editor.value) return false
+  editor.value.commands.setContent(absolutizeMediaHtml(html || ''), false)
   textLen.value = (editor.value.getText() || '').replace(/\s/g, '').length
   dirty.value = false
+  return true
 }
 
-let pendingBody = ''   // load 首次取到的正文（编辑器异步创建后补灌用）
+const pendingBody = ref(null)   // load 取到的正文，等待 editor 异步就绪后灌入（绝不在 editor 就绪前清空）
+watch(editor, (ed) => {
+  if (ed && pendingBody.value !== null) {
+    setBody(pendingBody.value)
+    pendingBody.value = null
+  }
+}, { immediate: true })
 
 async function load() {
   loading.value = true
+  loadErr.value = ''
   try {
     if (docId > 0) {
       try {
         const { data } = await getShareDoc(spaceId, docId)
         title.value = data.title || ''
-        pendingBody = data.content          // 缓存起来：编辑器异步就绪后直接灌，不再二次请求（二次请求会把用户刚输入的内容覆盖掉）
-        setBody(data.content)
+        docType.value = data.docType || ''
+        const html = data.content || ''
+        if (!setBody(html)) pendingBody.value = html
         cacheDoc(spaceId, data).catch(() => {})
       } catch (e) {
         const c = await getCachedDoc(spaceId, docId).catch(() => null)
-        if (c) { title.value = c.title || ''; setBody(c.html); window.__kbMsg?.warning('离线，已载入本地缓存') }
-        else throw e
+        if (c) {
+          title.value = c.title || ''
+          const html = c.html || ''
+          if (!setBody(html)) pendingBody.value = html
+          window.__kbMsg?.warning('离线，已载入本地缓存')
+        } else {
+          loadErr.value = e?.response?.data?.error || e?.message || '文档载入失败'
+          throw e
+        }
       }
     }
   } catch (e) {
     window.__kbMsg?.error('载入失败：' + (e.response?.data?.error || e.message))
   } finally {
     loading.value = false
-    // 编辑器是异步创建的，创建完成后再灌一次内容（用已取到的数据，不发第二次请求）
-    if (editor.value && !editor.value.getHTML().replace(/<p[^>]*><\/p>/g, '').trim()) {
-      if (pendingBody) setBody(pendingBody)
+    if (editor.value && pendingBody.value !== null) {
+      setBody(pendingBody.value)
+      pendingBody.value = null
     }
-    pendingBody = ''
   }
 }
 
@@ -113,12 +145,12 @@ async function save() {
       await updateShareDoc(spaceId, docId, { title: t, content: html })
       dirty.value = false
       window.__kbMsg?.success('已保存')
-      router.replace(`/doc/${spaceId}/${docId}`)
+      if (!embedded.value) router.replace(`/doc/${spaceId}/${docId}`)
     } else if (online.value && docId <= 0) {
       const { data } = await createShareDoc(spaceId, { title: t, content: html })
       dirty.value = false
       window.__kbMsg?.success('已保存')
-      router.replace(`/doc/${spaceId}/${data.id}`)
+      if (!embedded.value) router.replace(`/doc/${spaceId}/${data.id}`)
     } else {
       // 离线：队列（docId>0 时记下，便于未来做「离线编辑已有文档」的合并）
       await enqueueDoc({ spaceId, title: t, content: html })
@@ -214,7 +246,8 @@ const charCount = computed(() => textLen.value)
 
 <template>
   <div class="de">
-    <header class="de-head">
+    <!-- App 内嵌模式（embed=1）由原生壳提供顶栏返回，避免出现双返回栏 -->
+    <header v-if="!embedded" class="de-head">
       <button class="m-header-act" @click="back"><el-icon :size="20"><ArrowLeft /></el-icon></button>
       <div class="de-title">{{ docId > 0 ? '编辑文档' : '新建文档' }}</div>
       <button class="m-header-act" :disabled="saving" @click="save">
@@ -227,7 +260,24 @@ const charCount = computed(() => textLen.value)
       <el-icon><WarningFilled /></el-icon> 离线编辑中，保存后会存到本机，联网自动同步
     </div>
 
-    <div class="de-body">
+    <div v-if="emptySnapshot" class="collab-note">
+      <span>该文档为协同画布（导图/流程图/表格），实时内容保存在协同状态中，建议切换实时协同编辑避免覆盖。</span>
+      <button type="button" class="collab-note-btn" @click="openCollabCanvas">打开实时协同</button>
+    </div>
+
+    <div v-if="loading" class="de-body de-loading">
+      <div class="m-skel" style="height:28px;width:62%;margin:10px 0 18px"></div>
+      <div class="m-skel" style="height:15px;width:92%;margin-bottom:12px"></div>
+      <div class="m-skel" style="height:15px;width:85%;margin-bottom:12px"></div>
+      <div class="m-skel" style="height:15px;width:74%"></div>
+    </div>
+
+    <div v-else-if="loadErr" class="de-body de-err">
+      <p>{{ loadErr }}</p>
+      <button type="button" class="m-btn sm" @click="load">重试</button>
+    </div>
+
+    <div v-else class="de-body">
       <input v-model="title" class="t-input" placeholder="标题" @input="dirty = true" />
       <!-- 所见即所得正文：流程图 / 脑图 / 电子表格可直接在手机上编辑 -->
       <EditorContent :editor="editor" />
@@ -353,4 +403,16 @@ html.dark .off-note { background: #3b2411; color: #fdba74; }
 }
 
 .de-count { flex: none; font-size: 12px; color: var(--m-text-dim); display: flex; align-items: center; padding-right: 4px; }
+.de-loading { padding-top: 12px; }
+.de-err { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--m-text-dim); font-size: 14px; }
+.collab-note {
+  flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 8px 16px 4px; padding: 10px 12px; border-radius: 12px;
+  background: var(--m-primary-soft, #eef2ff); color: var(--m-text); font-size: 12.5px; line-height: 1.5;
+}
+.collab-note-btn {
+  margin-left: auto; border: none; border-radius: 8px;
+  background: var(--m-primary, #4f46e5); color: #fff;
+  font-size: 12px; font-weight: 600; padding: 5px 11px; cursor: pointer;
+}
 </style>

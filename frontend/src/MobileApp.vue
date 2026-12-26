@@ -45,7 +45,11 @@ const syncing = ref(false)
  */
 const hideTab = computed(() => {
   const p = route.path
-  return p === '/login' || p === '/capture' || /^\/exam\/\d+$/.test(p)
+  return String(route.query.embed || '') === '1'
+    || p === '/login'
+    || p === '/capture'
+    || /^\/exam\/\d+$/.test(p)
+    || /^\/doc\/\d+\/\d+\/edit$/.test(p)
 })
 
 const activeTab = computed(() => route.meta.tab || '')

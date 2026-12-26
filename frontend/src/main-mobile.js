@@ -68,7 +68,7 @@ import { applyMobileTheme } from './utils/mobileTheme'
 // 必须在 Pinia store 创建之前落盘（store/auth.js 在 defineStore 时同步读 kb_token）。
 import { adoptNativeToken } from './utils/nativeToken.js'
 applyMobileTheme()
-adoptNativeToken()
+adoptNativeToken({ allowUrl: true })
 
 // 主题：与桌面端共用 localStorage('kb_theme')，手机 / 电脑切换保持一致。
 // localStorage 在无痕/隐私模式可能抛 SecurityError：启动失败 = 整页白屏，包一层兜底（第四轮审查）

@@ -3,6 +3,7 @@ package com.kb.desktop
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -163,30 +164,57 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
         }
     }
 
+    // 主侧栏折叠状态：userRail 为用户主动收起（Ctrl+B 或顶栏/侧栏按钮），focusRail 为进入协同编辑时自动收起让出画布
+    var userRail by remember { mutableStateOf(false) }
+    var focusRail by remember { mutableStateOf(false) }
+    LaunchedEffect(selected) {
+        if (selected != MenuKind.SHARES) focusRail = false
+    }
+
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(KbBg)
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown &&
-                    (e.isCtrlPressed || e.isMetaPressed) &&
-                    e.key == Key.K
-                ) {
-                    quickJumpOpen = true
-                    true
+                if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed)) {
+                    when (e.key) {
+                        Key.K -> {
+                            quickJumpOpen = true
+                            true
+                        }
+                        Key.B -> {
+                            if (focusRail) {
+                                focusRail = false
+                                userRail = false
+                            } else {
+                                userRail = !userRail
+                            }
+                            true
+                        }
+                        else -> false
+                    }
                 } else {
                     false
                 }
             },
     ) {
         val narrow = maxWidth < RAIL_BREAK
+        val effectiveRail = narrow || userRail || focusRail
 
         Row(Modifier.fillMaxSize()) {
             Sidebar(
                 session = session,
                 selected = selected,
                 onSelect = { selected = it },
-                rail = narrow,
+                rail = effectiveRail,
+                onToggleRail = {
+                    if (focusRail) {
+                        focusRail = false
+                        userRail = false
+                    } else {
+                        userRail = !effectiveRail
+                    }
+                },
                 onLogout = onLogout,
                 notiUnread = notiUnread,
                 canAdmin = canAdmin,
@@ -194,7 +222,18 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
             )
             Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
             Column(Modifier.weight(1f).fillMaxHeight()) {
-                Header(selected)
+                Header(
+                    kind = selected,
+                    rail = effectiveRail,
+                    onToggleRail = {
+                        if (focusRail) {
+                            focusRail = false
+                            userRail = false
+                        } else {
+                            userRail = !effectiveRail
+                        }
+                    },
+                )
                 val u = update
                 if (u != null) {
                     UpdateBanner(
@@ -224,7 +263,10 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                                 },
                             )
                             MenuKind.DOCS -> DocsPanel(session, jumpDocId) { jumpDocId = null }
-                            MenuKind.SHARES -> SharesPanel(session)
+                            MenuKind.SHARES -> SharesPanel(
+                                session = session,
+                                onEditorModeChange = { editing -> focusRail = editing },
+                            )
                             MenuKind.COURSES -> CoursesPanel(session)
                             MenuKind.EXAMS -> ExamsPanel(session)
                             MenuKind.FAVORITES -> FavoritesPanel(session) { id ->
@@ -310,6 +352,7 @@ private fun Sidebar(
     selected: MenuKind,
     onSelect: (MenuKind) -> Unit,
     rail: Boolean,
+    onToggleRail: () -> Unit,
     onLogout: () -> Unit,
     notiUnread: Int = 0,
     canAdmin: Boolean,
@@ -323,28 +366,36 @@ private fun Sidebar(
             collapsedGroups = collapsedGroups - owner
         }
     }
+    val sidebarWidth by animateDpAsState(
+        targetValue = if (rail) 58.dp else 212.dp,
+        animationSpec = tween(180),
+        label = "main-sidebar-width",
+    )
 
     Column(
         Modifier
-            .width(if (rail) 58.dp else 212.dp)
+            .width(sidebarWidth)
             .fillMaxHeight()
             .background(KbRailBg)
     ) {
         Spacer(Modifier.height(14.dp))
-        // 品牌行 + 快速跳转（Ctrl+K）
+        // 品牌行 + 收起/展开按钮 + 快速跳转（Ctrl+K）
         if (rail) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(
                     Modifier
                         .size(30.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(KbIconGradient(KbTileViolet.first, KbTileViolet.second)),
+                        .background(KbIconGradient(KbTileViolet.first, KbTileViolet.second))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(onClick = onToggleRail),
                     contentAlignment = Alignment.Center,
                 ) { BrandGlyphMini(Color.White, Modifier.size(18.dp)) }
+                SidebarToggleButton(collapsed = true, onClick = onToggleRail)
                 RailSearchButton(onClick = onQuickJump)
             }
         } else {
-            Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
                         .size(28.dp)
@@ -353,7 +404,8 @@ private fun Sidebar(
                     contentAlignment = Alignment.Center,
                 ) { BrandGlyphMini(Color.White, Modifier.size(17.dp)) }
                 Spacer(Modifier.width(9.dp))
-                Text("知识库", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                Text("知识库", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = KbTextMain, modifier = Modifier.weight(1f))
+                SidebarToggleButton(collapsed = false, onClick = onToggleRail)
             }
             Spacer(Modifier.height(10.dp))
             QuickJumpBar(onClick = onQuickJump)
@@ -620,32 +672,40 @@ private fun QuickJumpDialog(
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     LaunchedEffect(kw) { activeIdx = 0 }
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+    val dialogState = androidx.compose.ui.window.rememberDialogState(
+        position = androidx.compose.ui.window.WindowPosition(Alignment.Center),
+        size = androidx.compose.ui.unit.DpSize(460.dp, 420.dp),
+    )
+
+    androidx.compose.ui.window.DialogWindow(
+        onCloseRequest = onDismiss,
+        state = dialogState,
+        title = "快速跳转（Ctrl+K）",
+        resizable = true,
+        onPreviewKeyEvent = { e ->
+            if (e.type != KeyEventType.KeyDown) return@DialogWindow false
+            when (e.key) {
+                Key.Escape -> { onDismiss(); true }
+                Key.DirectionDown -> {
+                    if (matches.isNotEmpty()) activeIdx = (activeIdx + 1) % matches.size
+                    true
+                }
+                Key.DirectionUp -> {
+                    if (matches.isNotEmpty()) activeIdx = (activeIdx - 1 + matches.size) % matches.size
+                    true
+                }
+                Key.Enter, Key.NumPadEnter -> {
+                    matches.getOrNull(activeIdx)?.let(onPick)
+                    true
+                }
+                else -> false
+            }
+        },
+    ) {
         Column(
             Modifier
-                .width(420.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color.White)
-                .border(1.dp, KbBorder, RoundedCornerShape(14.dp))
-                .onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (e.key) {
-                        Key.Escape -> { onDismiss(); true }
-                        Key.DirectionDown -> {
-                            if (matches.isNotEmpty()) activeIdx = (activeIdx + 1) % matches.size
-                            true
-                        }
-                        Key.DirectionUp -> {
-                            if (matches.isNotEmpty()) activeIdx = (activeIdx - 1 + matches.size) % matches.size
-                            true
-                        }
-                        Key.Enter, Key.NumPadEnter -> {
-                            matches.getOrNull(activeIdx)?.let(onPick)
-                            true
-                        }
-                        else -> false
-                    }
-                },
+                .fillMaxSize()
+                .background(Color.White),
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -891,21 +951,78 @@ private fun UserAvatar(username: String, onClick: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun Header(kind: MenuKind) {
+private fun SidebarToggleButton(collapsed: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (hovered) Color(0xFF111827).copy(alpha = 0.06f) else Color.Transparent)
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(15.dp)) {
+            val w = size.width
+            val h = size.height
+            val sw = w * 0.11f
+            val tint = if (hovered) KbTextMain else KbTextSub
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(w * 0.08f, h * 0.14f),
+                size = Size(w * 0.84f, h * 0.72f),
+                cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
+                style = Stroke(width = sw),
+            )
+            val divX = if (collapsed) w * 0.34f else w * 0.42f
+            drawLine(tint, Offset(divX, h * 0.16f), Offset(divX, h * 0.84f), strokeWidth = sw)
+            val arrow = Path().apply {
+                if (collapsed) {
+                    moveTo(w * 0.56f, h * 0.38f)
+                    lineTo(w * 0.70f, h * 0.50f)
+                    lineTo(w * 0.56f, h * 0.62f)
+                } else {
+                    moveTo(w * 0.70f, h * 0.38f)
+                    lineTo(w * 0.56f, h * 0.50f)
+                    lineTo(w * 0.70f, h * 0.62f)
+                }
+            }
+            drawPath(arrow, tint, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+@Composable
+private fun Header(kind: MenuKind, rail: Boolean, onToggleRail: () -> Unit) {
     val group = menuGroupLabel(kind)
     Row(
         Modifier
             .fillMaxWidth()
             .height(48.dp)
             .background(Color.White)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        SidebarToggleButton(collapsed = rail, onClick = onToggleRail)
+        Spacer(Modifier.width(8.dp))
         if (group != null) {
             Text(group, fontSize = 12.5.sp, color = KbTextSub)
             Text(" / ", fontSize = 12.5.sp, color = KbTextSub.copy(alpha = 0.5f))
         }
         Text(kind.label, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+        Spacer(Modifier.weight(1f))
+        Text(
+            if (rail) "Ctrl+B 展开菜单" else "Ctrl+B 收起菜单",
+            fontSize = 10.5.sp,
+            color = KbTextSub.copy(alpha = 0.7f),
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onToggleRail)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+        )
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
 }
@@ -4029,16 +4146,29 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         }
     }
 
-    // 归组对话框（补齐白底圆角卡片与边框，修复原来透明背景浮字的问题）
+    // 归组对话框（使用原生 DialogWindow，避免被 WebView 遮挡且支持自由拖动）
     val dlgDoc = groupDlgFor
     if (dlgDoc != null) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { if (!groupBusy) groupDlgFor = null }) {
+        val groupDlgState = androidx.compose.ui.window.rememberDialogState(
+            position = androidx.compose.ui.window.WindowPosition(Alignment.Center),
+            size = androidx.compose.ui.unit.DpSize(440.dp, 280.dp),
+        )
+        androidx.compose.ui.window.DialogWindow(
+            onCloseRequest = { if (!groupBusy) groupDlgFor = null },
+            state = groupDlgState,
+            title = "归入分组",
+            resizable = true,
+            onPreviewKeyEvent = { e ->
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && !groupBusy) {
+                    groupDlgFor = null
+                    true
+                } else false
+            },
+        ) {
             Column(
                 Modifier
-                    .width(400.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .fillMaxSize()
                     .background(Color.White)
-                    .border(1.dp, KbBorder, RoundedCornerShape(14.dp))
                     .padding(20.dp),
             ) {
                 Text("归入分组", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)

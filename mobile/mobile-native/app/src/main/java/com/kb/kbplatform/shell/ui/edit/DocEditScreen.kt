@@ -4,23 +4,66 @@
  */
 package com.kb.kbplatform.shell.ui.edit
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.AppConfig
 import com.kb.kbplatform.shell.ui.web.WebScreen
 
 /**
- * 文档编辑（原生壳）→ 内嵌移动端网页编辑器。
- *
- * 决策（2026-10-28）：编辑器这类富交互页面不再用 Compose 复刻。
- * 原因：流程图/思维导图/表格是 TipTap 自定义节点（靠 Vue Flow 绘制），
- * 且编辑依赖 Yjs 实时协同 —— 原生 REST 保存只能"后写覆盖"，两人同改必冲突。
- * 内嵌 /m/ 页面后，编辑能力、协同、撤销重做与网页端完全一致，
- * 登录态由 WebScreen 的令牌桥接注入。
+ * 共享文档编辑页：
+ * - 普通文档默认进移动端轻量编辑器（`/m/doc/{sid}/{did}/edit?embed=1`），省内存、手势友好；
+ * - 流程图 / 思维导图 / 在线表格等协同画布文档（数据保存在 Yjs 实时状态中，HTML 快照常为空）
+ *   默认直接进实时协同编辑器（`/doc-shares/{sid}?doc={did}&embed=1`），避免打开看到空白页或误覆盖画布；
+ * - 顶栏提供一键切换「协同 / 轻编」以及「浏览器」兜底入口。
  */
 @Composable
-fun DocEditScreen(shareId: Long, docId: Long, titleHint: String, onBack: () -> Unit) {
+fun DocEditScreen(
+    shareId: Long,
+    docId: Long,
+    titleHint: String,
+    docType: String = "",
+    onBack: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val isCanvasDoc = remember(docType) {
+        docType.uppercase() in setOf("MINDMAP", "FLOWCHART", "SHEET")
+    }
+    var collabMode by remember(shareId, docId, isCanvasDoc) { mutableStateOf(isCanvasDoc) }
+    val targetPath = if (collabMode) {
+        "/doc-shares/$shareId?doc=$docId&embed=1"
+    } else {
+        "/m/doc/$shareId/$docId/edit?embed=1"
+    }
     WebScreen(
-        path = "/m/doc/$shareId/$docId/edit",
+        path = targetPath,
         title = titleHint.ifBlank { "编辑文档" },
-        onBack = onBack
+        onBack = onBack,
+        extraActions = {
+            TextButton(onClick = { collabMode = !collabMode }) {
+                Text(if (collabMode) "切轻编" else "切协同", fontSize = 12.5.sp)
+            }
+            TextButton(onClick = {
+                val url = AppConfig.effectiveBaseUrl + "/doc-shares/$shareId?doc=$docId"
+                runCatching {
+                    ctx.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }.onFailure {
+                    Toast.makeText(ctx, "未找到可用的系统浏览器", Toast.LENGTH_SHORT).show()
+                }
+            }) {
+                Text("浏览器", fontSize = 12.5.sp)
+            }
+        },
     )
 }

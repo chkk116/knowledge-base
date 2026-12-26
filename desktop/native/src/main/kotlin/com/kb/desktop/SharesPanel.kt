@@ -31,11 +31,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,7 +75,10 @@ private val ShareErrRed = Color(0xFFDC2626)
 private const val ALL_SPACES = -1L
 
 @Composable
-fun SharesPanel(session: Session) {
+fun SharesPanel(
+    session: Session,
+    onEditorModeChange: (Boolean) -> Unit = {},
+) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
     var spaces by remember { mutableStateOf<List<AgentSpace>>(emptyList()) }
@@ -100,6 +106,19 @@ fun SharesPanel(session: Session) {
     var showCapacity by remember { mutableStateOf(false) }
     // 内嵌 WebView 协同编辑（真协同）
     var showEditor by remember { mutableStateOf(false) }
+    // 消除「套娃菜单栏」：
+    //  - spacesCollapsed：收起最左「协作空间」列，在文档列表顶部用下拉直接切换空间（单列浏览）
+    //  - navCollapsed：一键收起空间 + 文档两列，给阅读 / 协同编辑让出全宽画布（进入协同编辑自动收起）
+    var spacesCollapsed by remember { mutableStateOf(false) }
+    var navCollapsed by remember { mutableStateOf(false) }
+    var spaceMenuOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(showEditor) {
+        if (showEditor) navCollapsed = true
+        onEditorModeChange(showEditor)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onEditorModeChange(false) }
+    }
     // 历史版本：既用于手动回滚，也作为「拿不到 /yjs 又没快照」时的兜底正文来源
     var versions by remember { mutableStateOf<List<ApiClient.ShareVersionItem>>(emptyList()) }
     var versionsLoading by remember { mutableStateOf(false) }
@@ -404,80 +423,135 @@ fun SharesPanel(session: Session) {
     }
 
     Row(Modifier.fillMaxSize()) {
-        // ---- 左：我的协作空间 ----
-        Column(Modifier.width(150.dp).fillMaxHeight().background(ShareRailBg)) {
-            KbColumnHeader("协作空间", "我的空间") {
-                KbMiniIconButton("＋", "新建团队空间") { showCreateSpace = true }
-                Spacer(Modifier.width(2.dp))
-                KbMiniIconButton("↻", "刷新") { spacesTick++ }
-            }
-            HorizontalDivider(color = KbBorder)
-            Box(Modifier.weight(1f)) {
-                when {
-                    spacesLoading -> ShareHint("加载中…", glyph = "⏳")
-                    spacesErr != null -> ShareError(spacesErr ?: "", onRetry = { spacesTick++ })
-                    spaces.isEmpty() -> ShareHint("还没有协作空间\n可在 Web 端创建或接受邀请")
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        // 跨空间视图：一次列出所有空间里我可见的文档（后端 /docs/all，带截断护栏）
-                        item {
-                            AllDocsRow(
-                                sel = spaceId == ALL_SPACES,
-                                count = if (spaceId == ALL_SPACES) docs.size else 0,
-                            ) { spaceId = ALL_SPACES }
-                        }
-                        items(spaces, key = { it.id }) { s ->
-                            SpaceRow(s, sel = s.id == spaceId) { spaceId = s.id }
+        // ---- 左：我的协作空间（可收起，消除三层嵌套侧栏） ----
+        if (!navCollapsed && !spacesCollapsed) {
+            Column(Modifier.width(150.dp).fillMaxHeight().background(ShareRailBg)) {
+                KbColumnHeader("协作空间", "我的空间") {
+                    KbMiniIconButton("＋", "新建团队空间") { showCreateSpace = true }
+                    Spacer(Modifier.width(2.dp))
+                    KbMiniIconButton("↻", "刷新") { spacesTick++ }
+                    Spacer(Modifier.width(2.dp))
+                    KbMiniIconButton("‹", "收起空间栏") { spacesCollapsed = true }
+                }
+                HorizontalDivider(color = KbBorder)
+                Box(Modifier.weight(1f)) {
+                    when {
+                        spacesLoading -> ShareHint("加载中…", glyph = "⏳")
+                        spacesErr != null -> ShareError(spacesErr ?: "", onRetry = { spacesTick++ })
+                        spaces.isEmpty() -> ShareHint("还没有协作空间\n可在 Web 端创建或接受邀请")
+                        else -> LazyColumn(
+                            Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            // 跨空间视图：一次列出所有空间里我可见的文档（后端 /docs/all，带截断护栏）
+                            item {
+                                AllDocsRow(
+                                    sel = spaceId == ALL_SPACES,
+                                    count = if (spaceId == ALL_SPACES) docs.size else 0,
+                                ) { spaceId = ALL_SPACES }
+                            }
+                            items(spaces, key = { it.id }) { s ->
+                                SpaceRow(s, sel = s.id == spaceId) { spaceId = s.id }
+                            }
                         }
                     }
                 }
             }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
 
-        // ---- 中：空间内文档 ----
-        Column(Modifier.width(204.dp).fillMaxHeight()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (spaceId == ALL_SPACES) "全部文档" else (space?.name?.ifBlank { "文档" } ?: "文档"),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = KbTextMain,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        when {
-                            shownDocs.isNotEmpty() -> "${shownDocs.size} 篇文档"
-                            spaceId == null || spaceId == ALL_SPACES -> "选择左侧空间"
-                            else -> "暂无文档"   // 已选空间但加载中/搜索无结果，不再显示误导性的「选择左侧空间」
-                        },
-                        fontSize = 10.5.sp,
-                        color = KbTextSub,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+        // ---- 中：空间内文档（可与空间栏一起收起，给协同编辑/阅读让出全屏宽度） ----
+        if (!navCollapsed) {
+            Column(Modifier.width(214.dp).fillMaxHeight()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (spacesCollapsed) {
+                        KbMiniIconButton("›", "展开空间栏") { spacesCollapsed = false }
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Box(Modifier.weight(1f)) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (spacesCollapsed) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { spaceMenuOpen = true }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    } else Modifier
+                                ),
+                        ) {
+                            Text(
+                                (if (spaceId == ALL_SPACES) "全部文档" else (space?.name?.ifBlank { "文档" } ?: "文档")) +
+                                    if (spacesCollapsed) " ▾" else "",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = KbTextMain,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                when {
+                                    shownDocs.isNotEmpty() -> "${shownDocs.size} 篇文档"
+                                    spaceId == null || spaceId == ALL_SPACES -> "选择左侧空间"
+                                    else -> "暂无文档"   // 已选空间但加载中/搜索无结果，不再显示误导性的「选择左侧空间」
+                                },
+                                fontSize = 10.5.sp,
+                                color = KbTextSub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (spacesCollapsed) {
+                            DropdownMenu(expanded = spaceMenuOpen, onDismissRequest = { spaceMenuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            (if (spaceId == ALL_SPACES) "● " else "") + "全部文档",
+                                            fontSize = 12.sp,
+                                            color = if (spaceId == ALL_SPACES) KbPrimary else KbTextMain,
+                                        )
+                                    },
+                                    onClick = { spaceId = ALL_SPACES; spaceMenuOpen = false },
+                                )
+                                for (s in spaces) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                (if (s.id == spaceId) "● " else "") + s.name.ifBlank { "未命名空间" },
+                                                fontSize = 12.sp,
+                                                color = if (s.id == spaceId) KbPrimary else KbTextMain,
+                                            )
+                                        },
+                                        onClick = { spaceId = s.id; spaceMenuOpen = false },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("＋ 新建团队空间", fontSize = 12.sp, color = KbPrimary) },
+                                    onClick = { spaceMenuOpen = false; showCreateSpace = true },
+                                )
+                            }
+                        }
+                    }
+                    if (spaceId != null && spaceId != ALL_SPACES) {
+                        KbMiniIconButton("◎", "成员") { showMembers = true }
+                        KbMiniIconButton("⚙", "空间设置") { showSpaceSettings = true }
+                    }
+                    if (spaceId == ALL_SPACES) {
+                        val filtering = typeFilter != null || daysFilter != null
+                        KbMiniIconButton(if (filtering) "≡✓" else "≡", if (filtering) "筛选（已启用）" else "筛选") { showFilter = true }
+                        KbMiniIconButton(if (exporting) "…" else "⤓", "导出全部（zip）") { exportAll() }
+                    }
+                    if (spaceId != null) {
+                        KbMiniIconButton("↻", "刷新文档") { docsTick++ }
+                    }
+                    KbMiniIconButton("«", "收起文档目录") { navCollapsed = true }
                 }
-                if (spaceId != null && spaceId != ALL_SPACES) {
-                    KbMiniIconButton("◎", "成员") { showMembers = true }
-                    KbMiniIconButton("⚙", "空间设置") { showSpaceSettings = true }
-                }
-                if (spaceId == ALL_SPACES) {
-                    val filtering = typeFilter != null || daysFilter != null
-                    KbMiniIconButton(if (filtering) "≡✓" else "≡", if (filtering) "筛选（已启用）" else "筛选") { showFilter = true }
-                    KbMiniIconButton(if (exporting) "…" else "⤓", "导出全部（zip）") { exportAll() }
-                }
-                if (spaceId != null) {
-                    KbMiniIconButton("↻", "刷新文档") { docsTick++ }
-                }
-            }
             // 空间用量（团队空间常有上限，超出前给个直观数字）
             val st = spaceStorage
             if (spaceId != null && spaceId != ALL_SPACES && st != null) {
@@ -615,8 +689,9 @@ fun SharesPanel(session: Session) {
                     }
                 }
             }
+            }
+            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
 
         // ---- 右：只读阅读 / 内嵌协同编辑 ----
         Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -631,14 +706,31 @@ fun SharesPanel(session: Session) {
                     session = session,
                     shareId = editSid,
                     docId = editDid,
+                    navCollapsed = navCollapsed,
+                    onToggleNav = { navCollapsed = !navCollapsed },
                     onExit = {
                         showEditor = false
+                        navCollapsed = false
                         detailTick++
                     },
                 )
             } else when {
-                spaceId == null -> ShareHint("选择空间与文档后在这里阅读")
-                docId == null -> ShareHint("在中间列表选择一篇文档")
+                spaceId == null -> Box(Modifier.fillMaxSize()) {
+                    if (navCollapsed) {
+                        Box(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                            KbGhostAction("» 展开目录") { navCollapsed = false }
+                        }
+                    }
+                    ShareHint("选择空间与文档后在这里阅读")
+                }
+                docId == null -> Box(Modifier.fillMaxSize()) {
+                    if (navCollapsed) {
+                        Box(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                            KbGhostAction("» 展开目录") { navCollapsed = false }
+                        }
+                    }
+                    ShareHint("在左侧目录选择一篇文档")
+                }
                 detailLoading -> ShareHint("加载中…", glyph = "⏳")
                 detailErr != null -> ShareError(detailErr ?: "", onRetry = { detailTick++ })
                 d == null -> ShareHint("加载中…", glyph = "⏳")
@@ -651,6 +743,8 @@ fun SharesPanel(session: Session) {
                     yjsNote = yjsNote,
                     versionNote = versionNote,
                     links = links,
+                    navCollapsed = navCollapsed,
+                    onToggleNav = { navCollapsed = !navCollapsed },
                     onOpenLink = { sid, did ->
                         // 双链跳转：用目标文档自己的空间 id，跨空间也能打开
                         if (sid > 0) {
@@ -1105,6 +1199,8 @@ private fun ShareReader(
     yjsNote: String = "",
     versionNote: String = "",
     links: DocLinks? = null,
+    navCollapsed: Boolean = false,
+    onToggleNav: () -> Unit = {},
     onOpenLink: (Long, Long) -> Unit = { _, _ -> },
     onOpenVersions: () -> Unit = {},
     onOpenShare: () -> Unit = {},
@@ -1123,6 +1219,8 @@ private fun ShareReader(
         item {
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    KbGhostAction(if (navCollapsed) "» 展开目录" else "« 收起目录", onClick = onToggleNav)
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         doc.title.ifBlank { "（无标题）" },
                         fontSize = 22.sp,
@@ -2978,6 +3076,8 @@ private fun ShareWebEditor(
     session: Session,
     shareId: Long,
     docId: Long,
+    navCollapsed: Boolean,
+    onToggleNav: () -> Unit,
     onExit: () -> Unit,
 ) {
     // 没有 WebView2 运行时的话这里会是一块空白面板，连原因都看不出来（文件预览那边已有同款检测）
@@ -3034,6 +3134,8 @@ private fun ShareWebEditor(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            KbGhostAction(if (navCollapsed) "» 展开目录" else "« 收起目录", onClick = onToggleNav)
+            Spacer(Modifier.width(10.dp))
             Text("协同编辑", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
             Spacer(Modifier.width(6.dp))
             Text("（Web 端编辑器 · 实时协同）", fontSize = 10.5.sp, color = KbTextSub)

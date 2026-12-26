@@ -6,28 +6,36 @@ package com.kb.kbplatform.shell.ui.web
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
+import android.os.Build
 import android.provider.MediaStore
+import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,15 +46,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -76,21 +86,44 @@ import java.io.File
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebScreen(path: String, title: String, onBack: () -> Unit) {
+fun WebScreen(
+    path: String,
+    title: String,
+    onBack: () -> Unit,
+    extraActions: @Composable RowScope.() -> Unit = {},
+) {
     val ctx = LocalContext.current
     val base = AppConfig.effectiveBaseUrl
-    var progress by remember { mutableIntStateOf(0) }
-    var loading by remember { mutableStateOf(false) }
-    var canGoBack by remember { mutableStateOf(false) }
-    // 白屏兜底：加载失败或页面渲染为空时给出可见提示 + 重试，而不是一片空白
-    var pageError by remember { mutableStateOf<String?>(null) }
+    var progress by remember(path) { mutableIntStateOf(0) }
+    var loading by remember(path) { mutableStateOf(false) }
+    var canGoBack by remember(path) { mutableStateOf(false) }
+    // 白屏/渲染崩溃兜底：加载失败、渲染进程被系统回收或页面渲染为空时给出可见提示 + 重试 / 浏览器打开
+    var pageError by remember(path) { mutableStateOf<String?>(null) }
+    var reloadNonce by remember(path) { mutableIntStateOf(0) }
+    var renderGone by remember(path) { mutableStateOf(false) }
     fun markPageError(msg: String) { if (pageError == null) pageError = msg }
 
-    val webView = remember(path) { MutableWebViewHolder() }
+    val webView = remember(path, reloadNonce) { MutableWebViewHolder() }
     var fileCallback by remember {
         mutableStateOf<android.webkit.ValueCallback<Array<Uri>>?>(null)
     }
     var captureUri by remember { mutableStateOf<Uri?>(null) }
+
+    // 供外部浏览器兜底打开的纯净地址（不附带任何令牌 hash）
+    val cleanExternalUrl = remember(base, path) {
+        val cleanPath = path.substringBefore('#')
+        base + (if (cleanPath.startsWith("/")) cleanPath else "/$cleanPath")
+    }
+    // 双通道登录态：HTML 注入为主，#__kb_token= 为备（Service Worker 命中缓存或代理跳过时仍能自动登录）
+    val initialLoadUrl = remember(base, path, reloadNonce) {
+        val rawUrl = base + (if (path.startsWith("/")) path else "/$path")
+        val tok = TokenStore.token.value
+        if (!tok.isNullOrBlank() && !rawUrl.contains("#")) {
+            "$rawUrl#__kb_token=${Uri.encode(tok)}"
+        } else {
+            rawUrl
+        }
+    }
 
     // 只有用户主动点「改用实时预览取景」时才会走到 onPermissionRequest，届时按需申请。
     // 扫码页默认走 <input capture> 的系统相机（不需要 CAMERA 运行时权限），进页面就弹权限框
@@ -108,7 +141,7 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
         fileCallback = null
         if (cb == null) return@rememberLauncherForActivityResult
         val uris = when {
-            result.resultCode != android.app.Activity.RESULT_OK -> null
+            result.resultCode != Activity.RESULT_OK -> null
             // capture 拍照：结果落在我们传入的 FileProvider URI
             captureUri != null -> arrayOf(captureUri!!)
             else -> {
@@ -121,7 +154,7 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
             }
         }
         captureUri = null
-        cb.onReceiveValue(uris)
+        runCatching { cb.onReceiveValue(uris) }
     }
 
     BackHandler(enabled = canGoBack) {
@@ -129,9 +162,13 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
-        TopBar(title = title, onBack = {
-            if (webView.view?.canGoBack() == true) webView.view?.goBack() else onBack()
-        })
+        TopBar(
+            title = title,
+            onBack = {
+                if (webView.view?.canGoBack() == true) webView.view?.goBack() else onBack()
+            },
+            actions = extraActions,
+        )
         if (loading && progress < 100) {
             LinearProgressIndicator(
                 progress = { progress / 100f },
@@ -140,168 +177,245 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
             )
         }
         Box(Modifier.fillMaxSize()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { c ->
-                    WebView(c).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(
-                                view: WebView,
-                                request: WebResourceRequest
-                            ): WebResourceResponse? = interceptHtml(base, request)
-
-                            /**
-                             * 站内跳转留在 WebView，站外一律交给系统浏览器。
-                             *
-                             * 不加这段时 WebView 可以被导航到任意站点：文档正文里的外链会把用户
-                             * 带进一个没有地址栏的「假页面」，既没法返回也没法分辨域名（钓鱼面）。
-                             * 站内页面需要继续注入令牌，必须留在 WebView 内。
-                             */
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView,
-                                request: WebResourceRequest
-                            ): Boolean {
-                                val uri = request.url
-                                val scheme = uri.scheme?.lowercase() ?: return true
-                                if (scheme != "http" && scheme != "https") {
-                                    openExternal(view, uri)      // mailto / tel / 微信 scheme 等
-                                    return true
-                                }
-                                return if (isSameOrigin(base, uri)) {
-                                    false                        // 站内：WebView 自己加载（含令牌注入）
-                                } else {
-                                    openExternal(view, uri)
-                                    true
-                                }
-                            }
-
-                            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                canGoBack = view.canGoBack()
-                                loading = true
-                                pageError = null
-                            }
-
-                            override fun onPageFinished(view: WebView, url: String) {
-                                canGoBack = view.canGoBack()
-                                loading = false
-                                // 页面挂载是异步的：8 秒后仍没有任何可见文本 → 判定白屏并给兜底 UI。
-                                // 8s 长于前端路由守卫的 1.5s 登录态等待，避免正常慢页面被误判。
-                                view.postDelayed({
-                                    try {
-                                        view.evaluateJavascript(
-                                            "(function(){var b=document.body;return b?String((b.innerText||'').trim().length):'0'})()"
-                                        ) { v ->
-                                            val n = v?.trim('"')?.toIntOrNull() ?: 0
-                                            if (n == 0) markPageError("页面没有渲染出内容（脚本或资源加载失败）")
-                                        }
-                                    } catch (e: Exception) { /* WebView 已销毁 */ }
-                                }, 8000)
-                            }
-
-                            /** 主文档加载失败（断网 / DNS / 证书）：给出可见错误，不再留一片白 */
-                            override fun onReceivedError(
-                                view: WebView, request: WebResourceRequest, error: WebResourceError
-                            ) {
-                                if (request.isForMainFrame) {
-                                    markPageError("加载失败：${error.description}")
-                                }
-                            }
-
-                            override fun onReceivedHttpError(
-                                view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
-                            ) {
-                                if (request.isForMainFrame && errorResponse.statusCode >= 400) {
-                                    markPageError("服务器返回 ${errorResponse.statusCode}")
-                                }
-                            }
-                        }
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView, newProgress: Int) {
-                                progress = newProgress
-                            }
-
-                            /** 只放行扫码页「实时预览」的摄像头请求，其余一律拒绝；默认拍照识别不走这里 */
-                            override fun onPermissionRequest(request: PermissionRequest) {
-                                val wantsCamera = request.resources.any {
-                                    it == PermissionRequest.RESOURCE_VIDEO_CAPTURE
-                                }
-                                if (!wantsCamera || !path.contains("/m/asset")) {
-                                    request.deny(); return
-                                }
-                                if (ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                                    request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
-                                } else {
-                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                                    request.deny()
-                                }
-                            }
-
-                            /** 文件选择桥：<input type=file> 与 capture 拍照 */
-                            override fun onShowFileChooser(
-                                view: WebView,
-                                callback: android.webkit.ValueCallback<Array<Uri>>,
-                                params: WebChromeClient.FileChooserParams
-                            ): Boolean {
-                                fileCallback?.onReceiveValue(null)   // 上一轮未消费的回调先作废
-                                fileCallback = callback
-                                try {
-                                    val intent: Intent = if (params.isCaptureEnabled) {
-                                        // 拍照：写进 cache 临时文件，经 FileProvider 授权给相机应用
-                                        val dir = File(c.cacheDir, "web_capture").apply { mkdirs() }
-                                        val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
-                                        val uri = FileProvider.getUriForFile(
-                                            c, "${c.packageName}.fileprovider", file
-                                        )
-                                        captureUri = uri
-                                        Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                                            putExtra(MediaStore.EXTRA_OUTPUT, uri)
-                                            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                                Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        }
-                                    } else {
-                                        params.createIntent()
+            key(path, reloadNonce) {
+                if (!renderGone) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { c ->
+                            try {
+                                WebView(c).apply {
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.databaseEnabled = true
+                                    settings.useWideViewPort = true
+                                    settings.loadWithOverviewMode = true
+                                    settings.loadsImagesAutomatically = true
+                                    settings.blockNetworkImage = false
+                                    settings.mediaPlaybackRequiresUserGesture = false
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    settings.setSupportMultipleWindows(false)
+                                    runCatching {
+                                        val cm = CookieManager.getInstance()
+                                        cm.setAcceptCookie(true)
+                                        cm.setAcceptThirdPartyCookies(this, true)
                                     }
-                                    chooserLauncher.launch(intent)
-                                } catch (e: android.content.ActivityNotFoundException) {
-                                    Toast.makeText(c, "设备上没有可用的相机或文件管理器", Toast.LENGTH_SHORT).show()
-                                    fileCallback = null
-                                    callback.onReceiveValue(null)
-                                }
-                                return true
-                            }
+                                    val holder = webView
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldInterceptRequest(
+                                            view: WebView,
+                                            request: WebResourceRequest
+                                        ): WebResourceResponse? = interceptHtml(base, request)
 
-                            override fun onJsAlert(
-                                view: WebView, url: String, message: String, result: JsResult
-                            ): Boolean {
-                                android.app.AlertDialog.Builder(c)
-                                    .setMessage(message)
-                                    .setPositiveButton("确定") { _, _ -> result.confirm() }
-                                    .setOnCancelListener { result.cancel() }
-                                    .show()
-                                return true
-                            }
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView,
+                                            request: WebResourceRequest
+                                        ): Boolean {
+                                            val uri = request.url
+                                            val scheme = uri.scheme?.lowercase() ?: return true
+                                            if (scheme != "http" && scheme != "https") {
+                                                openExternal(view, uri)      // mailto / tel / 微信 scheme 等
+                                                return true
+                                            }
+                                            return if (isSameOrigin(base, uri)) {
+                                                false                        // 站内：WebView 自己加载（含令牌注入）
+                                            } else {
+                                                openExternal(view, uri)
+                                                true
+                                            }
+                                        }
 
-                            override fun onJsConfirm(
-                                view: WebView, url: String, message: String, result: JsResult
-                            ): Boolean {
-                                android.app.AlertDialog.Builder(c)
-                                    .setMessage(message)
-                                    .setPositiveButton("确定") { _, _ -> result.confirm() }
-                                    .setNegativeButton("取消") { _, _ -> result.cancel() }
-                                    .setOnCancelListener { result.cancel() }
-                                    .show()
-                                return true
+                                        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                                            if (holder.released) return
+                                            holder.blankCheck?.let { view.removeCallbacks(it) }
+                                            canGoBack = view.canGoBack()
+                                            loading = true
+                                            pageError = null
+                                        }
+
+                                        override fun onPageFinished(view: WebView, url: String) {
+                                            if (holder.released) return
+                                            canGoBack = view.canGoBack()
+                                            loading = false
+                                            // 异步挂载白屏兜底：10 秒后既无可见文字也无画布/输入框/编辑器节点才判定白屏，
+                                            // 避免流程图/导图/表格等图形画布被误判为「页面空白」。
+                                            holder.blankCheck?.let { view.removeCallbacks(it) }
+                                            val check = Runnable {
+                                                if (holder.released) return@Runnable
+                                                try {
+                                                    view.evaluateJavascript(
+                                                        "(function(){var b=document.body;if(!b)return '0';" +
+                                                            "var txt=(b.innerText||'').trim().length;" +
+                                                            "var ui=b.querySelectorAll('canvas,svg,input,textarea,.ProseMirror,.kb-fc,.kb-mindmap,.kb-sheet').length;" +
+                                                            "return String(txt+ui);})()"
+                                                    ) { v ->
+                                                        if (holder.released) return@evaluateJavascript
+                                                        val n = v?.trim('"')?.toIntOrNull() ?: 0
+                                                        if (n == 0) markPageError("页面没有渲染出内容（可能是网络较慢、脚本加载失败或登录态失效）")
+                                                    }
+                                                } catch (_: Exception) { /* WebView 已销毁 */ }
+                                            }
+                                            holder.blankCheck = check
+                                            view.postDelayed(check, 10_000)
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView, request: WebResourceRequest, error: WebResourceError
+                                        ) {
+                                            if (holder.released) return
+                                            if (request.isForMainFrame) {
+                                                markPageError("加载失败：${error.description}")
+                                            }
+                                        }
+
+                                        override fun onReceivedHttpError(
+                                            view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse
+                                        ) {
+                                            if (holder.released) return
+                                            if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                                                markPageError("服务器返回 ${errorResponse.statusCode}")
+                                            }
+                                        }
+
+                                        /**
+                                         * 关键防闪退：Android 8+ 上重型编辑页（TipTap/VueFlow/表格画布）触发 WebView 渲染进程 OOM
+                                         * 或 GPU 异常时，若不拦截并返回 true，系统会直接杀掉整个 App 进程（表现为闪退）。
+                                         */
+                                        override fun onRenderProcessGone(
+                                            view: WebView,
+                                            detail: RenderProcessGoneDetail?
+                                        ): Boolean {
+                                            holder.released = true
+                                            holder.blankCheck?.let { view.removeCallbacks(it) }
+                                            safeDestroyWebView(view)
+                                            holder.view = null
+                                            val crashed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                                detail?.didCrash() == true
+                                            } else false
+                                            renderGone = true
+                                            loading = false
+                                            pageError = if (crashed) {
+                                                "编辑器网页渲染进程发生异常，已安全拦截避免闪退。可点「重试」重新加载，或在系统浏览器中编辑。"
+                                            } else {
+                                                "系统内存紧张回收了编辑器渲染进程，点「重试」即可恢复，或在系统浏览器中编辑。"
+                                            }
+                                            return true
+                                        }
+                                    }
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onProgressChanged(view: WebView, newProgress: Int) {
+                                            if (!holder.released) progress = newProgress
+                                        }
+
+                                        override fun onPermissionRequest(request: PermissionRequest) {
+                                            val wantsCamera = request.resources.any {
+                                                it == PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                                            }
+                                            if (!wantsCamera || !path.contains("/m/asset")) {
+                                                request.deny(); return
+                                            }
+                                            if (ContextCompat.checkSelfPermission(c, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                                request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+                                            } else {
+                                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                request.deny()
+                                            }
+                                        }
+
+                                        override fun onShowFileChooser(
+                                            view: WebView,
+                                            callback: android.webkit.ValueCallback<Array<Uri>>,
+                                            params: WebChromeClient.FileChooserParams
+                                        ): Boolean {
+                                            fileCallback?.onReceiveValue(null)
+                                            fileCallback = callback
+                                            try {
+                                                val intent: Intent = if (params.isCaptureEnabled) {
+                                                    val dir = File(c.cacheDir, "web_capture").apply { mkdirs() }
+                                                    val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
+                                                    val uri = FileProvider.getUriForFile(
+                                                        c, "${c.packageName}.fileprovider", file
+                                                    )
+                                                    captureUri = uri
+                                                    Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                                                        putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                                                        addFlags(
+                                                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                                                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                                        )
+                                                    }
+                                                } else {
+                                                    params.createIntent()
+                                                }
+                                                chooserLauncher.launch(intent)
+                                            } catch (e: Exception) {
+                                                Toast.makeText(c, "设备上没有可用的相机或文件管理器", Toast.LENGTH_SHORT).show()
+                                                fileCallback = null
+                                                runCatching { callback.onReceiveValue(null) }
+                                            }
+                                            return true
+                                        }
+
+                                        override fun onJsAlert(
+                                            view: WebView, url: String, message: String, result: JsResult
+                                        ): Boolean {
+                                            val act = findActivity(c)
+                                            if (act == null || act.isFinishing || act.isDestroyed) {
+                                                result.cancel()
+                                                return true
+                                            }
+                                            return try {
+                                                android.app.AlertDialog.Builder(act)
+                                                    .setMessage(message)
+                                                    .setPositiveButton("确定") { _, _ -> result.confirm() }
+                                                    .setOnCancelListener { result.cancel() }
+                                                    .show()
+                                                true
+                                            } catch (_: Exception) {
+                                                result.cancel()
+                                                true
+                                            }
+                                        }
+
+                                        override fun onJsConfirm(
+                                            view: WebView, url: String, message: String, result: JsResult
+                                        ): Boolean {
+                                            val act = findActivity(c)
+                                            if (act == null || act.isFinishing || act.isDestroyed) {
+                                                result.cancel()
+                                                return true
+                                            }
+                                            return try {
+                                                android.app.AlertDialog.Builder(act)
+                                                    .setMessage(message)
+                                                    .setPositiveButton("确定") { _, _ -> result.confirm() }
+                                                    .setNegativeButton("取消") { _, _ -> result.cancel() }
+                                                    .setOnCancelListener { result.cancel() }
+                                                    .show()
+                                                true
+                                            } catch (_: Exception) {
+                                                result.cancel()
+                                                true
+                                            }
+                                        }
+                                    }
+                                    loadUrl(initialLoadUrl)
+                                }.also { webView.view = it }
+                            } catch (e: Exception) {
+                                markPageError("无法初始化系统 WebView（${e.message ?: "组件不可用"}），请在系统浏览器中打开")
+                                android.view.View(c)
                             }
+                        },
+                        onRelease = { v ->
+                            webView.released = true
+                            webView.blankCheck?.let { v.removeCallbacks(it) }
+                            webView.blankCheck = null
+                            if (v is WebView) safeDestroyWebView(v)
+                            webView.view = null
                         }
-                        loadUrl(base + path)
-                    }.also { webView.view = it }
-                },
-                onRelease = { it.destroy() }
-            )
-            // 白屏兜底：加载失败 / 渲染为空时盖一层可见提示，可重试或强制继续
+                    )
+                }
+            }
+            // 白屏/异常兜底：加载失败、渲染进程崩溃或渲染为空时盖一层可见提示，支持重试与浏览器打开
             if (pageError != null) {
                 Column(
                     Modifier
@@ -311,7 +425,7 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("页面没打开", style = MaterialTheme.typography.titleMedium)
+                    Text("页面没能正常打开", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     Text(
                         pageError ?: "",
@@ -321,9 +435,23 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = {
                         pageError = null
-                        webView.view?.reload()
-                    }) { Text("重试") }
-                    TextButton(onClick = { pageError = null }) { Text("仍然继续") }
+                        renderGone = false
+                        reloadNonce++
+                    }) { Text("重新加载") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(cleanExternalUrl))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }.onFailure {
+                            Toast.makeText(ctx, "未找到可用的系统浏览器", Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Text("在系统浏览器中打开") }
+                    if (!renderGone) {
+                        TextButton(onClick = { pageError = null }) { Text("仍然继续查看") }
+                    }
                 }
             }
         }
@@ -333,6 +461,30 @@ fun WebScreen(path: String, title: String, onBack: () -> Unit) {
 /** remember(path) 需要一个稳定持有者，避免重组期间 WebView 被意外重建 */
 private class MutableWebViewHolder {
     var view: WebView? = null
+    var blankCheck: Runnable? = null
+    @Volatile
+    var released: Boolean = false
+}
+
+private fun findActivity(ctx: Context): Activity? {
+    var cur = ctx
+    while (cur is ContextWrapper) {
+        if (cur is Activity) return cur
+        cur = cur.baseContext
+    }
+    return null
+}
+
+private fun safeDestroyWebView(w: WebView) {
+    runCatching {
+        w.stopLoading()
+        w.webChromeClient = null
+        w.webViewClient = WebViewClient()
+        (w.parent as? ViewGroup)?.removeView(w)
+        w.removeAllViews()
+        w.loadUrl("about:blank")
+        w.destroy()
+    }
 }
 
 /** 同源判定：协议 + 主机 + 端口三者一致才算站内（端口缺省按协议补 80/443） */
@@ -369,9 +521,11 @@ private fun interceptHtml(base: String, request: WebResourceRequest): WebResourc
     // 仍限定在本站 origin，外部页面一律不代理（避免把任意站点内容塞进 WebView）。
     val origin = base.trimEnd('/')
     if (target != origin && !target.startsWith("$origin/")) return null
-    // 只拦文档请求（Accept 含 text/html），静态资源与 XHR 放行
-    val accept = request.requestHeaders?.get("Accept") ?: return null
-    if (!accept.contains("text/html")) return null
+    // 只拦文档请求（Accept 含 text/html，兼容部分 WebView 小写 header 名），静态资源与 XHR 放行
+    val accept = request.requestHeaders?.entries
+        ?.firstOrNull { it.key.equals("Accept", ignoreCase = true) }
+        ?.value ?: return null
+    if (!accept.contains("text/html", ignoreCase = true)) return null
 
     return try {
         val resp = ApiClient.http.newCall(
@@ -379,6 +533,7 @@ private fun interceptHtml(base: String, request: WebResourceRequest): WebResourc
                 .url(target)
                 .header("User-Agent", ApiClient.USER_AGENT)
                 .header("Accept", accept)
+                .header("Cache-Control", "no-cache")
                 .build()
         ).execute()
         resp.use { r ->

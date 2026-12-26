@@ -86,7 +86,7 @@ fun DocReaderScreen(
     docId: Long,
     titleHint: String,
     onBack: () -> Unit,
-    onEdit: () -> Unit = {},
+    onEdit: (docType: String) -> Unit = {},
     onOpenDoc: (Long, Long, String) -> Unit = { _, _, _ -> }
 ) {
     val ctx = LocalContext.current
@@ -199,7 +199,7 @@ fun DocReaderScreen(
                 enabled = !refreshing
             ) { Text(if (refreshing) "刷新中…" else "刷新", fontSize = 13.sp) }
             TextButton(onClick = {
-                onEdit()
+                onEdit(docType)
             }) { Text("编辑", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
         })
 
@@ -246,7 +246,7 @@ fun DocReaderScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                    androidx.compose.material3.Button(onClick = onEdit) {
+                    androidx.compose.material3.Button(onClick = { onEdit(docType) }) {
                         Text("打开协同画布查看")
                     }
                 }
@@ -276,12 +276,12 @@ fun DocReaderScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
-                        androidx.compose.material3.Button(onClick = onEdit) {
+                        androidx.compose.material3.Button(onClick = { onEdit(docType) }) {
                             Text("打开协同画布查看")
                         }
                     }
                     // 有图块（含「没有 data 的空壳」）：原生混排渲染，空壳给占位卡而不是空白 WebView
-                    hasDiagram -> NativeDocContent(pieces, onEdit)
+                    hasDiagram -> NativeDocContent(pieces, onEdit = { onEdit(docType) })
                     needsRichWebView(html!!) -> ReaderWebView(
                         contentHtml = html!!,
                         onPreviewImage = { imgs, idx -> previewImages = imgs to idx },
@@ -521,11 +521,31 @@ private fun ReaderWebView(
                     ) {
                         android.util.Log.w("KbReader", "资源加载失败 ${request.url} : ${error.description}")
                     }
+
+                    override fun onRenderProcessGone(
+                        view: WebView,
+                        detail: android.webkit.RenderProcessGoneDetail?
+                    ): Boolean {
+                        android.util.Log.w("KbReader", "阅读页 WebView 渲染进程已回收，已拦截防闪退")
+                        runCatching {
+                            (view.parent as? android.view.ViewGroup)?.removeView(view)
+                            view.destroy()
+                        }
+                        return true
+                    }
                 }
                 // 图片必须显式打开：个别 ROM / 省流模式下默认会是关的（N137 里「图片全不出来」的疑因之一）
                 settings.loadsImagesAutomatically = true
                 settings.blockNetworkImage = false
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            }
+        },
+        onRelease = { view ->
+            runCatching {
+                view.stopLoading()
+                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                view.removeAllViews()
+                view.destroy()
             }
         }
     ) { view ->
