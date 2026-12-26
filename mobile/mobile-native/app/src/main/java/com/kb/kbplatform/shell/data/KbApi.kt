@@ -1451,7 +1451,7 @@ object KbApi {
     /** GET /search?q= → [{ id, title, snippet, ... }]（Agent 知识库检索工具用） */
     suspend fun aiSearchDocs(query: String): JSONArray = withContext(Dispatchers.IO) {
         val enc = java.net.URLEncoder.encode(query, "UTF-8")
-        ApiClient.getArray("/api/search?q=$enc")
+        ApiClient.getArray("/api/search?q=$enc&size=5")
     }
 
     /** POST /docs { title, content, status } → (id, status)（Agent 新建文档工具用） */

@@ -184,7 +184,8 @@ class DesktopAgent(
             }
             "mail_search" -> {
                 val q = ((args["query"] as? JsonPrimitive)?.contentOrNull.orEmpty()).take(60)
-                val folder = ((args["folder"] as? JsonPrimitive)?.contentOrNull.orEmpty()).ifBlank { "INBOX" }
+                val folder = ((args["folder"] as? JsonPrimitive)?.contentOrNull.orEmpty())
+                    .uppercase().replace(Regex("[^A-Z0-9._-]"), "").take(40).ifBlank { "INBOX" }
                 val accountId = (args["accountId"] as? JsonPrimitive)?.longOrNull
                 val limit = ((args["limit"] as? JsonPrimitive)?.longOrNull ?: 10L).toInt().coerceIn(1, 20)
                 say(if (q.isBlank()) "[邮件] 查看近期邮件（$folder）" else "[邮件] 搜索邮件：$q")
@@ -210,15 +211,15 @@ class DesktopAgent(
                 val from = if (d.fromName.isNotBlank() && d.fromAddr.isNotBlank()) "${d.fromName} <${d.fromAddr}>" else d.fromName.ifBlank { d.fromAddr }
                 val body = d.textBody.ifBlank {
                     d.htmlBody
-                        .replace(Regex("<(script|style)[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE), "")
-                        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
-                        .replace(Regex("</(p|div|li|tr|h[1-6])>", RegexOption.IGNORE_CASE), "\n")
-                        .replace(Regex("<[^>]+>"), "")
+                        .replace(RE_SCRIPT_STYLE, "")
+                        .replace(RE_BR, "\n")
+                        .replace(RE_BLOCK_END, "\n")
+                        .replace(RE_TAG, "")
                         .replace("&nbsp;", " ")
                         .replace("&amp;", "&")
                         .replace("&lt;", "<")
                         .replace("&gt;", ">")
-                        .replace(Regex("\\n{3,}"), "\n\n")
+                        .replace(RE_BLANK_LINES, "\n\n")
                         .trim()
                 }.take(3000)
                 buildString {
@@ -241,8 +242,8 @@ class DesktopAgent(
         if (size == null || size < 0) return ""
         return when {
             size < 1024 -> "${size} B"
-            size < 1024 * 1024 -> String.format("%.1f KB", size / 1024.0)
-            else -> String.format("%.1f MB", size / (1024.0 * 1024.0))
+            size < 1024 * 1024 -> String.format(java.util.Locale.ROOT, "%.1f KB", size / 1024.0)
+            else -> String.format(java.util.Locale.ROOT, "%.1f MB", size / (1024.0 * 1024.0))
         }
     }
 
@@ -280,5 +281,10 @@ class DesktopAgent(
 
     companion object {
         private const val MAX_STEPS = 8
+        private val RE_SCRIPT_STYLE = Regex("<(script|style)[^>]*>[\\s\\S]*?</\\1>", RegexOption.IGNORE_CASE)
+        private val RE_BR = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+        private val RE_BLOCK_END = Regex("</(p|div|li|tr|h[1-6])>", RegexOption.IGNORE_CASE)
+        private val RE_TAG = Regex("<[^>]+>")
+        private val RE_BLANK_LINES = Regex("\\n{3,}")
     }
 }

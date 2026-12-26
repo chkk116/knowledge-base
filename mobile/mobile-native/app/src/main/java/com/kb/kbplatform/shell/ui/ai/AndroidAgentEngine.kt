@@ -117,8 +117,13 @@ class AndroidAgentEngine(
 
             val call = parseToolCall(out)
             if (call == null) {
+                // 模型输出了残缺 TOOL 协议行时，只把可读部分交给用户，避免原样暴露内部协议
+                val cleaned = out.lines()
+                    .filterNot { it.trimStart().startsWith("TOOL:") }
+                    .joinToString("\n")
+                    .trim()
                 return RunResult(
-                    answer = out,
+                    answer = cleaned.ifBlank { "本次工具调用格式异常，未能完成执行，请重试。" },
                     sources = sources.values.toList(),
                     steps = steps.toList(),
                 )
@@ -352,6 +357,9 @@ class AndroidAgentEngine(
         private const val MAX_STEPS = 6
         private val THINK_BLOCK_RE = Regex("<think>[\\s\\S]*?</think>", RegexOption.IGNORE_CASE)
         private val HTML_TAG_RE = Regex("<[^>]+>")
+        private val MD_HEADING_RE = Regex("""^(#{1,4})\s+(.*)$""")
+        private val MD_LIST_RE = Regex("""^\s*[-*]\s+(.*)$""")
+        private val MD_BOLD_RE = Regex("""\*\*(.+?)\*\*""")
         private val SHAPES = setOf("ellipse", "rect", "diamond", "doc", "db", "sub")
 
         private fun stripThink(raw: String): String = raw
@@ -437,17 +445,17 @@ class AndroidAgentEngine(
                     continue
                 }
                 if (inCode) {
-                    out.add(esc(line))
+                    out.add(esc(line) + "\n")
                     continue
                 }
-                val h = Regex("""^(#{1,4})\s+(.*)$""").find(line)
+                val h = MD_HEADING_RE.find(line)
                 if (h != null) {
                     closeList()
                     val n = h.groupValues[1].length
                     out.add("<h$n>${esc(h.groupValues[2])}</h$n>")
                     continue
                 }
-                val li = Regex("""^\s*[-*]\s+(.*)$""").find(line)
+                val li = MD_LIST_RE.find(line)
                 if (li != null) {
                     if (!inList) {
                         out.add("<ul>")
@@ -458,7 +466,7 @@ class AndroidAgentEngine(
                 }
                 closeList()
                 if (line.isBlank()) continue
-                val para = esc(line).replace(Regex("""\*\*(.+?)\*\*"""), "<strong>$1</strong>")
+                val para = esc(line).replace(MD_BOLD_RE, "<strong>$1</strong>")
                 out.add("<p>$para</p>")
             }
             closeList()
@@ -508,8 +516,8 @@ class AndroidAgentEngine(
                 val cur = queue.removeFirst()
                 val lv = layer[cur] ?: 0
                 for (nx in next[cur].orEmpty()) {
-                    if (lv + 1 > (layer[nx] ?: -1)) {
-                        layer[nx] = (lv + 1).coerceAtMost(clean.size)
+                    if (!layer.containsKey(nx)) {
+                        layer[nx] = lv + 1
                         queue.add(nx)
                     }
                 }
@@ -535,7 +543,7 @@ class AndroidAgentEngine(
                     outNodes.put(
                         JSONObject()
                             .put("id", id)
-                            .put("type", "kbNode")
+                            .put("type", "fcNode")
                             .put("position", pos)
                             .put("data", data)
                     )
@@ -548,7 +556,8 @@ class AndroidAgentEngine(
                     .put("id", "e${idx + 1}")
                     .put("source", f)
                     .put("target", t)
-                if (lbl.isNotBlank()) edge.put("label", lbl)
+                    .put("type", "fcEdge")
+                    .put("data", JSONObject().put("label", lbl))
                 outEdges.put(edge)
             }
 
@@ -559,9 +568,13 @@ class AndroidAgentEngine(
         }
 
         private fun flowchartHtml(title: String, graphJson: String): String {
-            val safeTitle = esc(title)
-            val safeData = graphJson.replace("'", "&#39;")
-            return "<div data-type=\"flowchart-block\" title=\"$safeTitle\" data='$safeData'></div>"
+            val safeTitle = title.replace("&", "&amp;").replace(Regex("""["'<>]"""), "").take(80)
+            val safeData = graphJson
+                .replace("&", "&amp;")
+                .replace("'", "&#39;")
+                .replace("<", "\\u003c")
+                .replace(">", "\\u003e")
+            return "<div data-type=\"flowchart-block\" data='$safeData' title=\"$safeTitle\"></div>"
         }
     }
 }

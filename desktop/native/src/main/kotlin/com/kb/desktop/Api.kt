@@ -2587,7 +2587,7 @@ class ApiClient(private val base: String) {
         val aq = if (accountId == null || accountId <= 0) "" else "&accountId=$accountId"
         val qq = if (q.isBlank()) "" else "&q=" + java.net.URLEncoder.encode(q, "UTF-8")
         val e = runCatching {
-            Json.parseToJsonElement(getAuth("/api/mail/messages?folder=$folder&page=$page&size=$size$aq$qq", token))
+            Json.parseToJsonElement(getAuth("/api/mail/messages?folder=" + java.net.URLEncoder.encode(folder, "UTF-8") + "&page=$page&size=$size$aq$qq", token))
         }.getOrNull() ?: throw ApiError("邮件列表响应异常")
         val root = e as? JsonObject ?: throw ApiError("邮件列表响应异常")
         val arr = root["items"] as? JsonArray ?: JsonArray(emptyList())
