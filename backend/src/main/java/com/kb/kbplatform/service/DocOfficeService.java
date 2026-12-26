@@ -60,11 +60,12 @@ public class DocOfficeService {
     private static final Logger log = LoggerFactory.getLogger(DocOfficeService.class);
 
     private final Path uploadRoot;
-    private final ObjectMapper mapper;
+    // 与项目内 IntegrationService / MailService 等一致：直接用 Jackson 2 实例。
+    // 本项目 Spring Boot 默认装配的是 Jackson 3（tools.jackson）ObjectMapper Bean，注入 com.fasterxml.jackson 类型会启动失败。
+    private final ObjectMapper mapper = new ObjectMapper();
 
-    public DocOfficeService(@Value("${kb.upload.dir:./uploads}") String uploadDir, ObjectMapper mapper) {
+    public DocOfficeService(@Value("${kb.upload.dir:./uploads}") String uploadDir) {
         this.uploadRoot = Paths.get(uploadDir).toAbsolutePath().normalize();
-        this.mapper = mapper;
     }
 
     /** 根据请求参数与文档类型自动决议输出格式（docx 或 xlsx） */
