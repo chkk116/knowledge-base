@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -411,40 +412,42 @@ private fun NotiRowCard(
 
         Spacer(Modifier.width(12.dp))
 
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(meta.accent.copy(alpha = 0.11f))
-                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
-                ) {
-                    Text(meta.label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = meta.accent)
+        SelectionContainer(Modifier.weight(1f)) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(meta.accent.copy(alpha = 0.11f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                    ) {
+                        Text(meta.label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = meta.accent)
+                    }
+                    if (n.actor.isNotBlank()) {
+                        Text(n.actor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        n.createdAt.replace('T', ' ').take(16),
+                        fontSize = 11.sp,
+                        color = KbTextSub,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
                 }
-                if (n.actor.isNotBlank()) {
-                    Text(n.actor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(5.dp))
                 Text(
-                    n.createdAt.replace('T', ' ').take(16),
-                    fontSize = 11.sp,
-                    color = KbTextSub,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    n.summary.ifBlank { "（无摘要）" },
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = if (n.read) FontWeight.Normal else FontWeight.Medium,
+                    color = KbTextMain,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Spacer(Modifier.height(5.dp))
-            Text(
-                n.summary.ifBlank { "（无摘要）" },
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                fontWeight = if (n.read) FontWeight.Normal else FontWeight.Medium,
-                color = KbTextMain,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (canJump) {
-                Spacer(Modifier.height(4.dp))
-                Text("点击查看关联文章 →", fontSize = 11.sp, color = KbPrimary, fontWeight = FontWeight.Medium)
+                if (canJump) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("点击查看关联文章 →", fontSize = 11.sp, color = KbPrimary, fontWeight = FontWeight.Medium)
+                }
             }
         }
 

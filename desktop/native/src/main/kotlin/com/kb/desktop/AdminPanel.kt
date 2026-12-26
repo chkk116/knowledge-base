@@ -31,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -451,20 +453,22 @@ internal fun AdminHeader(
         actions()
         val refreshInteraction = remember { MutableInteractionSource() }
         val refreshHovered by refreshInteraction.collectIsHoveredAsState()
-        Text(
-            "↻ 刷新",
-            fontSize = 11.5.sp,
-            color = if (refreshHovered) KbPrimary else KbTextSub,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .background(if (refreshHovered) KbPrimary.copy(alpha = 0.08f) else KbBg)
-                .border(1.dp, if (refreshHovered) KbPrimary.copy(alpha = 0.3f) else KbBorder, RoundedCornerShape(7.dp))
-                .hoverable(refreshInteraction)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .clickable(onClick = onRefresh)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        )
+        DisableSelection {
+            Text(
+                "↻ 刷新",
+                fontSize = 11.5.sp,
+                color = if (refreshHovered) KbPrimary else KbTextSub,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (refreshHovered) KbPrimary.copy(alpha = 0.08f) else KbBg)
+                    .border(1.dp, if (refreshHovered) KbPrimary.copy(alpha = 0.3f) else KbBorder, RoundedCornerShape(7.dp))
+                    .hoverable(refreshInteraction)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(onClick = onRefresh)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
     }
     HorizontalDivider(color = KbBorder)
 }
@@ -513,20 +517,22 @@ internal fun AdminButton(
         danger -> Color(0xFFDC2626).copy(alpha = 0.28f)
         else -> KbPrimary.copy(alpha = 0.28f)
     }
-    Text(
-        label,
-        fontSize = 11.5.sp,
-        fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal,
-        color = fg,
-        modifier = Modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(7.dp))
-            .hoverable(interaction)
-            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.5.dp),
-    )
+    DisableSelection {
+        Text(
+            label,
+            fontSize = 11.5.sp,
+            fontWeight = if (primary) FontWeight.Medium else FontWeight.Normal,
+            color = fg,
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(bg)
+                .border(1.dp, borderColor, RoundedCornerShape(7.dp))
+                .hoverable(interaction)
+                .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 4.5.dp),
+        )
+    }
 }
 
 @Composable
@@ -545,12 +551,14 @@ internal fun AdminError(message: String, onRetry: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(
-            message, fontSize = 12.sp, color = AdminErrRed, textAlign = TextAlign.Center,
-            maxLines = if (expanded) Int.MAX_VALUE else 4,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { expanded = true },
-        )
+        SelectionContainer {
+            Text(
+                message, fontSize = 12.sp, color = AdminErrRed, textAlign = TextAlign.Center,
+                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { expanded = true },
+            )
+        }
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onRetry) { Text("重试", fontSize = 12.sp) }
     }

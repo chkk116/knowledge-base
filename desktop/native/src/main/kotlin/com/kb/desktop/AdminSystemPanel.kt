@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -50,7 +51,9 @@ import kotlinx.coroutines.launch
 private fun SysRow(label: String, value: String, valueColor: Color? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 12.sp, color = KbTextSub, modifier = Modifier.width(136.dp))
-        Text(value.ifBlank { "—" }, fontSize = 12.5.sp, color = valueColor ?: KbTextMain)
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(value.ifBlank { "—" }, fontSize = 12.5.sp, color = valueColor ?: KbTextMain)
+        }
     }
 }
 

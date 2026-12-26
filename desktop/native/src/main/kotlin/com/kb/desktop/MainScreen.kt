@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -4130,6 +4131,13 @@ private fun DmPanel(session: Session) {
     var sending by remember { mutableStateOf(false) }
     var recalling by remember { mutableStateOf(false) }   // 撤回请求在途，防连点发出两次
     var recallTarget by remember { mutableStateOf<ApiClient.DmMsg?>(null) }
+    var copiedMsgId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(copiedMsgId) {
+        if (copiedMsgId != null) {
+            delay(1600)
+            copiedMsgId = null
+        }
+    }
     var note by remember { mutableStateOf<String?>(null) }
     // 发起新会话（N86）：搜索本站用户，选中后直接切到那个会话
     var newDlg by remember { mutableStateOf(false) }
@@ -4555,12 +4563,14 @@ private fun DmPanel(session: Session) {
                                                 .then(if (!mine) Modifier.border(1.dp, KbBorder, bubbleShape) else Modifier)
                                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                                         ) {
-                                            Text(
-                                                displayText,
-                                                fontSize = 13.sp,
-                                                color = if (mine) Color.White else KbTextMain,
-                                                lineHeight = 20.sp,
-                                            )
+                                            SelectionContainer {
+                                                Text(
+                                                    displayText,
+                                                    fontSize = 13.sp,
+                                                    color = if (mine) Color.White else KbTextMain,
+                                                    lineHeight = 20.sp,
+                                                )
+                                            }
                                         }
                                         Spacer(Modifier.height(3.dp))
                                         Row(
@@ -4568,6 +4578,19 @@ private fun DmPanel(session: Session) {
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             Text(fmtTime(m.createdAt), fontSize = 10.sp, color = KbTextSub)
+                                            if (m.kind != "IMAGE" && m.content.isNotBlank()) {
+                                                val copied = copiedMsgId == m.id
+                                                Text(
+                                                    if (copied) "已复制" else "复制",
+                                                    fontSize = 10.sp,
+                                                    color = if (copied) Color(0xFF059669) else KbTextSub,
+                                                    modifier = Modifier
+                                                        .pointerHoverIcon(PointerIcon.Hand)
+                                                        .clickable {
+                                                            if (copyToSystemClipboard(displayText)) copiedMsgId = m.id
+                                                        },
+                                                )
+                                            }
                                             if (mine) {
                                                 Text(
                                                     if (m.read) "已读" else "未读",

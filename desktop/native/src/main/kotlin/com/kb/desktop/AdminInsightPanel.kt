@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.launch
 
@@ -414,6 +416,13 @@ internal fun AuditTab(session: Session) {
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
+    var copiedId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(copiedId) {
+        if (copiedId != null) {
+            delay(1600)
+            copiedId = null
+        }
+    }
 
     LaunchedEffect(session.server, session.token) {
         rows = emptyList()
@@ -473,7 +482,7 @@ internal fun AuditTab(session: Session) {
                 .background(Color.White)
                 .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
         ) {
-            KbTableHead(listOf("动作" to 1.2f, "操作人" to 1.1f, "对象" to 1.8f, "详情 / IP" to 2.2f, "时间" to 1.2f))
+            KbTableHead(listOf("动作" to 1.15f, "操作人" to 1.0f, "对象" to 1.6f, "详情 / IP" to 2.25f, "时间" to 1.15f, "操作" to 0.55f))
             Box(Modifier.weight(1f)) {
                 when {
                     loading -> KbSkeletonList()
@@ -482,12 +491,12 @@ internal fun AuditTab(session: Session) {
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         items(shown, key = { it.id }) { r ->
                             KbTableRow {
-                                Box(Modifier.weight(1.2f)) {
+                                Box(Modifier.weight(1.15f)) {
                                     KbTag(r.action.ifBlank { "ACTION" }, auditActionTone(r.action))
                                 }
                                 Text(
                                     r.actorName.ifBlank { "—" },
-                                    modifier = Modifier.weight(1.1f),
+                                    modifier = Modifier.weight(1.0f).padding(end = 6.dp),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = KbTextMain,
@@ -496,28 +505,41 @@ internal fun AuditTab(session: Session) {
                                 )
                                 Text(
                                     r.targetName.ifBlank { r.targetType },
-                                    modifier = Modifier.weight(1.8f),
+                                    modifier = Modifier.weight(1.6f).padding(end = 6.dp),
                                     fontSize = 11.5.sp,
                                     color = KbTextSub,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     listOf(r.detail, r.ip).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
-                                    modifier = Modifier.weight(2.2f),
+                                    modifier = Modifier.weight(2.25f).padding(end = 6.dp),
                                     fontSize = 11.sp,
                                     color = KbTextSub,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     fmtAdminTime(r.createdAt),
-                                    modifier = Modifier.weight(1.2f),
+                                    modifier = Modifier.weight(1.15f),
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Box(Modifier.weight(0.55f), contentAlignment = Alignment.CenterEnd) {
+                                    LogCopyAction(copied = copiedId == r.id) {
+                                        val line = listOfNotNull(
+                                            fmtAdminTime(r.createdAt).takeIf { it.isNotBlank() },
+                                            r.action.ifBlank { "ACTION" },
+                                            r.actorName.takeIf { it.isNotBlank() },
+                                            r.targetName.ifBlank { r.targetType }.takeIf { it.isNotBlank() },
+                                            r.detail.takeIf { it.isNotBlank() },
+                                            r.ip.takeIf { it.isNotBlank() },
+                                        ).joinToString(" | ")
+                                        if (copyToSystemClipboard(line)) copiedId = r.id
+                                    }
+                                }
                             }
                         }
                     }
@@ -549,6 +571,13 @@ internal fun LoginLogsTab(session: Session) {
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
+    var copiedId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(copiedId) {
+        if (copiedId != null) {
+            delay(1600)
+            copiedId = null
+        }
+    }
 
     LaunchedEffect(session.server, session.token) {
         rows = emptyList()
@@ -617,7 +646,7 @@ internal fun LoginLogsTab(session: Session) {
                 .background(Color.White)
                 .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
         ) {
-            KbTableHead(listOf("结果" to 0.8f, "账号" to 1.5f, "IP / 原因" to 2.4f, "时间" to 1.3f))
+            KbTableHead(listOf("结果" to 0.7f, "账号" to 1.35f, "IP / 原因" to 2.35f, "时间" to 1.2f, "操作" to 0.55f))
             Box(Modifier.weight(1f)) {
                 when {
                     loading -> KbSkeletonList()
@@ -626,12 +655,12 @@ internal fun LoginLogsTab(session: Session) {
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         items(shown, key = { it.id }) { r ->
                             KbTableRow {
-                                Box(Modifier.weight(0.8f)) {
+                                Box(Modifier.weight(0.7f)) {
                                     KbTag(if (r.success) "成功" else "失败", if (r.success) KbTone.Success else KbTone.Danger)
                                 }
                                 Text(
                                     r.username.ifBlank { "（未知账号）" },
-                                    modifier = Modifier.weight(1.5f),
+                                    modifier = Modifier.weight(1.35f).padding(end = 6.dp),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = KbTextMain,
@@ -640,20 +669,32 @@ internal fun LoginLogsTab(session: Session) {
                                 )
                                 Text(
                                     listOf(r.ip, r.reason).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
-                                    modifier = Modifier.weight(2.4f),
+                                    modifier = Modifier.weight(2.35f).padding(end = 6.dp),
                                     fontSize = 11.sp,
                                     color = if (r.success) KbTextSub else AdminErrRed.copy(alpha = 0.85f),
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     fmtAdminTime(r.createdAt),
-                                    modifier = Modifier.weight(1.3f),
+                                    modifier = Modifier.weight(1.2f),
                                     fontSize = 11.sp,
                                     color = KbTextSub,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                Box(Modifier.weight(0.55f), contentAlignment = Alignment.CenterEnd) {
+                                    LogCopyAction(copied = copiedId == r.id) {
+                                        val line = listOfNotNull(
+                                            fmtAdminTime(r.createdAt).takeIf { it.isNotBlank() },
+                                            if (r.success) "成功" else "失败",
+                                            r.username.ifBlank { "未知账号" },
+                                            r.ip.takeIf { it.isNotBlank() },
+                                            r.reason.takeIf { it.isNotBlank() },
+                                        ).joinToString(" | ")
+                                        if (copyToSystemClipboard(line)) copiedId = r.id
+                                    }
+                                }
                             }
                         }
                     }
@@ -668,5 +709,23 @@ internal fun LoginLogsTab(session: Session) {
                 onSize = { size = it; page = 0 },
             )
         }
+    }
+}
+
+@Composable
+private fun LogCopyAction(copied: Boolean, onClick: () -> Unit) {
+    DisableSelection {
+        Text(
+            if (copied) "已复制" else "复制",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (copied) Color(0xFF059669) else KbPrimary,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (copied) Color(0xFFECFDF5) else KbPrimary.copy(alpha = 0.08f))
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onClick)
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+        )
     }
 }

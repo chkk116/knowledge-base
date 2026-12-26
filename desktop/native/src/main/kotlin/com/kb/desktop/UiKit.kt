@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -137,34 +139,36 @@ fun KbSelectCard(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(10.dp)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .hoverable(interaction)
-            .clip(shape)
-            .background(
-                when {
-                    selected -> KbSelectedBg
-                    hovered -> KbHoverBg
-                    else -> Color.Transparent
-                }
+    DisableSelection {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .hoverable(interaction)
+                .clip(shape)
+                .background(
+                    when {
+                        selected -> KbSelectedBg
+                        hovered -> KbHoverBg
+                        else -> Color.Transparent
+                    }
+                )
+                .then(if (hovered && !selected) Modifier.border(1.dp, KbCardBorderHover, shape) else Modifier)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onClick)
+                .padding(contentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 选中竖条：占位常驻，避免选中时文字整体右移
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (selected) KbAccent else Color.Transparent)
             )
-            .then(if (hovered && !selected) Modifier.border(1.dp, KbCardBorderHover, shape) else Modifier)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick)
-            .padding(contentPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 选中竖条：占位常驻，避免选中时文字整体右移
-        Box(
-            Modifier
-                .width(3.dp)
-                .height(18.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(if (selected) KbAccent else Color.Transparent)
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) { content() }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) { content() }
+        }
     }
 }
 
@@ -261,16 +265,18 @@ fun KbPrimaryAction(text: String, enabled: Boolean = true, onClick: () -> Unit) 
         hovered -> KbAccentHover
         else -> KbAccent
     }
-    Box(
-        Modifier
-            .hoverable(interaction)
-            .clip(RoundedCornerShape(8.dp))
-            .background(bg)
-            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    ) {
-        Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, softWrap = false)
+    DisableSelection {
+        Box(
+            Modifier
+                .hoverable(interaction)
+                .clip(RoundedCornerShape(8.dp))
+                .background(bg)
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        ) {
+            Text(text, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -280,21 +286,23 @@ fun KbGhostAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(8.dp)
-    Box(
-        Modifier
-            .hoverable(interaction)
-            .clip(shape)
-            .background(if (hovered && enabled) KbHoverBg else Color.Transparent)
-            .border(1.dp, if (hovered && enabled) KbCardBorderHover else KbCardBorder, shape)
-            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text,
-            fontSize = 12.sp,
-            color = if (enabled) KbTextMain else KbTextSub,
-        )
+    DisableSelection {
+        Box(
+            Modifier
+                .hoverable(interaction)
+                .clip(shape)
+                .background(if (hovered && enabled) KbHoverBg else Color.Transparent)
+                .border(1.dp, if (hovered && enabled) KbCardBorderHover else KbCardBorder, shape)
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Text(
+                text,
+                fontSize = 12.sp,
+                color = if (enabled) KbTextMain else KbTextSub,
+            )
+        }
     }
 }
 
@@ -303,23 +311,25 @@ fun KbGhostAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
 fun KbMiniIconButton(label: String, hint: String, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Box(
-        Modifier
-            .size(24.dp)
-            .hoverable(interaction)
-            .clip(CircleShape)
-            .background(if (hovered) KbAccentSoft else Color.Transparent)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick)
-            // 调用处传进来的「刷新 / 新建团队空间」提示不能丢：图标钮要有无障碍标签
-            .semantics { contentDescription = hint },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            fontSize = 13.sp,
-            color = if (hovered) KbAccent else KbTextSub,
-        )
+    DisableSelection {
+        Box(
+            Modifier
+                .size(24.dp)
+                .hoverable(interaction)
+                .clip(CircleShape)
+                .background(if (hovered) KbAccentSoft else Color.Transparent)
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(onClick = onClick)
+                // 调用处传进来的「刷新 / 新建团队空间」提示不能丢：图标钮要有无障碍标签
+                .semantics { contentDescription = hint },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                fontSize = 13.sp,
+                color = if (hovered) KbAccent else KbTextSub,
+            )
+        }
     }
 }
 
@@ -420,18 +430,20 @@ fun KbSettingGroup(title: String, modifier: Modifier = Modifier, content: @Compo
     }
 }
 
-/** 设置项：左侧标签固定宽、右侧值右对齐（长值自动换行到右侧列，不会顶到标签上） */
+/** 设置项：左侧标签固定宽、右侧值右对齐（支持鼠标拖选与 Ctrl+C 复制） */
 @Composable
 fun KbSettingRow(label: String, value: String, labelWidth: Int = 92) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 12.5.sp, color = KbTextSub, modifier = Modifier.width(labelWidth.dp))
-        Text(
-            value,
-            modifier = Modifier.weight(1f),
-            fontSize = 12.5.sp,
-            color = KbTextMain,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-        )
+        SelectionContainer(Modifier.weight(1f)) {
+            Text(
+                value,
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 12.5.sp,
+                color = KbTextMain,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            )
+        }
     }
 }
 
@@ -557,7 +569,9 @@ fun KbDialog(
                             }
                         },
                 ) {
-                    text?.invoke()
+                    SelectionContainer {
+                        text?.invoke()
+                    }
                 }
             }
             if (dismissButton != null || confirmButton !== EMPTY_CONTENT) {
@@ -602,7 +616,7 @@ fun KbTableHead(cells: List<Pair<String, Float>>, horizontal: Int = 18) {
     HorizontalRule()
 }
 
-/** 表格行：hover 有底，可点行整行响应 */
+/** 表格行：hover 有底，内置 SelectionContainer 支持鼠标拖选 / 右键复制 / Ctrl+C（操作按钮自动用 DisableSelection 隔离） */
 @Composable
 fun KbTableRow(
     modifier: Modifier = Modifier,
@@ -614,18 +628,28 @@ fun KbTableRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Row(
-        modifier
-            .fillMaxWidth()
-            .hoverable(interaction)
-            .background(if (selected) KbSelectedBg else if (hovered) KbHoverBg else Color.Transparent)
-            .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = horizontal.dp, vertical = vertical.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    SelectionContainer {
+        Row(
+            modifier
+                .fillMaxWidth()
+                .hoverable(interaction)
+                .background(if (selected) KbSelectedBg else if (hovered) KbHoverBg else Color.Transparent)
+                .then(if (onClick != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = horizontal.dp, vertical = vertical.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
     HorizontalRule()
 }
+
+/** 复制纯文本到 PC 系统剪贴板 */
+internal fun copyToSystemClipboard(text: String): Boolean = runCatching {
+    java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(
+        java.awt.datatransfer.StringSelection(text),
+        null,
+    )
+}.isSuccess
 
 @Composable
 private fun HorizontalRule() {
@@ -693,29 +717,31 @@ private fun KbPagerCell(label: String, active: Boolean = false, enabled: Boolean
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(6.dp)
-    Box(
-        Modifier
-            .size(width = if (label.length > 2) 62.dp else 26.dp, height = 26.dp)
-            .hoverable(interaction)
-            .clip(shape)
-            .background(if (active) KbAccent else if (hovered && enabled) KbHoverBg else Color.Transparent)
-            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            label,
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-            color = when {
-                active -> Color.White
-                !enabled -> Color(0xFFC7CBD4)
-                hovered -> KbAccent
-                else -> KbTextMain
-            },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    DisableSelection {
+        Box(
+            Modifier
+                .size(width = if (label.length > 2) 62.dp else 26.dp, height = 26.dp)
+                .hoverable(interaction)
+                .clip(shape)
+                .background(if (active) KbAccent else if (hovered && enabled) KbHoverBg else Color.Transparent)
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                .clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                color = when {
+                    active -> Color.White
+                    !enabled -> Color(0xFFC7CBD4)
+                    hovered -> KbAccent
+                    else -> KbTextMain
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

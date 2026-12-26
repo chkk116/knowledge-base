@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1263,51 +1264,53 @@ fun PointsPanel(session: Session) {
                         items(shown, key = { it.id }) { l ->
                             val isPos = l.delta > 0
                             val isNeg = l.delta < 0
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.width(84.dp)) {
-                                    KbTag(
-                                        pointTypeLabel(l.type),
-                                        if (isPos) KbTone.Success else if (isNeg) KbTone.Danger else KbTone.Neutral,
+                            SelectionContainer {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(Modifier.width(84.dp)) {
+                                        KbTag(
+                                            pointTypeLabel(l.type),
+                                            if (isPos) KbTone.Success else if (isNeg) KbTone.Danger else KbTone.Neutral,
+                                        )
+                                    }
+                                    Text(
+                                        l.reason.ifBlank { "—" },
+                                        modifier = Modifier.weight(2.6f),
+                                        fontSize = 12.5.sp,
+                                        color = KbTextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        (if (isPos) "+" else "") + l.delta,
+                                        modifier = Modifier.width(84.dp),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.End,
+                                        color = if (isPos) GrowthGreen else if (isNeg) GrowthRed else KbTextSub,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
+                                    Text(
+                                        "${l.balance}",
+                                        modifier = Modifier.width(84.dp),
+                                        fontSize = 12.sp,
+                                        textAlign = TextAlign.End,
+                                        color = KbTextSub,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
+                                    )
+                                    Text(
+                                        l.createdAt.replace('T', ' ').take(16),
+                                        modifier = Modifier.width(126.dp),
+                                        fontSize = 11.5.sp,
+                                        textAlign = TextAlign.End,
+                                        color = KbTextSub,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
                                     )
                                 }
-                                Text(
-                                    l.reason.ifBlank { "—" },
-                                    modifier = Modifier.weight(2.6f),
-                                    fontSize = 12.5.sp,
-                                    color = KbTextMain,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    (if (isPos) "+" else "") + l.delta,
-                                    modifier = Modifier.width(84.dp),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    textAlign = TextAlign.End,
-                                    color = if (isPos) GrowthGreen else if (isNeg) GrowthRed else KbTextSub,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                )
-                                Text(
-                                    "${l.balance}",
-                                    modifier = Modifier.width(84.dp),
-                                    fontSize = 12.sp,
-                                    textAlign = TextAlign.End,
-                                    color = KbTextSub,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                )
-                                Text(
-                                    l.createdAt.replace('T', ' ').take(16),
-                                    modifier = Modifier.width(126.dp),
-                                    fontSize = 11.5.sp,
-                                    textAlign = TextAlign.End,
-                                    color = KbTextSub,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                )
                             }
                             HorizontalDivider(color = Color(0xFFF3F4F6))
                         }
