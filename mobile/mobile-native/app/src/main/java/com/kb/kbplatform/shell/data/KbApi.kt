@@ -206,14 +206,16 @@ object KbApi {
      */
     suspend fun badges(): JSONObject = withContext(Dispatchers.IO) { ApiClient.get("/api/badges") }
 
-    /** POST /badges/wear { badgeId:String }：空串=全部卸下，已佩戴再传=卸下，未佩戴=佩戴（上限校验在后端） */
-    suspend fun wearBadge(badgeId: String): Unit = withContext(Dispatchers.IO) {
+    /** POST /badges/wear { badgeId:String }：空串=全部卸下，已佩戴再传=卸下，未佩戴=佩戴（上限校验在后端），返回 {ok, wornBadges, displayBadge} */
+    suspend fun wearBadge(badgeId: String): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.post("/api/badges/wear", JSONObject().put("badgeId", badgeId))
     }
 
     /** GET /points/log/paged → Page { content: [{type, delta, balance, reason, createdAt}], total, earned, spent } */
-    suspend fun pointsLog(page: Int): JSONObject = withContext(Dispatchers.IO) {
-        ApiClient.get("/api/points/log/paged?page=$page&size=20")
+    suspend fun pointsLog(page: Int, type: String = ""): JSONObject = withContext(Dispatchers.IO) {
+        val qs = if (type.isBlank()) "page=$page&size=20"
+        else "page=$page&size=20&type=${android.net.Uri.encode(type)}"
+        ApiClient.get("/api/points/log/paged?$qs")
     }
 
     /** GET /points/ranking → **JSONObject** `{ top:[{rank,username,displayName,avatar,points}], total:Int, me:{rank,username,points} }` */

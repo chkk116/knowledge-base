@@ -45,8 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +95,8 @@ fun CoursesPanel(session: Session) {
     // 切账号后残留的 busy/toast 会按在新账号身上，跟着会话一起重置
     var busy by remember(session.server, session.token) { mutableStateOf(false) }
     var toast by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var courseQ by remember(session.server, session.token) { mutableStateOf("") }
+    var catalogCollapsed by remember(session.server, session.token) { mutableStateOf(false) }
 
     LaunchedEffect(session.server, session.token) {
         runCatching { api.courseCategories(session.token) }.onSuccess {
@@ -172,9 +176,20 @@ fun CoursesPanel(session: Session) {
     }
 
     val finished = progress.filter { it.finished }.map { it.chapterId }.toSet()
-    val total = detail?.chapters?.size ?: 0
-    val done = detail?.chapters?.count { it.id in finished } ?: 0
-    val current = detail?.chapters?.firstOrNull { it.id == chapterId }
+    val chs = detail?.chapters.orEmpty()
+    val total = chs.size
+    val done = chs.count { it.id in finished }
+    val currentIdx = chs.indexOfFirst { it.id == chapterId }
+    val current = chs.getOrNull(currentIdx)
+    val filteredCourses = remember(courses, courseQ) {
+        val kw = courseQ.trim().lowercase()
+        if (kw.isEmpty()) courses
+        else courses.filter {
+            it.title.lowercase().contains(kw) ||
+                it.category.orEmpty().lowercase().contains(kw) ||
+                it.ownerName.orEmpty().lowercase().contains(kw)
+        }
+    }
 
     fun mark(finish: Boolean) {
         val cid = courseId ?: return
@@ -198,111 +213,179 @@ fun CoursesPanel(session: Session) {
 
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
-            // ---- 左：分类 + 课程 ----
-            Column(Modifier.width(232.dp).fillMaxHeight().background(LearnRailBg)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("培训课程", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { listTick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("刷新", fontSize = 11.sp)
-                    }
-                }
-                if (cats.isNotEmpty()) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            if (!catalogCollapsed) {
+                // ---- 左：分类 + 课程 ----
+                Column(Modifier.width(236.dp).fillMaxHeight().background(LearnRailBg)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        item { LearnChip("全部", cat == null) { cat = null } }
-                        items(cats) { c -> LearnChip(c, cat == c) { cat = c } }
+                        Text("培训课程", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                        Spacer(Modifier.width(6.dp))
+                        Text("${filteredCourses.size}", fontSize = 11.sp, color = KbTextSub, style = TextStyle(fontFeatureSettings = "tnum"))
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { listTick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("刷新", fontSize = 11.sp)
+                        }
                     }
-                }
-                HorizontalDivider(color = KbBorder)
-                Box(Modifier.weight(1f)) {
-                    when {
-                        listLoading -> KbSkeletonList(rows = 6)
-                        listErr != null -> LearnError(listErr ?: "", onRetry = { listTick++ })
-                        courses.isEmpty() -> LearnHint("还没有课程\n可在 Web 端创建课程")
-                        else -> LazyColumn(Modifier.fillMaxSize()) {
-                            items(courses, key = { it.id }) { c ->
-                                CourseRow(c, sel = c.id == courseId) { courseId = c.id }
+                    SearchBox(
+                        courseQ,
+                        { courseQ = it },
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                        placeholder = "搜索课程名称或讲师",
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    if (cats.isNotEmpty()) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            item { LearnChip("全部", cat == null) { cat = null } }
+                            items(cats) { c -> LearnChip(c, cat == c) { cat = c } }
+                        }
+                    }
+                    HorizontalDivider(color = KbBorder)
+                    Box(Modifier.weight(1f)) {
+                        when {
+                            listLoading -> KbSkeletonList(rows = 6)
+                            listErr != null -> LearnError(listErr ?: "", onRetry = { listTick++ })
+                            courses.isEmpty() -> LearnHint("还没有课程\n可在 Web 端创建课程")
+                            filteredCourses.isEmpty() -> LearnHint("没有匹配的课程")
+                            else -> LazyColumn(
+                                Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                items(filteredCourses, key = { it.id }) { c ->
+                                    CourseRow(c, sel = c.id == courseId) { courseId = c.id }
+                                }
                             }
                         }
                     }
                 }
-            }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
+                Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
 
-            // ---- 中：章节 ----
-            Column(Modifier.width(228.dp).fillMaxHeight()) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                    val c = detail?.course
-                    Text(
-                        c?.title ?: "课程章节",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = KbTextMain,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (total > 0) {
-                        Spacer(Modifier.height(5.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("已完成 $done / $total", fontSize = 10.5.sp, color = KbTextSub)
-                            Spacer(Modifier.width(8.dp))
+                // ---- 中：章节 ----
+                Column(Modifier.width(232.dp).fillMaxHeight().background(Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        val c = detail?.course
+                        Text(
+                            c?.title ?: "课程章节",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KbTextMain,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (total > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            val pct = (done * 100 / total).coerceIn(0, 100)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "已完成 $done / $total ($pct%)",
+                                    fontSize = 10.5.sp,
+                                    color = if (done == total) Color(0xFF059669) else KbTextSub,
+                                    fontWeight = if (done == total) FontWeight.SemiBold else FontWeight.Normal,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
                             ProgressBar(
-                                fraction = if (total == 0) 0f else done.toFloat() / total,
-                                modifier = Modifier.weight(1f),
+                                fraction = done.toFloat() / total,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
-                }
-                HorizontalDivider(color = KbBorder)
-                Box(Modifier.weight(1f)) {
-                    val chs = detail?.chapters.orEmpty()
-                    when {
-                        courseId == null -> LearnHint("先在左侧选择课程")
-                        detailLoading -> KbSkeletonList(rows = 6)
-                        detailErr != null -> LearnError(detailErr ?: "", onRetry = { detailTick++ })
-                        chs.isEmpty() -> LearnHint("这门课程还没有章节")
-                        else -> LazyColumn(Modifier.fillMaxSize()) {
-                            items(chs, key = { it.id }) { ch ->
-                                ChapterRow(
-                                    index = chs.indexOf(ch) + 1,
-                                    title = ch.title,
-                                    finished = ch.id in finished,
-                                    sel = ch.id == chapterId,
-                                ) { chapterId = ch.id }
+                    HorizontalDivider(color = KbBorder)
+                    Box(Modifier.weight(1f)) {
+                        when {
+                            courseId == null -> LearnHint("先在左侧选择课程")
+                            detailLoading -> KbSkeletonList(rows = 6)
+                            detailErr != null -> LearnError(detailErr ?: "", onRetry = { detailTick++ })
+                            chs.isEmpty() -> LearnHint("这门课程还没有章节")
+                            else -> LazyColumn(
+                                Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                items(chs.size, key = { chs[it].id }) { idx ->
+                                    val ch = chs[idx]
+                                    ChapterRow(
+                                        index = idx + 1,
+                                        title = ch.title,
+                                        finished = ch.id in finished,
+                                        sel = ch.id == chapterId,
+                                    ) { chapterId = ch.id }
+                                }
                             }
                         }
                     }
                 }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
             }
-            Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
 
             // ---- 右：章节正文 ----
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                val ch = current
-                when {
-                    courseId == null -> LearnHint("选择课程与章节后在这里阅读")
-                    chapterId == null -> LearnHint("在中间列表选择章节")
-                    detailLoading -> KbSkeletonList(rows = 6)
-                    ch == null -> KbSkeletonList(rows = 6)
-                    else -> Crossfade(targetState = ch, animationSpec = tween(140), label = "chapter-reader") { targetCh ->
-                        CourseChapterReader(
-                            chapter = targetCh,
-                            finished = targetCh.id in finished,
-                            busy = busy,
-                            onFinish = { mark(true) },
-                            onReset = { mark(false) },
-                            server = session.server,
-                            onOpenWeb = { openLearnInBrowser(session.server, "/courses/${courseId}") },
-                            onSave = { html -> api.updateCourseChapter(session.token, targetCh.id, html) },
-                            onSaved = { detailTick++ },
+            Column(Modifier.weight(1f).fillMaxHeight().background(Color.White)) {
+                // 顶部精简导航条（支持一键收起/展开左侧课程与章节目录）
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(LearnRailBg)
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    LearnChip(if (catalogCollapsed) "» 展开目录" else "« 收起目录", catalogCollapsed) {
+                        catalogCollapsed = !catalogCollapsed
+                    }
+                    detail?.course?.title?.takeIf { it.isNotBlank() }?.let { ct ->
+                        Text(
+                            ct,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KbTextSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
+                    } ?: Spacer(Modifier.weight(1f))
+                    if (total > 0 && currentIdx >= 0) {
+                        Text(
+                            "第 ${currentIdx + 1} / $total 章",
+                            fontSize = 11.sp,
+                            color = KbTextSub,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+                HorizontalDivider(color = KbBorder)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val ch = current
+                    when {
+                        courseId == null -> LearnHint("选择课程与章节后在这里阅读")
+                        chapterId == null -> LearnHint("在左侧列表选择章节")
+                        detailLoading -> KbSkeletonList(rows = 6)
+                        ch == null -> KbSkeletonList(rows = 6)
+                        else -> Crossfade(targetState = ch, animationSpec = tween(140), label = "chapter-reader") { targetCh ->
+                            val prevCh = chs.getOrNull(currentIdx - 1)
+                            val nextCh = chs.getOrNull(currentIdx + 1)
+                            CourseChapterReader(
+                                chapter = targetCh,
+                                finished = targetCh.id in finished,
+                                busy = busy,
+                                onFinish = { mark(true) },
+                                onReset = { mark(false) },
+                                server = session.server,
+                                onOpenWeb = { openLearnInBrowser(session.server, "/courses/${courseId}") },
+                                onSave = { html -> api.updateCourseChapter(session.token, targetCh.id, html) },
+                                onSaved = { detailTick++ },
+                                prevTitle = prevCh?.title,
+                                nextTitle = nextCh?.title,
+                                onPrev = prevCh?.let { p -> { chapterId = p.id } },
+                                onNext = nextCh?.let { nx -> { chapterId = nx.id } },
+                            )
+                        }
                     }
                 }
             }
@@ -324,44 +407,63 @@ fun CoursesPanel(session: Session) {
 
 @Composable
 private fun CourseRow(c: CourseItem, sel: Boolean, onClick: () -> Unit) {
-    // 课程行补 hover：主从布局的左栏如果只有选中态，鼠标扫过毫无反馈
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     Column(
         Modifier
             .fillMaxWidth()
-            .hoverable(interaction)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 when {
                     sel -> KbSidebarSelected
-                    hovered -> KbHoverBg
-                    else -> Color.Transparent
+                    hovered -> Color.White
+                    else -> Color.White.copy(alpha = 0.72f)
                 }
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .border(
+                if (sel) 1.2.dp else 1.dp,
+                if (sel) KbPrimary.copy(alpha = 0.45f) else if (hovered) KbCardBorderHover else KbBorder.copy(alpha = 0.75f),
+                RoundedCornerShape(10.dp),
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
     ) {
         Text(
             c.title.ifBlank { "（无标题）" },
             fontSize = 12.5.sp,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-            color = KbTextMain,
+            color = if (sel) KbPrimary else KbTextMain,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            listOfNotNull(
-                c.category?.takeIf { it.isNotBlank() },
-                c.ownerName?.takeIf { it.isNotBlank() },
-                if (c.examPaperId != null) "含考试" else null,
-            ).joinToString(" · ").ifBlank { "课程" },
-            fontSize = 10.5.sp,
-            color = KbTextSub,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Spacer(Modifier.height(5.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            c.category?.takeIf { it.isNotBlank() }?.let { catName ->
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(KbPrimary.copy(alpha = 0.10f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(catName, fontSize = 9.5.sp, color = KbPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (c.examPaperId != null) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xFFFEF3C7))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text("含考试", fontSize = 9.5.sp, color = Color(0xFFB45309), fontWeight = FontWeight.Medium)
+                }
+            }
+            c.ownerName?.takeIf { it.isNotBlank() }?.let { owner ->
+                Text(owner, fontSize = 10.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -372,9 +474,7 @@ private fun ChapterRow(index: Int, title: String, finished: Boolean, sel: Boolea
     Row(
         Modifier
             .fillMaxWidth()
-            .hoverable(interaction)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(9.dp))
             .background(
                 when {
                     sel -> KbSidebarSelected
@@ -382,21 +482,30 @@ private fun ChapterRow(index: Int, title: String, finished: Boolean, sel: Boolea
                     else -> Color.Transparent
                 }
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .border(
+                if (sel) 1.dp else 0.dp,
+                if (sel) KbPrimary.copy(alpha = 0.35f) else Color.Transparent,
+                RoundedCornerShape(9.dp),
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(20.dp)
+                .size(22.dp)
                 .clip(CircleShape)
-                .background(if (finished) Color(0xFFD1FAE5) else Color(0xFFF1F5F9)),
+                .background(if (finished) Color(0xFFD1FAE5) else if (sel) KbPrimary.copy(alpha = 0.14f) else Color(0xFFF1F5F9)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 if (finished) "✓" else "$index",
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (finished) Color(0xFF059669) else KbTextSub,
+                color = if (finished) Color(0xFF059669) else if (sel) KbPrimary else KbTextSub,
+                style = TextStyle(fontFeatureSettings = "tnum"),
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -404,7 +513,7 @@ private fun ChapterRow(index: Int, title: String, finished: Boolean, sel: Boolea
             title.ifBlank { "未命名章节" },
             fontSize = 12.5.sp,
             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-            color = KbTextMain,
+            color = if (sel) KbPrimary else KbTextMain,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -422,6 +531,10 @@ private fun CourseChapterReader(
     onOpenWeb: () -> Unit,
     onSave: suspend (String) -> Unit,
     onSaved: () -> Unit,
+    prevTitle: String? = null,
+    nextTitle: String? = null,
+    onPrev: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var editing by remember(chapter.id) { mutableStateOf(false) }
@@ -564,6 +677,52 @@ private fun CourseChapterReader(
                 }
             }
         }
+        if (onPrev != null || onNext != null) {
+            item {
+                Spacer(Modifier.height(22.dp))
+                HorizontalDivider(color = KbBorder)
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (onPrev != null) {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(LearnRailBg)
+                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable(onClick = onPrev)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                        ) {
+                            Text("← 上一章", fontSize = 10.5.sp, color = KbTextSub)
+                            Spacer(Modifier.height(2.dp))
+                            Text(prevTitle.orEmpty().ifBlank { "上一章" }, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (onNext != null) {
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(LearnRailBg)
+                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable(onClick = onNext)
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text("下一章 →", fontSize = 10.5.sp, color = KbPrimary)
+                            Spacer(Modifier.height(2.dp))
+                            Text(nextTitle.orEmpty().ifBlank { "下一章" }, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
     }
     lightboxImg?.let { (bmp, url) ->
         DocImageLightbox(bitmap = bmp, url = url, onDismiss = { lightboxImg = null })
@@ -571,6 +730,8 @@ private fun CourseChapterReader(
 }
 
 // ---------------- 考试 ----------------
+
+private enum class ExamListFilter(val label: String) { ALL("全部"), PASSED("已通过"), TODO("待通过") }
 
 private data class ExamsSnap(val papers: List<ExamPaperItem>, val records: List<ExamRecordItem>)
 
@@ -584,12 +745,13 @@ fun ExamsPanel(session: Session) {
     var loading by remember(session.server, session.token) { mutableStateOf(cachedExams == null) }
     var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
+    var kw by remember(session.server, session.token) { mutableStateOf("") }
+    var filter by remember(session.server, session.token) { mutableStateOf(ExamListFilter.ALL) }
 
     LaunchedEffect(session.server, session.token, tick) {
         loading = papers.isEmpty()
         err = null
         try {
-            // 试卷清单与我的成绩互不依赖：并发发请求，少等 1 个 RTT
             val pJob = async { api.examPapers(session.token) }
             val rJob = async { runCatching { api.examRecords(session.token) }.getOrDefault(emptyList()) }
             papers = pJob.await()
@@ -604,18 +766,49 @@ fun ExamsPanel(session: Session) {
         }
     }
 
+    val recsByPaper = remember(records) { records.groupBy { it.paperId } }
+    val filteredPapers = remember(papers, recsByPaper, kw, filter) {
+        val q = kw.trim().lowercase()
+        papers.filter { p ->
+            val pRecs = recsByPaper[p.id].orEmpty()
+            val passed = pRecs.any { it.passed }
+            val fOk = when (filter) {
+                ExamListFilter.ALL -> true
+                ExamListFilter.PASSED -> passed
+                ExamListFilter.TODO -> !passed
+            }
+            val qOk = q.isEmpty() || p.title.lowercase().contains(q)
+            fOk && qOk
+        }
+    }
     val paper = papers.firstOrNull { it.id == paperId }
 
     Row(Modifier.fillMaxSize()) {
-        Column(Modifier.width(258.dp).fillMaxHeight().background(LearnRailBg)) {
+        Column(Modifier.width(274.dp).fillMaxHeight().background(LearnRailBg)) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("考试", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Text("考试中心", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                Spacer(Modifier.width(6.dp))
+                Text("${filteredPapers.size}", fontSize = 11.sp, color = KbTextSub, style = TextStyle(fontFeatureSettings = "tnum"))
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = { tick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("刷新", fontSize = 11.sp)
+                }
+            }
+            SearchBox(
+                kw,
+                { kw = it },
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                placeholder = "搜索试卷标题",
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                for (f in ExamListFilter.entries) {
+                    LearnChip(f.label, filter == f) { filter = f }
                 }
             }
             HorizontalDivider(color = KbBorder)
@@ -624,25 +817,34 @@ fun ExamsPanel(session: Session) {
                     loading -> KbSkeletonList(rows = 6)
                     err != null -> LearnError(err ?: "", onRetry = { tick++ })
                     papers.isEmpty() -> LearnHint("暂无已发布的试卷")
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(papers, key = { it.id }) { p ->
-                            ExamRow(p, sel = p.id == paperId) { paperId = p.id }
+                    filteredPapers.isEmpty() -> LearnHint("没有匹配的试卷")
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(filteredPapers, key = { it.id }) { p ->
+                            ExamRow(
+                                p = p,
+                                recs = recsByPaper[p.id].orEmpty(),
+                                sel = p.id == paperId,
+                            ) { paperId = p.id }
                         }
                     }
                 }
             }
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF8F9FC))) {
             val p = paper
             when {
-                paperId == null -> LearnHint("选择一份试卷查看信息")
+                paperId == null -> LearnHint("选择一份试卷查看详情与成绩记录")
                 loading -> KbSkeletonList(rows = 6)
                 p == null -> LearnHint("试卷不存在")
                 else -> Crossfade(targetState = p, animationSpec = tween(140), label = "exam-detail") { targetPaper ->
                     ExamDetail(
                         paper = targetPaper,
-                        records = records.filter { it.paperId == targetPaper.id },
+                        records = recsByPaper[targetPaper.id].orEmpty(),
                         onOpenWeb = { openLearnInBrowser(session.server, "/exams/${targetPaper.id}") },
                         onOpenPractice = { openLearnInBrowser(session.server, "/exams/${targetPaper.id}/practice") },
                     )
@@ -653,43 +855,73 @@ fun ExamsPanel(session: Session) {
 }
 
 @Composable
-private fun ExamRow(p: ExamPaperItem, sel: Boolean, onClick: () -> Unit) {
+private fun ExamRow(p: ExamPaperItem, recs: List<ExamRecordItem>, sel: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val passed = recs.any { it.passed }
+    val bestScore = recs.maxOfOrNull { it.score }
+
     Column(
         Modifier
             .fillMaxWidth()
-            .hoverable(interaction)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick)
+            .clip(RoundedCornerShape(10.dp))
             .background(
                 when {
                     sel -> KbSidebarSelected
-                    hovered -> KbHoverBg
-                    else -> Color.Transparent
+                    hovered -> Color.White
+                    else -> Color.White.copy(alpha = 0.78f)
                 }
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .border(
+                if (sel) 1.2.dp else 1.dp,
+                if (sel) KbPrimary.copy(alpha = 0.45f) else if (hovered) KbCardBorderHover else KbBorder.copy(alpha = 0.75f),
+                RoundedCornerShape(10.dp),
+            )
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 9.dp),
     ) {
-        Text(
-            p.title.ifBlank { "考试 #${p.id}" },
-            fontSize = 12.5.sp,
-            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-            color = KbTextMain,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(3.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                p.title.ifBlank { "考试 #${p.id}" },
+                fontSize = 12.5.sp,
+                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (sel) KbPrimary else KbTextMain,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (recs.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (passed) Color(0xFFECFDF5) else Color(0xFFFEF2F2))
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                ) {
+                    Text(
+                        if (passed) "通过 ${bestScore ?: 0}" else "最高 ${bestScore ?: 0}",
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (passed) Color(0xFF059669) else LearnErrRed,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
             listOf(
                 "${p.questionCount} 题",
                 if (p.durationMin > 0) "${p.durationMin} 分钟" else "不限时",
-                "及格 ${p.passScore}",
+                "及格 ${p.passScore}/${p.totalScore}",
             ).joinToString(" · "),
             fontSize = 10.5.sp,
             color = KbTextSub,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            style = TextStyle(fontFeatureSettings = "tnum"),
         )
     }
 }
@@ -701,85 +933,179 @@ private fun ExamDetail(
     onOpenWeb: () -> Unit,
     onOpenPractice: () -> Unit,
 ) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 18.dp),
-    ) {
-        Text(paper.title.ifBlank { "考试 #${paper.id}" }, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
-        if (paper.description.isNotBlank()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                paper.description.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
-                fontSize = 12.5.sp,
-                color = KbTextSub,
-                lineHeight = 19.sp,
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(Modifier.fillMaxWidth()) {
-            ExamMetric("题数", "${paper.questionCount}", Modifier.weight(1f))
-            Spacer(Modifier.width(10.dp))
-            ExamMetric("总分", "${paper.totalScore}", Modifier.weight(1f))
-            Spacer(Modifier.width(10.dp))
-            ExamMetric("及格", "${paper.passScore}", Modifier.weight(1f))
-            Spacer(Modifier.width(10.dp))
-            ExamMetric("限时", if (paper.durationMin > 0) "${paper.durationMin} 分钟" else "不限时", Modifier.weight(1f))
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            LearnButton("在 Web 端参加考试", primary = true, onClick = onOpenWeb)
-            if (paper.practiceEnabled) {
-                LearnButton("在 Web 端练习", primary = false, onClick = onOpenPractice)
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "桌面端暂不提供在线作答（限时与判分在服务端会话中）",
-            fontSize = 10.5.sp,
-            color = KbTextSub,
-        )
-        Spacer(Modifier.height(20.dp))
-        HorizontalDivider(color = KbBorder)
-        Spacer(Modifier.height(12.dp))
-        Text("我的成绩", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
-        Spacer(Modifier.height(6.dp))
-        if (records.isEmpty()) {
-            Text("还没有参加记录", fontSize = 12.sp, color = KbTextSub)
-        } else {
-            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                items(records, key = { it.id }) { r ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "${r.score} 分",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (r.passed) Color(0xFF059669) else LearnErrRed,
-                            modifier = Modifier.width(58.dp),
+    val passed = records.any { it.passed }
+    val bestScore = records.maxOfOrNull { it.score }
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 920.dp)
+                .fillMaxSize()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
+            // 顶部试卷概览 Hero 卡
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFEEF2FF), Color(0xFFF8FAFF), Color.White)
                         )
-                        Text(
-                            if (r.passed) "通过" else "未通过",
-                            fontSize = 11.5.sp,
-                            color = if (r.passed) Color(0xFF059669) else LearnErrRed,
-                            modifier = Modifier.width(52.dp),
-                        )
-                        if (r.pendingCount > 0) {
-                            Text("待阅卷 ${r.pendingCount} 题", fontSize = 11.sp, color = Color(0xFFB45309))
-                            Spacer(Modifier.width(8.dp))
+                    )
+                    .border(1.dp, KbPrimary.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        paper.title.ifBlank { "考试 #${paper.id}" },
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KbTextMain,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (records.isNotEmpty()) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (passed) Color(0xFFECFDF5) else Color(0xFFFEF2F2))
+                                .border(0.8.dp, if (passed) Color(0xFF10B981).copy(alpha = 0.45f) else LearnErrRed.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text(
+                                if (passed) "已通过 · 最高 ${bestScore ?: 0} 分" else "待通过 · 最高 ${bestScore ?: 0} 分",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (passed) Color(0xFF059669) else LearnErrRed,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
                         }
-                        // 时间与题数合并成可省略文本 + weight，避免整行撑出右边界
-                        Text(
-                            listOf(fmtLearnTime(r.submittedAt), "${r.questionCount} 题").joinToString(" · "),
-                            fontSize = 11.sp,
-                            color = KbTextSub,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f),
-                        )
+                    } else {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFFF1F5F9))
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        ) {
+                            Text("未参加", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                        }
+                    }
+                }
+                if (paper.description.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        paper.description.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim(),
+                        fontSize = 12.5.sp,
+                        color = KbTextSub,
+                        lineHeight = 19.sp,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LearnButton("在 Web 端参加考试", primary = true, onClick = onOpenWeb)
+                    if (paper.practiceEnabled) {
+                        LearnButton("在 Web 端模拟练习", primary = false, onClick = onOpenPractice)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "在线限时作答与判分在 Web 端进行",
+                        fontSize = 11.sp,
+                        color = KbTextSub,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            // 4 格指标卡
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExamMetric("题目数量", "${paper.questionCount} 题", Color(0xFF4F46E5), Modifier.weight(1f))
+                ExamMetric("试卷总分", "${paper.totalScore} 分", Color(0xFF0EA5E9), Modifier.weight(1f))
+                ExamMetric("及格分数", "${paper.passScore} 分", Color(0xFF059669), Modifier.weight(1f))
+                ExamMetric("考试时长", if (paper.durationMin > 0) "${paper.durationMin} 分钟" else "不限时", Color(0xFFD97706), Modifier.weight(1f))
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // 我的成绩记录卡
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White)
+                    .border(1.dp, KbBorder, RoundedCornerShape(14.dp)),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(LearnRailBg)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("我的成绩记录", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                    Spacer(Modifier.width(8.dp))
+                    Text("共 ${records.size} 次作答", fontSize = 11.sp, color = KbTextSub, style = TextStyle(fontFeatureSettings = "tnum"))
+                }
+                HorizontalDivider(color = KbBorder)
+                if (records.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        KbEmptyState(glyph = "✓", title = "还没有参加过本场考试", desc = "点击上方「在 Web 端参加考试」即可开始作答")
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        items(records, key = { it.id }) { r ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "${r.score} 分",
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (r.passed) Color(0xFF059669) else LearnErrRed,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.width(68.dp),
+                                )
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (r.passed) Color(0xFFECFDF5) else Color(0xFFFEF2F2))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        if (r.passed) "通过" else "未通过",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (r.passed) Color(0xFF059669) else LearnErrRed,
+                                    )
+                                }
+                                if (r.pendingCount > 0) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFFFEF3C7))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("待阅卷 ${r.pendingCount} 题", fontSize = 10.5.sp, color = Color(0xFFB45309))
+                                    }
+                                }
+                                Text(
+                                    listOf(fmtLearnTime(r.submittedAt), "${r.questionCount} 题").joinToString(" · "),
+                                    fontSize = 11.5.sp,
+                                    color = KbTextSub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            HorizontalDivider(color = Color(0xFFF3F4F6))
+                        }
                     }
                 }
             }
@@ -788,17 +1114,26 @@ private fun ExamDetail(
 }
 
 @Composable
-private fun ExamMetric(label: String, value: String, modifier: Modifier = Modifier) {
+private fun ExamMetric(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(Color.White)
-            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .border(1.dp, KbBorder, RoundedCornerShape(13.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Text(label, fontSize = 10.5.sp, color = KbTextSub)
-        Spacer(Modifier.height(4.dp))
-        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(accent))
+            Text(label, fontSize = 11.sp, color = KbTextSub)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            value,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = KbTextMain,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
     }
 }
 

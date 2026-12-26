@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -466,12 +467,14 @@ private fun PodiumCard(row: ApiClient.RankRow, isMe: Boolean, modifier: Modifier
 }
 
 // =========================================================================
-//  2. 荣誉徽章墙（支持一键佩戴 / 卸下 + 多列画廊 + 筛选）
+//  2. 荣誉徽章墙（六边形渐变勋章 + 佩戴展架 + 等级/状态筛选 + 最多佩戴 3 枚）
 // =========================================================================
 
 private enum class BadgeFilter(val label: String) {
     ALL("全部"), EARNED("已获得"), LOCKED("未解锁"), WORN("佩戴中")
 }
+
+private val BADGE_TIERS = listOf("入门", "进阶", "高级", "荣誉")
 
 @Composable
 fun BadgesPanel(session: Session) {
@@ -483,6 +486,7 @@ fun BadgesPanel(session: Session) {
     var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
     var filter by remember { mutableStateOf(BadgeFilter.ALL) }
+    var tierFilter by remember { mutableStateOf("") }
     var wearingId by remember { mutableStateOf<String?>(null) }
     var toast by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
 
@@ -511,6 +515,11 @@ fun BadgesPanel(session: Session) {
 
     fun toggleWear(badge: ApiClient.BadgeRow) {
         if (!badge.earned || wearingId != null) return
+        val curWorn = wall?.badges?.count { it.worn } ?: 0
+        if (!badge.worn && curWorn >= 3) {
+            toast = ("最多同时佩戴 3 枚勋章，请先卸下一枚" to true)
+            return
+        }
         wearingId = badge.id
         scope.launch {
             try {
@@ -541,7 +550,7 @@ fun BadgesPanel(session: Session) {
                 Column(Modifier.weight(1f)) {
                     Text("荣誉徽章墙", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
                     Spacer(Modifier.height(2.dp))
-                    Text("点击已解锁徽章即可佩戴或卸下，佩戴的徽章会展示在个人名片中", fontSize = 11.5.sp, color = KbTextSub)
+                    Text("勋章由发文、获赞、积分与粉丝数据实时解锁，最多同时佩戴 3 枚展示在个人名片", fontSize = 11.5.sp, color = KbTextSub)
                 }
                 KbGhostAction("↻ 刷新") { tick++ }
             }
@@ -562,73 +571,158 @@ fun BadgesPanel(session: Session) {
                     KbEmptyState(glyph = "★", title = "还没有徽章定义")
                 }
                 else -> {
-                    val wornCount = w.badges.count { it.worn }
+                    val wornBadges = remember(w.badges) { w.badges.filter { it.worn } }
+                    val wornCount = wornBadges.size
+                    val pctInt = if (w.total > 0) ((w.earned * 100) / w.total).coerceIn(0, 100) else 0
                     val ratio by animateFloatAsState(
                         targetValue = if (w.total > 0) (w.earned.toFloat() / w.total.toFloat()).coerceIn(0f, 1f) else 0f,
                         animationSpec = tween(320),
                         label = "badge-progress",
                     )
 
-                    // 顶部总览进度卡 + 筛选条
-                    Column(
+                    // 顶部荣誉总览横幅 + 3 格当前佩戴展架
+                    Row(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White)
-                            .border(1.dp, KbBorder, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(Color(0xFFEEF2FF), Color(0xFFF8FAFF), Color.White)
+                                )
+                            )
+                            .border(1.dp, KbPrimary.copy(alpha = 0.2f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(Color(0xFFEEF2FF)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                GrowthVectorIcon(GrowthGlyph.MEDAL, KbPrimary, Modifier.size(20.dp))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        "已解锁 ${w.earned} / ${w.total} 枚",
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = KbTextMain,
-                                        style = TextStyle(fontFeatureSettings = "tnum"),
-                                    )
-                                    if (wornCount > 0) {
-                                        Box(
-                                            Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(Color(0xFFECFDF5))
-                                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                                        ) {
-                                            Text("当前佩戴 $wornCount 枚", fontSize = 10.5.sp, color = GrowthGreen, fontWeight = FontWeight.Medium)
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "${w.earned}",
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KbPrimary,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                                Text(
+                                    "/ ${w.total} 枚已解锁",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = KbTextSub,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
                                 Box(
                                     Modifier
-                                        .fillMaxWidth(0.72f)
-                                        .height(6.dp)
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xFFEEF0F4)),
+                                        .background(KbPrimary.copy(alpha = 0.12f))
+                                        .padding(horizontal = 9.dp, vertical = 2.dp),
                                 ) {
-                                    Box(
-                                        Modifier
-                                            .fillMaxHeight()
-                                            .fillMaxWidth(ratio)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(Brush.horizontalGradient(listOf(KbPrimary, GrowthGreen))),
+                                    Text(
+                                        "完成度 $pctInt%",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = KbPrimary,
+                                        style = TextStyle(fontFeatureSettings = "tnum"),
                                     )
                                 }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                for (f in BadgeFilter.entries) {
-                                    GrowthPillChip(f.label, filter == f) { filter = f }
+                            Spacer(Modifier.height(8.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth(0.88f)
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFFE5EAF5)),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(ratio)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(Brush.horizontalGradient(listOf(KbPrimary, GrowthGreen))),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                if (w.earned >= w.total) "恭喜！已解锁全部荣誉勋章" else "再解锁 ${w.total - w.earned} 枚即可集齐全套勋章",
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                            )
+                        }
+
+                        // 右侧 3 格佩戴展架
+                        Column(
+                            Modifier
+                                .widthIn(min = 236.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(13.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("正在佩戴", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "$wornCount / 3",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KbPrimary,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (slotIdx in 0 until 3) {
+                                    val sb = wornBadges.getOrNull(slotIdx)
+                                    Column(
+                                        Modifier
+                                            .width(68.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (sb != null) Color(0xFFF8FAFF) else Color(0xFFF9FAFB))
+                                            .border(
+                                                1.dp,
+                                                if (sb != null) KbPrimary.copy(alpha = 0.28f) else KbBorder,
+                                                RoundedCornerShape(10.dp),
+                                            )
+                                            .then(
+                                                if (sb != null) {
+                                                    Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { toggleWear(sb) }
+                                                } else Modifier
+                                            )
+                                            .padding(vertical = 7.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        if (sb != null) {
+                                            HexMedalBadge(
+                                                badge = sb,
+                                                earned = true,
+                                                size = 34.dp,
+                                                showLock = false,
+                                            )
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                sb.name,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = KbTextMain,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .size(34.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFEEF2F7)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text("+", fontSize = 15.sp, color = KbTextSub)
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text("空位", fontSize = 10.sp, color = KbTextSub)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -636,42 +730,81 @@ fun BadgesPanel(session: Session) {
 
                     Spacer(Modifier.height(12.dp))
 
-                    val shown = remember(w.badges, filter) {
-                        val filtered = when (filter) {
+                    // 状态 + 等级双筛选栏
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(1.dp, KbBorder, RoundedCornerShape(12.dp))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for (f in BadgeFilter.entries) {
+                            val count = when (f) {
+                                BadgeFilter.ALL -> w.total
+                                BadgeFilter.EARNED -> w.earned
+                                BadgeFilter.LOCKED -> (w.total - w.earned).coerceAtLeast(0)
+                                BadgeFilter.WORN -> wornCount
+                            }
+                            GrowthPillChip("${f.label} ($count)", filter == f) { filter = f }
+                        }
+                        Box(Modifier.width(1.dp).height(16.dp).background(KbBorder))
+                        GrowthPillChip("全等级", tierFilter.isEmpty()) { tierFilter = "" }
+                        for (t in BADGE_TIERS) {
+                            GrowthPillChip(t, tierFilter == t) {
+                                tierFilter = if (tierFilter == t) "" else t
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+
+                    val shown = remember(w.badges, filter, tierFilter) {
+                        var filtered = when (filter) {
                             BadgeFilter.ALL -> w.badges
                             BadgeFilter.EARNED -> w.badges.filter { it.earned }
                             BadgeFilter.LOCKED -> w.badges.filter { !it.earned }
                             BadgeFilter.WORN -> w.badges.filter { it.worn }
                         }
+                        if (tierFilter.isNotEmpty()) {
+                            filtered = filtered.filter { it.tier == tierFilter }
+                        }
+                        val tierOrder = mapOf("入门" to 0, "进阶" to 1, "高级" to 2, "荣誉" to 3)
                         filtered.sortedWith(
                             compareByDescending<ApiClient.BadgeRow> { it.worn }
                                 .thenByDescending { it.earned }
+                                .thenBy { tierOrder[it.tier] ?: 9 }
                                 .thenByDescending { it.progress }
                         )
                     }
 
                     if (shown.isEmpty()) {
                         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            KbEmptyState(glyph = "★", title = "该分类下暂无徽章", desc = "切换筛选查看全部徽章进度")
+                            KbEmptyState(glyph = "★", title = "该筛选条件下暂无徽章", desc = "切换「全部」查看全部勋章进度")
                         }
                     } else {
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                             val cols = when {
-                                maxWidth >= 960.dp -> 3
-                                maxWidth >= 560.dp -> 2
+                                maxWidth >= 1040.dp -> 4
+                                maxWidth >= 740.dp -> 3
+                                maxWidth >= 460.dp -> 2
                                 else -> 1
                             }
                             val rows = remember(shown, cols) { shown.chunked(cols) }
                             LazyColumn(
                                 Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                                 contentPadding = PaddingValues(bottom = 18.dp),
                             ) {
                                 items(rows, key = { r -> r.joinToString("|") { it.id } }) { row ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         for (b in row) {
                                             BadgeGalleryCard(
                                                 badge = b,
+                                                wornFull = wornCount >= 3,
                                                 busy = wearingId == b.id,
                                                 modifier = Modifier.weight(1f),
                                                 onToggleWear = { toggleWear(b) },
@@ -705,6 +838,7 @@ fun BadgesPanel(session: Session) {
 @Composable
 private fun BadgeGalleryCard(
     badge: ApiClient.BadgeRow,
+    wornFull: Boolean,
     busy: Boolean,
     modifier: Modifier = Modifier,
     onToggleWear: () -> Unit,
@@ -712,143 +846,275 @@ private fun BadgeGalleryCard(
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val pct = badge.progress.coerceIn(0, 100)
-    val tierAccent = remember(badge.color, badge.tier) { badgeTierColor(badge.color, badge.tier) }
-    val glyph = remember(badge.icon) { badgeIconGlyph(badge.icon) }
+    val grad = remember(badge.color, badge.tier) { badgeTierGradient(badge.color, badge.tier) }
+    val tierAccent = grad.second
 
-    Column(
+    Box(
         modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(if (badge.earned) Color.White else Color(0xFFFAFBFC))
             .border(
-                if (badge.worn || hovered) 1.3.dp else 1.dp,
+                if (badge.worn) 1.6.dp else if (hovered && badge.earned) 1.3.dp else 1.dp,
                 when {
-                    badge.worn -> KbPrimary.copy(alpha = 0.65f)
+                    badge.worn -> tierAccent.copy(alpha = 0.85f)
                     badge.earned && hovered -> tierAccent.copy(alpha = 0.65f)
-                    badge.earned -> tierAccent.copy(alpha = 0.28f)
+                    badge.earned -> tierAccent.copy(alpha = 0.25f)
                     else -> KbBorder
                 },
-                RoundedCornerShape(14.dp),
+                RoundedCornerShape(16.dp),
             )
-            .hoverable(interaction)
-            .padding(14.dp),
+            .hoverable(interaction),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // 顶部等级渐变细条（已佩戴或悬停高亮）
+        if (badge.earned && (badge.worn || hovered)) {
             Box(
                 Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        when {
-                            badge.worn -> KbPrimary.copy(alpha = 0.13f)
-                            badge.earned -> tierAccent.copy(alpha = 0.13f)
-                            else -> Color(0xFFF1F5F9)
-                        }
-                    ),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Brush.horizontalGradient(listOf(grad.first, grad.second)))
+                    .align(Alignment.TopCenter),
+            )
+        }
+
+        // 右上角「佩戴中」角标
+        if (badge.worn) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Brush.horizontalGradient(listOf(grad.first, grad.second)))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
             ) {
-                GrowthVectorIcon(
-                    glyph,
-                    when {
-                        badge.worn -> KbPrimary
-                        badge.earned -> tierAccent
-                        else -> KbTextSub.copy(alpha = 0.48f)
-                    },
-                    Modifier.size(20.dp),
+                Text("佩戴中", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            HexMedalBadge(
+                badge = badge,
+                earned = badge.earned,
+                size = 72.dp,
+                showLock = !badge.earned,
+            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Text(
+                badge.name.ifBlank { "未命名徽章" },
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (badge.earned) KbTextMain else KbTextSub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+
+            if (badge.desc.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    badge.desc,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.5.sp,
+                    color = KbTextSub,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+
+            if (badge.tier.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (badge.earned) tierAccent.copy(alpha = 0.12f) else Color(0xFFF1F5F9))
+                        .border(
+                            0.8.dp,
+                            if (badge.earned) tierAccent.copy(alpha = 0.35f) else Color(0xFFE2E8F0),
+                            RoundedCornerShape(999.dp),
+                        )
+                        .padding(horizontal = 9.dp, vertical = 2.dp),
+                ) {
                     Text(
-                        badge.name.ifBlank { "未命名徽章" },
-                        fontSize = 13.5.sp,
+                        badge.tier,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (badge.earned) KbTextMain else KbTextSub,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        color = if (badge.earned) tierAccent else KbTextSub,
                     )
-                    if (badge.tier.isNotBlank()) {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    if (badge.earned) tierAccent.copy(alpha = 0.12f) else Color(0xFFF1F5F9)
-                                )
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text(
-                                badge.tier,
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (badge.earned) tierAccent else KbTextSub,
-                            )
-                        }
-                    }
                 }
-                Spacer(Modifier.height(2.dp))
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            if (badge.earned) {
                 Text(
-                    if (badge.worn) "佩戴展示中" else if (badge.earned) "已达成解锁" else "解锁进度 $pct%",
+                    "✓ 已解锁",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = GrowthGreen,
+                )
+                Spacer(Modifier.height(8.dp))
+                val disabled = busy || (!badge.worn && wornFull)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (badge.worn) Brush.horizontalGradient(listOf(grad.first, grad.second))
+                            else Brush.horizontalGradient(listOf(Color.White, Color.White))
+                        )
+                        .border(
+                            1.dp,
+                            if (badge.worn) Color.Transparent else if (disabled) KbBorder else KbPrimary.copy(alpha = 0.38f),
+                            RoundedCornerShape(10.dp),
+                        )
+                        .then(
+                            if (!disabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onToggleWear)
+                            else Modifier
+                        )
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        when {
+                            busy -> "处理中…"
+                            badge.worn -> "卸下"
+                            wornFull -> "已满 3 枚"
+                            else -> "佩戴"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = when {
+                            badge.worn -> Color.White
+                            disabled -> KbTextSub.copy(alpha = 0.65f)
+                            else -> KbPrimary
+                        },
+                    )
+                }
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFFEEF0F4)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(pct / 100f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Brush.horizontalGradient(listOf(grad.first, grad.second))),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${badgeRemainText(badge)} · ${badge.current}/${badge.threshold}",
                     fontSize = 10.5.sp,
-                    color = if (badge.worn) KbPrimary else if (badge.earned) tierAccent else KbTextSub,
+                    fontWeight = FontWeight.Medium,
+                    color = KbTextSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
-            if (badge.earned) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (badge.worn) KbPrimary else Color(0xFFF1F5F9))
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(enabled = !busy, onClick = onToggleWear)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        if (busy) "…" else if (badge.worn) "已佩戴" else "佩戴",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = if (badge.worn) Color.White else KbTextMain,
-                    )
-                }
-            }
-        }
-
-        if (badge.desc.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                badge.desc,
-                fontSize = 11.5.sp,
-                lineHeight = 17.sp,
-                color = KbTextSub,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFFEEF0F4)),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(pct / 100f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (badge.earned) tierAccent else KbPrimary),
-                )
-            }
-            Text(
-                "${badge.current} / ${badge.threshold}",
-                fontSize = 10.5.sp,
-                color = KbTextSub,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-            )
         }
     }
+}
+
+/**
+ * 六边形渐变勋章（与 Web Badges.vue 同款视觉语言）：
+ * 外层六边形等级渐变底 + 内层半透明描边六边形 + 居中专属矢量图标 + 未解锁右下角锁标
+ */
+@Composable
+private fun HexMedalBadge(
+    badge: ApiClient.BadgeRow,
+    earned: Boolean,
+    size: androidx.compose.ui.unit.Dp,
+    showLock: Boolean,
+) {
+    val grad = remember(badge.color, badge.tier) { badgeTierGradient(badge.color, badge.tier) }
+    val glyph = remember(badge.id, badge.icon) { badgeIconGlyph(badge.id, badge.icon) }
+    val iconSize = size * 0.43f
+
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            fun hexPath(pts: List<Pair<Float, Float>>) = Path().apply {
+                moveTo(w * pts[0].first, h * pts[0].second)
+                for (i in 1 until pts.size) lineTo(w * pts[i].first, h * pts[i].second)
+                close()
+            }
+            val outer = hexPath(
+                listOf(0.50f to 0.03f, 0.91f to 0.27f, 0.91f to 0.73f, 0.50f to 0.97f, 0.09f to 0.73f, 0.09f to 0.27f)
+            )
+            val inner = hexPath(
+                listOf(0.50f to 0.13f, 0.82f to 0.32f, 0.82f to 0.68f, 0.50f to 0.87f, 0.18f to 0.68f, 0.18f to 0.32f)
+            )
+            val outerStroke = Stroke(width = w * 0.05f, join = StrokeJoin.Round)
+            val innerStroke = Stroke(width = w * 0.018f, join = StrokeJoin.Round)
+
+            if (earned) {
+                val brush = Brush.linearGradient(
+                    colors = listOf(grad.first, grad.second),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h),
+                )
+                drawPath(outer, brush = brush)
+                drawPath(outer, brush = brush, style = outerStroke)
+                drawPath(inner, color = Color.White.copy(alpha = 0.16f))
+                drawPath(inner, color = Color.White.copy(alpha = 0.52f), style = innerStroke)
+            } else {
+                drawPath(outer, color = Color(0xFFF1F5F9))
+                drawPath(outer, color = Color(0xFF94A3B8).copy(alpha = 0.45f), style = outerStroke)
+                drawPath(inner, color = Color(0xFFCBD5E1).copy(alpha = 0.18f))
+                drawPath(inner, color = Color(0xFF94A3B8).copy(alpha = 0.32f), style = innerStroke)
+            }
+        }
+
+        GrowthVectorIcon(
+            glyph = glyph,
+            tint = if (earned) Color.White else Color(0xFF94A3B8),
+            modifier = Modifier.size(iconSize),
+        )
+
+        if (showLock) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 1.dp, bottom = 2.dp)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E293B))
+                    .border(1.5.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                GrowthVectorIcon(GrowthGlyph.LOCK, Color.White, Modifier.size(11.dp))
+            }
+        }
+    }
+}
+
+private fun badgeRemainText(b: ApiClient.BadgeRow): String {
+    val left = (b.threshold - b.current).coerceAtLeast(0L)
+    val unit = when (b.metric.uppercase()) {
+        "POINTS" -> "积分"
+        "DOCS" -> "篇"
+        "LIKES" -> "赞"
+        "FAVS" -> "次收藏"
+        "FANS" -> "粉丝"
+        "FOLLOWING" -> "关注"
+        "DAYS" -> "天"
+        else -> ""
+    }
+    return "还差 $left $unit".trim()
 }
 
 // =========================================================================
@@ -1136,34 +1402,64 @@ private fun GrowthPillChip(label: String, selected: Boolean, onClick: () -> Unit
 }
 
 private enum class GrowthGlyph {
-    CROWN, MEDAL, COIN, TREND_UP, TREND_DOWN, LEDGER,
-    PEN, BOOK, STAR, BOLT, THUMB, USERS, CHAT,
+    CROWN, TROPHY, MEDAL, COIN, TREND_UP, TREND_DOWN, LEDGER,
+    PEN, EDIT, BOOK, STAR, STAR_FILLED, BOOKMARK, BOLT, THUMB,
+    USER, USERS, CHAT, LINK_NET, CLOCK, LOCK,
 }
 
-private fun badgeIconGlyph(iconName: String): GrowthGlyph = when (iconName.trim().lowercase()) {
-    "editpen", "edit" -> GrowthGlyph.PEN
-    "notebook", "book" -> GrowthGlyph.BOOK
-    "trophy" -> GrowthGlyph.CROWN
-    "star", "starfilled" -> GrowthGlyph.STAR
-    "lightning", "bolt" -> GrowthGlyph.BOLT
-    "pointer", "like" -> GrowthGlyph.THUMB
-    "connection", "userfilled", "users" -> GrowthGlyph.USERS
-    "chatdotround", "chat" -> GrowthGlyph.CHAT
-    else -> GrowthGlyph.MEDAL
-}
-
-private fun badgeTierColor(hex: String, tier: String): Color {
-    val clean = hex.trim().removePrefix("#")
-    if (clean.length == 6) {
-        val rgb = clean.toLongOrNull(16)
-        if (rgb != null) return Color(0xFF000000L or rgb)
+private fun badgeIconGlyph(badgeId: String, iconName: String): GrowthGlyph {
+    when (badgeId.trim().lowercase()) {
+        "first_post" -> return GrowthGlyph.PEN
+        "writer" -> return GrowthGlyph.EDIT
+        "author" -> return GrowthGlyph.BOOK
+        "sage" -> return GrowthGlyph.TROPHY
+        "liked10" -> return GrowthGlyph.THUMB
+        "liked100" -> return GrowthGlyph.STAR
+        "liked500" -> return GrowthGlyph.STAR_FILLED
+        "fav20" -> return GrowthGlyph.BOOKMARK
+        "pts100" -> return GrowthGlyph.BOLT
+        "pts1000" -> return GrowthGlyph.COIN
+        "pts5000" -> return GrowthGlyph.MEDAL
+        "fan1" -> return GrowthGlyph.USER
+        "fan50" -> return GrowthGlyph.USERS
+        "fan200" -> return GrowthGlyph.CHAT
+        "social10" -> return GrowthGlyph.LINK_NET
+        "vet365" -> return GrowthGlyph.CLOCK
     }
-    return when (tier) {
-        "入门" -> Color(0xFF16A34A)
-        "进阶" -> Color(0xFF0EA5E9)
-        "高级" -> Color(0xFFF59E0B)
-        "荣誉" -> Color(0xFF8B5CF6)
-        else -> GrowthGreen
+    return when (iconName.trim().lowercase()) {
+        "editpen" -> GrowthGlyph.PEN
+        "edit" -> GrowthGlyph.EDIT
+        "notebook", "book" -> GrowthGlyph.BOOK
+        "trophy" -> GrowthGlyph.TROPHY
+        "star" -> GrowthGlyph.STAR
+        "starfilled" -> GrowthGlyph.STAR_FILLED
+        "collection" -> GrowthGlyph.BOOKMARK
+        "lightning", "bolt" -> GrowthGlyph.BOLT
+        "coin" -> GrowthGlyph.COIN
+        "pointer", "like" -> GrowthGlyph.THUMB
+        "user" -> GrowthGlyph.USER
+        "userfilled", "users" -> GrowthGlyph.USERS
+        "connection" -> GrowthGlyph.LINK_NET
+        "chatdotround", "chat" -> GrowthGlyph.CHAT
+        "timer" -> GrowthGlyph.CLOCK
+        else -> GrowthGlyph.MEDAL
+    }
+}
+
+private fun badgeTierGradient(hex: String, tier: String): Pair<Color, Color> = when (tier) {
+    "入门" -> Color(0xFF22C55E) to Color(0xFF16A34A)
+    "进阶" -> Color(0xFF38BDF8) to Color(0xFF0EA5E9)
+    "高级" -> Color(0xFFFBBF24) to Color(0xFFF59E0B)
+    "荣誉" -> Color(0xFFA78BFA) to Color(0xFF8B5CF6)
+    else -> {
+        val clean = hex.trim().removePrefix("#")
+        val rgb = if (clean.length == 6) clean.toLongOrNull(16) else null
+        if (rgb != null) {
+            val base = Color(0xFF000000L or rgb)
+            base.copy(alpha = 0.85f) to base
+        } else {
+            Color(0xFF6366F1) to Color(0xFF8B5CF6)
+        }
     }
 }
 
@@ -1172,7 +1468,7 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val sw = w * 0.10f
+        val sw = (w * 0.095f).coerceAtLeast(1.4f)
         val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
         when (glyph) {
             GrowthGlyph.CROWN -> {
@@ -1187,6 +1483,33 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
                     close()
                 }
                 drawPath(p, tint, style = stroke)
+            }
+            GrowthGlyph.TROPHY -> {
+                val cup = Path().apply {
+                    moveTo(w * 0.28f, h * 0.16f)
+                    lineTo(w * 0.72f, h * 0.16f)
+                    lineTo(w * 0.68f, h * 0.46f)
+                    quadraticTo(w * 0.64f, h * 0.64f, w * 0.50f, h * 0.64f)
+                    quadraticTo(w * 0.36f, h * 0.64f, w * 0.32f, h * 0.46f)
+                    close()
+                }
+                drawPath(cup, tint, style = stroke)
+                val leftH = Path().apply {
+                    moveTo(w * 0.28f, h * 0.24f)
+                    lineTo(w * 0.16f, h * 0.24f)
+                    lineTo(w * 0.18f, h * 0.44f)
+                    lineTo(w * 0.31f, h * 0.46f)
+                }
+                val rightH = Path().apply {
+                    moveTo(w * 0.72f, h * 0.24f)
+                    lineTo(w * 0.84f, h * 0.24f)
+                    lineTo(w * 0.82f, h * 0.44f)
+                    lineTo(w * 0.69f, h * 0.46f)
+                }
+                drawPath(leftH, tint, style = stroke)
+                drawPath(rightH, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.50f, h * 0.82f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.32f, h * 0.84f), Offset(w * 0.68f, h * 0.84f), strokeWidth = sw, cap = StrokeCap.Round)
             }
             GrowthGlyph.MEDAL -> {
                 drawCircle(tint, radius = w * 0.26f, center = Offset(w * 0.50f, h * 0.38f), style = stroke)
@@ -1205,6 +1528,7 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
                 drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
                 drawLine(tint, Offset(w * 0.50f, h * 0.30f), Offset(w * 0.50f, h * 0.70f), strokeWidth = sw, cap = StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.38f, h * 0.42f), Offset(w * 0.62f, h * 0.42f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.40f, h * 0.56f), Offset(w * 0.60f, h * 0.56f), strokeWidth = sw, cap = StrokeCap.Round)
             }
             GrowthGlyph.TREND_UP -> {
                 val p = Path().apply {
@@ -1242,14 +1566,27 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
             }
             GrowthGlyph.PEN -> {
                 val p = Path().apply {
-                    moveTo(w * 0.68f, h * 0.18f)
-                    lineTo(w * 0.82f, h * 0.32f)
-                    lineTo(w * 0.34f, h * 0.80f)
-                    lineTo(w * 0.18f, h * 0.84f)
-                    lineTo(w * 0.22f, h * 0.68f)
+                    moveTo(w * 0.68f, h * 0.16f)
+                    lineTo(w * 0.84f, h * 0.32f)
+                    lineTo(w * 0.34f, h * 0.82f)
+                    lineTo(w * 0.16f, h * 0.84f)
+                    lineTo(w * 0.18f, h * 0.66f)
                     close()
                 }
                 drawPath(p, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.56f, h * 0.28f), Offset(w * 0.72f, h * 0.44f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            GrowthGlyph.EDIT -> {
+                val p = Path().apply {
+                    moveTo(w * 0.64f, h * 0.16f)
+                    lineTo(w * 0.80f, h * 0.32f)
+                    lineTo(w * 0.38f, h * 0.74f)
+                    lineTo(w * 0.22f, h * 0.76f)
+                    lineTo(w * 0.24f, h * 0.60f)
+                    close()
+                }
+                drawPath(p, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.18f, h * 0.86f), Offset(w * 0.82f, h * 0.86f), strokeWidth = sw, cap = StrokeCap.Round)
             }
             GrowthGlyph.BOOK -> {
                 drawRoundRect(
@@ -1263,7 +1600,7 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
                 drawLine(tint, Offset(w * 0.48f, h * 0.38f), Offset(w * 0.68f, h * 0.38f), strokeWidth = sw, cap = StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.48f, h * 0.56f), Offset(w * 0.64f, h * 0.56f), strokeWidth = sw, cap = StrokeCap.Round)
             }
-            GrowthGlyph.STAR -> {
+            GrowthGlyph.STAR, GrowthGlyph.STAR_FILLED -> {
                 val p = Path().apply {
                     moveTo(w * 0.50f, h * 0.14f)
                     lineTo(w * 0.61f, h * 0.38f)
@@ -1275,6 +1612,21 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
                     lineTo(w * 0.32f, h * 0.59f)
                     lineTo(w * 0.13f, h * 0.41f)
                     lineTo(w * 0.39f, h * 0.38f)
+                    close()
+                }
+                if (glyph == GrowthGlyph.STAR_FILLED) {
+                    drawPath(p, tint)
+                } else {
+                    drawPath(p, tint, style = stroke)
+                }
+            }
+            GrowthGlyph.BOOKMARK -> {
+                val p = Path().apply {
+                    moveTo(w * 0.26f, h * 0.16f)
+                    lineTo(w * 0.74f, h * 0.16f)
+                    lineTo(w * 0.74f, h * 0.84f)
+                    lineTo(w * 0.50f, h * 0.66f)
+                    lineTo(w * 0.26f, h * 0.84f)
                     close()
                 }
                 drawPath(p, tint, style = stroke)
@@ -1293,39 +1645,88 @@ private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier
             }
             GrowthGlyph.THUMB -> {
                 val p = Path().apply {
-                    moveTo(w * 0.22f, h * 0.50f)
-                    lineTo(w * 0.34f, h * 0.50f)
-                    lineTo(w * 0.44f, h * 0.20f)
-                    lineTo(w * 0.54f, h * 0.20f)
-                    lineTo(w * 0.50f, h * 0.44f)
-                    lineTo(w * 0.78f, h * 0.44f)
-                    lineTo(w * 0.72f, h * 0.80f)
+                    moveTo(w * 0.22f, h * 0.48f)
+                    lineTo(w * 0.36f, h * 0.48f)
+                    lineTo(w * 0.46f, h * 0.18f)
+                    lineTo(w * 0.56f, h * 0.18f)
+                    lineTo(w * 0.52f, h * 0.42f)
+                    lineTo(w * 0.80f, h * 0.42f)
+                    lineTo(w * 0.73f, h * 0.80f)
                     lineTo(w * 0.22f, h * 0.80f)
                     close()
                 }
                 drawPath(p, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.36f, h * 0.48f), Offset(w * 0.36f, h * 0.80f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            GrowthGlyph.USER -> {
+                drawCircle(tint, radius = w * 0.17f, center = Offset(w * 0.50f, h * 0.34f), style = stroke)
+                val arc = Path().apply {
+                    moveTo(w * 0.20f, h * 0.82f)
+                    quadraticTo(w * 0.50f, h * 0.54f, w * 0.80f, h * 0.82f)
+                }
+                drawPath(arc, tint, style = stroke)
             }
             GrowthGlyph.USERS -> {
-                drawCircle(tint, radius = w * 0.16f, center = Offset(w * 0.42f, h * 0.34f), style = stroke)
+                drawCircle(tint, radius = w * 0.15f, center = Offset(w * 0.40f, h * 0.34f), style = stroke)
                 val arc = Path().apply {
                     moveTo(w * 0.16f, h * 0.78f)
-                    quadraticTo(w * 0.42f, h * 0.56f, w * 0.68f, h * 0.78f)
+                    quadraticTo(w * 0.40f, h * 0.56f, w * 0.64f, h * 0.78f)
                 }
                 drawPath(arc, tint, style = stroke)
                 drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.70f, h * 0.40f), style = stroke)
+                val arc2 = Path().apply {
+                    moveTo(w * 0.60f, h * 0.76f)
+                    quadraticTo(w * 0.74f, h * 0.62f, w * 0.86f, h * 0.76f)
+                }
+                drawPath(arc2, tint, style = stroke)
             }
             GrowthGlyph.CHAT -> {
                 val p = Path().apply {
-                    moveTo(w * 0.20f, h * 0.22f)
-                    lineTo(w * 0.80f, h * 0.22f)
-                    lineTo(w * 0.80f, h * 0.66f)
+                    moveTo(w * 0.18f, h * 0.22f)
+                    lineTo(w * 0.82f, h * 0.22f)
+                    lineTo(w * 0.82f, h * 0.66f)
                     lineTo(w * 0.44f, h * 0.66f)
                     lineTo(w * 0.26f, h * 0.82f)
                     lineTo(w * 0.26f, h * 0.66f)
-                    lineTo(w * 0.20f, h * 0.66f)
+                    lineTo(w * 0.18f, h * 0.66f)
                     close()
                 }
                 drawPath(p, tint, style = stroke)
+                drawCircle(tint, radius = w * 0.045f, center = Offset(w * 0.37f, h * 0.44f))
+                drawCircle(tint, radius = w * 0.045f, center = Offset(w * 0.50f, h * 0.44f))
+                drawCircle(tint, radius = w * 0.045f, center = Offset(w * 0.63f, h * 0.44f))
+            }
+            GrowthGlyph.LINK_NET -> {
+                val a = Offset(w * 0.26f, h * 0.50f)
+                val b = Offset(w * 0.72f, h * 0.26f)
+                val c = Offset(w * 0.72f, h * 0.74f)
+                drawLine(tint, a, b, strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(tint, a, c, strokeWidth = sw, cap = StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.11f, center = a, style = stroke)
+                drawCircle(tint, radius = w * 0.11f, center = b, style = stroke)
+                drawCircle(tint, radius = w * 0.11f, center = c, style = stroke)
+            }
+            GrowthGlyph.CLOCK -> {
+                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.52f), style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.32f), Offset(w * 0.50f, h * 0.52f), strokeWidth = sw, cap = StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.52f), Offset(w * 0.66f, h * 0.60f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            GrowthGlyph.LOCK -> {
+                drawRoundRect(
+                    tint,
+                    topLeft = Offset(w * 0.20f, h * 0.46f),
+                    size = Size(w * 0.60f, h * 0.42f),
+                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
+                    style = stroke,
+                )
+                val shackle = Path().apply {
+                    moveTo(w * 0.32f, h * 0.46f)
+                    lineTo(w * 0.32f, h * 0.30f)
+                    quadraticTo(w * 0.32f, h * 0.14f, w * 0.50f, h * 0.14f)
+                    quadraticTo(w * 0.68f, h * 0.14f, w * 0.68f, h * 0.30f)
+                    lineTo(w * 0.68f, h * 0.46f)
+                }
+                drawPath(shackle, tint, style = stroke)
             }
         }
     }
