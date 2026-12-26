@@ -6,12 +6,22 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.horizontalScroll
@@ -41,6 +51,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,7 +68,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,6 +103,7 @@ fun SharesPanel(
     onEditorModeChange: (Boolean) -> Unit = {},
 ) {
     val api = remember(session) { ApiClient(session.server) }
+    val officeApi = remember(session) { ShareOfficeClient(session.server) }
     val scope = rememberCoroutineScope()
     var spaces by remember { mutableStateOf<List<AgentSpace>>(emptyList()) }
     var spaceId by remember { mutableStateOf<Long?>(null) }
@@ -141,8 +156,55 @@ fun SharesPanel(
     var showShareLink by remember { mutableStateOf(false) }
     // 文档级权限（单篇覆盖空间权限，能管理该文档的人可改）
     var showDocPerm by remember { mutableStateOf(false) }
+    // 文档安全属性（禁止复制 / 防截屏录屏 / 强制水印 / 禁止导出）
+    var docSecurity by remember { mutableStateOf(DocSecurityAttrs()) }
+    var showDocSecurity by remember { mutableStateOf(false) }
+    var screenProtectApplied by remember { mutableStateOf(false) }
+    // Office / WPS 外部编辑器联动
+    var localOfficeApps by remember { mutableStateOf<List<LocalOfficeApp>>(emptyList()) }
+    var activeOffice by remember { mutableStateOf<ActiveOfficeSession?>(null) }
+    var officeModified by remember { mutableStateOf(false) }
+    var officeBusy by remember { mutableStateOf(false) }
+    var officeNotice by remember { mutableStateOf<Pair<Boolean, String>?>(null) } // first=isError
+    var importingDoc by remember { mutableStateOf(false) }
+    var webReloadTick by remember { mutableStateOf(0) }
     // 文档整理：改标签 / 移动到其他空间
     var showOrganize by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        localOfficeApps = withContext(Dispatchers.IO) { OfficeBridge.detectInstalledApps() }
+    }
+
+    // Windows 系统级防截屏/录屏：仅在查看或编辑开启 noCapture 的共享文档时生效，切走自动解除
+    val shouldProtectScreen = docSecurity.noCapture && docId != null
+    DisposableEffect(shouldProtectScreen) {
+        if (shouldProtectScreen) {
+            screenProtectApplied = Win32ScreenProtect.setProtected(true)
+        } else {
+            Win32ScreenProtect.setProtected(false)
+            screenProtectApplied = false
+        }
+        onDispose {
+            if (shouldProtectScreen) {
+                Win32ScreenProtect.setProtected(false)
+                screenProtectApplied = false
+            }
+        }
+    }
+
+    // 监听外部 Office / WPS 编辑的本地副本变更（Ctrl+S 保存后立即高亮提示同步）
+    LaunchedEffect(activeOffice) {
+        val act = activeOffice ?: return@LaunchedEffect
+        officeModified = false
+        while (true) {
+            kotlinx.coroutines.delay(1200)
+            val changed = withContext(Dispatchers.IO) {
+                act.file.exists() &&
+                    (act.file.lastModified() != act.baselineMtime || act.file.length() != act.baselineSize)
+            }
+            if (changed) officeModified = true
+        }
+    }
     // 「全部文档」跨空间视图的批量改标签（Web 端 AllDocs 页的对应能力）。
     // 提交要给每篇真实 shareId，空间内那栏的 spaceId 是哨兵 -1，所以只在跨空间视图开放；
     // 空间内单篇改标签走「整理」对话框。
@@ -196,6 +258,11 @@ fun SharesPanel(
         showMembers = false
         showShareLink = false
         showDocPerm = false
+        docSecurity = DocSecurityAttrs()
+        showDocSecurity = false
+        activeOffice = null
+        officeModified = false
+        officeNotice = null
         showOrganize = false
         showVersions = false
         picked = emptySet()
@@ -320,9 +387,12 @@ fun SharesPanel(
         detailLoading = true
         detailErr = null
         detail = null
+        docSecurity = DocSecurityAttrs()
         links = null
         try {
             detail = api.shareDocDetail(session.token, sid, did)
+            docSecurity = runCatching { officeApi.getDocSecurity(session.token, sid, did) }
+                .getOrDefault(DocSecurityAttrs())
             // 双链：本文 [[标题]] 引用了谁 / 谁引用了本文（可选信息，失败不打断阅读）
             links = try {
                 api.shareDocLinks(session.token, sid, did)
@@ -404,6 +474,117 @@ fun SharesPanel(
     }
 
     val space = spaces.firstOrNull { it.id == (docShareId ?: spaceId) }
+
+    fun importDocIntoCurrentSpace() {
+        val targetSid = spaceId?.takeIf { it > 0 } ?: return
+        if (importingDoc) return
+        scope.launch {
+            val file = withContext(Dispatchers.IO) { OfficeBridge.pickImportFile() } ?: return@launch
+            importingDoc = true
+            officeNotice = null
+            try {
+                val res = officeApi.importNewDoc(session.token, targetSid, file)
+                docsTick++
+                if (res.docId > 0) {
+                    docShareId = res.shareId
+                    docId = res.docId
+                }
+                officeNotice = false to "已导入文档「${res.title.ifBlank { file.name }}」"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                officeNotice = true to (e.message ?: "导入文档失败")
+            } finally {
+                importingDoc = false
+            }
+        }
+    }
+
+    fun openDocInExternalOffice(app: LocalOfficeApp) {
+        val sid = docShareId?.takeIf { it > 0 } ?: return
+        val did = docId ?: return
+        val title = detail?.title?.ifBlank { null } ?: docs.firstOrNull { it.id == did }?.title.orEmpty()
+        if (officeBusy) return
+        officeBusy = true
+        officeNotice = null
+        scope.launch {
+            try {
+                val res = officeApi.exportOffice(session.token, sid, did, title, app.format)
+                withContext(Dispatchers.IO) { OfficeBridge.launchApp(app, res.file) }
+                activeOffice = ActiveOfficeSession(
+                    shareId = sid,
+                    docId = did,
+                    docTitle = title.ifBlank { "未命名文档" },
+                    format = res.format,
+                    appLabel = app.label,
+                    file = res.file,
+                    baselineMtime = res.file.lastModified(),
+                    baselineSize = res.file.length(),
+                )
+                officeModified = false
+                officeNotice = false to "已通过「${app.label}」打开本地副本（.${res.format}），保存后可一键同步回共享文档"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                officeNotice = true to (e.message ?: "导出或打开外部编辑器失败")
+            } finally {
+                officeBusy = false
+            }
+        }
+    }
+
+    fun syncActiveOfficeBack() {
+        val act = activeOffice ?: return
+        if (officeBusy) return
+        officeBusy = true
+        officeNotice = null
+        scope.launch {
+            try {
+                officeApi.importOverwriteDoc(session.token, act.shareId, act.docId, act.file, updateTitle = false)
+                activeOffice = act.copy(
+                    baselineMtime = act.file.lastModified(),
+                    baselineSize = act.file.length(),
+                )
+                officeModified = false
+                detailTick++
+                docsTick++
+                if (showEditor) webReloadTick++
+                officeNotice = false to "已将外部修改同步回共享文档（服务端已自动保留历史备份）"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                officeNotice = true to (e.message ?: "同步失败")
+            } finally {
+                officeBusy = false
+            }
+        }
+    }
+
+    fun importOverwriteCurrentDoc() {
+        val sid = docShareId?.takeIf { it > 0 } ?: return
+        val did = docId ?: return
+        if (officeBusy) return
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                OfficeBridge.pickImportFile("选择 Office / WPS 文件覆盖同步到当前文档")
+            } ?: return@launch
+            officeBusy = true
+            officeNotice = null
+            try {
+                officeApi.importOverwriteDoc(session.token, sid, did, file, updateTitle = false)
+                detailTick++
+                docsTick++
+                if (showEditor) webReloadTick++
+                officeNotice = false to "已从「${file.name}」覆盖同步正文（已自动留存历史备份）"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                officeNotice = true to (e.message ?: "覆盖同步失败")
+            } finally {
+                officeBusy = false
+            }
+        }
+    }
 
     // 跨空间视图的标签清单：从当前列表聚合（小写去重、保留原始大小写、按名称排序，与 Web allTags 同口径）
     val allTags = remember(docs) {
@@ -548,6 +729,13 @@ fun SharesPanel(
                         }
                     }
                     if (spaceId != null && spaceId != ALL_SPACES) {
+                        val curSpace = spaces.firstOrNull { it.id == spaceId }
+                        if (isEditablePerm(curSpace?.myPermission)) {
+                            KbMiniIconButton(
+                                if (importingDoc) "…" else "⤒",
+                                "一键导入 Office / WPS / 文档",
+                            ) { importDocIntoCurrentSpace() }
+                        }
                         KbMiniIconButton("◎", "成员") { showMembers = true }
                         KbMiniIconButton("⚙", "空间设置") { showSpaceSettings = true }
                     }
@@ -711,14 +899,31 @@ fun SharesPanel(
             // 悄悄换成新文档，用户以为还在编辑原来那篇；文档被删（id 归 0）时也不该留着编辑器
             LaunchedEffect(editSid, editDid) { showEditor = false }
             if (showEditor && editSid != null && editSid > 0 && editDid != null) {
+                val curPerm = d?.myPerm ?: docs.firstOrNull { it.id == editDid }?.myPerm
                 ShareWebEditor(
                     session = session,
                     shareId = editSid,
                     docId = editDid,
                     docTitle = d?.title?.ifBlank { null } ?: docs.firstOrNull { it.id == editDid }?.title.orEmpty(),
                     docType = d?.docType ?: docs.firstOrNull { it.id == editDid }?.docType.orEmpty(),
+                    security = docSecurity,
+                    screenProtectApplied = screenProtectApplied,
+                    canAdminDoc = isAdminPerm(curPerm),
+                    canWriteDoc = isEditablePerm(curPerm),
+                    officeApps = OfficeBridge.appsForDoc(d?.docType),
+                    activeOffice = activeOffice?.takeIf { it.docId == editDid && it.shareId == editSid },
+                    officeModified = officeModified,
+                    officeBusy = officeBusy,
+                    officeNotice = officeNotice,
+                    reloadSignal = webReloadTick,
                     navCollapsed = navCollapsed,
                     onToggleNav = { navCollapsed = !navCollapsed },
+                    onOpenSecurity = { showDocSecurity = true },
+                    onOpenExternalOffice = { app -> openDocInExternalOffice(app) },
+                    onImportOverwrite = { importOverwriteCurrentDoc() },
+                    onSyncActiveOffice = { syncActiveOfficeBack() },
+                    onDismissActiveOffice = { activeOffice = null; officeModified = false },
+                    onDismissNotice = { officeNotice = null },
                     onExit = {
                         onEditorModeChange(false)
                         showEditor = false
@@ -750,11 +955,19 @@ fun SharesPanel(
                     doc = d,
                     spaceName = space?.name.orEmpty(),
                     server = session.server,
+                    viewerName = session.username,
                     html = yjsHtml ?: d.content.orEmpty(),
                     live = yjsLive,
                     yjsNote = yjsNote,
                     versionNote = versionNote,
                     links = links,
+                    security = docSecurity,
+                    screenProtectApplied = screenProtectApplied,
+                    officeApps = OfficeBridge.appsForDoc(d.docType),
+                    activeOffice = activeOffice?.takeIf { it.docId == d.id && it.shareId == editSid },
+                    officeModified = officeModified,
+                    officeBusy = officeBusy,
+                    officeNotice = officeNotice,
                     navCollapsed = navCollapsed,
                     onToggleNav = { navCollapsed = !navCollapsed },
                     onOpenLink = { sid, did ->
@@ -767,7 +980,13 @@ fun SharesPanel(
                     onOpenVersions = { showVersions = true },
                     onOpenShare = { showShareLink = true },
                     onOpenPerm = { showDocPerm = true },
+                    onOpenSecurity = if (isAdminPerm(d.myPerm)) { { showDocSecurity = true } } else null,
                     onOpenOrganize = { showOrganize = true },
+                    onOpenExternalOffice = { app -> openDocInExternalOffice(app) },
+                    onImportOverwrite = { importOverwriteCurrentDoc() },
+                    onSyncActiveOffice = { syncActiveOfficeBack() },
+                    onDismissActiveOffice = { activeOffice = null; officeModified = false },
+                    onDismissNotice = { officeNotice = null },
                     onOpenEditor = if (isEditablePerm(d.myPerm)) {
                         {
                             // 先同步切好瞬切态与目录收起，避免主侧栏 180ms 动画与 WebView2 挂载叠在一起出黑边
@@ -962,6 +1181,24 @@ fun SharesPanel(
             docTitle = detail?.title.orEmpty(),
             onClose = { showDocPerm = false },
             onChanged = { detailTick++ },
+        )
+    }
+
+    // 文档安全属性（管理员配置：禁止复制 / 防截屏录屏 / 强制水印 / 禁止导出与外部打开）
+    if (showDocSecurity && shareSid != null && shareSid > 0 && shareDid != null) {
+        DocSecurityDialog(
+            session = session,
+            officeApi = officeApi,
+            shareId = shareSid,
+            docId = shareDid,
+            docTitle = detail?.title.orEmpty(),
+            initial = docSecurity,
+            onClose = { showDocSecurity = false },
+            onSaved = { updated ->
+                docSecurity = updated
+                showDocSecurity = false
+                officeNotice = false to "文档安全属性已更新"
+            },
         )
     }
 
@@ -1212,152 +1449,245 @@ private fun ShareReader(
     doc: SharedDocItem,
     spaceName: String,
     server: String,
+    viewerName: String,
     html: String,
     live: Boolean,
     yjsNote: String = "",
     versionNote: String = "",
     links: DocLinks? = null,
+    security: DocSecurityAttrs = DocSecurityAttrs(),
+    screenProtectApplied: Boolean = false,
+    officeApps: List<LocalOfficeApp> = emptyList(),
+    activeOffice: ActiveOfficeSession? = null,
+    officeModified: Boolean = false,
+    officeBusy: Boolean = false,
+    officeNotice: Pair<Boolean, String>? = null,
     navCollapsed: Boolean = false,
     onToggleNav: () -> Unit = {},
     onOpenLink: (Long, Long) -> Unit = { _, _ -> },
     onOpenVersions: () -> Unit = {},
     onOpenShare: () -> Unit = {},
     onOpenPerm: () -> Unit = {},
+    onOpenSecurity: (() -> Unit)? = null,
     onOpenOrganize: () -> Unit = {},
+    onOpenExternalOffice: (LocalOfficeApp) -> Unit = {},
+    onImportOverwrite: () -> Unit = {},
+    onSyncActiveOffice: () -> Unit = {},
+    onDismissActiveOffice: () -> Unit = {},
+    onDismissNotice: () -> Unit = {},
     onOpenEditor: (() -> Unit)? = null,
     onOpenInBrowser: () -> Unit,
 ) {
     val blocks = remember(doc.id, html) { DocHtml.parse(html) }
     var lightboxImg by remember(doc.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 22.dp, end = 24.dp, top = 16.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+    val isAdmin = isAdminPerm(doc.myPerm)
+    val canWrite = isEditablePerm(doc.myPerm)
+    val canExport = !security.noExport || isAdmin
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { ev ->
+                if (security.noCopy && ev.type == KeyEventType.KeyDown &&
+                    (ev.isCtrlPressed || ev.isMetaPressed) &&
+                    (ev.key == Key.C || ev.key == Key.X || ev.key == Key.A)
+                ) {
+                    true
+                } else {
+                    false
+                }
+            },
     ) {
-        item {
-            Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KbGhostAction(if (navCollapsed) "» 展开目录" else "« 收起目录", onClick = onToggleNav)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        doc.title.ifBlank { "（无标题）" },
-                        fontSize = 22.sp,
-                        lineHeight = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = KbTextMain,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val perm = doc.myPerm
-                    if (!perm.isNullOrBlank()) {
-                        Text(permLabel(perm), fontSize = 10.5.sp, color = Color(0xFF94A3B8))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    if (onOpenEditor != null) {
-                        KbGhostAction("编辑（协同）", onClick = onOpenEditor)
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    KbGhostAction("分享", onClick = onOpenShare)
-                    KbGhostAction("权限", onClick = onOpenPerm)
-                    KbGhostAction("整理", onClick = onOpenOrganize)
-                    KbGhostAction("版本", onClick = onOpenVersions)
-                    KbGhostAction("在 Web 端打开", onClick = onOpenInBrowser)
-                }
-                Spacer(Modifier.height(6.dp))
-                // 元信息分两行：标签单独一行（数量不定），作者/时间单独一行（可省略）
-                Column(Modifier.fillMaxWidth()) {
-                    if (spaceName.isNotBlank() || splitSharedTags(doc.tags).isNotEmpty()) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (spaceName.isNotBlank()) {
-                                KbTag(spaceName, KbTone.Primary)
-                            }
-                            shareDocTypeBadge(doc.docType, short = false)?.let { (lbl, tone) ->
-                                KbTag(lbl, tone)
-                            }
-                            // 正文来源：协同实时（relay 5s 内落库）/ 保存快照
-                            if (live) KbTag("协同实时", KbTone.Success)
-                            else KbTag("快照", KbTone.Neutral)
-                            // 兜底正文来自历史版本时标出来源，别让人误以为是当前内容
-                            if (versionNote.isNotBlank()) KbTag(versionNote, KbTone.Warning)
-                            for (t in splitSharedTags(doc.tags).take(3)) {
-                                KbTag(t, KbTone.Neutral)
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
-                    }
-                    Text(
-                        listOfNotNull(
-                            doc.ownerName.takeIf { it.isNotBlank() },
-                            "更新于 ${fmtSharedTime(doc.updatedAt)}",
-                            fmtShareSize(doc.size).takeIf { it.isNotBlank() },
-                        ).joinToString(" · "),
-                        fontSize = 12.sp,
-                        color = KbTextSub,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider(color = KbBorder)
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-        if (blocks.isEmpty()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 22.dp, end = 24.dp, top = 16.dp, bottom = 40.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             item {
-                Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                    Text(
-                        // 空正文不是「文档坏了」：协同文档的正文只存在 yjs_state 里，
-                        // 桌面端要么靠 /yjs 接口本地解析，要么只能读 content 快照
-                        when {
-                            yjsNote.contains("404") ->
-                                "这篇文档的正文保存在协同状态里，而服务端还没有提供读取接口" +
-                                    "（需要部署后端 1.1.3+）。桌面端暂时读不到正文。"
-                            shareDocTypeBadge(doc.docType, short = false) != null -> {
-                                val kind = shareDocTypeBadge(doc.docType, short = false)!!.first
-                                "这篇文档为「$kind」，画布结构保存在协同状态中，桌面端只读视图暂不直接绘制该画布；" +
-                                    "可点右上角「编辑（协同）」或在浏览器中打开查看完整画布。"
+                Column(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KbGhostAction(if (navCollapsed) "» 展开目录" else "« 收起目录", onClick = onToggleNav)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            doc.title.ifBlank { "（无标题）" },
+                            fontSize = 22.sp,
+                            lineHeight = 32.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = KbTextMain,
+                            modifier = Modifier.weight(1f),
+                        )
+                        val perm = doc.myPerm
+                        if (!perm.isNullOrBlank()) {
+                            Text(permLabel(perm), fontSize = 10.5.sp, color = Color(0xFF94A3B8))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        if (onOpenEditor != null) {
+                            KbGhostAction("编辑（协同）", onClick = onOpenEditor)
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        if (canExport) {
+                            ShareOfficeMenuButton(
+                                apps = officeApps,
+                                canWrite = canWrite,
+                                busy = officeBusy,
+                                adminOnlyHint = security.noExport && isAdmin,
+                                onOpenApp = onOpenExternalOffice,
+                                onImportOverwrite = onImportOverwrite,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        } else {
+                            ShareChip("禁止导出", Color(0xFFFEF2F2), ShareErrRed)
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        if (onOpenSecurity != null) {
+                            KbGhostAction(
+                                if (security.anyEnabled) "安全 ●" else "安全属性",
+                                onClick = onOpenSecurity,
+                            )
+                        }
+                        KbGhostAction("分享", onClick = onOpenShare)
+                        KbGhostAction("权限", onClick = onOpenPerm)
+                        KbGhostAction("整理", onClick = onOpenOrganize)
+                        KbGhostAction("版本", onClick = onOpenVersions)
+                        KbGhostAction("Web 端", onClick = onOpenInBrowser)
+                    }
+                    if (security.anyEnabled) {
+                        Spacer(Modifier.height(8.dp))
+                        SecurityStatusStrip(
+                            security = security,
+                            screenProtectApplied = screenProtectApplied,
+                            onEdit = onOpenSecurity,
+                        )
+                    }
+                    if (activeOffice != null) {
+                        Spacer(Modifier.height(8.dp))
+                        ActiveOfficeSyncBanner(
+                            session = activeOffice,
+                            modified = officeModified,
+                            busy = officeBusy,
+                            canWrite = canWrite,
+                            onSync = onSyncActiveOffice,
+                            onReveal = { OfficeBridge.revealInExplorer(activeOffice.file) },
+                            onDismiss = onDismissActiveOffice,
+                        )
+                    }
+                    if (officeNotice != null) {
+                        Spacer(Modifier.height(8.dp))
+                        OfficeNoticeBanner(
+                            isError = officeNotice.first,
+                            text = officeNotice.second,
+                            onDismiss = onDismissNotice,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    // 元信息分两行：标签单独一行（数量不定），作者/时间单独一行（可省略）
+                    Column(Modifier.fillMaxWidth()) {
+                        if (spaceName.isNotBlank() || splitSharedTags(doc.tags).isNotEmpty()) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (spaceName.isNotBlank()) {
+                                    KbTag(spaceName, KbTone.Primary)
+                                }
+                                shareDocTypeBadge(doc.docType, short = false)?.let { (lbl, tone) ->
+                                    KbTag(lbl, tone)
+                                }
+                                // 正文来源：协同实时（relay 5s 内落库）/ 保存快照
+                                if (live) KbTag("协同实时", KbTone.Success)
+                                else KbTag("快照", KbTone.Neutral)
+                                // 兜底正文来自历史版本时标出来源，别让人误以为是当前内容
+                                if (versionNote.isNotBlank()) KbTag(versionNote, KbTone.Warning)
+                                for (t in splitSharedTags(doc.tags).take(3)) {
+                                    KbTag(t, KbTone.Neutral)
+                                }
                             }
-                            yjsNote == "tooLarge" ->
-                                "这篇文档的协同状态超过 8MB，服务端不下发。请用 Web 端打开阅读。"
-                            yjsNote == "parse" ->
-                                "协同状态解析失败（内容可能包含桌面端暂不支持的节点）。请用 Web 端打开。"
-                            yjsNote == "empty" ->
-                                "协同状态为空，保存的快照也是空的。请用 Web 端打开确认内容。"
-                            doc.content.isNullOrBlank() ->
-                                "这篇文档只在协同编辑器里写过，还没有保存过 HTML 快照，桌面端没有正文可显示。"
-                            else ->
-                                "正文里只有桌面端画不出来的块（图块 / 内嵌视频等），" +
-                                    "已在上方逐块标注；完整内容请用 Web 端打开。"
-                        },
-                        fontSize = 13.sp,
-                        lineHeight = 21.sp,
-                        color = KbTextSub,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    TextButton(onClick = onOpenInBrowser, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                        Text("在浏览器中打开这篇文档 →", fontSize = 13.sp)
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        Text(
+                            listOfNotNull(
+                                doc.ownerName.takeIf { it.isNotBlank() },
+                                "更新于 ${fmtSharedTime(doc.updatedAt)}",
+                                fmtShareSize(doc.size).takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
+                            fontSize = 12.sp,
+                            color = KbTextSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = KbBorder)
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+            if (blocks.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                        Text(
+                            // 空正文不是「文档坏了」：协同文档的正文只存在 yjs_state 里，
+                            // 桌面端要么靠 /yjs 接口本地解析，要么只能读 content 快照
+                            when {
+                                yjsNote.contains("404") ->
+                                    "这篇文档的正文保存在协同状态里，而服务端还没有提供读取接口" +
+                                        "（需要部署后端 1.1.3+）。桌面端暂时读不到正文。"
+                                shareDocTypeBadge(doc.docType, short = false) != null -> {
+                                    val kind = shareDocTypeBadge(doc.docType, short = false)!!.first
+                                    "这篇文档为「$kind」，画布结构保存在协同状态中，桌面端只读视图暂不直接绘制该画布；" +
+                                        "可点右上角「编辑（协同）」或在浏览器中打开查看完整画布。"
+                                }
+                                yjsNote == "tooLarge" ->
+                                    "这篇文档的协同状态超过 8MB，服务端不下发。请用 Web 端打开阅读。"
+                                yjsNote == "parse" ->
+                                    "协同状态解析失败（内容可能包含桌面端暂不支持的节点）。请用 Web 端打开。"
+                                yjsNote == "empty" ->
+                                    "协同状态为空，保存的快照也是空的。请用 Web 端打开确认内容。"
+                                doc.content.isNullOrBlank() ->
+                                    "这篇文档只在协同编辑器里写过，还没有保存过 HTML 快照，桌面端没有正文可显示。"
+                                else ->
+                                    "正文里只有桌面端画不出来的块（图块 / 内嵌视频等），" +
+                                        "已在上方逐块标注；完整内容请用 Web 端打开。"
+                            },
+                            fontSize = 13.sp,
+                            lineHeight = 21.sp,
+                            color = KbTextSub,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(onClick = onOpenInBrowser, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                            Text("在浏览器中打开这篇文档 →", fontSize = 13.sp)
+                        }
+                    }
+                }
+            } else {
+                items(blocks.size) { i ->
+                    if (security.noCopy) {
+                        DocBlockView(
+                            b = blocks[i],
+                            server = server,
+                            modifier = Modifier.fillMaxWidth(),
+                            onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                        )
+                    } else {
+                        SelectionContainer {
+                            DocBlockView(
+                                b = blocks[i],
+                                server = server,
+                                modifier = Modifier.fillMaxWidth(),
+                                onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                            )
+                        }
                     }
                 }
             }
-        } else {
-            items(blocks.size) { i ->
-                SelectionContainer {
-                    DocBlockView(
-                        b = blocks[i],
-                        server = server,
-                        modifier = Modifier.fillMaxWidth(),
-                        onImageClick = { bmp, url -> lightboxImg = bmp to url },
-                    )
+            // 双链：正文里的 [[标题]] 指向谁、谁又指向本文（空则不占版面）
+            links?.let { lk ->
+                if (lk.out.isNotEmpty() || lk.back.isNotEmpty()) {
+                    item { ShareLinksSection(lk, onOpenLink) }
                 }
             }
         }
-        // 双链：正文里的 [[标题]] 指向谁、谁又指向本文（空则不占版面）
-        links?.let { lk ->
-            if (lk.out.isNotEmpty() || lk.back.isNotEmpty()) {
-                item { ShareLinksSection(lk, onOpenLink) }
-            }
+        if (security.watermark || security.noCapture) {
+            ShareWatermarkOverlay(viewerName = viewerName)
         }
     }
     lightboxImg?.let { (bmp, url) ->
@@ -1631,6 +1961,9 @@ private fun permLabel(perm: String): String = when (perm.uppercase()) {
  *  免得出现「标签写着可编辑、按钮却不给点」这种自相矛盾（服务端历史值里有 EDIT，前端也要认）。 */
 private fun isEditablePerm(perm: String?): Boolean =
     perm.orEmpty().uppercase().let { it == "WRITE" || it == "EDIT" || it == "ADMIN" || it == "OWNER" }
+
+private fun isAdminPerm(perm: String?): Boolean =
+    perm.orEmpty().uppercase().let { it == "ADMIN" || it == "OWNER" }
 
 // 与 Web splitTags 同口径：按中英文逗号/分号拆分，不按空格拆，保留「Vue 3」类含空格标签
 private val SHARED_TAG_SEP = Regex("[,，;；]+")
@@ -3157,8 +3490,24 @@ private fun ShareWebEditor(
     docId: Long,
     docTitle: String,
     docType: String,
+    security: DocSecurityAttrs = DocSecurityAttrs(),
+    screenProtectApplied: Boolean = false,
+    canAdminDoc: Boolean = false,
+    canWriteDoc: Boolean = true,
+    officeApps: List<LocalOfficeApp> = emptyList(),
+    activeOffice: ActiveOfficeSession? = null,
+    officeModified: Boolean = false,
+    officeBusy: Boolean = false,
+    officeNotice: Pair<Boolean, String>? = null,
+    reloadSignal: Int = 0,
     navCollapsed: Boolean,
     onToggleNav: () -> Unit,
+    onOpenSecurity: () -> Unit = {},
+    onOpenExternalOffice: (LocalOfficeApp) -> Unit = {},
+    onImportOverwrite: () -> Unit = {},
+    onSyncActiveOffice: () -> Unit = {},
+    onDismissActiveOffice: () -> Unit = {},
+    onDismissNotice: () -> Unit = {},
     onExit: () -> Unit,
 ) {
     // 没有 WebView2 运行时的话这里会是一块空白面板，连原因都看不出来（文件预览那边已有同款检测）
@@ -3188,6 +3537,14 @@ private fun ShareWebEditor(
     }
     var triedSso by remember(editorUrl) { mutableStateOf(false) }
     var hostPanel by remember(editorUrl) { mutableStateOf<WryWebViewPanel?>(null) }
+
+    // 外部 Office / WPS 同步回云端后刷新内嵌协同编辑器，立刻呈现最新正文
+    LaunchedEffect(reloadSignal) {
+        if (reloadSignal > 0) {
+            triedSso = false
+            state.content = WebContent.Url(editorUrl)
+        }
+    }
 
     // 展开/收起左侧目录后主动触发一次面板重排，确保原生 HWND bounds 立刻贴合不残留缝隙
     LaunchedEffect(navCollapsed) {
@@ -3283,7 +3640,27 @@ private fun ShareWebEditor(
                     color = if (isLoading) KbPrimary else Color(0xFF059669),
                 )
             }
+            if (security.noCapture) {
+                ShareChip(
+                    if (screenProtectApplied) "系统级防截屏中" else "防截屏保护中",
+                    Color(0xFFFEF2F2),
+                    ShareErrRed,
+                )
+            }
             Spacer(Modifier.weight(1f))
+            if (!security.noExport || canAdminDoc) {
+                ShareOfficeMenuButton(
+                    apps = officeApps,
+                    canWrite = canWriteDoc,
+                    busy = officeBusy,
+                    adminOnlyHint = security.noExport && canAdminDoc,
+                    onOpenApp = onOpenExternalOffice,
+                    onImportOverwrite = onImportOverwrite,
+                )
+            }
+            if (canAdminDoc) {
+                KbGhostAction(if (security.anyEnabled) "安全 ●" else "安全属性", onClick = onOpenSecurity)
+            }
             KbGhostAction("刷新") {
                 triedSso = false
                 state.content = WebContent.Url(editorUrl)
@@ -3314,6 +3691,30 @@ private fun ShareWebEditor(
         } else {
             HorizontalDivider(color = KbBorder)
         }
+        if (activeOffice != null) {
+            Box(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                ActiveOfficeSyncBanner(
+                    session = activeOffice,
+                    modified = officeModified,
+                    busy = officeBusy,
+                    canWrite = canWriteDoc,
+                    onSync = onSyncActiveOffice,
+                    onReveal = { OfficeBridge.revealInExplorer(activeOffice.file) },
+                    onDismiss = onDismissActiveOffice,
+                )
+            }
+            HorizontalDivider(color = KbBorder)
+        }
+        if (officeNotice != null) {
+            Box(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                OfficeNoticeBanner(
+                    isError = officeNotice.first,
+                    text = officeNotice.second,
+                    onDismiss = onDismissNotice,
+                )
+            }
+            HorizontalDivider(color = KbBorder)
+        }
         Box(Modifier.weight(1f).fillMaxWidth().background(ShareEditorCanvasBg)) {
             WebView(
                 state = state,
@@ -3326,5 +3727,401 @@ private fun ShareWebEditor(
                 onDispose = { hostPanel = null },
             )
         }
+    }
+}
+
+// ==================== 文档安全属性与 Office / WPS 外部编辑器组件 ====================
+
+/** 安全属性激活提示条：直观告知当前生效的防护等级（含 Windows 系统级防截屏状态）。 */
+@Composable
+private fun SecurityStatusStrip(
+    security: DocSecurityAttrs,
+    screenProtectApplied: Boolean,
+    onEdit: (() -> Unit)?,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(9.dp))
+            .background(Color(0xFFFFFBEB))
+            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(9.dp))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("🛡", fontSize = 13.sp)
+        Text("文档安全保护：", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF92400E))
+        if (security.noCopy) {
+            ShareChip("禁止复制", Color(0xFFFEF3C7), Color(0xFF92400E))
+        }
+        if (security.noCapture) {
+            ShareChip(
+                if (screenProtectApplied) "防截屏/录屏 · 系统级已开启" else "防截屏/录屏",
+                Color(0xFFFEE2E2),
+                ShareErrRed,
+            )
+        }
+        if (security.watermark) {
+            ShareChip("个人水印", Color(0xFFE0E7FF), KbPrimary)
+        }
+        if (security.noExport) {
+            ShareChip("禁止导出", Color(0xFFFCE7F3), Color(0xFFBE185D))
+        }
+        Spacer(Modifier.weight(1f))
+        if (onEdit != null) {
+            TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                Text("调整", fontSize = 11.5.sp)
+            }
+        }
+    }
+}
+
+/** 外部 Office / WPS 一键打开菜单按钮（动态展示本机检测到的 WPS 文字/表格、Word/Excel 及覆盖导入）。 */
+@Composable
+private fun ShareOfficeMenuButton(
+    apps: List<LocalOfficeApp>,
+    canWrite: Boolean,
+    busy: Boolean,
+    adminOnlyHint: Boolean,
+    onOpenApp: (LocalOfficeApp) -> Unit,
+    onImportOverwrite: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(Color(0xFFEEF2FF))
+                .border(0.8.dp, KbPrimary.copy(alpha = 0.28f), RoundedCornerShape(7.dp))
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(enabled = !busy) { expanded = true }
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+        ) {
+            Text(
+                if (busy) "处理中…" else "Office / WPS ▾",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KbPrimary,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (adminOnlyHint) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            "已开启禁止导出（仅管理员可用）",
+                            fontSize = 11.sp,
+                            color = Color(0xFFB45309),
+                        )
+                    },
+                    onClick = {},
+                    enabled = false,
+                )
+            }
+            val detected = apps.filter { it.kind != OfficeAppKind.SYSTEM_DEFAULT }
+            val defaults = apps.filter { it.kind == OfficeAppKind.SYSTEM_DEFAULT }
+            if (detected.isNotEmpty()) {
+                for (app in detected) {
+                    val accent = when (app.kind) {
+                        OfficeAppKind.WPS_WRITER -> Color(0xFFE11D48)
+                        OfficeAppKind.WPS_SHEET -> Color(0xFF059669)
+                        OfficeAppKind.MS_WORD -> Color(0xFF2563EB)
+                        OfficeAppKind.MS_EXCEL -> Color(0xFF15803D)
+                        else -> KbPrimary
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text("用 ${app.label} 一键打开", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = accent)
+                                Text(app.subtitle, fontSize = 10.5.sp, color = KbTextSub)
+                            }
+                        },
+                        onClick = { expanded = false; onOpenApp(app) },
+                    )
+                }
+                HorizontalDivider(color = KbBorder)
+            }
+            for (app in defaults) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(app.label, fontSize = 12.sp, color = KbTextMain)
+                            Text(app.subtitle, fontSize = 10.5.sp, color = KbTextSub)
+                        }
+                    },
+                    onClick = { expanded = false; onOpenApp(app) },
+                )
+            }
+            if (canWrite) {
+                HorizontalDivider(color = KbBorder)
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text("⤒ 从 Office / WPS 文件导入覆盖…", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbPrimary)
+                            Text("支持 .docx / .xlsx / .xls / .wps / .md，自动留历史备份", fontSize = 10.5.sp, color = KbTextSub)
+                        }
+                    },
+                    onClick = { expanded = false; onImportOverwrite() },
+                )
+            }
+        }
+    }
+}
+
+/** 外部 Office / WPS 实时联动横幅：监听本地保存并支持一键同步回共享文档。 */
+@Composable
+private fun ActiveOfficeSyncBanner(
+    session: ActiveOfficeSession,
+    modified: Boolean,
+    busy: Boolean,
+    canWrite: Boolean,
+    onSync: () -> Unit,
+    onReveal: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val bg = if (modified) Color(0xFFECFDF5) else Color(0xFFEFF6FF)
+    val border = if (modified) Color(0xFF6EE7B7) else Color(0xFFBFDBFE)
+    val fg = if (modified) Color(0xFF047857) else Color(0xFF1D4ED8)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(if (modified) Color(0xFF10B981) else Color(0xFF3B82F6)),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (modified) "检测到本地文件已保存（${session.appLabel}）"
+                else "正在使用「${session.appLabel}」编辑本地副本（.${session.format}）",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+            )
+            Text(
+                if (modified) "点击右侧按钮即可同步覆盖回共享文档，服务端会自动保留旧版本快照"
+                else "在 ${session.appLabel} 中按 Ctrl+S 保存后，此处会自动亮起同步提示",
+                fontSize = 10.5.sp,
+                color = KbTextSub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (canWrite) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (modified) Color(0xFF059669) else KbPrimary)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(enabled = !busy, onClick = onSync)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    if (busy) "同步中…" else "一键同步回共享文档",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
+        KbGhostAction("打开目录", onClick = onReveal)
+        KbGhostAction("结束", onClick = onDismiss)
+    }
+}
+
+@Composable
+private fun OfficeNoticeBanner(isError: Boolean, text: String, onDismiss: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isError) Color(0xFFFEF2F2) else Color(0xFFF0FDF4))
+            .border(1.dp, if (isError) Color(0xFFFECACA) else Color(0xFFBBF7D0), RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            fontSize = 11.5.sp,
+            color = if (isError) ShareErrRed else Color(0xFF15803D),
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 6.dp)) {
+            Text("知道了", fontSize = 11.sp)
+        }
+    }
+}
+
+/** 个人斜纹防泄密水印层（点击穿透，仅渲染在阅读区上方）。 */
+@Composable
+private fun ShareWatermarkOverlay(viewerName: String) {
+    val stamp = remember {
+        java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+    }
+    val label = remember(viewerName, stamp) {
+        "${viewerName.ifBlank { "内部文档" }} · $stamp"
+    }
+    val measurer = rememberTextMeasurer()
+    val style = remember {
+        TextStyle(
+            color = Color(0xFF475569).copy(alpha = 0.085f),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+    val measured = remember(label) { measurer.measure(label, style) }
+    Canvas(Modifier.fillMaxSize()) {
+        val stepX = (measured.size.width + 130f).coerceAtLeast(240f)
+        val stepY = 140f
+        var y = -size.height * 0.2f
+        var row = 0
+        while (y < size.height * 1.2f) {
+            var x = -size.width * 0.2f + if (row % 2 == 1) stepX * 0.5f else 0f
+            while (x < size.width * 1.2f) {
+                rotate(degrees = -22f, pivot = Offset(x, y)) {
+                    drawText(
+                        textLayoutResult = measured,
+                        topLeft = Offset(x, y),
+                    )
+                }
+                x += stepX
+            }
+            y += stepY
+            row++
+        }
+    }
+}
+
+/** 管理员配置文档安全属性对话框（4 项开关卡片 + 全平台防护说明）。 */
+@Composable
+private fun DocSecurityDialog(
+    session: Session,
+    officeApi: ShareOfficeClient,
+    shareId: Long,
+    docId: Long,
+    docTitle: String,
+    initial: DocSecurityAttrs,
+    onClose: () -> Unit,
+    onSaved: (DocSecurityAttrs) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var noCopy by remember(initial) { mutableStateOf(initial.noCopy) }
+    var noCapture by remember(initial) { mutableStateOf(initial.noCapture) }
+    var watermark by remember(initial) { mutableStateOf(initial.watermark) }
+    var noExport by remember(initial) { mutableStateOf(initial.noExport) }
+    var saving by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    KbDialog(
+        onDismissRequest = onClose,
+        title = {
+            Column {
+                Text("文档安全属性", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                Text(
+                    docTitle.ifBlank { "未命名文档" },
+                    fontSize = 11.5.sp,
+                    color = KbTextSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(Modifier.width(470.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecurityToggleRow(
+                    title = "禁止复制正文",
+                    desc = "禁用文档阅读时的鼠标拖选、Ctrl+C 与右键复制，降低内容直接外泄风险",
+                    checked = noCopy,
+                    onCheckedChange = { noCopy = it },
+                )
+                SecurityToggleRow(
+                    title = "防截屏 / 防录屏",
+                    desc = "桌面端启用 Windows 系统级窗口防截屏（截屏/录屏隐身黑屏），App 端启用 Android FLAG_SECURE，Web 端自动开启失焦遮罩、防打印与水印",
+                    checked = noCapture,
+                    onCheckedChange = { noCapture = it },
+                )
+                SecurityToggleRow(
+                    title = "强制个人水印",
+                    desc = "在正文区域平铺当前查看者的账号名与时间戳水印（开启防截屏时也会自动附加）",
+                    checked = watermark,
+                    onCheckedChange = { watermark = it },
+                )
+                SecurityToggleRow(
+                    title = "禁止导出与外部编辑器打开",
+                    desc = "对普通成员关闭 Word/Excel/WPS 一键打开与整库/单篇导出权限（管理员仍可操作）",
+                    checked = noExport,
+                    onCheckedChange = { noExport = it },
+                )
+                if (err != null) {
+                    Text(err ?: "", fontSize = 11.5.sp, color = ShareErrRed)
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onClose, enabled = !saving) { Text("取消", fontSize = 12.sp) }
+                TextButton(
+                    enabled = !saving,
+                    onClick = {
+                        saving = true
+                        err = null
+                        scope.launch {
+                            try {
+                                val updated = officeApi.updateDocSecurity(
+                                    session.token,
+                                    shareId,
+                                    docId,
+                                    DocSecurityAttrs(noCopy, noCapture, watermark, noExport),
+                                )
+                                onSaved(updated)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                err = e.message ?: "保存安全属性失败"
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (saving) "保存中…" else "保存属性", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun SecurityToggleRow(
+    title: String,
+    desc: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (checked) Color(0xFFF5F8FF) else Color(0xFFF8FAFC))
+            .border(1.dp, if (checked) KbPrimary.copy(alpha = 0.28f) else KbBorder, RoundedCornerShape(10.dp))
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Spacer(Modifier.height(2.dp))
+            Text(desc, fontSize = 11.sp, lineHeight = 16.sp, color = KbTextSub)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

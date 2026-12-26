@@ -18,7 +18,10 @@ import 'driver.js/dist/driver.css'
 import * as Y from 'yjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { updateShareDoc, saveShareDocVersion, listShareDocVersions, restoreShareDocVersion, deleteShareDocVersion } from '../api/docShare'
+import {
+  updateShareDoc, saveShareDocVersion, listShareDocVersions, restoreShareDocVersion, deleteShareDocVersion,
+  exportShareDocOffice, importOverwriteShareDoc,
+} from '../api/docShare'
 import { useAuthStore } from '../store/auth'
 import DocDiffDialog from '../components/DocDiffDialog.vue'
 import MindmapNode from '../extensions/MindmapNode'
@@ -41,6 +44,14 @@ const props = defineProps({
   // 右侧全屏渲染该组件（隐藏文字工具栏、去掉纸张版面、画布拉满）。
   // 专属文档不再提供「转为普通文档」（转完图块数据会丢，且要混排可直接新建普通文档插图块）。空串 = 普通文档。
   diagram: { type: String, default: '' },
+  // 管理员身份（文档管理员 / 空间管理员 / 系统管理员）：决定禁止导出豁免与提示口径
+  canManage: { type: Boolean, default: false },
+  docTitle: { type: String, default: '' },
+  // 文档安全属性：{ noCopy, noCapture, watermark, noExport }
+  security: {
+    type: Object,
+    default: () => ({ noCopy: false, noCapture: false, watermark: false, noExport: false }),
+  },
 })
 
 const emit = defineEmits(['reload-document'])
@@ -371,8 +382,160 @@ function scheduleAutoSnapshot() {
   autoSnapshotTimer = setTimeout(() => { saveSnapshot(true) }, 6000)
 }
 
-// ---------- 导出：Markdown / HTML / Excel（实现在 features/docShare/exportDoc） ----------
+// ---------- 导出与 Office / WPS 互操作 ----------
+const officeBusy = ref(false)
+const overwriteInput = ref(null)
+
+const secNoCopy = computed(() => !!props.security?.noCopy && (!props.canWrite || !props.canManage))
+const secNoCapture = computed(() => !!props.security?.noCapture)
+const secWatermark = computed(() => !!props.security?.watermark || !!props.security?.noCapture)
+const secNoExport = computed(() => !!props.security?.noExport)
+const canExportDoc = computed(() => !secNoExport.value || props.canManage)
+const secAnyEnabled = computed(() => !!(props.security?.noCopy || props.security?.noCapture || props.security?.watermark || props.security?.noExport))
+
+// Web 端软防护：防截屏失焦模糊遮罩 + 快捷键拦截 + 防篡改个人水印
+const blurredForCapture = ref(false)
+const canvasRef = ref(null)
+const wmRef = ref(null)
+let wmObserver = null
+
+const wmBgStyle = computed(() => {
+  if (!secWatermark.value) return {}
+  const now = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`
+  const text = `${meName.value} · ${stamp}`
+  const esc = text.replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="170"><text x="160" y="90" text-anchor="middle" fill="rgba(71,85,105,0.11)" font-size="13" font-family="Microsoft YaHei, sans-serif" transform="rotate(-22 160 90)">${esc}</text></svg>`
+  return { backgroundImage: `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")` }
+})
+
+function setupWatermarkGuard() {
+  if (wmObserver) { wmObserver.disconnect(); wmObserver = null }
+  if (!secWatermark.value || !canvasRef.value) return
+  wmObserver = new MutationObserver(() => {
+    const el = wmRef.value
+    if (!secWatermark.value) return
+    if (el && (el.style.display === 'none' || el.style.visibility === 'hidden' || Number(el.style.opacity || 1) < 0.5)) {
+      el.style.display = 'block'
+      el.style.visibility = 'visible'
+      el.style.opacity = '1'
+    }
+  })
+  wmObserver.observe(canvasRef.value, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+}
+watch(secWatermark, () => nextTick(setupWatermarkGuard))
+
+function onSecBlur() {
+  if (secNoCapture.value) blurredForCapture.value = true
+}
+function onSecFocus() {
+  blurredForCapture.value = false
+}
+function onSecKeydown(e) {
+  const k = (e.key || '').toLowerCase()
+  const mod = e.ctrlKey || e.metaKey
+  if (secNoCopy.value && mod && (k === 'c' || k === 'x' || k === 'a')) {
+    e.preventDefault()
+    ElMessage.warning('管理员已设置本文档禁止复制')
+    return
+  }
+  if (secNoCapture.value) {
+    if (e.key === 'PrintScreen') {
+      e.preventDefault()
+      blurredForCapture.value = true
+      setTimeout(() => { blurredForCapture.value = false }, 1800)
+      ElMessage.warning('该文档已开启防截屏保护（桌面端与 App 支持系统级隐身黑屏）')
+    } else if (mod && (k === 'p' || k === 's')) {
+      e.preventDefault()
+      ElMessage.warning('该文档已开启防截屏保护，禁止打印或另存页面')
+    }
+  }
+}
+function onSecCopyBlock(e) {
+  if (secNoCopy.value) {
+    e.preventDefault()
+    ElMessage.warning('管理员已设置本文档禁止复制')
+  }
+}
+function onSecContextMenu(e) {
+  if (secNoCopy.value) {
+    e.preventDefault()
+  }
+}
+
+async function downloadOfficeFile(format) {
+  if (!canExportDoc.value) {
+    ElMessage.warning('该文档已由管理员设为禁止导出')
+    return
+  }
+  if (officeBusy.value) return
+  officeBusy.value = true
+  try {
+    // 若用户可写且有未落库改动，先静默保存快照，确保后端导出拿到最新正文
+    if (props.canWrite && dirty.value && !conflict.value) {
+      await saveSnapshot(true)
+    }
+    const resp = await exportShareDocOffice(props.shareId, props.docId, format)
+    const actualFmt = (resp.headers?.['x-office-format'] || (format === 'xlsx' ? 'xlsx' : 'docx')).toLowerCase()
+    const safeTitle = (props.docTitle || ('doc-' + props.docId)).replace(/[\\/:*?"<>|\r\n\t]+/g, '_').slice(0, 60) || 'document'
+    const url = URL.createObjectURL(resp.data)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${safeTitle}.${actualFmt}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    ElMessage.success(`已导出 ${actualFmt.toUpperCase()}（可用 Word / Excel / WPS 打开编辑）`)
+  } catch (e) {
+    ElMessage.error(errMsg(e, '导出 Office 文件失败'))
+  } finally {
+    officeBusy.value = false
+  }
+}
+
+function triggerOverwriteImport() {
+  if (!props.canWrite) {
+    ElMessage.warning('只读模式无法覆盖同步文档')
+    return
+  }
+  overwriteInput.value?.click()
+}
+
+async function onOverwriteFilePicked(e) {
+  const file = e.target.files && e.target.files[0]
+  e.target.value = ''
+  if (!file) return
+  try {
+    await ElMessageBox.confirm(
+      `确定使用「${file.name}」的内容覆盖同步当前共享文档？系统会在覆盖前自动保留一份历史版本备份，随时可回滚。`,
+      '从 Office / WPS 文件覆盖同步',
+      { type: 'warning', confirmButtonText: '覆盖同步', cancelButtonText: '取消' }
+    )
+  } catch { return }
+  officeBusy.value = true
+  try {
+    await importOverwriteShareDoc(props.shareId, props.docId, file, false)
+    dirty.value = false
+    conflict.value = false
+    ElMessage.success('已同步 Office/WPS 文件内容（已保留历史备份）')
+    emit('reload-document', props.docId)
+  } catch (err) {
+    ElMessage.error(errMsg(err, '同步失败（支持 .docx/.xlsx/.xls/.wps/.md/.html/.txt/.pdf）'))
+  } finally {
+    officeBusy.value = false
+  }
+}
+
 function onExport(command) {
+  if (command === 'office-docx') { downloadOfficeFile('docx'); return }
+  if (command === 'office-xlsx') { downloadOfficeFile('xlsx'); return }
+  if (command === 'office-import') { triggerOverwriteImport(); return }
+  if (!canExportDoc.value) {
+    ElMessage.warning('该文档已由管理员设为禁止导出')
+    return
+  }
   exportDocument(command, editor.value, props.docId)
 }
 
@@ -559,13 +722,21 @@ function startTour() {
 
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('blur', onSecBlur)
+  window.addEventListener('focus', onSecFocus)
+  window.addEventListener('keydown', onSecKeydown, true)
+  nextTick(setupWatermarkGuard)
 })
 
 onBeforeUnmount(() => {
   destroyed = true
   if (reconnectTimer) clearTimeout(reconnectTimer)
   if (autoSnapshotTimer) clearTimeout(autoSnapshotTimer)
+  if (wmObserver) { wmObserver.disconnect(); wmObserver = null }
   document.removeEventListener('visibilitychange', onVisibility)
+  window.removeEventListener('blur', onSecBlur)
+  window.removeEventListener('focus', onSecFocus)
+  window.removeEventListener('keydown', onSecKeydown, true)
   provider?.destroy()
   editor.value?.destroy()
 })
@@ -601,7 +772,7 @@ defineExpose({ insertMention })
 </script>
 
 <template>
-  <div class="collab" :class="{ 'diagram-mode': !!diagram }">
+  <div class="collab" :class="{ 'diagram-mode': !!diagram, 'sec-nocopy': secNoCopy, 'sec-nocapture': secNoCapture }">
     <!-- 顶部工具栏（飞书式：白底分组按钮 + 右侧在线状态） -->
     <div v-if="authExpired" class="auth-expired-tip">
       ⚠️ 登录已过期或未登录——协同与保存不可用，请
@@ -672,16 +843,32 @@ defineExpose({ insertMention })
           <el-icon :size="13" style="margin-right: 4px"><QuestionFilled /></el-icon>引导
         </el-button>
         <el-button size="small" class="ver-btn" data-tour="versions" @click="openVersions" title="查看 / 回滚历史版本">🕑 版本</el-button>
-        <el-dropdown trigger="click" @command="onExport">
-          <el-button size="small" class="export-btn">导出<el-icon class="el-icon--right"><ArrowDown /></el-icon></el-button>
+        <input ref="overwriteInput" type="file"
+               accept=".docx,.xlsx,.xls,.wps,.et,.md,.markdown,.html,.htm,.txt,.pdf"
+               style="display:none" @change="onOverwriteFilePicked" />
+        <el-dropdown v-if="canExportDoc" trigger="click" @command="onExport">
+          <el-button size="small" class="export-btn" :loading="officeBusy">
+            Office / 导出<el-icon class="el-icon--right"><ArrowDown /></el-icon>
+          </el-button>
           <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item command="md">导出 Markdown (.md)</el-dropdown-item>
+            <el-dropdown-menu @mousedown.stop @pointerdown.stop>
+              <el-dropdown-item v-if="secNoExport && canManage" disabled>
+                已开启禁止导出（管理员可用）
+              </el-dropdown-item>
+              <el-dropdown-item command="office-docx">导出 Word / WPS 文字 (.docx)</el-dropdown-item>
+              <el-dropdown-item command="office-xlsx">导出 Excel / WPS 表格 (.xlsx)</el-dropdown-item>
+              <el-dropdown-item v-if="canWrite" command="office-import" divided>
+                从 Office / WPS 文件覆盖同步…
+              </el-dropdown-item>
+              <el-dropdown-item command="md" divided>导出 Markdown (.md)</el-dropdown-item>
               <el-dropdown-item command="html">导出 HTML (.html)</el-dropdown-item>
-              <el-dropdown-item command="xlsx">导出 Excel (.xlsx)</el-dropdown-item>
+              <el-dropdown-item disabled divided>
+                桌面客户端支持一键用本机 WPS / Word 打开并自动监听回传
+              </el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
+        <span v-else class="sec-lock-tag" title="管理员已禁止普通成员导出或外部打开">已禁止导出</span>
       </div>
 
       <div class="presence">
@@ -704,10 +891,30 @@ defineExpose({ insertMention })
       </div>
     </div>
 
+    <!-- 文档安全保护横幅 -->
+    <div v-if="secAnyEnabled" class="sec-strip">
+      <span class="sec-strip-title">🛡 文档安全保护：</span>
+      <span v-if="security?.noCopy" class="sec-chip warn">禁止复制</span>
+      <span v-if="security?.noCapture" class="sec-chip danger">防截屏 / 防录屏</span>
+      <span v-if="security?.watermark" class="sec-chip info">个人水印</span>
+      <span v-if="security?.noExport" class="sec-chip pink">禁止导出</span>
+      <span v-if="security?.noCapture" class="sec-strip-note">Web 端启用失焦遮罩与水印，桌面端 / App 启用系统级防截屏</span>
+    </div>
+
     <!-- 灰色画布 + 居中纸张（飞书式版面） -->
-    <div class="collab-canvas" :class="{ ro: !canWrite }">
-      <div class="page" @click.self="canWrite && !diagram && editor?.commands.focus('end')">
-        <editor-content :editor="editor" class="page-inner" />
+    <div ref="canvasRef" class="collab-stage">
+      <div class="collab-canvas" :class="{ ro: !canWrite, 'sec-blurred': blurredForCapture }"
+           @copy="onSecCopyBlock" @cut="onSecCopyBlock" @contextmenu="onSecContextMenu">
+        <div class="page" @click.self="canWrite && !diagram && editor?.commands.focus('end')">
+          <editor-content :editor="editor" class="page-inner" />
+        </div>
+      </div>
+      <div v-if="secWatermark" ref="wmRef" class="sec-wm-layer" :style="wmBgStyle" aria-hidden="true" />
+      <div v-if="blurredForCapture" class="sec-blur-mask" @click="blurredForCapture = false">
+        <div class="sec-blur-card">
+          <div class="sbm-title">🛡 防截屏保护已触发</div>
+          <div class="sbm-desc">窗口离开焦点时自动隐藏正文，点击此处或切回窗口继续查看</div>
+        </div>
       </div>
     </div>
 
@@ -726,6 +933,7 @@ defineExpose({ insertMention })
             <div class="ver-t">
               #{{ v.id }} {{ v.title || '（无标题）' }}
               <el-tag v-if="v.kind === 'RESTORE'" size="small" type="info" effect="plain">回滚前备份</el-tag>
+              <el-tag v-else-if="v.kind === 'OFFICE_IMPORT'" size="small" type="warning" effect="plain">Office 覆盖前备份</el-tag>
             </div>
             <div class="ver-meta">
               编辑于 {{ fromNow(v.createdAt) }}（{{ fmtDateTime(v.createdAt) }}）
@@ -1004,6 +1212,50 @@ html.dark .page-inner :deep(.kb-collab-body .selectedCell::after) { background: 
   .page-inner :deep(.kb-collab-body th) { padding: 6px 8px; }
   .ver-head { gap: 8px; }
   .ver-item { flex-wrap: wrap; padding: 10px; }
+}
+
+/* ---------- 文档安全保护（禁止复制 / 防截屏 / 水印 / 禁止导出） ---------- */
+.sec-lock-tag {
+  font-size: 11.5px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca;
+  border-radius: 6px; padding: 3px 8px; white-space: nowrap;
+}
+.sec-strip {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 6px 16px; background: #fffbeb; border-bottom: 1px solid #fde68a;
+  font-size: 12px; color: #92400e;
+}
+.sec-strip-title { font-weight: 600; }
+.sec-chip { padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; }
+.sec-chip.warn { background: #fef3c7; color: #92400e; }
+.sec-chip.danger { background: #fee2e2; color: #b91c1c; }
+.sec-chip.info { background: #e0e7ff; color: #3730a3; }
+.sec-chip.pink { background: #fce7f3; color: #be185d; }
+.sec-strip-note { margin-left: auto; font-size: 11px; color: #b45309; opacity: .85; }
+.collab-stage { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.collab.sec-nocopy .page-inner :deep(.kb-collab-body) { user-select: none; -webkit-user-select: none; }
+.collab-canvas.sec-blurred .page { filter: blur(14px); pointer-events: none; transition: filter .15s; }
+.sec-wm-layer {
+  position: absolute; inset: 0;
+  pointer-events: none; z-index: 40; background-repeat: repeat;
+}
+.sec-blur-mask {
+  position: fixed; inset: 0; z-index: 999;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, .22); backdrop-filter: blur(6px); cursor: pointer;
+}
+.sec-blur-card {
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
+  padding: 22px 28px; text-align: center; box-shadow: 0 12px 32px rgba(15, 23, 42, .16);
+}
+.sbm-title { font-size: 15px; font-weight: 700; color: #0f172a; }
+.sbm-desc { font-size: 12.5px; color: #64748b; margin-top: 6px; }
+html.dark .sec-strip { background: rgba(245, 158, 11, .12); border-bottom-color: rgba(245, 158, 11, .28); color: #fbbf24; }
+html.dark .sec-strip-note { color: #fcd34d; }
+html.dark .sec-blur-card { background: #1c1c28; border-color: #2f2f40; }
+html.dark .sbm-title { color: #f1f5f9; }
+html.dark .sbm-desc { color: #9aa0ad; }
+@media print {
+  .collab.sec-nocapture { display: none !important; }
 }
 </style>
 

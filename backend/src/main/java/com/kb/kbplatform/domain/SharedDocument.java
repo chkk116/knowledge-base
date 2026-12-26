@@ -93,6 +93,23 @@ public class SharedDocument {
     @Column(nullable = false, columnDefinition = "bigint default 0")
     private long shareViews = 0;
 
+    // ---- 文档安全属性（空间/文档管理员可配置，对非管理员成员生效）----
+    /** 禁止复制：禁用正文选中、Ctrl+C 与右键复制 */
+    @Column(name = "no_copy", nullable = false, columnDefinition = "boolean default false")
+    private boolean noCopy = false;
+
+    /** 防截屏/防录屏：Android FLAG_SECURE、Windows SetWindowDisplayAffinity、Web 失焦遮罩与水印 */
+    @Column(name = "no_capture", nullable = false, columnDefinition = "boolean default false")
+    private boolean noCapture = false;
+
+    /** 强制个人水印：在阅读/编辑区域叠加访问者用户名与时间水印 */
+    @Column(name = "watermark", nullable = false, columnDefinition = "boolean default false")
+    private boolean watermark = false;
+
+    /** 禁止导出与外部编辑器打开：服务端拦截 Office/ZIP 导出，客户端隐藏导出与外部打开入口 */
+    @Column(name = "no_export", nullable = false, columnDefinition = "boolean default false")
+    private boolean noExport = false;
+
     @Transient
     private String spaceName;
 
@@ -174,6 +191,18 @@ public class SharedDocument {
 
     public long getShareViews() { return shareViews; }
     public void setShareViews(long shareViews) { this.shareViews = shareViews; }
+
+    public boolean isNoCopy() { return noCopy; }
+    public void setNoCopy(boolean noCopy) { this.noCopy = noCopy; }
+
+    public boolean isNoCapture() { return noCapture; }
+    public void setNoCapture(boolean noCapture) { this.noCapture = noCapture; }
+
+    public boolean isWatermark() { return watermark; }
+    public void setWatermark(boolean watermark) { this.watermark = watermark; }
+
+    public boolean isNoExport() { return noExport; }
+    public void setNoExport(boolean noExport) { this.noExport = noExport; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

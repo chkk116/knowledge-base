@@ -9,6 +9,12 @@ import com.kb.kbplatform.security.HtmlSanitizer;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.xwpf.usermodel.*;
 import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.node.Node;
@@ -47,7 +53,7 @@ public class DocumentImportService {
     private static final Logger log = LoggerFactory.getLogger(DocumentImportService.class);
 
     private static final Set<String> SUPPORTED =
-            Set.of("md", "markdown", "txt", "text", "html", "htm", "docx", "pdf");
+            Set.of("md", "markdown", "txt", "text", "html", "htm", "docx", "xlsx", "xls", "wps", "et", "pdf");
 
     private static final Pattern HEX_COLOR = Pattern.compile("[0-9A-Fa-f]{6}");
 
@@ -105,6 +111,9 @@ public class DocumentImportService {
             case "txt", "text"    -> parseText(new String(bytes, StandardCharsets.UTF_8));
             case "html", "htm"    -> new String(bytes, StandardCharsets.UTF_8);
             case "docx"           -> parseDocx(bytes);
+            case "xlsx", "xls"    -> parseSpreadsheet(bytes);
+            case "wps"            -> parseWps(bytes);
+            case "et"             -> parseEt(bytes);
             case "pdf"            -> parsePdf(bytes);
             default -> throw new IllegalArgumentException("不支持的类型：" + ext);
         };
@@ -284,6 +293,85 @@ public class DocumentImportService {
         } catch (Exception e) {
             log.warn("提取 docx 图片失败：{}", e.getMessage());
             return null;
+        }
+    }
+
+    // ---------------- Excel / WPS 表格（.xlsx / .xls / .et）----------------
+    private String parseSpreadsheet(byte[] bytes) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        DataFormatter formatter = new DataFormatter(Locale.CHINA);
+        try (InputStream in = new ByteArrayInputStream(bytes);
+             Workbook wb = WorkbookFactory.create(in)) {
+            int sheetCount = wb.getNumberOfSheets();
+            for (int si = 0; si < sheetCount; si++) {
+                Sheet sheet = wb.getSheetAt(si);
+                if (sheet == null) continue;
+                int lastRow = Math.min(sheet.getLastRowNum(), 1999);
+                if (lastRow < 0) continue;
+                List<List<String>> rows = new ArrayList<>();
+                int maxCol = 0;
+                for (int r = sheet.getFirstRowNum(); r <= lastRow; r++) {
+                    Row row = sheet.getRow(r);
+                    if (row == null) continue;
+                    int lastCell = Math.min(Math.max(row.getLastCellNum(), (short) 0), 50);
+                    List<String> line = new ArrayList<>(lastCell);
+                    boolean nonEmpty = false;
+                    for (int c = 0; c < lastCell; c++) {
+                        Cell cell = row.getCell(c);
+                        String val = cell == null ? "" : formatter.formatCellValue(cell).trim();
+                        if (!val.isEmpty()) nonEmpty = true;
+                        line.add(val);
+                    }
+                    if (!nonEmpty) continue;
+                    while (!line.isEmpty() && line.get(line.size() - 1).isEmpty()) {
+                        line.remove(line.size() - 1);
+                    }
+                    maxCol = Math.max(maxCol, line.size());
+                    rows.add(line);
+                }
+                if (rows.isEmpty() || maxCol == 0) continue;
+                if (sheetCount > 1 && sheet.getSheetName() != null && !sheet.getSheetName().isBlank()) {
+                    sb.append("<h2>").append(escape(sheet.getSheetName())).append("</h2>\n");
+                }
+                sb.append("<table>\n<thead>\n<tr>");
+                List<String> head = rows.get(0);
+                for (int c = 0; c < maxCol; c++) {
+                    sb.append("<th>").append(escape(c < head.size() ? head.get(c) : "")).append("</th>");
+                }
+                sb.append("</tr>\n</thead>\n<tbody>\n");
+                for (int ri = 1; ri < rows.size(); ri++) {
+                    List<String> line = rows.get(ri);
+                    sb.append("<tr>");
+                    for (int c = 0; c < maxCol; c++) {
+                        String val = c < line.size() ? line.get(c) : "";
+                        sb.append("<td>").append(escape(val).replace("\n", "<br/>")).append("</td>");
+                    }
+                    sb.append("</tr>\n");
+                }
+                sb.append("</tbody>\n</table>\n");
+            }
+        }
+        return sb.length() == 0 ? "<p>（空表格）</p>" : sb.toString();
+    }
+
+    /** WPS 文字（.wps）：新版 OOXML 容器按 docx 解析，旧版专有二进制给清晰指引 */
+    private String parseWps(byte[] bytes) throws IOException {
+        if (bytes.length >= 2 && bytes[0] == 'P' && bytes[1] == 'K') {
+            try {
+                return parseDocx(bytes);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("无法直接解析此 WPS 文件，请在 WPS 中「另存为 .docx」后再导入");
+            }
+        }
+        throw new IllegalArgumentException("暂不支持旧版二进制 .wps 格式，请在 WPS 中「另存为 .docx」后再导入");
+    }
+
+    /** WPS 表格（.et）：尝试用 POI 识别（支持新版 OOXML 与兼容 XLS），否则提示另存为 .xlsx */
+    private String parseEt(byte[] bytes) throws IOException {
+        try {
+            return parseSpreadsheet(bytes);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("无法直接解析此 WPS 表格文件，请在 WPS 表格中「另存为 .xlsx」后再导入");
         }
     }
 

@@ -35,7 +35,8 @@ public interface SharedDocumentRepository extends JpaRepository<SharedDocument, 
 
     /** 跨空间索引投影：只取筛选/展示所需字段，避免加载大型 Yjs 二进制快照。 */
     @Query("SELECT d.id AS id, d.shareId AS shareId, d.title AS title, d.content AS content, d.tags AS tags, " +
-            "d.ownerId AS ownerId, d.createdAt AS createdAt, d.updatedAt AS updatedAt " +
+            "d.ownerId AS ownerId, d.createdAt AS createdAt, d.updatedAt AS updatedAt, " +
+            "d.noCopy AS noCopy, d.noCapture AS noCapture, d.watermark AS watermark, d.noExport AS noExport " +
             "FROM SharedDocument d WHERE d.shareId IN :shareIds AND d.inbox = false ORDER BY d.updatedAt DESC")
     List<SharedDocumentSummary> findLibrarySummariesByShareIdIn(@org.springframework.data.repository.query.Param("shareIds") java.util.Collection<Long> shareIds);
 
@@ -45,7 +46,8 @@ public interface SharedDocumentRepository extends JpaRepository<SharedDocument, 
      * 完整正文由 findContentByIdIn 按需批量取（仅列表前若干篇），避免万级文档时 DB 返回体与堆内存爆掉。
      */
     @Query("SELECT d.id AS id, d.shareId AS shareId, d.title AS title, SUBSTRING(d.content, 1, 2000) AS content, " +
-            "d.tags AS tags, d.ownerId AS ownerId, d.createdAt AS createdAt, d.updatedAt AS updatedAt " +
+            "d.tags AS tags, d.ownerId AS ownerId, d.createdAt AS createdAt, d.updatedAt AS updatedAt, " +
+            "d.noCopy AS noCopy, d.noCapture AS noCapture, d.watermark AS watermark, d.noExport AS noExport " +
             "FROM SharedDocument d WHERE d.shareId IN :shareIds AND d.inbox = false ORDER BY d.updatedAt DESC")
     List<SharedDocumentSummary> findLibraryMetaByShareIdIn(@org.springframework.data.repository.query.Param("shareIds") java.util.Collection<Long> shareIds);
 

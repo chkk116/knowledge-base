@@ -4,12 +4,18 @@
  */
 package com.kb.kbplatform.shell.ui.edit
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -17,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.AppConfig
+import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.ui.web.WebScreen
 
 /**
@@ -35,6 +42,25 @@ fun DocEditScreen(
     onBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    var secNoCapture by remember(shareId, docId) { mutableStateOf(false) }
+    LaunchedEffect(shareId, docId) {
+        secNoCapture = runCatching {
+            KbApi.getShareDoc(shareId, docId).optBoolean("noCapture", false)
+        }.getOrDefault(false)
+    }
+    DisposableEffect(secNoCapture) {
+        val act = ctx.findHostActivity()
+        if (secNoCapture) {
+            act?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (secNoCapture) {
+                act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
     val isCanvasDoc = remember(docType) {
         docType.uppercase() in setOf("MINDMAP", "FLOWCHART", "SHEET")
     }
@@ -66,4 +92,10 @@ fun DocEditScreen(
             }
         },
     )
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
 }

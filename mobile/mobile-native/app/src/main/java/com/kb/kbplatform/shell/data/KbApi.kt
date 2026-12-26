@@ -498,6 +498,35 @@ object KbApi {
             )
         }
 
+    /** PUT …/docs/{docId}/security → 管理员配置文档安全属性（禁止复制/防截屏/水印/禁止导出） */
+    suspend fun updateDocSecurity(
+        shareId: Long,
+        docId: Long,
+        noCopy: Boolean,
+        noCapture: Boolean,
+        watermark: Boolean,
+        noExport: Boolean,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.put(
+            "/api/doc-shares/$shareId/docs/$docId/security",
+            JSONObject()
+                .put("noCopy", noCopy)
+                .put("noCapture", noCapture)
+                .put("watermark", watermark)
+                .put("noExport", noExport)
+        )
+    }
+
+    /** GET …/docs/{docId}/export/office?format=docx|xlsx → 下载为标准 Office/WPS 文件到本地 */
+    suspend fun exportShareDocOffice(
+        shareId: Long,
+        docId: Long,
+        format: String,
+        destFile: java.io.File,
+    ): java.io.File = withContext(Dispatchers.IO) {
+        ApiClient.download("/api/doc-shares/$shareId/docs/$docId/export/office?format=$format", destFile)
+    }
+
     /**
      * GET …/docs/{docId}/links → `{out:[{title,resolved,shareId,docId,spaceName}], back:[…]}`。
      * `out` 是本文 `[[标题]]` 引用的，`back` 是引用本文的；`resolved=false` 表示标题没对上任何可读文档。

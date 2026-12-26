@@ -2,11 +2,12 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MoreFilled, Document, Grid, Share, Connection, ArrowDown, Expand, Promotion } from '@element-plus/icons-vue'
+import { MoreFilled, Document, Grid, Share, Connection, ArrowDown, Expand, Promotion, Lock } from '@element-plus/icons-vue'
 import {
   getShare, updateShare, listShareDocs, createShareDoc,
   getShareDoc, updateShareDoc, deleteShareDoc, moveShareDoc,
   importShareDoc, getShareStorage,
+  updateShareDocSecurity,
   listMyShares, listMembers, addMember, updateMember, removeMember,
   listDocMembers, setDocMember, clearDocMember,
   submitCapacityRequest, listCapacityRequests,
@@ -361,7 +362,7 @@ const onImportFile = async (e) => {
     await selectDoc(data)
   } catch (err) {
     const msg = err.response?.data?.error || ''
-    ElMessage.error(msg || '导入失败（支持 .md/.txt/.html/.docx/.pdf，≤20MB）')
+    ElMessage.error(msg || '导入失败（支持 .docx/.xlsx/.xls/.wps/.md/.html/.txt/.pdf，≤20MB）')
   } finally {
     importing.value = false
   }
@@ -778,6 +779,58 @@ async function copyPubUrl() {
   }
 }
 
+// ---- 文档安全属性（禁止复制 / 防截屏录屏 / 强制个人水印 / 禁止导出与外部打开）----
+const secDlg = ref(false)
+const secSaving = ref(false)
+const secTarget = ref(null)
+const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+
+const docHasSecurity = (d) => !!(d && (d.noCopy || d.noCapture || d.watermark || d.noExport))
+const activeDocSecurity = computed(() => ({
+  noCopy: !!activeDoc.value?.noCopy,
+  noCapture: !!activeDoc.value?.noCapture,
+  watermark: !!activeDoc.value?.watermark,
+  noExport: !!activeDoc.value?.noExport,
+}))
+
+async function openDocSecurity(d) {
+  if (!d) return
+  secTarget.value = d
+  // 列表条目已带 4 个布尔字段；若刚好打开的是当前文档优先用详情最新值
+  const src = activeDoc.value?.id === d.id ? activeDoc.value : d
+  secForm.value = {
+    noCopy: !!src.noCopy,
+    noCapture: !!src.noCapture,
+    watermark: !!src.watermark,
+    noExport: !!src.noExport,
+  }
+  secDlg.value = true
+}
+
+async function saveDocSecurity() {
+  if (!secTarget.value) return
+  secSaving.value = true
+  try {
+    const { data } = await updateShareDocSecurity(shareId.value, secTarget.value.id, { ...secForm.value })
+    // 同步更新列表项与当前激活文档，无需重建协同编辑器
+    const apply = (obj) => {
+      if (!obj) return
+      obj.noCopy = !!data.noCopy
+      obj.noCapture = !!data.noCapture
+      obj.watermark = !!data.watermark
+      obj.noExport = !!data.noExport
+    }
+    apply(docs.value.find(x => x.id === secTarget.value.id))
+    if (activeDoc.value?.id === secTarget.value.id) apply(activeDoc.value)
+    secDlg.value = false
+    ElMessage.success('文档安全属性已更新')
+  } catch (e) {
+    ElMessage.error(errMsg(e, '保存安全属性失败'))
+  } finally {
+    secSaving.value = false
+  }
+}
+
 </script>
 
 <template>
@@ -827,7 +880,7 @@ async function copyPubUrl() {
               </template>
             </el-dropdown>
             <el-button v-if="canWrite" size="small" :loading="importing" @click="openImport">导入</el-button>
-            <input ref="importFileInput" type="file" accept=".md,.markdown,.txt,.text,.html,.htm,.docx,.pdf"
+            <input ref="importFileInput" type="file" accept=".md,.markdown,.txt,.text,.html,.htm,.docx,.xlsx,.xls,.wps,.et,.pdf"
                    style="display:none" @change="onImportFile" />
           </div>
         </div>
@@ -838,11 +891,13 @@ async function copyPubUrl() {
             <span class="doc-title">{{ d.title }}</span>
             <span v-if="d.docType === 'MINDMAP' || d.docType === 'FLOWCHART' || d.docType === 'SHEET'"
                   class="doc-kind" :class="'dk-' + d.docType.toLowerCase()">{{ d.docType === 'MINDMAP' ? '导图' : d.docType === 'FLOWCHART' ? '流程' : '表格' }}</span>
+            <span v-if="docHasSecurity(d)" class="doc-sec-ic" title="已启用文档安全保护"><el-icon :size="12"><Lock /></el-icon></span>
             <!-- 飞书式 ⋯ 菜单：重命名 / 移动 / 删除 / 详情（文档所有者或空间管理员可管理） -->
             <el-dropdown v-if="canManageDoc(d)" trigger="click" @command="(c) => {
               if (c === 'rename') openRename(d)
               else if (c === 'move') openMove(d)
               else if (c === 'perm') openDocPerm(d)
+              else if (c === 'security') openDocSecurity(d)
               else if (c === 'public') openPublicLink(d)
               else if (c === 'saveTpl') saveAsTemplate(d)
               else if (c === 'delete') removeDoc(d)
@@ -853,6 +908,7 @@ async function copyPubUrl() {
                   <el-dropdown-item command="rename">重命名</el-dropdown-item>
                   <el-dropdown-item command="move">移动到…</el-dropdown-item>
                   <el-dropdown-item command="perm">文档权限</el-dropdown-item>
+                  <el-dropdown-item command="security">安全属性</el-dropdown-item>
                   <el-dropdown-item command="public">公开链接</el-dropdown-item>
                   <el-dropdown-item v-if="auth.isAdmin" command="saveTpl">存为模板</el-dropdown-item>
                   <el-dropdown-item command="delete" divided>{{ canAdmin ? '删除' : '删除（我的文档）' }}</el-dropdown-item>
@@ -876,20 +932,32 @@ async function copyPubUrl() {
       <main class="editor" v-if="activeDoc">
         <div class="title-bar">
           <input v-model="editorTitle" class="title-input" placeholder="无标题文档" :disabled="!canWrite" @change="saveTitle" />
-          <!-- 正文 @提及：点选空间成员，插入 @名字 并给对方发通知 -->
-          <button class="mention-btn" type="button" title="提及成员（会发通知给对方）" @click="openMention">
-            <el-icon><Promotion /></el-icon>
-            <span class="mb-txt">提及</span>
-          </button>
-          <button class="reading-btn" type="button"
-                  :title="readingMode ? '退出全屏阅读（Esc）' : '全屏阅读'"
-                  @click="toggleReading">
-            <el-icon><Expand /></el-icon>
-          </button>
+          <div class="title-tools">
+            <!-- 正文 @提及：点选空间成员，插入 @名字 并给对方发通知 -->
+            <button class="mention-btn" type="button" title="提及成员（会发通知给对方）" @click="openMention">
+              <el-icon><Promotion /></el-icon>
+              <span class="mb-txt">提及</span>
+            </button>
+            <button v-if="canManageDoc(activeDoc)" class="mention-btn sec-btn"
+                    :class="{ active: docHasSecurity(activeDoc) }"
+                    type="button" title="设置文档安全属性（禁止复制/防截屏/水印/禁止导出）"
+                    @click="openDocSecurity(activeDoc)">
+              <el-icon><Lock /></el-icon>
+              <span class="mb-txt">{{ docHasSecurity(activeDoc) ? '安全保护中' : '安全属性' }}</span>
+            </button>
+            <button class="reading-btn-inline" type="button"
+                    :title="readingMode ? '退出全屏阅读（Esc）' : '全屏阅读'"
+                    @click="toggleReading">
+              <el-icon><Expand /></el-icon>
+            </button>
+          </div>
         </div>
         <DocShareEditor ref="editorRef" :key="activeDoc.id + ':' + (activeDoc.yjsRev || 0) + ':' + reloadNonce" :share-id="shareId" :doc-id="activeDoc.id"
                         :revision="activeDoc.yjsRev || 0" :saved-at="activeDoc.updatedAt || ''"
-                        :can-write="docCanWrite" :legacy-content="activeDoc.content"
+                        :can-write="docCanWrite" :can-manage="canManageDoc(activeDoc)"
+                        :doc-title="editorTitle || activeDoc.title || ''"
+                        :security="activeDocSecurity"
+                        :legacy-content="activeDoc.content"
                         :diagram="diagramKind" @reload-document="onDocReload" />
 
         <!-- 双向链接：正文里写 [[文档名]] 即建立关联，这里同时列出「出链」与「反链」 -->
@@ -1225,6 +1293,44 @@ async function copyPubUrl() {
       </template>
     </el-dialog>
 
+    <!-- 文档安全属性（管理员配置：禁止复制 / 防截屏录屏 / 水印 / 禁止导出） -->
+    <el-dialog v-model="secDlg" :title="'文档安全属性 · ' + (secTarget?.title || '')" width="520px">
+      <div class="sec-grid">
+        <div class="sec-card" :class="{ on: secForm.noCopy }" @click="secForm.noCopy = !secForm.noCopy">
+          <div class="sec-meta">
+            <div class="sec-title">禁止复制正文</div>
+            <div class="sec-desc">禁用普通成员阅读/浏览时的选中、Ctrl+C 与右键复制</div>
+          </div>
+          <el-switch v-model="secForm.noCopy" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.noCapture }" @click="secForm.noCapture = !secForm.noCapture">
+          <div class="sec-meta">
+            <div class="sec-title">防截屏 / 防录屏</div>
+            <div class="sec-desc">桌面端与 App 启用系统级防截屏黑屏/隐身；Web 端自动叠加防删水印、切窗失焦遮罩并禁止打印</div>
+          </div>
+          <el-switch v-model="secForm.noCapture" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.watermark }" @click="secForm.watermark = !secForm.watermark">
+          <div class="sec-meta">
+            <div class="sec-title">强制个人水印</div>
+            <div class="sec-desc">在文档画布平铺当前查看者的姓名与访问时间水印（开启防截屏时自动附加）</div>
+          </div>
+          <el-switch v-model="secForm.watermark" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.noExport }" @click="secForm.noExport = !secForm.noExport">
+          <div class="sec-meta">
+            <div class="sec-title">禁止导出与外部编辑器打开</div>
+            <div class="sec-desc">对普通成员屏蔽 Word/Excel/WPS 一键打开与文档导出接口（管理员仍可使用）</div>
+          </div>
+          <el-switch v-model="secForm.noExport" @click.stop />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="secDlg = false">取消</el-button>
+        <el-button type="primary" :loading="secSaving" @click="saveDocSecurity">保存设置</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 从模板新建 -->
     <el-dialog v-model="tplDlg" title="从模板新建文档" width="640px">
       <el-input v-model="tplKeyword" placeholder="搜索模板名称 / 分类" clearable size="small" style="margin-bottom: 10px" />
@@ -1527,5 +1633,42 @@ html.dark .mention-row:hover { background: #26262f; }
 .il-hint { font-size: 12px; color: #94a3b8; margin-top: 10px; }
 html.dark .invite-link-box { border-top-color: #2f2f4a; }
 html.dark .il-title { color: #e5e7f3; }
+
+/* ---- 文档安全属性样式 ---- */
+.doc-sec-ic { color: #d97706; display: inline-flex; align-items: center; flex-shrink: 0; }
+.title-tools {
+  width: min(860px, 100%); margin: 2px auto 6px; padding: 0 64px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 8px;
+}
+.reading-btn-inline {
+  margin-left: auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 7px;
+  border: 1px solid transparent; background: transparent; color: #94a3b8;
+  cursor: pointer; transition: all .16s;
+}
+.reading-btn-inline:hover { background: #fff; border-color: #e2e8f0; color: var(--el-color-primary); }
+.wrap.reading .reading-btn-inline { color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.sec-btn.active {
+  border-color: #f59e0b; background: #fffbeb; color: #b45309;
+}
+html.dark .sec-btn.active { border-color: #b45309; background: rgba(245, 158, 11, .16); color: #fbbf24; }
+.sec-grid { display: flex; flex-direction: column; gap: 10px; }
+.sec-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 14px; border-radius: 10px; border: 1px solid #e5e7eb; background: #f8fafc;
+  cursor: pointer; transition: all .15s;
+}
+.sec-card:hover { border-color: var(--el-color-primary-light-5); }
+.sec-card.on { background: #f5f8ff; border-color: var(--el-color-primary-light-5); }
+.sec-meta { flex: 1; min-width: 0; }
+.sec-title { font-size: 13.5px; font-weight: 600; color: #0f172a; }
+.sec-desc { font-size: 12px; color: #64748b; line-height: 1.5; margin-top: 2px; }
+html.dark .sec-card { background: #1e1e2a; border-color: #2f2f40; }
+html.dark .sec-card.on { background: rgba(99, 102, 241, .14); border-color: var(--el-color-primary); }
+html.dark .sec-title { color: #e5e7f3; }
+html.dark .sec-desc { color: #9aa0ad; }
+@media (max-width: 1024px) { .title-tools { padding: 0 28px; } }
+@media (max-width: 640px) { .title-tools { padding: 0 14px; } }
 
 </style>

@@ -6,15 +6,27 @@ package com.kb.kbplatform.shell.ui.reader
 
 import com.kb.kbplatform.shell.str
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.view.WindowManager
 import android.webkit.WebView
+import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.font.FontWeight
@@ -30,24 +42,30 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -56,7 +74,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
 import com.kb.kbplatform.shell.AppConfig
+import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.Bookmarks
 import com.kb.kbplatform.shell.data.HistoryStore
@@ -90,9 +110,15 @@ fun DocReaderScreen(
     onOpenDoc: (Long, Long, String) -> Unit = { _, _, _ -> }
 ) {
     val ctx = LocalContext.current
+    val cs = rememberCoroutineScope()
     var title by remember { mutableStateOf(titleHint) }
     var html by remember { mutableStateOf<String?>(null) }
     var docType by remember { mutableStateOf("") }
+    var myPerm by remember { mutableStateOf("") }
+    var secNoCopy by remember { mutableStateOf(false) }
+    var secNoCapture by remember { mutableStateOf(false) }
+    var secWatermark by remember { mutableStateOf(false) }
+    var secNoExport by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -103,10 +129,80 @@ fun DocReaderScreen(
     var showShare by remember { mutableStateOf(false) }
     // 文档级权限（单篇覆盖空间权限）
     var showPerm by remember { mutableStateOf(false) }
+    // 文档安全属性设置对话框（仅管理员可见）
+    var showSecurity by remember { mutableStateOf(false) }
+    var moreMenuOpen by remember { mutableStateOf(false) }
+    var exportingOffice by remember { mutableStateOf(false) }
     var previewImages by remember(shareId, docId) { mutableStateOf<Pair<List<LightboxImage>, Int>?>(null) }
     // 双链：本文引用 / 引用本文（可选信息，失败不打断阅读）
     var linkOut by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var linkBack by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+
+    val isAdminDoc = myPerm.uppercase() == "OWNER" || myPerm.uppercase() == "ADMIN"
+    val anySec = secNoCopy || secNoCapture || secWatermark || secNoExport
+    val canExport = !secNoExport || isAdminDoc
+    val viewerName = remember {
+        TokenStore.info.value?.optString("displayName").orEmpty()
+            .ifBlank { TokenStore.username.value }
+            .ifBlank { "内部文档" }
+    }
+
+    // Android 系统级防截屏 / 防录屏：开启 FLAG_SECURE 后系统截屏、录屏及最近任务缩略图全部黑屏保护，离开即解除
+    DisposableEffect(secNoCapture) {
+        val act = ctx.findActivity()
+        if (secNoCapture) {
+            act?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (secNoCapture) {
+                act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    fun openExternalOffice(format: String) {
+        if (!canExport) {
+            Toast.makeText(ctx, "该文档已由管理员设为禁止导出", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (exportingOffice) return
+        exportingOffice = true
+        cs.launch {
+            try {
+                val safeTitle = title.ifBlank { "doc-$docId" }
+                    .replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]+"), "_")
+                    .trim()
+                    .take(40)
+                    .ifBlank { "document" }
+                val dir = java.io.File(ctx.filesDir, "office_export").apply { mkdirs() }
+                val outFile = java.io.File(dir, "$safeTitle.$format")
+                KbApi.exportShareDocOffice(shareId, docId, format, outFile)
+                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", outFile)
+                val mime = if (format == "xlsx") {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                } else {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                }
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mime)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                runCatching {
+                    ctx.startActivity(Intent.createChooser(intent, "选择 WPS / Office 打开"))
+                }.onFailure {
+                    Toast.makeText(ctx, "已保存到本地，未检测到可打开 .${format} 的应用（可安装 WPS）", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(ctx, e.message ?: "导出失败", Toast.LENGTH_SHORT).show()
+            } finally {
+                exportingOffice = false
+            }
+        }
+    }
 
     LaunchedEffect(shareId, docId, refreshKey) {
         if (refreshKey > 0) refreshing = true else loading = true
@@ -125,6 +221,11 @@ fun DocReaderScreen(
             title = t
             html = c
             docType = d.str("docType")
+            myPerm = d.str("myPerm")
+            secNoCopy = d.optBoolean("noCopy", false)
+            secNoCapture = d.optBoolean("noCapture", false)
+            secWatermark = d.optBoolean("watermark", false)
+            secNoExport = d.optBoolean("noExport", false)
             updatedAt = d.str("updatedAt")
             offline = false
             OfflineCache.saveDocContent(ctx, shareId, docId, t, c)
@@ -187,21 +288,91 @@ fun DocReaderScreen(
             }
             TextButton(onClick = {
                 Bookmarks.toggle(ctx, shareId, docId, title)
-            }) { Text(if (bookmarked) "★ 已藏" else "☆ 收藏", fontSize = 13.sp) }
-            IconButton(onClick = { showShare = true }) {
-                Icon(Icons.Filled.Share, contentDescription = "分享", modifier = Modifier.size(18.dp))
-            }
-            IconButton(onClick = { showPerm = true }) {
-                Icon(Icons.Filled.Lock, contentDescription = "权限", modifier = Modifier.size(18.dp))
-            }
-            TextButton(
-                onClick = { if (!refreshing) refreshKey++ },
-                enabled = !refreshing
-            ) { Text(if (refreshing) "刷新中…" else "刷新", fontSize = 13.sp) }
+            }) { Text(if (bookmarked) "★" else "☆", fontSize = 15.sp) }
             TextButton(onClick = {
                 onEdit(docType)
             }) { Text("编辑", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
+            Box {
+                IconButton(onClick = { moreMenuOpen = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "更多操作", modifier = Modifier.size(20.dp))
+                }
+                DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                    if (isAdminDoc) {
+                        DropdownMenuItem(
+                            text = { Text(if (anySec) "安全属性（保护中）" else "安全属性", fontWeight = FontWeight.Medium) },
+                            onClick = { moreMenuOpen = false; showSecurity = true }
+                        )
+                    }
+                    if (canExport) {
+                        DropdownMenuItem(
+                            text = { Text(if (exportingOffice) "正在导出 Word…" else "用 WPS / Word 打开 (.docx)") },
+                            enabled = !exportingOffice,
+                            onClick = { moreMenuOpen = false; openExternalOffice("docx") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (exportingOffice) "正在导出表格…" else "用 WPS 表格 / Excel 打开 (.xlsx)") },
+                            enabled = !exportingOffice,
+                            onClick = { moreMenuOpen = false; openExternalOffice("xlsx") }
+                        )
+                    }
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("外部分享链接") },
+                        onClick = { moreMenuOpen = false; showShare = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("文档成员权限") },
+                        onClick = { moreMenuOpen = false; showPerm = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (refreshing) "刷新中…" else "刷新正文") },
+                        enabled = !refreshing,
+                        onClick = { moreMenuOpen = false; if (!refreshing) refreshKey++ }
+                    )
+                }
+            }
         })
+
+        // 文档安全属性提示条（防截屏/禁止复制/水印/禁止导出）
+        if (anySec) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFFFFBEB))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    buildString {
+                        append("🛡 ")
+                        val tags = mutableListOf<String>()
+                        if (secNoCapture) tags += "系统级防截屏/录屏"
+                        if (secNoCopy) tags += "禁止复制"
+                        if (secWatermark) tags += "个人水印"
+                        if (secNoExport) tags += "禁止导出"
+                        append(tags.joinToString(" · "))
+                    },
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF92400E),
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                )
+                if (isAdminDoc) {
+                    Text(
+                        "设置",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { showSecurity = true }
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
 
         // 最后更新时间（离线时给出缓存提示，连网后点顶部「刷新」即可重新缓存）
         val stamp = formatDateTime(updatedAt)
@@ -281,12 +452,16 @@ fun DocReaderScreen(
                         }
                     }
                     // 有图块（含「没有 data 的空壳」）：原生混排渲染，空壳给占位卡而不是空白 WebView
-                    hasDiagram -> NativeDocContent(pieces, onEdit = { onEdit(docType) })
+                    hasDiagram -> NativeDocContent(pieces, allowCopy = !secNoCopy, onEdit = { onEdit(docType) })
                     needsRichWebView(html!!) -> ReaderWebView(
                         contentHtml = html!!,
+                        allowCopy = !secNoCopy,
                         onPreviewImage = { imgs, idx -> previewImages = imgs to idx },
                     )
-                    else -> NativeHtmlText(html!!)
+                    else -> NativeHtmlText(html!!, allowCopy = !secNoCopy)
+                }
+                if (secWatermark || secNoCapture) {
+                    AndroidWatermarkOverlay(viewerName = viewerName)
                 }
             }
         }
@@ -315,6 +490,27 @@ fun DocReaderScreen(
         )
     }
 
+    if (showSecurity) {
+        DocSecurityDialog(
+            shareId = shareId,
+            docId = docId,
+            docTitle = title,
+            initNoCopy = secNoCopy,
+            initNoCapture = secNoCapture,
+            initWatermark = secWatermark,
+            initNoExport = secNoExport,
+            onClose = { showSecurity = false },
+            onSaved = { nc, ncap, wm, ne ->
+                secNoCopy = nc
+                secNoCapture = ncap
+                secWatermark = wm
+                secNoExport = ne
+                showSecurity = false
+                Toast.makeText(ctx, "安全属性已更新", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
     previewImages?.let { (imgs, idx) ->
         KbImageLightbox(
             images = imgs,
@@ -331,9 +527,10 @@ fun DocReaderScreen(
 @Composable
 private fun NativeDocContent(
     pieces: List<com.kb.kbplatform.shell.ui.diagram.DocPiece>,
+    allowCopy: Boolean = true,
     onEdit: () -> Unit = {}
 ) {
-    SelectionContainer {
+    val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -367,6 +564,7 @@ private fun NativeDocContent(
             }
         }
     }
+    if (allowCopy) SelectionContainer { content() } else content()
 }
 
 private val READER_TAG_RE = Regex("<a\\b[^>]*>|</a>|<img\\b[^>]*>", RegexOption.IGNORE_CASE)
@@ -415,12 +613,14 @@ private fun wrapClickableReaderImages(html: String): Pair<String, List<LightboxI
 @Composable
 private fun ReaderWebView(
     contentHtml: String,
+    allowCopy: Boolean = true,
     onPreviewImage: (List<LightboxImage>, Int) -> Unit = { _, _ -> },
 ) {
     // 正文是后端产出的 HTML 片段；外链资源（图片/上传文件）用后端绝对地址解析
     val base = AppConfig.effectiveBaseUrl
     val latestOnPreview by rememberUpdatedState(onPreviewImage)
-    val prepared = remember(contentHtml, base) {
+    val latestAllowCopy by rememberUpdatedState(allowCopy)
+    val prepared = remember(contentHtml, base, allowCopy) {
         // 图块（流程图/思维导图/表格）的数据在 data 属性里，靠 Vue Flow 在网页端绘制；
         // 这里是关闭 JS 的静态模板，原样塞进去只会是一个空 div（用户看到「空白」）。
         // 统一替换成可读的占位块，至少让人知道这里有什么、去哪里看。
@@ -472,6 +672,9 @@ private fun ReaderWebView(
             }
 
         val (linkedHtml, imgs) = wrapClickableReaderImages(cleaned)
+        val noCopyCss = if (!allowCopy) {
+            "body, body * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }"
+        } else ""
         val doc = """
             <!doctype html><html><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -484,6 +687,7 @@ private fun ReaderWebView(
               a { color: #409eff; }
               blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid #c7d2fe; color: #4b5563; }
               pre { background: #f3f4f6; padding: 10px; border-radius: 8px; overflow-x: auto; }
+              $noCopyCss
             </style></head>
             <body>$linkedHtml</body></html>
         """.trimIndent()
@@ -555,6 +759,7 @@ private fun ReaderWebView(
                 settings.loadsImagesAutomatically = true
                 settings.blockNetworkImage = false
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                setOnLongClickListener { !latestAllowCopy }
             }
         },
         onRelease = { view ->
@@ -1005,5 +1210,182 @@ private fun DiagramShellCard(kind: String, title: String, onEdit: () -> Unit) {
             )
             TextButton(onClick = onEdit) { Text("在编辑页打开", fontSize = 12.sp) }
         }
+    }
+}
+
+/** 递归查找宿主 Activity，供系统级 FLAG_SECURE 防截屏开关使用。 */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/** 移动端斜纹个人水印覆盖层（不拦截触摸，兼容 minSdk 24 不使用 java.time）。 */
+@Composable
+private fun AndroidWatermarkOverlay(viewerName: String) {
+    val label = remember(viewerName) {
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.CHINA)
+            .format(java.util.Date())
+        "$viewerName · $stamp"
+    }
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(26, 71, 85, 105)
+            textSize = 34f
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val c = drawContext.canvas.nativeCanvas
+        val tw = paint.measureText(label)
+        val stepX = (tw + 180f).coerceAtLeast(320f)
+        val stepY = 220f
+        var y = -size.height * 0.15f
+        var row = 0
+        while (y < size.height * 1.15f) {
+            var x = -size.width * 0.15f + if (row % 2 == 1) stepX * 0.5f else 0f
+            while (x < size.width * 1.15f) {
+                c.save()
+                c.rotate(-22f, x, y)
+                c.drawText(label, x, y, paint)
+                c.restore()
+                x += stepX
+            }
+            y += stepY
+            row++
+        }
+    }
+}
+
+/** 管理员文档安全属性配置弹窗（4 项防护开关）。 */
+@Composable
+private fun DocSecurityDialog(
+    shareId: Long,
+    docId: Long,
+    docTitle: String,
+    initNoCopy: Boolean,
+    initNoCapture: Boolean,
+    initWatermark: Boolean,
+    initNoExport: Boolean,
+    onClose: () -> Unit,
+    onSaved: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+) {
+    val cs = rememberCoroutineScope()
+    var noCopy by remember { mutableStateOf(initNoCopy) }
+    var noCapture by remember { mutableStateOf(initNoCapture) }
+    var watermark by remember { mutableStateOf(initWatermark) }
+    var noExport by remember { mutableStateOf(initNoExport) }
+    var saving by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = {
+            Column {
+                Text("文档安全属性", fontWeight = FontWeight.SemiBold)
+                Text(
+                    docTitle.ifBlank { "当前文档" },
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        text = {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AndroidSecuritySwitchRow(
+                    title = "禁止复制正文",
+                    desc = "禁用长按选字与复制菜单",
+                    checked = noCopy,
+                    onCheckedChange = { noCopy = it },
+                )
+                AndroidSecuritySwitchRow(
+                    title = "防截屏 / 防录屏",
+                    desc = "App 端启用 Android 系统级 FLAG_SECURE，桌面端启用 Windows 防截屏保护",
+                    checked = noCapture,
+                    onCheckedChange = { noCapture = it },
+                )
+                AndroidSecuritySwitchRow(
+                    title = "强制个人水印",
+                    desc = "在正文区域平铺查看者姓名与访问时间",
+                    checked = watermark,
+                    onCheckedChange = { watermark = it },
+                )
+                AndroidSecuritySwitchRow(
+                    title = "禁止导出与外部打开",
+                    desc = "屏蔽普通成员的 Word/Excel/WPS 导出权限（管理员仍可操作）",
+                    checked = noExport,
+                    onCheckedChange = { noExport = it },
+                )
+                if (err.isNotBlank()) {
+                    Text(err, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving,
+                onClick = {
+                    saving = true
+                    err = ""
+                    cs.launch {
+                        try {
+                            val res = KbApi.updateDocSecurity(shareId, docId, noCopy, noCapture, watermark, noExport)
+                            onSaved(
+                                res.optBoolean("noCopy", noCopy),
+                                res.optBoolean("noCapture", noCapture),
+                                res.optBoolean("watermark", watermark),
+                                res.optBoolean("noExport", noExport),
+                            )
+                        } catch (e: java.util.concurrent.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            err = e.message ?: "保存失败"
+                        } finally {
+                            saving = false
+                        }
+                    }
+                }
+            ) { Text(if (saving) "保存中…" else "保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onClose, enabled = !saving) { Text("取消") }
+        }
+    )
+}
+
+@Composable
+private fun AndroidSecuritySwitchRow(
+    title: String,
+    desc: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+            )
+            .border(
+                1.dp,
+                if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                else MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(10.dp)
+            )
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

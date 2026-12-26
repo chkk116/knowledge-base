@@ -9,6 +9,7 @@ import com.kb.kbplatform.domain.*;
 import com.kb.kbplatform.repository.UserRepository;
 import com.kb.kbplatform.security.TokenClaims;
 import com.kb.kbplatform.service.AuditService;
+import com.kb.kbplatform.service.DocOfficeService;
 import com.kb.kbplatform.service.DocShareCapacityRequestService;
 import com.kb.kbplatform.service.DocShareCreateRequestService;
 import com.kb.kbplatform.service.DocShareService;
@@ -43,10 +44,11 @@ public class DocShareController {
     private final DocShareCreateRequestService createReqSvc;
     private final OcrService ocrSvc;
     private final ZipImportService zipImportSvc;
+    private final DocOfficeService officeSvc;
 
     public DocShareController(DocShareService svc, UserRepository userRepo, AuditService audit, DocumentImportService importSvc,
                               DocShareCapacityRequestService capacityReqSvc, DocShareCreateRequestService createReqSvc,
-                              OcrService ocrSvc, ZipImportService zipImportSvc) {
+                              OcrService ocrSvc, ZipImportService zipImportSvc, DocOfficeService officeSvc) {
         this.svc = svc;
         this.userRepo = userRepo;
         this.audit = audit;
@@ -55,6 +57,7 @@ public class DocShareController {
         this.createReqSvc = createReqSvc;
         this.ocrSvc = ocrSvc;
         this.zipImportSvc = zipImportSvc;
+        this.officeSvc = officeSvc;
     }
 
     @GetMapping("/my")
@@ -453,6 +456,83 @@ public class DocShareController {
         audit.log(c.userId(), c.username(), "UPDATE_SHARE_DOC", "SHARE_DOC", docId, doc.getTitle(),
                 "更新文档标签：「" + (doc.getTags() == null ? "" : doc.getTags()) + "」");
         return doc;
+    }
+
+    /**
+     * 管理员配置单篇文档安全属性：禁止复制 / 防截屏录屏 / 强制水印 / 禁止导出与外部打开。
+     * body 可部分传参：{ noCopy?, noCapture?, watermark?, noExport? }
+     */
+    @PutMapping("/{id}/docs/{docId}/security")
+    public SharedDocument updateDocSecurity(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id,
+                                            @PathVariable Long docId, @RequestBody Map<String, Object> body) {
+        Boolean noCopy = boolOpt(body, "noCopy");
+        Boolean noCapture = boolOpt(body, "noCapture");
+        Boolean watermark = boolOpt(body, "watermark");
+        Boolean noExport = boolOpt(body, "noExport");
+        SharedDocument doc = svc.updateDocSecurity(id, docId, noCopy, noCapture, watermark, noExport,
+                resolveUserId(c), isSysAdmin(c));
+        audit.log(c.userId(), c.username(), "UPDATE_SHARE_DOC_SECURITY", "SHARE_DOC", docId, doc.getTitle(),
+                "更新文档安全属性（禁止复制=" + doc.isNoCopy()
+                        + "，防截屏=" + doc.isNoCapture()
+                        + "，水印=" + doc.isWatermark()
+                        + "，禁止导出=" + doc.isNoExport() + "）");
+        return doc;
+    }
+
+    /**
+     * 导出共享文档为标准 Office / WPS 文件（.docx 或 .xlsx），供桌面端一键用 Word/Excel/WPS 打开编辑或 Web 端下载。
+     * format=auto|docx|xlsx；受「禁止导出」属性约束（管理员/所有者除外）。
+     */
+    @GetMapping("/{id}/docs/{docId}/export/office")
+    public ResponseEntity<byte[]> exportOffice(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id,
+                                               @PathVariable Long docId,
+                                               @RequestParam(value = "format", defaultValue = "auto") String format) {
+        SharedDocument d = svc.getDocForOfficeExport(id, docId, resolveUserId(c), isSysAdmin(c));
+        String fmt = officeSvc.resolveFormat(d, format);
+        byte[] bytes = "xlsx".equals(fmt) ? officeSvc.exportXlsx(d) : officeSvc.exportDocx(d);
+        String safeTitle = (d.getTitle() == null || d.getTitle().isBlank() ? ("doc-" + docId) : d.getTitle())
+                .replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]+", "_").trim();
+        if (safeTitle.length() > 60) safeTitle = safeTitle.substring(0, 60);
+        String fname = safeTitle + "." + fmt;
+        String mime = "xlsx".equals(fmt)
+                ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                : "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.parseMediaType(mime));
+        try {
+            String encoded = URLEncoder.encode(fname, "UTF-8").replace("+", "%20");
+            headers.set(HttpHeaders.CONTENT_DISPOSITION,
+                    "attachment; filename=\"document." + fmt + "\"; filename*=UTF-8''" + encoded);
+        } catch (Exception ignored) {
+            headers.setContentDispositionFormData("attachment", "document." + fmt);
+        }
+        headers.set("X-Office-Format", fmt);
+        audit.log(c.userId(), c.username(), "EXPORT_SHARE_DOC_OFFICE", "SHARE_DOC", docId, d.getTitle(),
+                "导出为 Office/WPS 文件（" + fmt.toUpperCase() + "）");
+        return new ResponseEntity<>(bytes, headers, HttpStatus.OK);
+    }
+
+    /**
+     * 从外部 Office / WPS 文件覆盖同步回已有共享文档（自动留存历史备份并推进协同代次 yjsRev）。
+     */
+    @PostMapping(value = "/{id}/docs/{docId}/import-overwrite", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public SharedDocument importOverwriteDoc(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id,
+                                             @PathVariable Long docId,
+                                             @RequestParam("file") MultipartFile file,
+                                             @RequestParam(value = "updateTitle", defaultValue = "false") boolean updateTitle) {
+        Map<String, String> draft = importSvc.parseToDraft(file);
+        SharedDocument d = svc.overwriteDocFromImport(id, docId, draft.get("title"), draft.get("content"),
+                updateTitle, resolveUserId(c), isSysAdmin(c));
+        audit.log(c.userId(), c.username(), "IMPORT_OVERWRITE_SHARE_DOC", "SHARE_DOC", docId, d.getTitle(),
+                "从外部 Office/WPS 文件覆盖同步共享文档「" + d.getTitle() + "」（" + file.getOriginalFilename() + "）");
+        return d;
+    }
+
+    private static Boolean boolOpt(Map<String, Object> body, String key) {
+        if (body == null || !body.containsKey(key) || body.get(key) == null) return null;
+        Object v = body.get(key);
+        if (v instanceof Boolean b) return b;
+        return Boolean.parseBoolean(String.valueOf(v));
     }
 
     /**

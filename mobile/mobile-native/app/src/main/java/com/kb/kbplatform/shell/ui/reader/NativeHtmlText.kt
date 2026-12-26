@@ -30,22 +30,31 @@ import androidx.compose.ui.unit.sp
  * 判定见 [needsRichWebView]。
  */
 @Composable
-fun NativeHtmlText(html: String, modifier: Modifier = Modifier) {
+fun NativeHtmlText(html: String, modifier: Modifier = Modifier, allowCopy: Boolean = true) {
     val styled = remember(html) {
         // fromHtml 支持 b/strong/i/em/u/h1-h6/p/br/ul/ol/li/a/font 等基础标签
         AnnotatedString.fromHtml(html)
     }
-    SelectionContainer(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp),
-    ) {
+    val scrollMod = modifier
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 40.dp)
+    if (allowCopy) {
+        SelectionContainer(modifier = scrollMod) {
+            Text(
+                text = styled,
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 16.sp,
+                // 行高 1.75 对齐套壳 .m-prose
+                lineHeight = 28.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    } else {
         Text(
             text = styled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = scrollMod,
             fontSize = 16.sp,
-            // 行高 1.75 对齐套壳 .m-prose
             lineHeight = 28.sp,
             color = MaterialTheme.colorScheme.onSurface
         )

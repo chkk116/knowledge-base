@@ -12,4 +12,8 @@ public interface SharedDocumentSummary {
     Long getOwnerId();
     LocalDateTime getCreatedAt();
     LocalDateTime getUpdatedAt();
+    Boolean getNoCopy();
+    Boolean getNoCapture();
+    Boolean getWatermark();
+    Boolean getNoExport();
 }

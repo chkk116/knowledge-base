@@ -142,13 +142,39 @@ export const setDocMember = (id, docId, userId, permission) =>
   api.put('/doc-shares/' + pid(id) + '/docs/' + pid(docId, 'docId') + '/members/' + pid(userId, 'userId'), { permission })
 export const clearDocMember = (id, docId, userId) =>
   api.delete('/doc-shares/' + pid(id) + '/docs/' + pid(docId, 'docId') + '/members/' + pid(userId, 'userId'))
-// 从外部文件导入为共享文档（.md/.txt/.html/.docx/.pdf），需写入权限
+// 从外部文件导入为共享文档（.md/.txt/.html/.docx/.xlsx/.xls/.wps/.et/.pdf），需写入权限
 export const importShareDoc = (id, file) => {
   const fd = new FormData()
   fd.append('file', file)
   return api.post('/doc-shares/' + pid(id) + '/docs/import', fd, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
+}
+
+// 管理员更新单篇文档安全属性：{ noCopy?, noCapture?, watermark?, noExport? }
+export const updateShareDocSecurity = (id, docId, body) =>
+  api.put('/doc-shares/' + pid(id) + '/docs/' + pid(docId, 'docId') + '/security', body)
+
+// 导出单篇共享文档为标准 Office / WPS 文件（format: auto | docx | xlsx），返回 Blob
+export const exportShareDocOffice = (id, docId, format = 'auto') =>
+  api.get('/doc-shares/' + pid(id) + '/docs/' + pid(docId, 'docId') + '/export/office', {
+    params: { format },
+    responseType: 'blob',
+    timeout: 60000,
+  })
+
+// 从外部 Office / WPS 文件覆盖同步回已有共享文档（服务端自动保留历史备份并推进协同代次）
+export const importOverwriteShareDoc = (id, docId, file, updateTitle = false) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  return api.post(
+    '/doc-shares/' + pid(id) + '/docs/' + pid(docId, 'docId') + '/import-overwrite' + (updateTitle ? '?updateTitle=true' : ''),
+    fd,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    }
+  )
 }
 
 // 压缩包批量导入（zip 内目录结构以相对路径作标题保留，包内图片自动转存 uploads）

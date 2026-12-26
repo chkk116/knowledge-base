@@ -840,6 +840,10 @@ public class DocShareService {
             doc.setOwnerId(row.getOwnerId());
             doc.setCreatedAt(row.getCreatedAt());
             doc.setUpdatedAt(row.getUpdatedAt());
+            doc.setNoCopy(Boolean.TRUE.equals(row.getNoCopy()));
+            doc.setNoCapture(Boolean.TRUE.equals(row.getNoCapture()));
+            doc.setWatermark(Boolean.TRUE.equals(row.getWatermark()));
+            doc.setNoExport(Boolean.TRUE.equals(row.getNoExport()));
             // 列表路径 row.content 是 200 字前缀，足够判断 JSON/HTML/文本类型
             doc.setContentType(classifyContentType(row.getContent()));
             doc.setDocType(detectDocType(row.getContent(), null));
@@ -920,8 +924,13 @@ public class DocShareService {
      * 不存在越权导出他人空间的问题。体积上限 200MB，超出直接拒绝，避免内存被打爆。
      */
     public byte[] buildExportZip(Long userId, boolean sysAdmin) {
-        List<SharedDocument> docs = listAllDocs(userId, sysAdmin, true);
-        if (docs.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "没有可导出的文档");
+        List<SharedDocument> allDocs = listAllDocs(userId, sysAdmin, true);
+        if (allDocs.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "没有可导出的文档");
+        // 遵守单文档「禁止导出」安全属性：仅 OWNER/ADMIN/系统管理员可导出受限文档
+        List<SharedDocument> docs = allDocs.stream()
+                .filter(d -> sysAdmin || !d.isNoExport() || "OWNER".equals(d.getMyPerm()) || "ADMIN".equals(d.getMyPerm()))
+                .toList();
+        if (docs.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "当前可读文档均被设为禁止导出");
         final long MAX = 200L * 1024 * 1024;
 
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss").format(new java.util.Date());
@@ -1255,7 +1264,9 @@ public class DocShareService {
         Map<String, Object> ret = new LinkedHashMap<>();
         ret.put("title", d.getTitle());
         ret.put("needPassword", d.getSharePassHash() != null);
-        ret.put("noCopy", d.isShareNoCopy());
+        ret.put("noCopy", d.isShareNoCopy() || d.isNoCopy());
+        ret.put("noCapture", d.isNoCapture());
+        ret.put("watermark", d.isWatermark() || d.isNoCapture());
         ret.put("updatedAt", d.getUpdatedAt());
         ret.put("spaceName", d.getSpaceName());
         return ret;
@@ -1273,7 +1284,9 @@ public class DocShareService {
         Map<String, Object> ret = new LinkedHashMap<>();
         ret.put("title", d.getTitle());
         ret.put("content", com.kb.kbplatform.security.HtmlSanitizer.sanitize(readableContent(d)));
-        ret.put("noCopy", d.isShareNoCopy());
+        ret.put("noCopy", d.isShareNoCopy() || d.isNoCopy());
+        ret.put("noCapture", d.isNoCapture());
+        ret.put("watermark", d.isWatermark() || d.isNoCapture());
         ret.put("updatedAt", d.getUpdatedAt());
         ret.put("spaceName", d.getSpaceName());
         return ret;
@@ -1481,6 +1494,108 @@ public class DocShareService {
         d.setContentType(classifyContentType(d.getContent()));
         d.setDocType(detectDocType(d.getContent(), d.getYjsState()));
         return d;
+    }
+
+    /**
+     * 更新文档安全属性（禁止复制 / 防截屏录屏 / 强制水印 / 禁止导出）。
+     * 仅空间/文档管理员、文档所有者或系统管理员可配置；不改 updatedAt / yjsRev，避免打断正在协同编辑的乐观锁。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public SharedDocument updateDocSecurity(Long shareId, Long docId,
+                                            Boolean noCopy, Boolean noCapture, Boolean watermark, Boolean noExport,
+                                            Long userId, boolean sysAdmin) {
+        get(shareId, userId, sysAdmin);
+        if (!canAdminDoc(shareId, docId, userId, sysAdmin)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间或文档管理员权限");
+        }
+        SharedDocument d = docRepo.findByIdAndShareId(docId, shareId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
+        if (noCopy != null) d.setNoCopy(noCopy);
+        if (noCapture != null) d.setNoCapture(noCapture);
+        if (watermark != null) d.setWatermark(watermark);
+        if (noExport != null) d.setNoExport(noExport);
+        SharedDocument saved = docRepo.save(d);
+        fillDocOwnerName(saved);
+        saved.setMyPerm(docPermission(shareId, docId, userId, sysAdmin));
+        saved.setContentType(classifyContentType(saved.getContent()));
+        saved.setDocType(detectDocType(saved.getContent(), saved.getYjsState()));
+        return saved;
+    }
+
+    /**
+     * 读取文档用于 Office / WPS 导出：除可读权限外，若文档开启了「禁止导出」，仅管理员/所有者放行。
+     */
+    public SharedDocument getDocForOfficeExport(Long shareId, Long docId, Long userId, boolean sysAdmin) {
+        relayNotifier.flush(shareId, docId);
+        SharedDocument d = getDoc(shareId, docId, userId, sysAdmin);
+        if (d.isNoExport() && !canAdminDoc(shareId, docId, userId, sysAdmin)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "该文档已由管理员设为禁止导出与外部编辑器打开");
+        }
+        return d;
+    }
+
+    /**
+     * 从外部 Office / WPS 文件覆盖同步回已有共享文档：
+     * 1) 先催中继落库，再留存一份 OFFICE_IMPORT 版本备份（支持随时回滚）；
+     * 2) 写回净化后的正文 HTML，清空 yjs_state 并递增 yjs_rev，确保协同端自动重载最新内容不冲突。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public SharedDocument overwriteDocFromImport(Long shareId, Long docId, String importedTitle, String importedHtml,
+                                                 boolean updateTitle, Long editorId, boolean sysAdmin) {
+        relayNotifier.flush(shareId, docId);
+        DocShare s = get(shareId, editorId, sysAdmin);
+        if (!canWriteDoc(shareId, docId, editorId, sysAdmin)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "对该文档无写入权限");
+        }
+        SharedDocument d = docRepo.findByIdAndShareIdForUpdate(docId, shareId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
+        String nextTitle = (updateTitle && importedTitle != null && !importedTitle.isBlank())
+                ? importedTitle.trim() : d.getTitle();
+        String nextContent = importedHtml == null ? "" : HtmlSanitizer.sanitize(importedHtml);
+
+        long oldSize = (d.getTitle() == null ? 0 : d.getTitle().getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
+                + (d.getContent() == null ? 0 : d.getContent().getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+        long delta = (nextTitle.getBytes(java.nio.charset.StandardCharsets.UTF_8).length
+                + nextContent.getBytes(java.nio.charset.StandardCharsets.UTF_8).length) - oldSize;
+        if (delta > 0) {
+            Long ownerId = d.getOwnerId();
+            long userQuota = effectiveUserQuota(ownerId);
+            long userUsed = storageUsage(ownerId);
+            if (userUsed + delta > userQuota)
+                throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+                        "个人存储空间不足（已用 " + formatSize(userUsed) + " / 配额 " + formatSize(userQuota) + "），如需扩容请联系管理员");
+            if (s.getCapacity() != null) {
+                long spaceUsed = docRepo.sumSizeByShareId(shareId);
+                if (spaceUsed + delta > s.getCapacity())
+                    throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+                            "空间「" + s.getName() + "」容量不足（已用 " + formatSize(spaceUsed) + " / 上限 " + formatSize(s.getCapacity()) + "），如需扩容请联系管理员");
+            }
+        }
+
+        // 覆盖前自动保留历史快照，避免外部误覆盖丢内容
+        SharedDocVersion backup = new SharedDocVersion();
+        backup.setSharedDocId(docId);
+        backup.setTitle(d.getTitle());
+        backup.setContent(d.getContent());
+        backup.setYjsState(d.getYjsState());
+        backup.setEditorId(editorId);
+        backup.setKind("OFFICE_IMPORT");
+        backup.setCreatedAt(LocalDateTime.now());
+        sharedDocVerRepo.save(backup);
+
+        d.setTitle(nextTitle);
+        d.setContent(nextContent);
+        d.setYjsState(null);
+        d.setYjsRev(d.getYjsRev() + 1);
+        d.setUpdatedAt(LocalDateTime.now());
+        SharedDocument saved = docRepo.save(d);
+        s.setUpdatedAt(LocalDateTime.now());
+        shareRepo.save(s);
+        fillDocOwnerName(saved);
+        saved.setMyPerm(docPermission(shareId, docId, editorId, sysAdmin));
+        saved.setContentType(classifyContentType(saved.getContent()));
+        saved.setDocType(detectDocType(saved.getContent(), saved.getYjsState()));
+        return saved;
     }
 
     @Transactional(rollbackFor = Exception.class)
