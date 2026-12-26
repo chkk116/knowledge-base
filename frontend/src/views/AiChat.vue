@@ -62,6 +62,28 @@ const anyStreaming = computed(() => {
   return arr.some((m) => m && m.streaming)
 })
 const abortCtrl = ref(null)   // 当前请求的中断控制器（停止生成按钮用）
+// 实时运行耗时计时器：仅在有请求/Agent 进行时每 100ms 刷新一次，空闲零开销
+const liveNowMs = ref(Date.now())
+const agentStartedAtMs = ref(0)
+let liveTimer = null
+watch(loading, (active) => {
+  if (active) {
+    liveNowMs.value = Date.now()
+    if (!liveTimer) {
+      liveTimer = setInterval(() => { liveNowMs.value = Date.now() }, 100)
+    }
+  } else if (liveTimer) {
+    clearInterval(liveTimer)
+    liveTimer = null
+  }
+})
+function fmtLiveMs(ms) {
+  const safe = Math.max(0, Number(ms) || 0)
+  if (safe < 60000) return (safe / 1000).toFixed(1) + 's'
+  const mins = Math.floor(safe / 60000)
+  const rem = ((safe % 60000) / 1000).toFixed(1)
+  return `${mins}m ${rem}s`
+}
 // video generation polls status async; timers are tracked here and cleared on unmount.
 // (previously referenced without declaration -> ReferenceError on opening AiChat)
 const videoTimers = new Set()
@@ -474,6 +496,8 @@ async function sendAgent(raw) {
   convMessages.value[convId] = [...(convMessages.value[convId] || []), { role: 'user', content: cleanTask }]
   input.value = ''
   clearAttachments()
+  const startMs = Date.now()
+  agentStartedAtMs.value = startMs
   loadingSet.value.add(convId)
   agentSteps.value = []
   agentStepsOpen.value = true
@@ -606,19 +630,30 @@ async function sendAgent(raw) {
       }
     })
     // steps 跟着消息存下来：否则执行过程只在 loading 里，回答一出来就再也看不到
+    const elapsed = Math.max(1, Date.now() - startMs)
+    const doneSteps = r.steps || []
     convMessages.value[convId] = [...convMessages.value[convId], {
-      role: 'assistant', content: sanitizeAnswer(r.answer), mode: 'agent', steps: r.steps || [],
+      role: 'assistant',
+      content: sanitizeAnswer(r.answer),
+      mode: 'agent',
+      steps: doneSteps,
+      meta: { name: 'Agent', latencyMs: elapsed, stepsCount: doneSteps.length },
     }]
   } catch (e) {
     const msg = String((e && e.message) || e || '')
     // 点「停止」或切走页面时 axios 抛的是取消，不是失败——写成「执行失败」只会让人以为坏了
     const canceled = /cancel(ed|elled)|abort/i.test(msg) || (e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED'))
+    const elapsed = Math.max(1, Date.now() - startMs)
+    const partialSteps = [...agentSteps.value]
     convMessages.value[convId] = [...convMessages.value[convId], {
       role: 'assistant',
       content: canceled ? '（已停止）' : 'Agent 执行失败：' + (msg || '未知错误'),
       mode: 'agent',
+      steps: partialSteps,
+      meta: { name: 'Agent', latencyMs: elapsed, stepsCount: partialSteps.length, stopped: canceled },
     }]
   } finally {
+    agentStartedAtMs.value = 0
     agentStepsOpen.value = false   // 完成后自动收起步骤（数据保留，可点「展开」回看）
     loadingSet.value.delete(convId)
     abortCtrl.value = null
@@ -708,6 +743,7 @@ async function send(text) {
 
   input.value = ''
   clearAttachments()
+  const startMs = Date.now()
   loadingSet.value.add(convId)
   await nextTick()
   scrollToBottom()
@@ -720,7 +756,7 @@ async function send(text) {
     // 先插一条空的 AI 消息，收到增量就往里追加 —— 首字到达即渲染，不用等整段生成完
     const startIdx = (convMessages.value[convId] || []).length
     convMessages.value[convId] = [...(convMessages.value[convId] || []), {
-      role: 'ai', content: '', sources: [], mode: mode.value, streaming: true, reasoning: '', qaId: null
+      role: 'ai', content: '', sources: [], mode: mode.value, streaming: true, reasoning: '', qaId: null, startedAtMs: startMs
     }]
     let lastScroll = 0
     const patch = (fn) => {
@@ -755,9 +791,12 @@ async function send(text) {
       }
     }
     patch((m) => {
+      const elapsed = Math.max(1, Date.now() - startMs)
+      const meta = buildMeta(data) || { name: currentModelLabel.value || '', latencyMs: elapsed, usage: null, reasoning: null }
+      if (!meta.latencyMs) meta.latencyMs = elapsed
       m.content = data.answer || m.content || '（暂无返回内容）'
       m.sources = data.sources || []
-      m.meta = buildMeta(data)
+      m.meta = meta
       m.qaId = data.qaId || null
       m.streaming = false
     })
@@ -771,14 +810,20 @@ async function send(text) {
     const curErr = convMessages.value[convId] || []
     const stopped = e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED' || e.name === 'AbortError')
     const text = stopped ? '（已停止生成）' : '请求失败，请稍后重试。'
+    const elapsed = Math.max(1, Date.now() - startMs)
+    const errMeta = { name: currentModelLabel.value || '', latencyMs: elapsed, stopped }
     const last = curErr[curErr.length - 1]
     if (last && last.streaming) {
       // 已经吐了部分内容就保留，只把 streaming 标记摘掉；一个字都没有才替换成提示
-      if (last.content) last.streaming = false
-      else curErr[curErr.length - 1] = { role: 'ai', content: text, sources: [], mode: mode.value }
+      if (last.content) {
+        last.streaming = false
+        last.meta = errMeta
+      } else {
+        curErr[curErr.length - 1] = { role: 'ai', content: text, sources: [], mode: mode.value, meta: errMeta }
+      }
       convMessages.value[convId] = [...curErr]
     } else {
-      convMessages.value[convId] = [...curErr, { role: 'ai', content: text, sources: [], mode: mode.value }]
+      convMessages.value[convId] = [...curErr, { role: 'ai', content: text, sources: [], mode: mode.value, meta: errMeta }]
     }
   } finally {
     abortCtrl.value = null
@@ -907,6 +952,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
   videoTimers.forEach((t) => clearInterval(t))
   if (mqNarrow) mqNarrow.removeEventListener('change', onNarrowChange)
   bodyRef.value?.removeEventListener('scroll', onBodyScroll)
@@ -1073,9 +1119,15 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                     </div>
                   </div>
                 </div>
-                <!-- 流式首字到达前（检索与模型 TTFB 等待期）显示打字动效，避免空气泡像卡死 -->
-                <div v-if="m.streaming && !m.content && !m.reasoning" class="ai-typing"><span></span><span></span><span></span></div>
+                <!-- 流式首字到达前（检索与模型 TTFB 等待期）显示打字动效与实时耗时，避免空气泡像卡死 -->
+                <div v-if="m.streaming && !m.content && !m.reasoning" class="ai-typing-row">
+                  <div class="ai-typing"><span></span><span></span><span></span></div>
+                  <span v-if="m.startedAtMs" class="ai-live-elapsed">已运行 {{ fmtLiveMs(liveNowMs - m.startedAtMs) }}</span>
+                </div>
                 <div v-if="m.content || !m.streaming" class="ai-flat" v-html="renderMarkdown(m.content)"></div>
+                <div v-if="m.streaming && (m.content || m.reasoning) && m.startedAtMs" class="ai-live-row">
+                  <span class="ai-live-elapsed">生成中 · 已运行 {{ fmtLiveMs(liveNowMs - m.startedAtMs) }}</span>
+                </div>
 
                 <div v-if="m.sources && m.sources.length" class="ai-sources">
                   <div class="ai-sources-head">
@@ -1090,9 +1142,8 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                     </button>
                   </div>
                 </div>
-                <!-- 检索未命中：明确告知「查过知识库但没找到」，把这种回答和「引用了资料」区分开。
-                     否则答案看上去和引用资料时一模一样，用户无法判断它到底有没有依据知识库。 -->
-                <div v-else-if="m.mode !== 'general' && !m.streaming" class="ai-no-source">
+                <!-- 检索未命中：仅知识库模式（kb）才提示「已检索知识库，未命中相关内容」，避免 Agent 模式误报 -->
+                <div v-else-if="m.mode === 'kb' && !m.streaming" class="ai-no-source">
                   <el-icon><Search /></el-icon>
                   <span>已检索知识库，未命中相关内容</span>
                 </div>
@@ -1114,12 +1165,14 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                   </div>
                 </div>
 
-                <!-- 调用可视化：本次实际用的模型、耗时、token 用量 -->
+                <!-- 调用可视化：本次实际用的模型、耗时、步骤数、token 用量 -->
                 <div v-if="m.meta" class="ai-meta">
                   <span v-if="m.meta.name" class="ai-meta-chip">
                     <el-icon><Cpu /></el-icon>{{ m.meta.name }}
                   </span>
-                  <span v-if="m.meta.latencyMs" class="ai-meta-chip">{{ fmtMs(m.meta.latencyMs) }}</span>
+                  <span v-if="m.meta.latencyMs" class="ai-meta-chip ai-meta-time">
+                    {{ m.meta.stopped ? '已停止 · ' : '' }}耗时 {{ fmtMs(m.meta.latencyMs) }}<template v-if="m.meta.stepsCount"> · {{ m.meta.stepsCount }} 步</template>
+                  </span>
                   <span v-if="fmtTokens(m.meta.usage)" class="ai-meta-chip">
                     {{ fmtTokens(m.meta.usage) }}
                   </span>
@@ -1145,7 +1198,10 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
               </svg>
             </div>
             <div class="ai-col">
-              <div class="ai-typing"><span></span><span></span><span></span></div>
+              <div class="ai-typing-row">
+                <div class="ai-typing"><span></span><span></span><span></span></div>
+                <span v-if="agentStartedAtMs" class="ai-live-elapsed">执行中 · 已运行 {{ fmtLiveMs(liveNowMs - agentStartedAtMs) }}</span>
+              </div>
               <!-- Agent 模式：步骤可折叠（执行中展开看进度，完成后自动收起，避免刷屏） -->
               <div v-if="agentSteps.length" class="ai-agent-steps">
                 <div class="ai-agent-head" @click="agentStepsOpen = !agentStepsOpen">

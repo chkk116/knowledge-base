@@ -1,12 +1,9 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -29,12 +26,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,10 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -78,8 +70,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -1573,150 +1563,6 @@ private fun CommentEmojiTray(tab: Int, onTab: (Int) -> Unit, onPick: (String) ->
                 }
             }
         }
-    }
-}
-
-/** 桌面端文章/评论大图缩放灯箱：支持缩放（50% ~ 300%）、双击切换、滚动查看细节、Esc 或点背景关闭。 */
-@Composable
-private fun DocImageLightbox(
-    bitmap: ImageBitmap,
-    url: String,
-    onDismiss: () -> Unit,
-) {
-    val uriHandler = LocalUriHandler.current
-    var zoom by remember(bitmap) { mutableStateOf(1f) }
-    val vScroll = rememberScrollState()
-    val hScroll = rememberScrollState()
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color(0xDE0B101B))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss,
-                ),
-        ) {
-            Column(Modifier.fillMaxSize()) {
-                // 顶部控制条
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xCC111827))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "${bitmap.width} × ${bitmap.height}",
-                        fontSize = 12.sp,
-                        color = Color(0xFFD1D5DB),
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                    Spacer(Modifier.weight(1f))
-                    LightboxActionBtn("−") { zoom = (zoom - 0.25f).coerceAtLeast(0.5f) }
-                    Text(
-                        "${(zoom * 100).toInt()}%",
-                        fontSize = 12.sp,
-                        color = Color.White,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                    LightboxActionBtn("+") { zoom = (zoom + 0.25f).coerceAtMost(3.0f) }
-                    LightboxActionBtn("还原") { zoom = 1f }
-                    if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
-                        LightboxActionBtn("浏览器打开") { runCatching { uriHandler.openUri(url) } }
-                    }
-                    LightboxActionBtn("关闭") { onDismiss() }
-                }
-
-                // 中央图片预览区
-                BoxWithConstraints(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val baseMaxW = (maxWidth - 24.dp).coerceAtLeast(200.dp)
-                    val baseMaxH = (maxHeight - 24.dp).coerceAtLeast(200.dp)
-                    val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()).coerceIn(0.15f, 6f)
-                    val fitW = if (baseMaxW / ratio <= baseMaxH) baseMaxW else baseMaxH * ratio
-                    val fitH = fitW / ratio
-                    val dispW = fitW * zoom
-                    val dispH = fitH * zoom
-
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(vScroll)
-                            .horizontalScroll(hScroll),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(dispW, dispH)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White)
-                                .pointerInput(bitmap) {
-                                    detectTapGestures(
-                                        onTap = { /* 吞掉点击，避免误关 */ },
-                                        onDoubleTap = { zoom = if (zoom > 1.15f) 1f else 2f },
-                                    )
-                                },
-                        ) {
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "双击图片快速切换放大/还原 · 点击空白处或按 Esc 关闭",
-                        fontSize = 11.sp,
-                        color = Color(0xFF9CA3AF),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LightboxActionBtn(label: String, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (hovered) Color(0xFF374151) else Color(0xFF1F2937))
-            .border(0.6.dp, Color(0xFF4B5563), RoundedCornerShape(6.dp))
-            .hoverable(interaction)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    ) {
-        Text(label, fontSize = 11.5.sp, color = Color.White)
     }
 }
 

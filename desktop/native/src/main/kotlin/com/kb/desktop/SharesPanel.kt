@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1113,6 +1114,7 @@ private fun ShareReader(
     onOpenInBrowser: () -> Unit,
 ) {
     val blocks = remember(doc.id, html) { DocHtml.parse(html) }
+    var lightboxImg by remember(doc.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 22.dp, end = 24.dp, top = 16.dp, bottom = 40.dp),
@@ -1226,7 +1228,12 @@ private fun ShareReader(
         } else {
             items(blocks.size) { i ->
                 SelectionContainer {
-                    DocBlockView(blocks[i], server = server, Modifier.fillMaxWidth())
+                    DocBlockView(
+                        b = blocks[i],
+                        server = server,
+                        modifier = Modifier.fillMaxWidth(),
+                        onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                    )
                 }
             }
         }
@@ -1236,6 +1243,9 @@ private fun ShareReader(
                 item { ShareLinksSection(lk, onOpenLink) }
             }
         }
+    }
+    lightboxImg?.let { (bmp, url) ->
+        DocImageLightbox(bitmap = bmp, url = url, onDismiss = { lightboxImg = null })
     }
 }
 

@@ -3493,7 +3493,16 @@ private fun isImageFile(f: FileItem): Boolean {
 @Composable
 private fun FilePreview(session: Session, f: FileItem) {
     if (isImageFile(f)) {
-        DocImage(f.url, session.server, Modifier.fillMaxSize().padding(12.dp))
+        var lightboxImg by remember(f.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
+        DocImage(
+            src = f.url,
+            server = session.server,
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            onImageClick = { bmp, url -> lightboxImg = bmp to url },
+        )
+        lightboxImg?.let { (bmp, url) ->
+            DocImageLightbox(bitmap = bmp, url = url, onDismiss = { lightboxImg = null })
+        }
     } else {
         val full = session.server.trimEnd('/') + f.url
         val st = remember(full) { WebViewState(WebContent.Url(full)) }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -57,6 +60,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -1017,5 +1022,148 @@ private fun TableCell(text: String, bold: Boolean) {
             maxLines = 8,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** 桌面端通用全屏大图缩放灯箱（文章 / 共享文档 / 课程章节 / 文件预览 / AI 看图共用）：
+ *  支持 50% ~ 300% 缩放、双击切换 1×/2×、双向滚动细节查看、浏览器打开（有 http URL 时）与 Esc/点空白关闭。 */
+@Composable
+fun DocImageLightbox(
+    bitmap: ImageBitmap,
+    url: String = "",
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    var zoom by remember(bitmap) { mutableStateOf(1f) }
+    val vScroll = rememberScrollState()
+    val hScroll = rememberScrollState()
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color(0xDE0B101B))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xCC111827))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "${bitmap.width} × ${bitmap.height}",
+                        fontSize = 12.sp,
+                        color = Color(0xFFD1D5DB),
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    DocLightboxBtn("−") { zoom = (zoom - 0.25f).coerceAtLeast(0.5f) }
+                    Text(
+                        "${(zoom * 100).toInt()}%",
+                        fontSize = 12.sp,
+                        color = Color.White,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    DocLightboxBtn("+") { zoom = (zoom + 0.25f).coerceAtMost(3.0f) }
+                    DocLightboxBtn("还原") { zoom = 1f }
+                    if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                        DocLightboxBtn("浏览器打开") { runCatching { uriHandler.openUri(url) } }
+                    }
+                    DocLightboxBtn("关闭") { onDismiss() }
+                }
+
+                BoxWithConstraints(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val baseMaxW = (maxWidth - 24.dp).coerceAtLeast(200.dp)
+                    val baseMaxH = (maxHeight - 24.dp).coerceAtLeast(200.dp)
+                    val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()).coerceIn(0.15f, 6f)
+                    val fitW = if (baseMaxW / ratio <= baseMaxH) baseMaxW else baseMaxH * ratio
+                    val fitH = fitW / ratio
+                    val dispW = fitW * zoom
+                    val dispH = fitH * zoom
+
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(vScroll)
+                            .horizontalScroll(hScroll),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(dispW, dispH)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .pointerInput(bitmap) {
+                                    detectTapGestures(
+                                        onTap = { /* 吞掉点击，避免误关 */ },
+                                        onDoubleTap = { zoom = if (zoom > 1.15f) 1f else 2f },
+                                    )
+                                },
+                        ) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "双击图片快速切换放大/还原 · 点击空白处或按 Esc 关闭",
+                        fontSize = 11.sp,
+                        color = Color(0xFF9CA3AF),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocLightboxBtn(label: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (hovered) Color(0xFF374151) else Color(0xFF1F2937))
+            .border(0.6.dp, Color(0xFF4B5563), RoundedCornerShape(6.dp))
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    ) {
+        Text(label, fontSize = 11.5.sp, color = Color.White)
     }
 }

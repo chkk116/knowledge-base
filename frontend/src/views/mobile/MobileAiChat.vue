@@ -9,7 +9,7 @@
  *   - 底部固定输入条（含 safe-area），生成中可「停止」
  *   - 历史会话用底部抽屉承载，避免挤占小屏正文空间
  */
-import { ref, reactive, computed, nextTick, onMounted } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../store/auth'
 import {
@@ -43,6 +43,63 @@ const currentId = ref(null)
 const convMessages = ref({})
 const input = ref('')
 const loading = ref(false)
+// 实时运行耗时计时器（仅请求/Agent 运行期生效，销毁时清理）
+const liveNowMs = ref(Date.now())
+const reqStartedAtMs = ref(0)
+let liveTimer = null
+watch(loading, (active) => {
+  if (active) {
+    liveNowMs.value = Date.now()
+    if (!liveTimer) {
+      liveTimer = setInterval(() => { liveNowMs.value = Date.now() }, 100)
+    }
+  } else if (liveTimer) {
+    clearInterval(liveTimer)
+    liveTimer = null
+  }
+})
+onBeforeUnmount(() => {
+  if (liveTimer) { clearInterval(liveTimer); liveTimer = null }
+  if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = null }
+})
+function fmtLiveMs(ms) {
+  const safe = Math.max(0, Number(ms) || 0)
+  if (safe < 60000) return (safe / 1000).toFixed(1) + 's'
+  const mins = Math.floor(safe / 60000)
+  const rem = ((safe % 60000) / 1000).toFixed(1)
+  return `${mins}m ${rem}s`
+}
+const msgStepsOpen = reactive({})
+const copiedIdx = ref(-1)
+let copyResetTimer = null
+async function copyAnswer(m, idx) {
+  const text = String(m?.content || '')
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+  } catch {
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.opacity = '0'
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    } catch {
+      window.__kbMsg?.warning('复制失败，请长按正文选择复制')
+      return
+    }
+  }
+  copiedIdx.value = idx
+  window.__kbMsg?.success('已复制回答')
+  if (copyResetTimer) clearTimeout(copyResetTimer)
+  copyResetTimer = setTimeout(() => { copiedIdx.value = -1 }, 1800)
+}
+function openSource(s) {
+  if (s && s.id != null) router.push('/post/' + s.id)
+}
 
 /* ---------- 服务可用性横幅：额度耗尽 / 限流 / 未配置模型（与桌面端同一套 /ai/status） ----------
  * 只在进页面和每次提问结束各查一次，不轮询：接口不耗模型额度，但定时刷没意义还容易被刷。 */
@@ -544,8 +601,11 @@ async function send(text) {
     }]
     input.value = ''
     attachments.value = []
+    const startMs = Date.now()
+    reqStartedAtMs.value = startMs
     loading.value = true
     agentSteps.value = []
+    agentStepsOpen.value = true
     await nextTick()
     scrollToBottom()
 
@@ -690,17 +750,40 @@ async function send(text) {
         answer = r.answer
         steps = r.steps
       }
+      const elapsed = Math.max(1, Date.now() - startMs)
       const curAi = convMessages.value[cid] || []
-      convMessages.value[cid] = [...curAi, { role: 'ai', content: answer, sources: [], mode: 'agent', steps }]
+      convMessages.value[cid] = [...curAi, {
+        role: 'ai',
+        content: answer,
+        sources: [],
+        mode: 'agent',
+        steps,
+        meta: {
+          name: engine === 'hermes' ? 'Hermes Agent' : 'Agent',
+          latencyMs: elapsed,
+          stepsCount: (steps || []).length,
+        },
+      }]
     } catch (e) {
       const stopped = e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED' || e.name === 'AbortError')
+      const elapsed = Math.max(1, Date.now() - startMs)
+      const partialSteps = [...agentSteps.value]
       const curErr = convMessages.value[cid] || []
       convMessages.value[cid] = [...curErr, {
         role: 'ai',
         content: stopped ? '（已停止）' : 'Agent 执行失败：' + ((e && e.message) || e),
-        sources: [], mode: 'agent'
+        sources: [],
+        mode: 'agent',
+        steps: partialSteps,
+        meta: {
+          name: engine === 'hermes' ? 'Hermes Agent' : 'Agent',
+          latencyMs: elapsed,
+          stepsCount: partialSteps.length,
+          stopped,
+        },
       }]
     } finally {
+      reqStartedAtMs.value = 0
       abortCtrl.value = null
       loading.value = false
       agentStepsOpen.value = false   // 完成后自动收起（数据保留，可点「展开」回看）
@@ -759,6 +842,8 @@ async function send(text) {
   const finalQ = buildQuestionWithAttachments(q, attachments.value)
   input.value = ''
   attachments.value = []
+  const startMs = Date.now()
+  reqStartedAtMs.value = startMs
   loading.value = true
   await nextTick()
   scrollToBottom()
@@ -769,22 +854,28 @@ async function send(text) {
       modelId: selectedModelId.value || null, signal: abortCtrl.value.signal,
       images: images.length ? images : null
     })
+    const elapsed = Math.max(1, Date.now() - startMs)
+    const meta = buildMeta(data) || { name: '', latencyMs: elapsed, usage: null }
+    if (!meta.latencyMs) meta.latencyMs = elapsed
     const curAi = convMessages.value[convId] || []
     convMessages.value[convId] = [...curAi, {
       role: 'ai', content: data.answer || '（暂无返回内容）',
-      sources: data.sources || [], mode: mode.value, meta: buildMeta(data), qaId: data.qaId || null
+      sources: data.sources || [], mode: mode.value, meta, qaId: data.qaId || null
     }]
     const c2 = conversations.value.find((c) => c.id === convId)
     if (c2 && data.title && data.title !== c2.title) c2.title = data.title
   } catch (e) {
-    const stopped = e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED')
+    const stopped = e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED' || e.name === 'AbortError')
+    const elapsed = Math.max(1, Date.now() - startMs)
     const curErr = convMessages.value[convId] || []
     convMessages.value[convId] = [...curErr, {
       role: 'ai',
       content: stopped ? '（已停止生成）' : '请求失败，请稍后重试。',
-      sources: [], mode: mode.value
+      sources: [], mode: mode.value,
+      meta: { name: '', latencyMs: elapsed, stopped }
     }]
   } finally {
+    reqStartedAtMs.value = 0
     abortCtrl.value = null
     loading.value = false
     scrollToBottom()
@@ -866,7 +957,11 @@ onMounted(async () => {
 
           <div v-if="m.sources && m.sources.length" class="aic-src">
             <div class="aic-src-h">引用来源（{{ m.sources.length }}）</div>
-            <span v-for="(s, si) in m.sources" :key="si" class="aic-src-chip">{{ s.title || s.docTitle || '文档' }}</span>
+            <button
+              v-for="(s, si) in m.sources" :key="si" type="button"
+              class="aic-src-chip" :class="{ link: s.id != null }"
+              @click="openSource(s)"
+            >{{ s.title || s.docTitle || '文档' }}</button>
           </div>
 
           <!-- 反馈：赞/踩（踩时展开原因），与桌面端共用 kb_ai_qa_log -->
@@ -881,17 +976,39 @@ onMounted(async () => {
             </div>
           </div>
           <div v-if="m.steps && m.steps.length" class="aic-steps">
-            <div v-for="(st, si) in m.steps" :key="si" class="aic-step-row">{{ st }}</div>
+            <div class="aic-steps-head" @click="msgStepsOpen[i] = !msgStepsOpen[i]">
+              <span>执行过程（{{ m.steps.length }} 步）</span>
+              <span class="aic-steps-toggle">{{ msgStepsOpen[i] ? '收起' : '展开' }}</span>
+            </div>
+            <div v-show="msgStepsOpen[i]" class="aic-steps-list">
+              <div v-for="(st, si) in m.steps" :key="si" class="aic-step-row">
+                <span class="aic-step-dot"></span><span class="aic-step-txt">{{ st }}</span>
+              </div>
+            </div>
           </div>
-          <div v-if="m.meta && (m.meta.name || m.meta.latencyMs)" class="aic-meta">
-            {{ m.meta.name }}<span v-if="m.meta.latencyMs"> · {{ fmtMs(m.meta.latencyMs) }}</span>
+          <div v-if="m.role === 'ai' && m.content" class="aic-foot">
+            <div v-if="m.meta && (m.meta.name || m.meta.latencyMs)" class="aic-meta">
+              <span v-if="m.meta.name">{{ m.meta.name }}</span>
+              <span v-if="m.meta.latencyMs">
+                <template v-if="m.meta.name"> · </template>{{ m.meta.stopped ? '已停止 · ' : '' }}耗时 {{ fmtMs(m.meta.latencyMs) }}<template v-if="m.meta.stepsCount"> · {{ m.meta.stepsCount }} 步</template>
+              </span>
+            </div>
+            <button type="button" class="aic-copy-btn" :class="{ ok: copiedIdx === i }" @click="copyAnswer(m, i)">
+              {{ copiedIdx === i ? '已复制' : '复制' }}
+            </button>
           </div>
         </div>
       </div>
 
       <div v-if="loading" class="aic-msg ai">
         <div class="aic-av"><span class="aic-av-a"><el-icon><MagicStick /></el-icon></span></div>
-        <div class="aic-bubble aic-typing"><i /><i /><i />
+        <div class="aic-bubble aic-typing-box">
+          <div class="aic-typing-head">
+            <span class="aic-dots"><i /><i /><i /></span>
+            <span v-if="reqStartedAtMs" class="aic-live-time">
+              {{ mode === 'agent' ? '执行中' : '思考中' }} · 已运行 {{ fmtLiveMs(liveNowMs - reqStartedAtMs) }}
+            </span>
+          </div>
           <div v-if="agentSteps.length" class="aic-steps">
             <div class="aic-steps-head" @click="agentStepsOpen = !agentStepsOpen">
               <span>执行过程（{{ agentSteps.length }} 步）</span>
@@ -1128,10 +1245,22 @@ html.dark .aic-md :deep(pre) { background: rgba(255, 255, 255, .08); }
 .aic-src-h { font-size: 12px; font-weight: 600; color: var(--m-text-dim); margin-bottom: 6px; }
 .aic-src-chip {
   display: inline-block; margin: 0 6px 6px 0; padding: 4px 9px;
-  background: var(--m-card-2); border-radius: 9px;
+  background: var(--m-card-2); border: 1px solid var(--m-border); border-radius: 9px;
   font-size: 12px; color: var(--m-text-sub);
 }
-.aic-meta { margin-top: 7px; font-size: 11.5px; color: var(--m-text-dim); }
+.aic-src-chip.link { color: var(--m-primary); cursor: pointer; }
+.aic-src-chip.link:active { opacity: .75; }
+.aic-foot {
+  margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--m-border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.aic-meta { font-size: 11.5px; color: var(--m-text-dim); font-variant-numeric: tabular-nums; }
+.aic-copy-btn {
+  margin-left: auto; border: 1px solid var(--m-border); background: var(--m-card-2);
+  color: var(--m-text-sub); border-radius: 999px; padding: 2px 10px;
+  font-size: 11.5px; line-height: 1.5; cursor: pointer;
+}
+.aic-copy-btn.ok { border-color: var(--m-primary); color: var(--m-primary); background: var(--m-primary-soft); }
 
 /* ---- 回答反馈（赞/踩） ---- */
 .aic-fb { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
@@ -1149,13 +1278,20 @@ html.dark .aic-fb-btn.on { background: #3a2330; border-color: #7f3b4a; color: #f
   color: var(--m-text-sub); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer;
 }
 
-.aic-typing { display: inline-flex; gap: 5px; align-items: center; padding: 13px; }
-.aic-typing i {
+.aic-typing-box { padding: 11px 13px; }
+.aic-typing-head { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.aic-dots { display: inline-flex; gap: 5px; align-items: center; }
+.aic-dots i {
   width: 7px; height: 7px; border-radius: 50%; background: var(--m-text-dim);
   animation: aicBlink 1.2s infinite ease-in-out;
 }
-.aic-typing i:nth-child(2) { animation-delay: .2s; }
-.aic-typing i:nth-child(3) { animation-delay: .4s; }
+.aic-dots i:nth-child(2) { animation-delay: .2s; }
+.aic-dots i:nth-child(3) { animation-delay: .4s; }
+.aic-live-time {
+  font-size: 11.5px; color: var(--m-primary);
+  background: var(--m-primary-soft); border-radius: 999px;
+  padding: 2px 9px; font-variant-numeric: tabular-nums;
+}
 @keyframes aicBlink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
 
 /* 附件 chips（输入条上方一行） */

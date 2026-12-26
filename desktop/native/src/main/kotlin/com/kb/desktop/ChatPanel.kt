@@ -183,6 +183,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     // 图片附件（vision）：本地压缩成 dataURL，随问发送
     var atts by remember { mutableStateOf<List<Att>>(emptyList()) }
     var attachError by remember { mutableStateOf<String?>(null) }
+    var previewBmp by remember { mutableStateOf<ImageBitmap?>(null) }
     // Agent 问答落库失败提示（内容仍留在本机，只是没写进服务器会话）
     var saveError by remember { mutableStateOf<String?>(null) }
 
@@ -640,7 +641,13 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             itemsIndexed(msgs) { _, m ->
-                                ChatMsgRow(m, liveNowMs = liveNowMs, onOpenDoc = onOpenDoc, rateMsg = rateMsg)
+                                ChatMsgRow(
+                                    m = m,
+                                    liveNowMs = liveNowMs,
+                                    onOpenDoc = onOpenDoc,
+                                    rateMsg = rateMsg,
+                                    onPreviewImg = { previewBmp = it },
+                                )
                             }
                         }
                     }
@@ -683,7 +690,7 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                                     .padding(horizontal = 5.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                AttThumb(a.dataUrl, 26.dp)
+                                AttThumb(a.dataUrl, 26.dp, onPreview = { previewBmp = it })
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     a.name,
@@ -786,6 +793,9 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             }
         }
     }
+    previewBmp?.let { bmp ->
+        DocImageLightbox(bitmap = bmp, onDismiss = { previewBmp = null })
+    }
 }
 
 @Composable
@@ -794,13 +804,14 @@ private fun ChatMsgRow(
     liveNowMs: Long,
     onOpenDoc: (Long) -> Unit,
     rateMsg: (ChatMsg, Int) -> Unit,
+    onPreviewImg: (ImageBitmap) -> Unit = {},
 ) {
     if (m.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Column(Modifier.widthIn(max = 460.dp), horizontalAlignment = Alignment.End) {
                 if (m.images.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for (du in m.images.take(4)) AttThumb(du, 84.dp)
+                        for (du in m.images.take(4)) AttThumb(du, 84.dp, onPreview = onPreviewImg)
                     }
                     if (m.content.isNotBlank()) Spacer(Modifier.height(6.dp))
                 }
@@ -887,15 +898,30 @@ private fun LiveRuntimePill(elapsedMs: Long, prefix: String = "已运行 ") {
     }
 }
 
-/** 图片缩略图（dataURL 解码；解码失败显示占位）。附件条与用户气泡共用。 */
+/** 图片缩略图（dataURL 解码；解码失败显示占位；点击可放大灯箱查看）。附件条与用户气泡共用。 */
 @Composable
-private fun AttThumb(dataUrl: String, size: Dp) {
+private fun AttThumb(dataUrl: String, size: Dp, onPreview: ((ImageBitmap) -> Unit)? = null) {
     val bmp = remember(dataUrl) { decodeDataUrlImage(dataUrl) }
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Box(
         Modifier
             .size(size)
             .clip(RoundedCornerShape(6.dp))
-            .background(ChatCodeBg),
+            .background(ChatCodeBg)
+            .then(
+                if (bmp != null && onPreview != null) {
+                    Modifier
+                        .border(
+                            if (hovered) 1.2.dp else 0.5.dp,
+                            if (hovered) KbPrimary.copy(alpha = 0.65f) else KbBorder,
+                            RoundedCornerShape(6.dp),
+                        )
+                        .hoverable(interaction)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onPreview(bmp) }
+                } else Modifier
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) {

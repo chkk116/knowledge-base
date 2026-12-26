@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -493,6 +495,7 @@ private fun CourseChapterReader(
     }
 
     val blocks = remember(chapter.id, chapter.content) { DocHtml.parse(chapter.content) }
+    var lightboxImg by remember(chapter.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 22.dp, end = 24.dp, top = 16.dp, bottom = 40.dp),
@@ -551,9 +554,19 @@ private fun CourseChapterReader(
             }
         } else {
             items(blocks.size) { i ->
-                DocBlockView(blocks[i], server = server, Modifier.fillMaxWidth())
+                SelectionContainer {
+                    DocBlockView(
+                        b = blocks[i],
+                        server = server,
+                        modifier = Modifier.fillMaxWidth(),
+                        onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                    )
+                }
             }
         }
+    }
+    lightboxImg?.let { (bmp, url) ->
+        DocImageLightbox(bitmap = bmp, url = url, onDismiss = { lightboxImg = null })
     }
 }
 
