@@ -47,11 +47,14 @@ import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -666,6 +669,11 @@ fun HomeScreen(
                                                     .padding(horizontal = 16.dp, vertical = 13.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
+                                                val spIcon = when (s.str("type").uppercase()) {
+                                                    "PERSONAL" -> Icons.Filled.Person
+                                                    "PUBLIC" -> Icons.Filled.Public
+                                                    else -> Icons.Filled.Folder
+                                                }
                                                 Box(
                                                     Modifier
                                                         .size(36.dp)
@@ -673,11 +681,11 @@ fun HomeScreen(
                                                         .background(MaterialTheme.colorScheme.surfaceVariant),
                                                     contentAlignment = Alignment.Center
                                                 ) {
-                                                    Text(
-                                                        spName.take(1),
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        fontSize = 15.sp
+                                                    Icon(
+                                                        spIcon,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurface,
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                                 Spacer(Modifier.width(12.dp))

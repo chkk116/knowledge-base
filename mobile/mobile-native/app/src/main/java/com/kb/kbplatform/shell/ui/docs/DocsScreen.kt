@@ -35,11 +35,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -386,6 +389,11 @@ fun DocsScreen(
                                     Modifier.padding(start = 15.dp, end = 8.dp, top = 13.dp, bottom = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val spaceIcon = when (s.optString("type").uppercase()) {
+                                        "PERSONAL" -> Icons.Filled.Person
+                                        "PUBLIC" -> Icons.Filled.Public
+                                        else -> Icons.Filled.Folder
+                                    }
                                     Box(
                                         Modifier
                                             .size(38.dp)
@@ -393,11 +401,11 @@ fun DocsScreen(
                                             .background(MaterialTheme.colorScheme.surfaceVariant),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            spName.take(1),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.5.sp
+                                        Icon(
+                                            spaceIcon,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                     Spacer(Modifier.size(12.dp))
@@ -582,6 +590,12 @@ fun DocsScreen(
                             d.optBoolean("noCopy", false) ||
                             d.optBoolean("noExport", false) ||
                             d.optBoolean("watermark", false)
+                        val docIcon = when (d.str("docType").uppercase()) {
+                            "MINDMAP" -> Icons.Filled.Hub
+                            "FLOWCHART" -> Icons.Filled.AccountTree
+                            "SHEET" -> Icons.Filled.GridOn
+                            else -> Icons.Filled.Description
+                        }
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surface,
@@ -594,9 +608,24 @@ fun DocsScreen(
                                 }
                         ) {
                             Row(
-                                Modifier.padding(start = 15.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
+                                Modifier.padding(start = 14.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Box(
+                                    Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        docIcon,
+                                        contentDescription = null,
+                                        tint = if (kindLabel != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         title,

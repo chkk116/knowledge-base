@@ -13,8 +13,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -669,7 +676,7 @@ fun SharesPanel(
     Row(Modifier.fillMaxSize()) {
         // ---- 左：我的协作空间（可收起，消除三层嵌套侧栏） ----
         if (!navCollapsed && !spacesCollapsed) {
-            Column(Modifier.width(150.dp).fillMaxHeight().background(ShareRailBg)) {
+            Column(Modifier.width(168.dp).fillMaxHeight().background(ShareRailBg)) {
                 KbColumnHeader("协作空间", "我的空间") {
                     KbMiniIconButton("＋", "新建团队空间") { showCreateSpace = true }
                     Spacer(Modifier.width(2.dp))
@@ -857,28 +864,34 @@ fun SharesPanel(
                     val targetSid = activeSpaceForCreate?.id ?: 0L
                     DropdownMenu(expanded = newDocMenuOpen, onDismissRequest = { newDocMenuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("📄 空白文档", fontSize = 12.5.sp) },
+                            text = { ShareMenuItemLabel(ShareIconKind.DOC, "空白文档") },
                             onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "doc") }
                         )
                         DropdownMenuItem(
-                            text = { Text("🔀 流程图", fontSize = 12.5.sp) },
+                            text = { ShareMenuItemLabel(ShareIconKind.FLOWCHART, "流程图") },
                             onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "flowchart") }
                         )
                         DropdownMenuItem(
-                            text = { Text("🧠 思维导图", fontSize = 12.5.sp) },
+                            text = { ShareMenuItemLabel(ShareIconKind.MINDMAP, "思维导图") },
                             onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "mindmap") }
                         )
                         DropdownMenuItem(
-                            text = { Text("📊 电子表格", fontSize = 12.5.sp) },
+                            text = { ShareMenuItemLabel(ShareIconKind.SHEET, "电子表格") },
                             onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "sheet") }
                         )
                         HorizontalDivider(color = KbBorder)
                         DropdownMenuItem(
-                            text = { Text("📑 从模板新建…", fontSize = 12.5.sp) },
+                            text = { ShareMenuItemLabel(ShareIconKind.TEMPLATE, "从模板新建…") },
                             onClick = { newDocMenuOpen = false; showTemplateDialog = true }
                         )
                         DropdownMenuItem(
-                            text = { Text("⤒ 导入本地文件（Word / Excel / WPS / PDF / MD）", fontSize = 12.sp, color = KbTextSub) },
+                            text = {
+                                ShareMenuItemLabel(
+                                    ShareIconKind.IMPORT,
+                                    "导入本地文件（Word / Excel / WPS / PDF / MD）",
+                                    tint = KbTextSub,
+                                )
+                            },
                             onClick = { newDocMenuOpen = false; importDocIntoCurrentSpace() }
                         )
                     }
@@ -968,7 +981,7 @@ fun SharesPanel(
                                 else createDocInSpace(targetSid, "doc")
                             }
                             Spacer(Modifier.height(6.dp))
-                            KbGhostAction("🔀 新建流程图") {
+                            KbGhostAction("新建流程图") {
                                 if (spaceId == ALL_SPACES) showCreateDocDialog = true
                                 else createDocInSpace(targetSid, "flowchart")
                             }
@@ -1112,9 +1125,9 @@ fun SharesPanel(
                                 KbPrimaryAction("＋ 新建文档", enabled = !creatingDoc) {
                                     createDocInSpace(targetSid, "doc")
                                 }
-                                KbGhostAction("🔀 流程图") { createDocInSpace(targetSid, "flowchart") }
-                                KbGhostAction("🧠 思维导图") { createDocInSpace(targetSid, "mindmap") }
-                                KbGhostAction("📊 电子表格") { createDocInSpace(targetSid, "sheet") }
+                                KbGhostAction("流程图") { createDocInSpace(targetSid, "flowchart") }
+                                KbGhostAction("思维导图") { createDocInSpace(targetSid, "mindmap") }
+                                KbGhostAction("电子表格") { createDocInSpace(targetSid, "sheet") }
                             }
                         }
                     }
@@ -1206,10 +1219,10 @@ fun SharesPanel(
                     Text("文档类型", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
-                            "doc" to "📄 空白文档",
-                            "flowchart" to "🔀 流程图",
-                            "mindmap" to "🧠 思维导图",
-                            "sheet" to "📊 电子表格",
+                            "doc" to "空白文档",
+                            "flowchart" to "流程图",
+                            "mindmap" to "思维导图",
+                            "sheet" to "电子表格",
                         ).forEach { (k, label) ->
                             SortChip(label, pickedKind == k) { pickedKind = k }
                         }
@@ -1562,14 +1575,179 @@ fun SharesPanel(
     }
 }
 
+private enum class ShareIconKind {
+    ALL_DOCS, PERSONAL, TEAM, PUBLIC, DOC, FLOWCHART, MINDMAP, SHEET, TEMPLATE, IMPORT
+}
+
+@Composable
+private fun ShareMenuItemLabel(kind: ShareIconKind, label: String, tint: Color = KbTextMain) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ShareVectorIcon(kind = kind, tint = if (tint == KbTextMain) Color(0xFF475569) else tint, modifier = Modifier.size(15.dp))
+        Text(label, fontSize = 12.5.sp, color = tint)
+    }
+}
+
+/** 24×24 精致线性矢量图标（Lucide 风格 1.75px 描边），取代低质单字色块与杂乱系统 emoji */
+@Composable
+private fun ShareVectorIcon(kind: ShareIconKind, tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val k = minOf(size.width, size.height) / 24f
+        val st = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        withTransform({ scale(k, k, pivot = Offset.Zero) }) {
+            when (kind) {
+                ShareIconKind.ALL_DOCS -> {
+                    // 叠层书页（全部文档）
+                    val top = Path().apply {
+                        moveTo(12f, 3.2f); lineTo(20.5f, 7.6f); lineTo(12f, 12f); lineTo(3.5f, 7.6f); close()
+                    }
+                    drawPath(top, tint, style = st)
+                    val mid = Path().apply {
+                        moveTo(3.5f, 12.2f); lineTo(12f, 16.6f); lineTo(20.5f, 12.2f)
+                    }
+                    drawPath(mid, tint, style = st)
+                    val bot = Path().apply {
+                        moveTo(3.5f, 16.4f); lineTo(12f, 20.8f); lineTo(20.5f, 16.4f)
+                    }
+                    drawPath(bot, tint, style = st)
+                }
+                ShareIconKind.PERSONAL -> {
+                    // 个人笔记本 / 个人空间
+                    drawCircle(tint, radius = 3.4f, center = Offset(12f, 8.2f), style = st)
+                    val body = Path().apply {
+                        moveTo(5.2f, 19.8f)
+                        cubicTo(5.6f, 15.8f, 8.3f, 14.2f, 12f, 14.2f)
+                        cubicTo(15.7f, 14.2f, 18.4f, 15.8f, 18.8f, 19.8f)
+                    }
+                    drawPath(body, tint, style = st)
+                }
+                ShareIconKind.TEAM -> {
+                    // 精致协作文件夹
+                    val folder = Path().apply {
+                        moveTo(3.2f, 6.8f)
+                        cubicTo(3.2f, 5.4f, 4.2f, 4.5f, 5.5f, 4.5f)
+                        lineTo(9.4f, 4.5f)
+                        lineTo(11.3f, 6.8f)
+                        lineTo(18.5f, 6.8f)
+                        cubicTo(19.8f, 6.8f, 20.8f, 7.8f, 20.8f, 9.1f)
+                        lineTo(20.8f, 17.5f)
+                        cubicTo(20.8f, 18.8f, 19.8f, 19.8f, 18.5f, 19.8f)
+                        lineTo(5.5f, 19.8f)
+                        cubicTo(4.2f, 19.8f, 3.2f, 18.8f, 3.2f, 17.5f)
+                        close()
+                    }
+                    drawPath(folder, tint, style = st)
+                }
+                ShareIconKind.PUBLIC -> {
+                    // 公开空间地球
+                    drawCircle(tint, radius = 8.4f, center = Offset(12f, 12f), style = st)
+                    drawLine(tint, Offset(3.8f, 12f), Offset(20.2f, 12f), strokeWidth = 1.65f, cap = StrokeCap.Round)
+                    val mer = Path().apply {
+                        moveTo(12f, 3.6f)
+                        cubicTo(15.2f, 6.6f, 15.2f, 17.4f, 12f, 20.4f)
+                        cubicTo(8.8f, 17.4f, 8.8f, 6.6f, 12f, 3.6f)
+                    }
+                    drawPath(mer, tint, style = st)
+                }
+                ShareIconKind.DOC -> {
+                    // 折角文档页
+                    val page = Path().apply {
+                        moveTo(6.2f, 3.2f); lineTo(14.2f, 3.2f); lineTo(18.5f, 7.5f)
+                        lineTo(18.5f, 20.8f); lineTo(6.2f, 20.8f); close()
+                    }
+                    drawPath(page, tint, style = st)
+                    val fold = Path().apply {
+                        moveTo(14.0f, 3.4f); lineTo(14.0f, 7.8f); lineTo(18.4f, 7.8f)
+                    }
+                    drawPath(fold, tint, style = st)
+                    drawLine(tint, Offset(9.0f, 12.2f), Offset(15.6f, 12.2f), strokeWidth = 1.7f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(9.0f, 15.8f), Offset(14.0f, 15.8f), strokeWidth = 1.7f, cap = StrokeCap.Round)
+                }
+                ShareIconKind.FLOWCHART -> {
+                    // 流程图三节点连线
+                    drawRoundRect(tint, topLeft = Offset(3.5f, 3.8f), size = Size(7f, 5.2f), cornerRadius = CornerRadius(1.6f, 1.6f), style = st)
+                    drawRoundRect(tint, topLeft = Offset(13.5f, 14.8f), size = Size(7f, 5.2f), cornerRadius = CornerRadius(1.6f, 1.6f), style = st)
+                    drawRoundRect(tint, topLeft = Offset(3.5f, 14.8f), size = Size(6.2f, 5.2f), cornerRadius = CornerRadius(1.6f, 1.6f), style = st)
+                    val link = Path().apply {
+                        moveTo(7f, 9.2f); lineTo(7f, 14.6f)
+                        moveTo(7f, 12f); lineTo(17f, 12f); lineTo(17f, 14.6f)
+                    }
+                    drawPath(link, tint, style = st)
+                }
+                ShareIconKind.MINDMAP -> {
+                    // 思维导图发散节点
+                    drawCircle(tint, radius = 2.6f, center = Offset(6.2f, 12f), style = st)
+                    drawCircle(tint, radius = 2.1f, center = Offset(18.2f, 6.2f), style = st)
+                    drawCircle(tint, radius = 2.1f, center = Offset(18.2f, 12f), style = st)
+                    drawCircle(tint, radius = 2.1f, center = Offset(18.2f, 17.8f), style = st)
+                    val br = Path().apply {
+                        moveTo(8.8f, 12f); lineTo(16.0f, 12f)
+                        moveTo(8.6f, 10.8f); cubicTo(12.2f, 10.5f, 12.6f, 6.2f, 16.0f, 6.2f)
+                        moveTo(8.6f, 13.2f); cubicTo(12.2f, 13.5f, 12.6f, 17.8f, 16.0f, 17.8f)
+                    }
+                    drawPath(br, tint, style = st)
+                }
+                ShareIconKind.SHEET -> {
+                    // 电子表格 3×3 栅格
+                    drawRoundRect(tint, topLeft = Offset(3.5f, 4f), size = Size(17f, 16f), cornerRadius = CornerRadius(2.4f, 2.4f), style = st)
+                    drawLine(tint, Offset(3.6f, 9.2f), Offset(20.4f, 9.2f), strokeWidth = 1.7f)
+                    drawLine(tint, Offset(3.6f, 14.6f), Offset(20.4f, 14.6f), strokeWidth = 1.55f)
+                    drawLine(tint, Offset(9.8f, 9.2f), Offset(9.8f, 19.8f), strokeWidth = 1.55f)
+                    drawLine(tint, Offset(15.2f, 9.2f), Offset(15.2f, 19.8f), strokeWidth = 1.55f)
+                }
+                ShareIconKind.TEMPLATE -> {
+                    // 模板布局
+                    drawRoundRect(tint, topLeft = Offset(3.5f, 3.8f), size = Size(17f, 16.4f), cornerRadius = CornerRadius(2.4f, 2.4f), style = st)
+                    drawLine(tint, Offset(3.6f, 9.0f), Offset(20.4f, 9.0f), strokeWidth = 1.7f)
+                    drawLine(tint, Offset(9.4f, 9.0f), Offset(9.4f, 20.0f), strokeWidth = 1.65f)
+                }
+                ShareIconKind.IMPORT -> {
+                    // 导入上传托盘
+                    val tray = Path().apply {
+                        moveTo(4f, 15.2f); lineTo(4f, 18.4f)
+                        cubicTo(4f, 19.4f, 4.8f, 20.2f, 5.8f, 20.2f)
+                        lineTo(18.2f, 20.2f)
+                        cubicTo(19.2f, 20.2f, 20f, 19.4f, 20f, 18.4f)
+                        lineTo(20f, 15.2f)
+                    }
+                    drawPath(tray, tint, style = st)
+                    drawLine(tint, Offset(12f, 14.8f), Offset(12f, 4.4f), strokeWidth = 1.85f, cap = StrokeCap.Round)
+                    val arr = Path().apply {
+                        moveTo(8.2f, 8.2f); lineTo(12f, 4.4f); lineTo(15.8f, 8.2f)
+                    }
+                    drawPath(arr, tint, style = st)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpaceIconBadge(kind: ShareIconKind, selected: Boolean) {
+    val bg = if (selected) KbPrimary.copy(alpha = 0.11f) else Color(0xFFF1F5F9)
+    val fg = if (selected) KbPrimary else Color(0xFF475569)
+    val borderColor = if (selected) KbPrimary.copy(alpha = 0.22f) else Color(0xFFE2E8F0)
+    Box(
+        Modifier
+            .size(28.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .border(0.8.dp, borderColor, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        ShareVectorIcon(kind = kind, tint = fg, modifier = Modifier.size(15.dp))
+    }
+}
+
 @Composable
 private fun SpaceRow(s: AgentSpace, sel: Boolean, onClick: () -> Unit) {
-    val gradient = listOf(KbTileTeal, KbTileViolet, KbTileBlue, KbTileGreen, KbTileAmber)[
-        ((s.id % 5).toInt()).coerceAtLeast(0)
-    ]
+    val iconKind = when (s.type.uppercase()) {
+        "PERSONAL" -> ShareIconKind.PERSONAL
+        "PUBLIC" -> ShareIconKind.PUBLIC
+        else -> ShareIconKind.TEAM
+    }
     KbSelectCard(selected = sel, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            KbGlyphTile(s.name.ifBlank { "空" }, gradient, size = 24, corner = 7)
+            SpaceIconBadge(iconKind, selected = sel)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1588,9 +1766,6 @@ private fun SpaceRow(s: AgentSpace, sel: Boolean, onClick: () -> Unit) {
                     Text(sub, fontSize = 10.5.sp, color = KbTextSub, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (sel) {
-                Box(Modifier.size(5.dp).clip(CircleShape).background(KbAccent))
-            }
         }
     }
 }
@@ -1603,6 +1778,12 @@ private fun ShareDocRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val docKind = when (d.docType?.uppercase()) {
+        "FLOWCHART" -> ShareIconKind.FLOWCHART
+        "MINDMAP" -> ShareIconKind.MINDMAP
+        "SHEET" -> ShareIconKind.SHEET
+        else -> ShareIconKind.DOC
+    }
     KbSelectCard(
         selected = sel,
         modifier = modifier,
@@ -1612,6 +1793,12 @@ private fun ShareDocRow(
         Column(Modifier.fillMaxWidth()) {
             val kindBadge = shareDocTypeBadge(d.docType, short = true)
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ShareVectorIcon(
+                    kind = docKind,
+                    tint = if (sel) KbPrimary else Color(0xFF64748B),
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     d.title.ifBlank { "（无标题）" },
                     fontSize = 12.5.sp,
@@ -1667,17 +1854,12 @@ private fun ShareDocRow(
     }
 }
 
-/** 左侧「全部文档」入口：跨空间聚合视图，条数与当前空间列表同源 */
+/** 左侧「全部文档」入口：跨空间聚合视图，使用精致叠层矢量图标 */
 @Composable
 private fun AllDocsRow(sel: Boolean, count: Int, onClick: () -> Unit) {
     KbSelectCard(selected = sel, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(KbAccentSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("全", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KbAccent)
-            }
+            SpaceIconBadge(ShareIconKind.ALL_DOCS, selected = sel)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1696,7 +1878,6 @@ private fun AllDocsRow(sel: Boolean, count: Int, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (sel) Box(Modifier.size(5.dp).clip(CircleShape).background(KbAccent))
         }
     }
 }
