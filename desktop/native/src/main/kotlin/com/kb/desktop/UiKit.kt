@@ -304,6 +304,7 @@ fun KbGhostAction(text: String, enabled: Boolean = true, onClick: () -> Unit) {
                 color = if (enabled) KbTextMain else KbTextSub,
                 maxLines = 1,
                 softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

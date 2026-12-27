@@ -56,6 +56,8 @@ public final class HtmlSanitizer {
             // 放行这四个属性，否则种子/快照会被剥成 <div></div>（块丢失、前端无法识别专属文档）。
             // 属性值是纯字符串（JSON/枚举），无脚本执行面。
             .addAttributes("div", "style", "data-type", "data", "locked", "title")
+            // 表格导入产物标记：供 Office 导出 auto 区分单表 Excel 与单表 Word，纯布尔值无脚本面
+            .addAttributes("table", "data-sheet-import")
             .addAttributes("a", "target", "rel")
             .addAttributes("img", "style", "class", "width", "height", "loading", "decoding")
             // 语音条 <audio controls src>：src 相对路径经上方覆写放行，其余按协议白名单

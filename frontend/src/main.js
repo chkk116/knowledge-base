@@ -102,6 +102,7 @@ import './theme.css'
 import './ui-polish.css'
 import './responsive.css'
 import { adoptNativeToken } from './utils/nativeToken.js'
+import { isKotlinNativeShell, cleanupNativeShellSw } from './utils/nativeShell.js'
 
 // 初始化主题：localStorage('kb_theme') 优先，否则跟随系统偏好
 const savedTheme = localStorage.getItem('kb_theme')
@@ -114,14 +115,7 @@ if (savedTheme === 'dark' || (savedTheme === null && prefersDark)) {
 adoptNativeToken({ allowUrl: true })
 
 // Kotlin 原生壳 WebView 自愈清理：防止此前访问 /m/ 时注册的 Service Worker 劫持协同编辑页
-if (
-  (window.__KB_NATIVE_SHELL__ || /KbAndroidShell|KbNativeShell/i.test(navigator.userAgent || '')) &&
-  'serviceWorker' in navigator
-) {
-  navigator.serviceWorker.getRegistrations().then((regs) => {
-    regs.forEach((r) => { r.unregister().catch(() => {}) })
-  }).catch(() => {})
-}
+if (isKotlinNativeShell()) cleanupNativeShellSw()
 
 const app = createApp(App)
 

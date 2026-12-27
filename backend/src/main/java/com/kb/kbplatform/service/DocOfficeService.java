@@ -87,19 +87,31 @@ public class DocOfficeService {
         return "docx";
     }
 
-    /** 正文是否「纯表格」结构（Excel/WPS 导入产物：<h2>表名</h2> + <table>；忽略导入提示段落） */
+    /** 正文是否「纯表格导入」结构：优先认导入标记 data-sheet-import，兼容旧导入的表名 <h2>/【导入提示】结构 */
     private boolean looksLikeSpreadsheet(SharedDocument doc) {
         if (doc == null) return false;
         String html = effectiveHtml(doc);
         if (html == null || html.isBlank() || !html.toLowerCase(Locale.ROOT).contains("<table")) return false;
         Document dom = Jsoup.parseBodyFragment(html);
         Element body = dom.body();
-        if (body.select("table").isEmpty()) return false;
-        for (Element el : body.select("p, ul, ol, blockquote, pre, img, h1, h3, h4, h5, h6, video, audio, figure")) {
-            if ("p".equals(el.tagName()) && el.text().trim().startsWith("【导入提示】")) continue;
+        List<Element> tables = body.select("table");
+        if (tables.isEmpty()) return false;
+        boolean marked = true;
+        for (Element t : tables) {
+            if (!"1".equals(t.attr("data-sheet-import"))) { marked = false; break; }
+        }
+        boolean hasNote = false;
+        boolean hasHeading = false;
+        for (Element el : body.children()) {
+            String tag = el.tagName();
+            if ("table".equals(tag)) continue;
+            if ("h2".equals(tag)) { hasHeading = true; continue; }
+            if ("p".equals(tag) && el.text().trim().startsWith("【导入提示】")) { hasNote = true; continue; }
             return false;
         }
-        return true;
+        // 有导入标记时直接按表格导出；无标记的旧导入文档须带表名标题或导入提示，
+        // 避免把只含一张表格的 Word / 手工表格文档误判成 Excel 而丢失标题与版式。
+        return marked || hasNote || hasHeading;
     }
 
     // ==================== 导出 Word / WPS 文字（.docx） ====================
@@ -502,9 +514,23 @@ public class DocOfficeService {
                         if (!line.isEmpty()) rows.add(line);
                     }
                     if (!rows.isEmpty()) {
-                        grids.add(new SheetGrid(tableIdx == 1 ? "表格数据" : ("表格" + tableIdx), rows));
+                        Element prev = tbl.previousElementSibling();
+                        String h2Name = (prev != null && "h2".equalsIgnoreCase(prev.tagName())) ? prev.text().trim() : "";
+                        grids.add(new SheetGrid(!h2Name.isEmpty() ? h2Name : (tableIdx == 1 ? "表格数据" : ("表格" + tableIdx)), rows));
                         tableIdx++;
                     }
+                }
+                // 表格导入截断提示一并写回首个工作表末尾，避免导回 xlsx 后提示丢失
+                List<String> importNotes = new ArrayList<>();
+                for (Element p : dom.body().select("p")) {
+                    String t = p.text().trim();
+                    if (t.startsWith("【导入提示】")) importNotes.add(t);
+                }
+                if (!importNotes.isEmpty() && !grids.isEmpty()) {
+                    List<List<String>> withNotes = new ArrayList<>(grids.get(0).rows());
+                    withNotes.add(List.of(""));
+                    for (String note : importNotes) withNotes.add(List.of(note));
+                    grids.set(0, new SheetGrid(grids.get(0).name(), withNotes));
                 }
             }
             // 3) 若既无电子表格块也无 HTML 表格，则按段落导出为单列表

@@ -292,12 +292,12 @@ const charCount = computed(() => textLen.value)
 
     <!-- 手机端工具栏：横向可滚，避免撑破窄屏 -->
     <div class="de-bar-head">
-      <button type="button" class="de-bar-toggle" @click="barOpen = !barOpen">
+      <button type="button" class="de-bar-toggle" :aria-expanded="barOpen" aria-controls="de-edit-bar" @click="barOpen = !barOpen">
         {{ barOpen ? '▾ 收起格式工具' : '▴ 展开格式与图块工具' }}
       </button>
       <span v-if="dirty" class="de-dirty-dot">未保存</span>
     </div>
-    <div v-show="barOpen" class="de-bar">
+    <div v-show="barOpen" id="de-edit-bar" class="de-bar">
       <button class="tb" :class="{ on: editor?.isActive('bold') }" @click="cmd('toggleBold')"><b>B</b></button>
       <button class="tb" :class="{ on: editor?.isActive('italic') }" @click="cmd('toggleItalic')"><i>I</i></button>
       <button class="tb" :class="{ on: editor?.isActive('heading', { level: 2 }) }" @click="cmd('toggleHeading', { level: 2 })">H2</button>

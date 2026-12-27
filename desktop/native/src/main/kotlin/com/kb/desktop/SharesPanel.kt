@@ -1517,52 +1517,57 @@ private fun ShareReader(
                         if (!perm.isNullOrBlank()) {
                             KbTag(permLabel(perm), KbTone.Neutral)
                         }
-                        Spacer(Modifier.weight(1f))
-                        if (onOpenEditor != null) {
-                            KbPrimaryAction("编辑（协同）", onClick = onOpenEditor)
-                        }
-                        if (canExport) {
-                            ShareOfficeMenuButton(
-                                apps = officeApps,
-                                canWrite = canWrite,
-                                busy = officeBusy,
-                                adminOnlyHint = security.noExport && isAdmin,
-                                onOpenApp = onOpenExternalOffice,
-                                onImportOverwrite = onImportOverwrite,
-                            )
-                        } else {
-                            ShareChip("禁止导出", Color(0xFFFEF2F2), ShareErrRed)
-                        }
-                        if (onOpenSecurity != null) {
-                            KbGhostAction(
-                                if (security.anyEnabled) "安全 ●" else "安全属性",
-                                onClick = onOpenSecurity,
-                            )
-                        }
-                        Box {
-                            KbGhostAction("更多 ▾") { moreMenuOpen = true }
-                            DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("外部分享链接", fontSize = 12.sp) },
-                                    onClick = { moreMenuOpen = false; onOpenShare() },
+                        Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (onOpenEditor != null) {
+                                KbPrimaryAction("编辑（协同）", onClick = onOpenEditor)
+                            }
+                            if (canExport) {
+                                ShareOfficeMenuButton(
+                                    apps = officeApps,
+                                    canWrite = canWrite,
+                                    busy = officeBusy,
+                                    adminOnlyHint = security.noExport && isAdmin,
+                                    onOpenApp = onOpenExternalOffice,
+                                    onImportOverwrite = onImportOverwrite,
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("文档成员权限", fontSize = 12.sp) },
-                                    onClick = { moreMenuOpen = false; onOpenPerm() },
+                            } else {
+                                ShareChip("禁止导出", Color(0xFFFEF2F2), ShareErrRed)
+                            }
+                            if (onOpenSecurity != null) {
+                                KbGhostAction(
+                                    if (security.anyEnabled) "安全 ●" else "安全属性",
+                                    onClick = onOpenSecurity,
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("整理（标签 / 移动）", fontSize = 12.sp) },
-                                    onClick = { moreMenuOpen = false; onOpenOrganize() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("历史版本", fontSize = 12.sp) },
-                                    onClick = { moreMenuOpen = false; onOpenVersions() },
-                                )
-                                HorizontalDivider(color = KbBorder)
-                                DropdownMenuItem(
-                                    text = { Text("在浏览器 Web 端打开 ↗", fontSize = 12.sp, color = KbPrimary) },
-                                    onClick = { moreMenuOpen = false; onOpenInBrowser() },
-                                )
+                            }
+                            Box {
+                                KbGhostAction("更多 ▾") { moreMenuOpen = true }
+                                DropdownMenu(expanded = moreMenuOpen, onDismissRequest = { moreMenuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text("外部分享链接", fontSize = 12.sp) },
+                                        onClick = { moreMenuOpen = false; onOpenShare() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("文档成员权限", fontSize = 12.sp) },
+                                        onClick = { moreMenuOpen = false; onOpenPerm() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("整理（标签 / 移动）", fontSize = 12.sp) },
+                                        onClick = { moreMenuOpen = false; onOpenOrganize() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("历史版本", fontSize = 12.sp) },
+                                        onClick = { moreMenuOpen = false; onOpenVersions() },
+                                    )
+                                    HorizontalDivider(color = KbBorder)
+                                    DropdownMenuItem(
+                                        text = { Text("在浏览器 Web 端打开 ↗", fontSize = 12.sp, color = KbPrimary) },
+                                        onClick = { moreMenuOpen = false; onOpenInBrowser() },
+                                    )
+                                }
                             }
                         }
                     }
@@ -3541,14 +3546,20 @@ private fun ShareWebEditor(
     onExit: () -> Unit,
 ) {
     // 没有 WebView2 运行时的话这里会是一块空白面板，连原因都看不出来（文件预览那边已有同款检测）
+    val server = session.server.trimEnd('/')
+    val editorPath = "/doc-shares/$shareId?doc=$docId"
     if (!hasWebView2Runtime()) {
-        Box(Modifier.fillMaxSize().background(ShareEditorCanvasBg)) {
-            ShareHint("内嵌编辑需要 WebView2 运行时\n可先点「浏览器打开」在系统浏览器里编辑，或安装 WebView2 后重试", glyph = "⚠")
+        Column(Modifier.fillMaxSize().background(ShareEditorCanvasBg)) {
+            Box(Modifier.weight(1f)) {
+                ShareHint("内嵌编辑需要 WebView2 运行时\n可点击下方按钮在系统浏览器里编辑，或安装 WebView2 后重试", glyph = "⚠")
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                KbPrimaryAction("在浏览器中打开", onClick = { openShareInBrowser(server, editorPath) })
+            }
+            Spacer(Modifier.height(28.dp))
         }
         return
     }
-    val server = session.server.trimEnd('/')
-    val editorPath = "/doc-shares/$shareId?doc=$docId"
     // embed=1：前端隐藏站点侧边栏/顶栏、空间顶栏与文档列表，只留正文编辑器（浏览器打开仍用完整页面）
     val embedPath = "$editorPath&embed=1"
     val token = java.net.URLEncoder.encode(session.token, "UTF-8")

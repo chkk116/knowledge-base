@@ -79,6 +79,8 @@ object OfflineCache {
     private const val MAX_SINGLE_DOC_CHARS = 260_000
     private const val MAX_CACHE_FILE_BYTES = 6L * 1024L * 1024L
     private const val MAX_CACHE_DOCS = 80
+    // 中文 UTF-8 约 3 字节/字：180 万字符落盘 ≤5.4MB，必须低于 6MB 读取上限，避免刚写入下次读被整包清空
+    private const val MAX_CACHE_TOTAL_CHARS = 1_800_000L
     private val LARGE_DATA_URI_RE = Regex("data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{16000,}", RegexOption.IGNORE_CASE)
 
     /** 剥离超大内联 base64 图片（常见于 Word/WPS 导入），防止单篇缓存撑爆 JSON 文件引发 OOM 闪退 */
@@ -86,7 +88,12 @@ object OfflineCache {
         val stripped = if (content.contains("data:image/", ignoreCase = true)) {
             content.replace(LARGE_DATA_URI_RE, "")
         } else content
-        return if (stripped.length > MAX_SINGLE_DOC_CHARS) stripped.substring(0, MAX_SINGLE_DOC_CHARS) else stripped
+        if (stripped.length <= MAX_SINGLE_DOC_CHARS) return stripped
+        // 在最近闭合标签处收尾，避免切出残缺 <div class="... 或未闭合属性；同时避开 emoji 代理对
+        var cut = stripped.lastIndexOf('>', MAX_SINGLE_DOC_CHARS - 1)
+        if (cut < MAX_SINGLE_DOC_CHARS / 2) cut = MAX_SINGLE_DOC_CHARS - 1
+        if (cut > 0 && Character.isHighSurrogate(stripped[cut])) cut--
+        return stripped.substring(0, cut + 1)
     }
 
     /** 读取正文缓存根对象；若历史文件因 base64 膨胀超过安全上限则自动重建，防止打开任意文档触发 OOM 闪退 */
@@ -97,7 +104,13 @@ object OfflineCache {
             runCatching { f.delete() }
             return JSONObject()
         }
-        return JSONObject(f.readText())
+        return try {
+            JSONObject(f.readText())
+        } catch (e: Exception) {
+            Log.w(TAG, "离线正文缓存 JSON 损坏，已自动重建", e)
+            runCatching { f.delete() }
+            JSONObject()
+        }
     }
 
     /** 缓存一篇文档正文（title + content HTML）；同 id 覆盖，容量上限 80 篇且限体积（超出丢最旧） */
@@ -118,18 +131,31 @@ object OfflineCache {
                 keys.sortBy { root.optJSONObject(it)?.optLong("savedAt", 0) ?: 0 }
                 repeat(keys.size - MAX_CACHE_DOCS) { root.remove(keys[it]) }
             }
-            var serialized = root.toString()
-            // 总字符数仍过大时继续淘汰最旧文档，保证单文件可控
-            while (serialized.length > 3_500_000 && root.length() > 1) {
-                val remKeys = mutableListOf<String>()
-                val it2 = root.keys()
-                while (it2.hasNext()) remKeys.add(it2.next())
-                remKeys.sortBy { root.optJSONObject(it)?.optLong("savedAt", 0) ?: 0 }
-                val victim = remKeys.firstOrNull { it != "$shareId:$docId" } ?: break
-                root.remove(victim)
-                serialized = root.toString()
+            // 先按各篇体积估算总量，一次性选出要淘汰的文档后只序列化一次，避免循环内反复整包序列化
+            val sizeMap = HashMap<String, Long>()
+            var totalChars = 0L
+            val it2 = root.keys()
+            while (it2.hasNext()) {
+                val k = it2.next()
+                val sz = root.optJSONObject(k)?.toString()?.length?.toLong() ?: 64L
+                sizeMap[k] = sz
+                totalChars += sz
             }
-            f.writeText(serialized)
+            if (totalChars > MAX_CACHE_TOTAL_CHARS && root.length() > 1) {
+                val remKeys = ArrayList(sizeMap.keys)
+                remKeys.sortBy { root.optJSONObject(it)?.optLong("savedAt", 0) ?: 0L }
+                val curKey = "$shareId:$docId"
+                for (pass in 0..1) {
+                    for (k in remKeys) {
+                        if (totalChars <= MAX_CACHE_TOTAL_CHARS) break
+                        if (pass == 0 && k == curKey) continue
+                        if (root.optJSONObject(k) == null) continue
+                        root.remove(k)
+                        totalChars -= sizeMap[k] ?: 0L
+                    }
+                }
+            }
+            f.writeText(root.toString())
         } catch (e: Throwable) {
             Log.w(TAG, "写入正文缓存失败", e)
         }

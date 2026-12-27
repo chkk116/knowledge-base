@@ -67,6 +67,7 @@ import { applyMobileTheme } from './utils/mobileTheme'
 // Kotlin 原生壳（mobile/mobile-native）的令牌桥接：与 Web 入口共用 utils/nativeToken。
 // 必须在 Pinia store 创建之前落盘（store/auth.js 在 defineStore 时同步读 kb_token）。
 import { adoptNativeToken } from './utils/nativeToken.js'
+import { isKotlinNativeShell, cleanupNativeShellSw } from './utils/nativeShell.js'
 applyMobileTheme()
 adoptNativeToken({ allowUrl: true })
 
@@ -181,22 +182,13 @@ else setTimeout(runPrefetch, 1500)
  */
 const inNativeApp = (() => {
   try {
-    if (window.__KB_NATIVE_SHELL__) return true
-    if (typeof navigator !== 'undefined' && /KbAndroidShell|KbNativeShell/i.test(navigator.userAgent || '')) return true
+    if (isKotlinNativeShell()) return true
     return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
   } catch (e) { return false }
 })()
 
-if (inNativeApp && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then((regs) => {
-    regs.forEach((r) => { r.unregister().catch(() => {}) })
-  }).catch(() => {})
-  if (typeof caches !== 'undefined' && caches.keys) {
-    caches.keys().then((keys) => {
-      keys.forEach((k) => { caches.delete(k).catch(() => {}) })
-    }).catch(() => {})
-  }
-}
+// 原生壳与套壳内均不跑站点 SW；仅清 sw.js 自身的 kb-mobile- 缓存桶，不动同源其它缓存
+if (inNativeApp) cleanupNativeShellSw()
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && !inNativeApp) {
   window.addEventListener('load', () => {

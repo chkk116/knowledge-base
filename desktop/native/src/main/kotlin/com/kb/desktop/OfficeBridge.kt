@@ -113,22 +113,26 @@ object OfficeBridge {
                 return
             }
         }
+        var lastErr: Exception? = null
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
             try {
                 Desktop.getDesktop().open(file)
                 return
-            } catch (_: Exception) {
-                // 无默认关联应用 / 无桌面环境：落到下面的兜底，不再把 JDK 的英文异常（含 /tmp 临时路径）抛给界面
+            } catch (e: Exception) {
+                // 无默认关联应用 / 无桌面环境：落到下面的兜底，不把含临时路径的异常原文直接展示给用户
+                lastErr = e
             }
         }
         if (isWindows) {
             try {
                 ProcessBuilder("cmd", "/c", "start", "", path).start()
                 return
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                lastErr = e
             }
         }
-        throw IllegalStateException("未找到可打开 .${file.extension} 的 Office / WPS 程序：请先安装对应软件，或打开文件所在目录后手动选择程序打开")
+        lastErr?.let { e -> runCatching { System.err.println("[OfficeBridge] 打开 ${file.name} 失败: $e") } }
+        throw IllegalStateException("未找到可打开 .${file.extension} 的 Office / WPS 程序：请先安装对应软件，或打开文件所在目录后手动选择程序打开（${lastErr?.javaClass?.simpleName ?: "无可用打开方式"}）", lastErr)
     }
 
     /** 打开文件所在目录并尽量高亮选中该文件。 */

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -471,71 +472,76 @@ internal fun MailPanel(session: Session) {
                     }
                     Spacer(Modifier.width(4.dp))
                     Text("邮件详情", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub, maxLines = 1, softWrap = false)
-                    Spacer(Modifier.weight(1f))
-                    if (folder == "DRAFT") {
+                    Row(
+                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (folder == "DRAFT") {
+                            TextButton(onClick = {
+                                composeTo = detail?.toAddrs ?: ""
+                                composeSubject = s.subject
+                                composeReplyTo = null
+                                composeBody = detail?.textBody ?: ""
+                                composeDraftId = s.id.takeIf { it > 0L }
+                                composeOpen = true
+                            }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                Text("编辑草稿", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
+                        // 选中未读邮件时上面的 LaunchedEffect 会自动标已读并刷新 mails，但不会更新 sel；
+                        // 所以按钮状态要以 mails 里的最新值为准，否则已读的邮件还显示「标为已读」
+                        val curUnread = mails.firstOrNull { it.id == s.id }?.unread ?: s.unread
                         TextButton(onClick = {
-                            composeTo = detail?.toAddrs ?: ""
-                            composeSubject = s.subject
-                            composeReplyTo = null
-                            composeBody = detail?.textBody ?: ""
-                            composeDraftId = s.id.takeIf { it > 0L }
+                            val nextUnread = !curUnread
+                            scope.launch {
+                                if (runCatching { api.mailMarkRead(session.token, s.id, !nextUnread) }.isSuccess) {
+                                    sel = s.copy(unread = nextUnread)
+                                    mails = mails.map { if (it.id == s.id) it.copy(unread = nextUnread) else it }
+                                }
+                            }
+                        }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text(if (curUnread) "标为已读" else "标为未读", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                        }
+                        TextButton(
+                            enabled = detail != null,
+                            onClick = {
+                                val d = detail ?: return@TextButton
+                                val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
+                                val full = buildString {
+                                    append("主题：").append(s.subject.ifBlank { "（无主题）" }).append('\n')
+                                    append("发件人：").append(s.fromName.ifBlank { s.fromAddr })
+                                    if (s.fromAddr.isNotBlank() && s.fromAddr != s.fromName) append(" <").append(s.fromAddr).append('>')
+                                    append('\n')
+                                    append("时间：").append(s.sentAt.replace('T', ' ')).append("\n\n")
+                                    append(body)
+                                }
+                                if (copyToSystemClipboard(full)) copiedMail = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) {
+                            Text(
+                                if (copiedMail) "已复制 ✓" else "复制正文",
+                                fontSize = 11.5.sp,
+                                color = if (copiedMail) KbTileGreen.second else KbPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                        TextButton(onClick = {
+                            composeTo = s.fromAddr
+                            composeSubject = "Re: " + s.subject
+                            // 详情里有原始 Message-ID 时才串线程；没加载完就是 null（仍可发送）
+                            composeReplyTo = detail?.messageId?.takeIf { it.isNotBlank() }
+                            composeBody = ""
+                            composeDraftId = null
                             composeOpen = true
                         }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                            Text("编辑草稿", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
+                            Text("回复", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                         }
-                    }
-                    // 选中未读邮件时上面的 LaunchedEffect 会自动标已读并刷新 mails，但不会更新 sel；
-                    // 所以按钮状态要以 mails 里的最新值为准，否则已读的邮件还显示「标为已读」
-                    val curUnread = mails.firstOrNull { it.id == s.id }?.unread ?: s.unread
-                    TextButton(onClick = {
-                        val nextUnread = !curUnread
-                        scope.launch {
-                            if (runCatching { api.mailMarkRead(session.token, s.id, !nextUnread) }.isSuccess) {
-                                sel = s.copy(unread = nextUnread)
-                                mails = mails.map { if (it.id == s.id) it.copy(unread = nextUnread) else it }
-                            }
+                        TextButton(onClick = { confirmingDelete = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                            Text("删除", fontSize = 11.5.sp, color = KbTileRose.second, maxLines = 1, softWrap = false)
                         }
-                    }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text(if (curUnread) "标为已读" else "标为未读", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
-                    }
-                    TextButton(
-                        enabled = detail != null,
-                        onClick = {
-                            val d = detail ?: return@TextButton
-                            val body = d.textBody.ifBlank { plainFromHtml(d.htmlBody) }
-                            val full = buildString {
-                                append("主题：").append(s.subject.ifBlank { "（无主题）" }).append('\n')
-                                append("发件人：").append(s.fromName.ifBlank { s.fromAddr })
-                                if (s.fromAddr.isNotBlank() && s.fromAddr != s.fromName) append(" <").append(s.fromAddr).append('>')
-                                append('\n')
-                                append("时间：").append(s.sentAt.replace('T', ' ')).append("\n\n")
-                                append(body)
-                            }
-                            if (copyToSystemClipboard(full)) copiedMail = true
-                        },
-                        contentPadding = PaddingValues(horizontal = 6.dp),
-                    ) {
-                        Text(
-                            if (copiedMail) "已复制 ✓" else "复制正文",
-                            fontSize = 11.5.sp,
-                            color = if (copiedMail) KbTileGreen.second else KbPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    TextButton(onClick = {
-                        composeTo = s.fromAddr
-                        composeSubject = "Re: " + s.subject
-                        // 详情里有原始 Message-ID 时才串线程；没加载完就是 null（仍可发送）
-                        composeReplyTo = detail?.messageId?.takeIf { it.isNotBlank() }
-                        composeBody = ""
-                        composeDraftId = null
-                        composeOpen = true
-                    }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("回复", fontSize = 11.5.sp, maxLines = 1, softWrap = false)
-                    }
-                    TextButton(onClick = { confirmingDelete = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        Text("删除", fontSize = 11.5.sp, color = KbTileRose.second, maxLines = 1, softWrap = false)
                     }
                 }
                 HorizontalDivider(color = KbBorder)

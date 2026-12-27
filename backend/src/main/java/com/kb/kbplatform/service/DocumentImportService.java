@@ -322,7 +322,16 @@ public class DocumentImportService {
                     Row row = sheet.getRow(r);
                     if (row == null) continue;
                     int rawLastCell = Math.max(row.getLastCellNum(), (short) 0);
-                    if (rawLastCell > MAX_IMPORT_COLS) colTruncated = true;
+                    if (!colTruncated && rawLastCell > MAX_IMPORT_COLS) {
+                        // 格式刷到右侧的空单元格不算截断：超出列区间有非空内容才提示
+                        for (int c = MAX_IMPORT_COLS; c < Math.min(rawLastCell, 16384); c++) {
+                            Cell extra = row.getCell(c);
+                            if (extra != null && !formatter.formatCellValue(extra).trim().isEmpty()) {
+                                colTruncated = true;
+                                break;
+                            }
+                        }
+                    }
                     int lastCell = Math.min(rawLastCell, MAX_IMPORT_COLS);
                     List<String> line = new ArrayList<>(lastCell);
                     boolean nonEmpty = false;
@@ -343,7 +352,7 @@ public class DocumentImportService {
                 if (sheetCount > 1 && sheet.getSheetName() != null && !sheet.getSheetName().isBlank()) {
                     sb.append("<h2>").append(escape(sheet.getSheetName())).append("</h2>\n");
                 }
-                sb.append("<table>\n<thead>\n<tr>");
+                sb.append("<table data-sheet-import=\"1\">\n<thead>\n<tr>");
                 List<String> head = rows.get(0);
                 for (int c = 0; c < maxCol; c++) {
                     sb.append("<th>").append(escape(c < head.size() ? head.get(c) : "")).append("</th>");
@@ -364,11 +373,13 @@ public class DocumentImportService {
                     String sheetLabel = (sname == null || sname.isBlank())
                             ? ("第 " + (si + 1) + " 个工作表") : ("「" + escape(sname) + "」");
                     if (rowTruncated) {
+                        long totalRows = Math.max(0L, (long) rawLastRow - (long) sheet.getFirstRowNum() + 1L);
+                        int importedRows = rows.size();
                         notes.append("<p><strong>【导入提示】</strong>工作表").append(sheetLabel)
-                                .append("原表共 ").append(rawLastRow + 1).append(" 行，超过单次导入上限 ")
-                                .append(MAX_IMPORT_ROWS).append(" 行，已仅导入前 ").append(MAX_IMPORT_ROWS)
-                                .append(" 行；请拆分文件后分批导入。</p>\n");
-                        log.warn("表格导入截断：工作表 {} 共 {} 行，仅导入前 {} 行", sname, rawLastRow + 1, MAX_IMPORT_ROWS);
+                                .append("原表约 ").append(totalRows).append(" 行，超过单次导入上限 ")
+                                .append(MAX_IMPORT_ROWS).append(" 行，已导入 ").append(importedRows)
+                                .append(" 个非空行；请拆分文件后分批导入。</p>\n");
+                        log.warn("表格导入截断：工作表 {} 原表约 {} 行，已导入 {} 个非空行", sname, totalRows, importedRows);
                     }
                     if (colTruncated) {
                         notes.append("<p><strong>【导入提示】</strong>工作表").append(sheetLabel)
