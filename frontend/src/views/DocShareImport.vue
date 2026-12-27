@@ -50,7 +50,7 @@ const load = async () => {
 onMounted(load)
 
 // ---- 上传（点击 / 拖拽） ----
-const ACCEPT = '.md,.txt,.html,.htm,.docx,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp'
+const ACCEPT = '.md,.txt,.html,.htm,.docx,.xlsx,.xls,.et,.wps,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp'
 const uploading = ref(false)
 const dragOver = ref(false)
 // ---- 压缩包批量导入（zip 内目录结构以相对路径作标题保留，包内图片转存 uploads） ----
@@ -159,7 +159,7 @@ const ocrOne = async (file) => {
       <div class="fn-card c-blue" @click="pick">
         <div class="fn-txt">
           <div class="fn-title">文档导入</div>
-          <div class="fn-sub">支持 PDF、Word、Markdown 等格式转在线协作文档</div>
+          <div class="fn-sub">支持 PDF、Word、Excel / WPS 表格、Markdown 等格式转在线协作文档</div>
         </div>
         <span class="fn-badge"><el-icon><Files /></el-icon></span>
       </div>
@@ -273,6 +273,7 @@ const ocrOne = async (file) => {
         <li>除上传本地文件以外，还可以直接把文件拖拽到上方区域（支持一次多选）</li>
         <li><b>PDF 文件</b>：解析正文与结构后转为在线协作文档</li>
         <li><b>Word 文件</b>：支持 .docx，保留标题、段落、列表与表格等基本结构</li>
+        <li><b>Excel / WPS 表格</b>：支持 .xlsx / .xls / .et，按工作表转为在线表格（单次最多导入 2000 行、50 列，超出会在文档顶部给出提示）</li>
         <li><b>Markdown / TXT / HTML</b>：直接转为在线文档内容</li>
         <li>单个文件最大 <b>20MB</b>；导入后文档落入选定空间，有写入权限的成员可实时协同编辑</li>
       </ul>

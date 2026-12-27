@@ -57,6 +57,10 @@ public class DocumentImportService {
 
     private static final Pattern HEX_COLOR = Pattern.compile("[0-9A-Fa-f]{6}");
 
+    /** 单次导入表格的行 / 列上限（超出时在正文顶部给出明确提示，不再静默截断 — N176） */
+    private static final int MAX_IMPORT_ROWS = 2000;
+    private static final int MAX_IMPORT_COLS = 50;
+
     private final Path uploadRoot;
     private final Parser mdParser;
     private final HtmlRenderer mdRenderer;
@@ -299,6 +303,7 @@ public class DocumentImportService {
     // ---------------- Excel / WPS 表格（.xlsx / .xls / .et）----------------
     private String parseSpreadsheet(byte[] bytes) throws IOException {
         StringBuilder sb = new StringBuilder();
+        StringBuilder notes = new StringBuilder();
         DataFormatter formatter = new DataFormatter(Locale.CHINA);
         try (InputStream in = new ByteArrayInputStream(bytes);
              Workbook wb = WorkbookFactory.create(in)) {
@@ -306,14 +311,19 @@ public class DocumentImportService {
             for (int si = 0; si < sheetCount; si++) {
                 Sheet sheet = wb.getSheetAt(si);
                 if (sheet == null) continue;
-                int lastRow = Math.min(sheet.getLastRowNum(), 1999);
+                int rawLastRow = sheet.getLastRowNum();
+                int lastRow = Math.min(rawLastRow, MAX_IMPORT_ROWS - 1);
                 if (lastRow < 0) continue;
+                boolean rowTruncated = rawLastRow >= MAX_IMPORT_ROWS;
+                boolean colTruncated = false;
                 List<List<String>> rows = new ArrayList<>();
                 int maxCol = 0;
                 for (int r = sheet.getFirstRowNum(); r <= lastRow; r++) {
                     Row row = sheet.getRow(r);
                     if (row == null) continue;
-                    int lastCell = Math.min(Math.max(row.getLastCellNum(), (short) 0), 50);
+                    int rawLastCell = Math.max(row.getLastCellNum(), (short) 0);
+                    if (rawLastCell > MAX_IMPORT_COLS) colTruncated = true;
+                    int lastCell = Math.min(rawLastCell, MAX_IMPORT_COLS);
                     List<String> line = new ArrayList<>(lastCell);
                     boolean nonEmpty = false;
                     for (int c = 0; c < lastCell; c++) {
@@ -349,8 +359,26 @@ public class DocumentImportService {
                     sb.append("</tr>\n");
                 }
                 sb.append("</tbody>\n</table>\n");
+                if (rowTruncated || colTruncated) {
+                    String sname = sheet.getSheetName();
+                    String sheetLabel = (sname == null || sname.isBlank())
+                            ? ("第 " + (si + 1) + " 个工作表") : ("「" + escape(sname) + "」");
+                    if (rowTruncated) {
+                        notes.append("<p><strong>【导入提示】</strong>工作表").append(sheetLabel)
+                                .append("原表共 ").append(rawLastRow + 1).append(" 行，超过单次导入上限 ")
+                                .append(MAX_IMPORT_ROWS).append(" 行，已仅导入前 ").append(MAX_IMPORT_ROWS)
+                                .append(" 行；请拆分文件后分批导入。</p>\n");
+                        log.warn("表格导入截断：工作表 {} 共 {} 行，仅导入前 {} 行", sname, rawLastRow + 1, MAX_IMPORT_ROWS);
+                    }
+                    if (colTruncated) {
+                        notes.append("<p><strong>【导入提示】</strong>工作表").append(sheetLabel)
+                                .append("列数超过单次导入上限 ").append(MAX_IMPORT_COLS)
+                                .append(" 列，已仅导入前 ").append(MAX_IMPORT_COLS).append(" 列。</p>\n");
+                    }
+                }
             }
         }
+        if (notes.length() > 0) sb.insert(0, notes);
         return sb.length() == 0 ? "<p>（空表格）</p>" : sb.toString();
     }
 

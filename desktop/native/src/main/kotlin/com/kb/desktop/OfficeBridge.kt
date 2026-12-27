@@ -114,12 +114,21 @@ object OfficeBridge {
             }
         }
         if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-            Desktop.getDesktop().open(file)
-            return
+            try {
+                Desktop.getDesktop().open(file)
+                return
+            } catch (_: Exception) {
+                // 无默认关联应用 / 无桌面环境：落到下面的兜底，不再把 JDK 的英文异常（含 /tmp 临时路径）抛给界面
+            }
         }
         if (isWindows) {
-            ProcessBuilder("cmd", "/c", "start", "", path).start()
+            try {
+                ProcessBuilder("cmd", "/c", "start", "", path).start()
+                return
+            } catch (_: Exception) {
+            }
         }
+        throw IllegalStateException("未找到可打开 .${file.extension} 的 Office / WPS 程序：请先安装对应软件，或打开文件所在目录后手动选择程序打开")
     }
 
     /** 打开文件所在目录并尽量高亮选中该文件。 */

@@ -78,7 +78,28 @@ public class DocOfficeService {
         if (doc != null && "SHEET".equalsIgnoreCase(doc.getDocType())) {
             return "xlsx";
         }
+        // N175：导入的 Excel/WPS 表格（xlsx/xls/et）落库为普通 HTML 表格，docType 不是 SHEET，
+        // 之前 auto 一律给 docx，表格文档「一键打开」会开成 Word。按正文结构识别：只有表格
+        // （以及多工作表时的表名 <h2>）而没有段落/列表/图片等文档元素时按表格导出。
+        if (looksLikeSpreadsheet(doc)) {
+            return "xlsx";
+        }
         return "docx";
+    }
+
+    /** 正文是否「纯表格」结构（Excel/WPS 导入产物：<h2>表名</h2> + <table>；忽略导入提示段落） */
+    private boolean looksLikeSpreadsheet(SharedDocument doc) {
+        if (doc == null) return false;
+        String html = effectiveHtml(doc);
+        if (html == null || html.isBlank() || !html.toLowerCase(Locale.ROOT).contains("<table")) return false;
+        Document dom = Jsoup.parseBodyFragment(html);
+        Element body = dom.body();
+        if (body.select("table").isEmpty()) return false;
+        for (Element el : body.select("p, ul, ol, blockquote, pre, img, h1, h3, h4, h5, h6, video, audio, figure")) {
+            if ("p".equals(el.tagName()) && el.text().trim().startsWith("【导入提示】")) continue;
+            return false;
+        }
+        return true;
     }
 
     // ==================== 导出 Word / WPS 文字（.docx） ====================
