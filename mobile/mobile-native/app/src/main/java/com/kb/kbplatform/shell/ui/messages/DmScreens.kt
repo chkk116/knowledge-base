@@ -131,7 +131,7 @@ private val DM_EMOJI_RE = Regex("""\[\[(e|t):([A-Za-z0-9_-]+)]]""")
 private fun twemojiCodeToUnicode(code: String): String = runCatching {
     val sb = StringBuilder()
     code.split('-').forEach { hex ->
-        val cp = hex.toIntOrNull(16) ?: return "[表情]"
+        val cp = hex.toIntOrNull(16) ?: return@runCatching "[表情]"
         sb.append(Character.toChars(cp))
     }
     sb.toString().ifBlank { "[表情]" }
@@ -146,6 +146,12 @@ private val DM_AVATAR_PALETTE = listOf(
     Color(0xFFD97706), Color(0xFF7C3AED), Color(0xFFDB2777),
 )
 
+private fun dmAvatarFullUrl(raw: String): String {
+    val a = raw.trim().takeIf { it.isNotEmpty() && it != "null" } ?: return ""
+    return if (a.startsWith("http", ignoreCase = true)) a
+        else AppConfig.effectiveBaseUrl.trimEnd('/') + "/" + a.trimStart('/')
+}
+
 @Composable
 private fun DmAvatar(name: String, id: Long, size: Dp = 38.dp, avatarUrl: String = "") {
     val tint = DM_AVATAR_PALETTE[(abs(id) % DM_AVATAR_PALETTE.size).toInt()]
@@ -153,9 +159,10 @@ private fun DmAvatar(name: String, id: Long, size: Dp = 38.dp, avatarUrl: String
         Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (avatarUrl.isNotBlank()) {
+        val resolvedAvatar = remember(avatarUrl) { dmAvatarFullUrl(avatarUrl) }
+        if (resolvedAvatar.isNotBlank()) {
             KbAvatarContent(
-                url = avatarUrl,
+                url = resolvedAvatar,
                 fallbackText = name.ifBlank { "?" },
                 fontSize = (size.value * 0.42f).sp,
                 tint = tint,
@@ -246,7 +253,7 @@ private fun canRecallDm(createdAt: String): Boolean {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
+fun DmListScreen(onBack: () -> Unit, openChat: (Long, String, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var archived by remember { mutableStateOf(false) }
     var loadedArchived by remember { mutableStateOf<Boolean?>(null) }
@@ -382,7 +389,7 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
                             val unread = c.optInt("unread", 0)
                             KbCard(
                                 Modifier.fillMaxWidth().combinedClickable(
-                                    onClick = { openChat(peerId, peerName) },
+                                    onClick = { openChat(peerId, peerName, c.optString("avatar")) },
                                     onLongClick = { if (peerId > 0) actionTarget = c },
                                 ),
                             ) {
@@ -530,7 +537,7 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             newDmOpen = false
-                                            if (uid > 0) openChat(uid, uname)
+                                            if (uid > 0) openChat(uid, uname, u.optString("avatar"))
                                         }
                                         .padding(horizontal = 8.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -559,19 +566,25 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
+fun DmChatScreen(peerId: Long, peerName: String, initialAvatar: String = "", onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val meInfo = TokenStore.info.value
     val me = meInfo?.optLong("id", 0L) ?: 0L
     val myName = meInfo?.optString("displayName").orEmpty().ifBlank { TokenStore.username.value.ifBlank { "我" } }
     val myAvatar = meInfo?.optString("avatar").orEmpty()
-    var peerAvatar by remember(peerId) { mutableStateOf("") }
-    LaunchedEffect(peerId) {
-        peerAvatar = runCatching {
-            val all = KbApi.dmConversations(false).objects() + KbApi.dmConversations(true).objects()
-            all.firstOrNull { it.optLong("peerId", 0L) == peerId }?.optString("avatar").orEmpty()
-        }.getOrDefault("")
+    var peerAvatar by remember(peerId, initialAvatar) { mutableStateOf(dmAvatarFullUrl(initialAvatar)) }
+    LaunchedEffect(peerId, initialAvatar) {
+        // 列表/选人已把头像经路由传入时直接用；为空（对方未设头像或从名片页进入）再查一次名片兜底
+        if (initialAvatar.isNotBlank() && initialAvatar != "null") return@LaunchedEffect
+        try {
+            val avatar = KbApi.userCard(peerId).optString("avatar")
+            if (avatar.isNotBlank() && avatar != "null") peerAvatar = avatar
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // 头像兜底失败保留字母头像
+        }
     }
     var msgs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var input by remember { mutableStateOf("") }
@@ -761,12 +774,17 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
         val oldest = msgs.firstOrNull()?.optLong("id", 0) ?: return
         loadingMore = true
         scope.launch {
-            runCatching { KbApi.dmHistory(peerId, beforeId = oldest).objects() }.onSuccess { older ->
+            try {
+                val older = KbApi.dmHistory(peerId, beforeId = oldest).objects()
                 if (older.isEmpty()) hasMore = false
                 else {
                     val known = msgs.map { it.optLong("id", 0) }.toSet()
                     msgs = older.filter { it.optLong("id", 0) !in known } + msgs
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // 加载更早消息失败保持现状，不打断当前聊天
             }
             loadingMore = false
         }
@@ -780,13 +798,20 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             if (kind != "RECALL" && kind != "IMAGE" && foldDmEmoji(m.optString("content")).contains(kw, ignoreCase = true)) idx else null
         }
     }
-    val activeMatchId = matchIndices.getOrNull(searchCursor)?.let { msgs.getOrNull(it)?.optLong("id", -1L) }
-    LaunchedEffect(matchIndices) {
+    val safeSearchCursor = if (matchIndices.isEmpty()) 0 else searchCursor.coerceIn(0, matchIndices.lastIndex)
+    val activeMatchId = matchIndices.getOrNull(safeSearchCursor)?.let { msgs.getOrNull(it)?.optLong("id", -1L) }
+    // 仅在新一轮搜索（打开查找或关键词变化）时跳到最新匹配；收发消息/翻页只收敛游标，不拽动列表
+    LaunchedEffect(searchOpen, searchQ) {
         if (matchIndices.isNotEmpty()) {
             searchCursor = matchIndices.lastIndex
             runCatching { listState.animateScrollToItem(matchIndices.last() + 1) }
         } else {
             searchCursor = 0
+        }
+    }
+    LaunchedEffect(matchIndices.size) {
+        if (searchCursor !in matchIndices.indices) {
+            searchCursor = matchIndices.lastIndex.coerceAtLeast(0)
         }
     }
     val showJumpBottom by remember {
@@ -823,7 +848,7 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                 )
                 if (searchQ.isNotBlank()) {
                     Text(
-                        if (matchIndices.isEmpty()) "0" else "${searchCursor + 1}/${matchIndices.size}",
+                        if (matchIndices.isEmpty()) "0" else "${safeSearchCursor + 1}/${matchIndices.size}",
                         fontSize = 11.5.sp,
                         color = if (matchIndices.isEmpty()) KbTextDim else KbBlue,
                     )
@@ -1182,15 +1207,19 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                             val replyId = replyTarget?.optLong("id", 0L)?.takeIf { it > 0L }
                             sending = true
                             scope.launch {
-                                runCatching { KbApi.dmSend(peerId, text, replyId = replyId) }
-                                    .onSuccess {
-                                        input = ""
-                                        replyTarget = null
-                                        err = ""
-                                        load(silent = true)
-                                    }
-                                    .onFailure { err = it.message ?: "发送失败" }
-                                sending = false
+                                try {
+                                    KbApi.dmSend(peerId, text, replyId = replyId)
+                                    input = ""
+                                    replyTarget = null
+                                    err = ""
+                                    load(silent = true)
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (e: Exception) {
+                                    err = e.message ?: "发送失败"
+                                } finally {
+                                    sending = false
+                                }
                             }
                         },
                     ) {

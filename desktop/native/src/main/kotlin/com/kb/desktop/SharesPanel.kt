@@ -181,6 +181,7 @@ fun SharesPanel(
     var creatingDoc by remember { mutableStateOf(false) }
     var newDocMenuOpen by remember { mutableStateOf(false) }
     var showCreateDocDialog by remember { mutableStateOf(false) }
+    var createDialogKind by remember { mutableStateOf("doc") }
     var showTemplateDialog by remember { mutableStateOf(false) }
     // 新建文档后待自动选中并进入协同编辑器的目标 (shareId, docId)
     var pendingCreatedDoc by remember { mutableStateOf<Pair<Long, Long>?>(null) }
@@ -390,8 +391,11 @@ fun SharesPanel(
             docs = if (sid == ALL_SPACES) api.allShareDocs(session.token)
             else api.shareDocs(session.token, sid)
             SwrCache.put(session, slot, docs)
-            if (pendingTarget != null && docs.any { it.id == pendingTarget.second }) {
+            if (pendingTarget != null) {
+                // 无论本次列表是否已出现新文档都消费掉，避免后续刷新反复强选它
                 pendingCreatedDoc = null
+            }
+            if (pendingTarget != null && docs.any { it.id == pendingTarget.second }) {
                 docShareId = pendingTarget.first
                 docId = pendingTarget.second
             } else if (chosenBeforeFetch == null || docs.none { it.id == chosenBeforeFetch }) {
@@ -503,6 +507,11 @@ fun SharesPanel(
 
     val space = spaces.firstOrNull { it.id == (docShareId ?: spaceId) }
     val writableSpaces = remember(spaces) { spaces.filter { isEditablePerm(it.myPermission) } }
+
+    fun openCreateDialog(kind: String) {
+        createDialogKind = kind
+        showCreateDocDialog = true
+    }
 
     fun createDocWithContent(targetSid: Long, title: String, content: String) {
         if (creatingDoc || targetSid <= 0) return
@@ -849,7 +858,7 @@ fun SharesPanel(
                             .background(KbPrimary)
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable(enabled = !creatingDoc) {
-                                if (spaceId == ALL_SPACES) showCreateDocDialog = true
+                                if (spaceId == ALL_SPACES) openCreateDialog("doc")
                                 else newDocMenuOpen = true
                             }
                             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -961,6 +970,22 @@ fun SharesPanel(
             }
             Spacer(Modifier.height(4.dp))
             HorizontalDivider(color = KbBorder)
+            officeNotice?.takeIf { it.first }?.let { notice ->
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFFFEF2F2)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        notice.second,
+                        fontSize = 11.5.sp,
+                        color = Color(0xFFB91C1C),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { officeNotice = null }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text("关闭", fontSize = 11.sp)
+                    }
+                }
+            }
             Box(Modifier.weight(1f)) {
                 when {
                     spaceId == null -> ShareHint("先在左侧选择一个空间")
@@ -981,12 +1006,12 @@ fun SharesPanel(
                             Spacer(Modifier.height(10.dp))
                             val targetSid = activeSpaceForCreate?.id ?: writableSpaces.firstOrNull()?.id ?: 0L
                             KbGhostAction("＋ 新建空白文档") {
-                                if (spaceId == ALL_SPACES) showCreateDocDialog = true
+                                if (spaceId == ALL_SPACES) openCreateDialog("doc")
                                 else createDocInSpace(targetSid, "doc")
                             }
                             Spacer(Modifier.height(6.dp))
                             KbGhostAction("新建流程图") {
-                                if (spaceId == ALL_SPACES) showCreateDocDialog = true
+                                if (spaceId == ALL_SPACES) openCreateDialog("flowchart")
                                 else createDocInSpace(targetSid, "flowchart")
                             }
                         }
@@ -1061,8 +1086,10 @@ fun SharesPanel(
             val editDid = docId
             // 切换文档就退出编辑态；若是刚在本页新建的文档，则自动打开实时协同编辑器立即开始写/画
             LaunchedEffect(editSid, editDid) {
-                if (pendingOpenEditorDocId != null && editDid == pendingOpenEditorDocId) {
-                    pendingOpenEditorDocId = null
+                val autoOpenEditor = pendingOpenEditorDocId != null && editDid == pendingOpenEditorDocId
+                // 一次性消费：若用户中途改点别的文档，后续再手动点开该文档不应突然弹进编辑器
+                pendingOpenEditorDocId = null
+                if (autoOpenEditor) {
                     onEditorModeChange(true)
                     navCollapsed = true
                     showEditor = true
@@ -1223,10 +1250,9 @@ fun SharesPanel(
         )
     }
 
-    // 历史版本面板：查看 / 恢复 / 把当前内容存成新版本
     if (showCreateDocDialog && writableSpaces.isNotEmpty()) {
         var pickedSid by remember(showCreateDocDialog) { mutableStateOf(writableSpaces.first().id) }
-        var pickedKind by remember(showCreateDocDialog) { mutableStateOf("doc") }
+        var pickedKind by remember(showCreateDocDialog) { mutableStateOf(createDialogKind) }
         var titleInput by remember(showCreateDocDialog) { mutableStateOf("") }
         KbDialog(
             onDismissRequest = { showCreateDocDialog = false },
@@ -1270,20 +1296,6 @@ fun SharesPanel(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDocDialog = false }) { Text("取消") }
-            },
-        )
-    }
-
-    if (showTemplateDialog && writableSpaces.isNotEmpty()) {
-        val targetSid = spaces.firstOrNull { it.id == spaceId && isEditablePerm(it.myPermission) }?.id
-            ?: writableSpaces.first().id
-        DocTemplatePickerDialog(
-            session = session,
-            api = api,
-            onClose = { showTemplateDialog = false },
-            onPick = { tpl ->
-                showTemplateDialog = false
-                createDocWithContent(targetSid, tpl.name, tpl.content)
             },
         )
     }

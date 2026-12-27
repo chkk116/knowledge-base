@@ -102,7 +102,6 @@ private data class SearchHit(
 @Composable
 fun SearchScreen(
     onBack: () -> Unit = {},
-    openWeb: (String, String) -> Unit,
     openRoute: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
@@ -112,7 +111,9 @@ fun SearchScreen(
     var keyword by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var searched by remember { mutableStateOf(false) }
+    var searchedKeyword by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var partialTip by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchHit>>(emptyList()) }
     var tab by remember { mutableStateOf(SearchTab.ALL) }
     var history by remember { mutableStateOf(listOf<String>()) }
@@ -140,38 +141,45 @@ fun SearchScreen(
         focusManager.clearFocus()
         searching = true
         searched = true
+        searchedKeyword = q
         error = ""
+        partialTip = ""
         rememberKeyword(q)
         scope.launch {
             try {
                 val merged = coroutineScope {
                     // 1) 公开文章全文检索（服务端 /api/search）
                     val articlesJob = async {
-                        runCatching { KbApi.searchArticles(q, size = 30).objects() }
-                            .getOrNull()
+                        try {
+                            KbApi.searchArticles(q, size = 30).objects()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
-                    // 2) 我的共享空间并发拉取文档
+                    // 2) 共享文档走服务端跨空间聚合接口：一次请求拿全量可读文档（批量 SQL + 正文截断 2 万字），
+                    // 替代原来「先列空间再逐空间并发拉文档」的 N+1 HTTP 请求
                     val sharesJob = async {
-                        runCatching {
-                            val shares = KbApi.myShares().objects()
-                            shares.map { s ->
-                                val shareId = s.optLong("id", 0L)
-                                val spaceName = s.optString("name").ifBlank { "共享空间" }
-                                async {
-                                    if (shareId <= 0L) emptyList()
-                                    else runCatching { KbApi.shareDocs(shareId).objects() }
-                                        .getOrDefault(emptyList())
-                                        .map { Triple(shareId, spaceName, it) }
-                                }
-                            }.awaitAll().flatten()
-                        }.getOrNull()
+                        try {
+                            KbApi.searchAllShareDocs().objects().map { d ->
+                                val sid = d.optLong("shareId", 0L)
+                                val spaceName = d.optString("spaceName").ifBlank { "共享空间" }
+                                Triple(sid, spaceName, d)
+                            }
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
 
                     val rawArticles = articlesJob.await()
                     val rawShareDocs = sharesJob.await()
                     if (rawArticles == null && rawShareDocs == null) {
-                        throw IllegalStateException("网络异常，请检查连接后重试")
+                        throw IllegalStateException("文章与共享文档服务均暂时不可用，请稍后重试")
                     }
+                    partialTip = if (rawArticles == null || rawShareDocs == null) "部分来源暂时不可用，当前结果可能不完整" else ""
 
                     withContext(Dispatchers.Default) {
                         val hits = ArrayList<SearchHit>()
@@ -179,8 +187,10 @@ fun SearchScreen(
                             val id = a.optLong("id", 0L)
                             if (id > 0L) {
                                 val title = a.optString("title").ifBlank { "未命名文章" }
-                                val rawSnippet = a.optString("snippet").ifBlank { plainSafe(a.optString("content")) }
-                                val cleanSnippet = plainSafe(rawSnippet).replace('\n', ' ').trim()
+                                val snippetText = a.optString("snippet")
+                                // /api/search 的 snippet 已是服务端纯文本摘要，不能再过 Html.fromHtml（会把 List<String> 当标签吃掉）
+                                val cleanSnippet = (if (snippetText.isNotBlank()) snippetText else plainSafe(a.optString("content")))
+                                    .replace(Regex("\\s+"), " ").trim()
                                 val cat = a.optString("category").ifBlank { "公开文章" }
                                 hits.add(
                                     SearchHit(
@@ -316,7 +326,9 @@ fun SearchScreen(
                                 .clickable {
                                     keyword = ""
                                     searched = false
+                                    searchedKeyword = ""
                                     error = ""
+                                    partialTip = ""
                                     results = emptyList()
                                     tab = SearchTab.ALL
                                 },
@@ -397,8 +409,16 @@ fun SearchScreen(
                     CenterHint("输入关键词，同时搜索公开文章与空间文档")
                 }
             }
-            results.isEmpty() -> CenterHint("没有找到与「${keyword.trim()}」相关的内容")
+            results.isEmpty() -> CenterHint("没有找到与「${searchedKeyword}」相关的内容")
             else -> {
+                if (partialTip.isNotEmpty()) {
+                    Text(
+                        partialTip,
+                        fontSize = 11.5.sp,
+                        color = KbTextDim,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    )
+                }
                 // 分类筛选胶囊
                 Row(
                     Modifier
@@ -407,9 +427,9 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    SearchFilterChip("全部 ${results.size}", tab == SearchTab.ALL) { tab = SearchTab.ALL }
-                    SearchFilterChip("共享文档 $shareCount", tab == SearchTab.SHARE_DOC) { tab = SearchTab.SHARE_DOC }
-                    SearchFilterChip("公开文章 $articleCount", tab == SearchTab.ARTICLE) { tab = SearchTab.ARTICLE }
+                    SearchFilterChip("${SearchTab.ALL.label} ${results.size}", tab == SearchTab.ALL) { tab = SearchTab.ALL }
+                    SearchFilterChip("${SearchTab.SHARE_DOC.label} $shareCount", tab == SearchTab.SHARE_DOC) { tab = SearchTab.SHARE_DOC }
+                    SearchFilterChip("${SearchTab.ARTICLE.label} $articleCount", tab == SearchTab.ARTICLE) { tab = SearchTab.ARTICLE }
                 }
 
                 if (shown.isEmpty()) {

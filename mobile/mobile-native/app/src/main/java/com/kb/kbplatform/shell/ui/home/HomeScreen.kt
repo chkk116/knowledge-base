@@ -656,7 +656,8 @@ fun HomeScreen(
                                                 )
                                             }
                                             val spName = s.str("name").ifBlank { "未命名空间" }
-                                            val typeCn = when (s.str("type").uppercase()) {
+                                            val typeUpper = s.str("type").uppercase()
+                                            val typeCn = when (typeUpper) {
                                                 "PUBLIC" -> "公开空间"
                                                 "TEAM" -> "团队空间"
                                                 "PERSONAL" -> "个人空间"
@@ -669,7 +670,7 @@ fun HomeScreen(
                                                     .padding(horizontal = 16.dp, vertical = 13.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                val spIcon = when (s.str("type").uppercase()) {
+                                                val spIcon = when (typeUpper) {
                                                     "PERSONAL" -> Icons.Filled.Person
                                                     "PUBLIC" -> Icons.Filled.Public
                                                     else -> Icons.Filled.Folder

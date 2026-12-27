@@ -178,7 +178,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
             ChannelQuickCard(
                 icon = Icons.AutoMirrored.Filled.Chat,
                 title = "私信",
-                subtitle = if (dmUnread > 0) "$dmUnread 条未读" else "团队私密对话",
+                subtitle = "团队私密对话",
                 badge = if (dmUnread > 0) (if (dmUnread > 99) "99+" else "$dmUnread") else null,
                 border = hairline,
                 modifier = Modifier.weight(1f),
@@ -212,7 +212,7 @@ fun MessagesScreen(openRoute: (String) -> Unit = {}) {
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(items, key = { idx, n -> "noti_${n.optLong("id", 0)}_$idx" }) { _, n ->
+                    itemsIndexed(items, key = { _, n -> "noti_${n.optLong("id", 0)}" }) { _, n ->
                         val id = n.optLong("id", 0)
                         val read = n.optBoolean("read", true)
                         val targetRoute = remember(n) { NotificationRoute.of(n) }

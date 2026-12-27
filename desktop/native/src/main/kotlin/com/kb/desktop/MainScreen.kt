@@ -395,7 +395,7 @@ private fun Sidebar(
         mutableStateOf(SwrCache.get<ApiClient.DmMeProfile>(session, "sidebar-me"))
     }
     LaunchedEffect(session.server, session.token) {
-        runCatching { sidebarApi.dmMeProfile(session.token) }.getOrNull()?.let {
+        runCatching { sidebarApi.dmMeProfile(session.token) }.onFailure { it.rethrowCancel() }.getOrNull()?.let {
             myProfile = it
             SwrCache.put(session, "sidebar-me", it)
         }
@@ -4649,7 +4649,8 @@ private fun DmPanel(session: Session) {
             if (m.kind != "RECALL" && m.kind != "IMAGE" && dmFoldEmoji(m.content).contains(kw, ignoreCase = true)) idx else null
         }
     }
-    val activeMatchMsgId = matchIndices.getOrNull(searchCursor)?.let { msgs.getOrNull(it)?.id }
+    val safeSearchCursor = if (matchIndices.isEmpty()) 0 else searchCursor.coerceIn(0, matchIndices.lastIndex)
+    val activeMatchMsgId = matchIndices.getOrNull(safeSearchCursor)?.let { msgs.getOrNull(it)?.id }
 
     LaunchedEffect(searchOpen) {
         if (searchOpen) {
@@ -4659,13 +4660,19 @@ private fun DmPanel(session: Session) {
             searchCursor = 0
         }
     }
-    LaunchedEffect(matchIndices) {
+    // 仅在新一轮搜索时跳到最新命中；收发消息或上翻加载历史只收敛游标，不拽动阅读位置
+    LaunchedEffect(searchOpen, searchQ) {
         if (matchIndices.isNotEmpty()) {
             searchCursor = matchIndices.lastIndex
             // +1 补偿列表顶部「加载更早消息」占位 item
             runCatching { msgListState.animateScrollToItem(matchIndices.last() + 1) }
         } else {
             searchCursor = 0
+        }
+    }
+    LaunchedEffect(matchIndices.size) {
+        if (searchCursor !in matchIndices.indices) {
+            searchCursor = matchIndices.lastIndex.coerceAtLeast(0)
         }
     }
 
@@ -5187,7 +5194,7 @@ private fun DmPanel(session: Session) {
                     )
                     if (searchQ.isNotBlank()) {
                         Text(
-                            if (matchIndices.isEmpty()) "0 条匹配" else "${searchCursor + 1} / ${matchIndices.size}",
+                            if (matchIndices.isEmpty()) "0 条匹配" else "${safeSearchCursor + 1} / ${matchIndices.size}",
                             fontSize = 11.5.sp,
                             color = if (matchIndices.isEmpty()) KbTextSub else KbPrimary,
                             fontWeight = FontWeight.Medium,

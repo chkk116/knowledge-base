@@ -389,11 +389,7 @@ internal fun SoftwarePanel(session: Session) {
                                 .align(Alignment.CenterEnd)
                                 .fillMaxHeight()
                                 .padding(end = 3.dp, top = 4.dp, bottom = 8.dp),
-                            style = defaultScrollbarStyle().copy(
-                                thickness = 6.dp,
-                                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
-                                hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
-                            ),
+                            style = swScrollbarStyle(),
                         )
                     }
                 }
@@ -606,7 +602,10 @@ internal fun SoftwareAdminTab(session: Session) {
                 .background(Color.White)
                 .border(1.dp, KbBorder, RoundedCornerShape(12.dp)),
         ) {
-            KbTableHead(listOf("软件" to 3f, "平台" to 0.9f, "分类" to 1f, "版本" to 0.9f, "大小" to 0.9f, "下载" to 0.7f, "状态" to 0.9f, "操作" to 1.85f))
+            // 表头与下方 LazyColumn 保持一致的 10dp 右侧留白，避免 weight 列错位
+            Box(Modifier.fillMaxWidth().padding(end = 10.dp)) {
+                KbTableHead(listOf("软件" to 3f, "平台" to 0.9f, "分类" to 1f, "版本" to 0.9f, "大小" to 0.9f, "下载" to 0.7f, "状态" to 0.9f, "操作" to 1.85f))
+            }
             Box(Modifier.weight(1f)) {
                 when {
                     loading -> KbSkeletonList(6)
@@ -667,11 +666,7 @@ internal fun SoftwareAdminTab(session: Session) {
                                     .align(Alignment.CenterEnd)
                                     .fillMaxHeight()
                                     .padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
-                                style = defaultScrollbarStyle().copy(
-                                    thickness = 6.dp,
-                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
-                                    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
-                                ),
+                                style = swScrollbarStyle(),
                             )
                         }
                     }
@@ -843,3 +838,11 @@ private fun SoftwareEditDialog(
 
 /** KbDialog 内容区限高（避免长表单顶出屏幕） */
 private fun Modifier.heightInMs(px: Int) = this.then(Modifier.height(px.dp))
+
+
+@Composable
+private fun swScrollbarStyle() = defaultScrollbarStyle().copy(
+    thickness = 6.dp,
+    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+)

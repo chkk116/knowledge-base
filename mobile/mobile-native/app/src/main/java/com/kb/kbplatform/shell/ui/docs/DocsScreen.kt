@@ -296,7 +296,7 @@ fun DocsScreen(
             "flowchart" -> Triple("未命名流程图", """<div data-type="flowchart-block" title="流程图"></div>""", "FLOWCHART")
             "mindmap" -> Triple("未命名导图", """<div data-type="mindmap-block" title="思维导图"></div>""", "MINDMAP")
             "sheet" -> Triple("未命名电子表格", """<div data-type="sheet-block" title="电子表格"></div>""", "SHEET")
-            else -> Triple("未命名文档", "", "NORMAL")
+            else -> Triple("未命名文档", "", "TEXT")
         }
         createDocWithSeed(targetSid, customTitle.trim().ifBlank { defaultTitle }, seedContent, docTypeStr)
     }
@@ -690,7 +690,13 @@ fun DocsScreen(
         var titleInput by remember(showCreateDocSheet) { mutableStateOf("") }
         var templates by remember(showCreateDocSheet) { mutableStateOf<List<JSONObject>>(emptyList()) }
         LaunchedEffect(showCreateDocSheet) {
-            templates = runCatching { KbApi.docTemplates().objects() }.getOrDefault(emptyList())
+            try {
+                templates = KbApi.docTemplates().objects()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                templates = emptyList()
+            }
         }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(

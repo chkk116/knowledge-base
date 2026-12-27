@@ -1020,11 +1020,18 @@ class ApiClient(private val base: String) {
     data class DmMeProfile(val id: Long, val name: String, val avatar: String)
 
     suspend fun dmMeProfile(token: String): DmMeProfile? = withContext(Dispatchers.IO) {
-        val o = runCatching { parse(getAuth("/api/auth/me", token)) }.getOrNull() ?: return@withContext null
-        val id = o.long("id") ?: 0L
-        val name = o.str("displayName").orEmpty().ifBlank { o.str("username").orEmpty() }
-        val avatar = o.str("avatar").orEmpty()
-        DmMeProfile(id, name, avatar)
+        try {
+            val o = Json.parseToJsonElement(getAuth("/api/auth/me", token)).jsonObject
+            val id = o.long("id")?.takeIf { it > 0L } ?: return@withContext null
+            val name = o.str("displayName").orEmpty().ifBlank { o.str("username").orEmpty() }
+            val avatar = o.str("avatar").orEmpty()
+            DmMeProfile(id, name, avatar)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // 侧栏头像等非关键信息加载失败不阻断界面；协程取消必须继续上抛
+            null
+        }
     }
 
     suspend fun dmConversations(token: String): List<DmConv> = withContext(Dispatchers.IO) {
@@ -1065,35 +1072,39 @@ class ApiClient(private val base: String) {
             }
         }
 
-    /** GET /api/dm/attachment?key=<dm:...> → 私有私信图片字节（带登录态鉴权） */
+    private val dmMaxImageBytes = 10 * 1024 * 1024
+    private val dmFileNameSanitize = Regex("[^\\p{L}\\p{N}._-]")
+
+    /** GET /api/dm/attachment?key=<dm:...> → 私有私信图片字节（带登录态鉴权、跨源跳转剥离 token、流式限 10MB） */
     suspend fun dmAttachmentBytes(token: String, key: String): ByteArray = withContext(Dispatchers.IO) {
         val enc = java.net.URLEncoder.encode(key, "UTF-8")
-        val req = java.net.http.HttpRequest.newBuilder(
-            java.net.URI.create("${base.trimEnd('/')}/api/dm/attachment?key=$enc")
+        val resp = sendAuth(
+            "GET", uri("/api/dm/attachment?key=$enc"), token,
+            null, null, 20, HttpResponse.BodyHandlers.ofInputStream(),
         )
-            .GET()
-            .timeout(java.time.Duration.ofSeconds(20))
-            .header("Authorization", "Bearer $token")
-            .header("User-Agent", USER_AGENT)
-            .build()
-        val resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
-        if (resp.statusCode() !in 200..299) throw ApiError("图片加载失败（HTTP ${resp.statusCode()}）")
-        val bytes = resp.body()
-        if (bytes.size > 10 * 1024 * 1024) throw ApiError("图片体积超过 10MB")
-        bytes
+        resp.body()?.use { input ->
+            if (resp.statusCode() !in 200..299) throw ApiError("图片加载失败（HTTP ${resp.statusCode()}）")
+            val bytes = input.readNBytes(dmMaxImageBytes + 1)
+            if (bytes.size > dmMaxImageBytes) throw ApiError("图片体积超过 10MB")
+            return@withContext bytes
+        }
+        throw ApiError("图片加载失败：响应为空")
     }
 
     /** POST /api/dm/attachment (multipart file) → {ok, ref:"dm:<name>"}：上传私信图片后随 IMAGE 消息发送 */
     suspend fun dmUploadAttachment(token: String, file: java.io.File, mime: String): String =
         withContext(Dispatchers.IO) {
+            if (!file.isFile) throw ApiError("图片文件不存在")
+            if (file.length() > dmMaxImageBytes) throw ApiError("图片体积超过 10MB")
             val boundary = "----kbdm" + System.nanoTime()
             val body = java.io.ByteArrayOutputStream()
-            fun w(s: String) { body.write(s.toByteArray(Charsets.UTF_8)) }
-            val safeName = file.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "image.png" }
+            fun w(str: String) { body.write(str.toByteArray(Charsets.UTF_8)) }
+            val safeName = file.name.replace(dmFileNameSanitize, "_").ifBlank { "image.png" }
+            val safeMime = mime.filter { it.isLetterOrDigit() || it in "/-+." }.ifBlank { "application/octet-stream" }
             w("--$boundary\r\n")
             w("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
-            w("Content-Type: $mime\r\n\r\n")
-            body.write(file.readBytes())
+            w("Content-Type: $safeMime\r\n\r\n")
+            file.inputStream().use { input -> input.copyTo(body) }
             w("\r\n--$boundary--\r\n")
             val resp = sendAuth(
                 "POST", uri("/api/dm/attachment"), token,
@@ -1107,7 +1118,6 @@ class ApiClient(private val base: String) {
             parse(resp.body())?.str("ref")?.takeIf { it.isNotBlank() }
                 ?: throw ApiError("图片上传返回异常")
         }
-
     /** GET /api/users/search?q= → 选人发起私信（排除自己） */
     suspend fun searchUsers(token: String, q: String): List<UserPick> = withContext(Dispatchers.IO) {
         val enc = java.net.URLEncoder.encode(q, "UTF-8")
@@ -3893,9 +3903,8 @@ class ApiClient(private val base: String) {
 
     /** GET /api/doc-templates → 文档模板列表（用于从模板新建共享文档）。 */
     suspend fun docTemplates(token: String): List<DocTemplateItem> = withContext(Dispatchers.IO) {
-        val e = runCatching {
-            Json.parseToJsonElement(authReq("GET", "/api/doc-templates", token))
-        }.getOrNull() ?: return@withContext emptyList()
+        // 不吞异常：调用方有加载失败提示；吞掉会让接口故障伪装成「暂无模板」
+        val e = Json.parseToJsonElement(authReq("GET", "/api/doc-templates", token))
         (e as? JsonArray).orEmpty().mapNotNull { item ->
             val j = item as? JsonObject ?: return@mapNotNull null
             val id = j.long("id") ?: return@mapNotNull null

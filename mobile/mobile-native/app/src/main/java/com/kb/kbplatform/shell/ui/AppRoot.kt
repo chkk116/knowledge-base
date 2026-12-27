@@ -194,9 +194,6 @@ fun AppRoot() {
             composable("search") {
                 SearchScreen(
                     onBack = { nav.popBackStack() },
-                    openWeb = { path, title ->
-                        safeNav("web?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
-                    },
                     openRoute = { r -> safeNav(r) },
                 )
             }
@@ -380,21 +377,23 @@ fun AppRoot() {
             composable("dm") {
                 com.kb.kbplatform.shell.ui.messages.DmListScreen(
                     onBack = { nav.popBackStack() },
-                    openChat = { id, name ->
-                        safeNav("dm/$id?name=${Uri.encode(name)}")
+                    openChat = { id, name, avatar ->
+                        safeNav("dm/$id?name=${Uri.encode(name)}&avatar=${Uri.encode(avatar)}")
                     }
                 )
             }
             composable(
-                route = "dm/{peerId}?name={name}",
+                route = "dm/{peerId}?name={name}&avatar={avatar}",
                 arguments = listOf(
                     navArgument("peerId") { type = NavType.LongType },
-                    navArgument("name") { type = NavType.StringType; defaultValue = "私信" }
+                    navArgument("name") { type = NavType.StringType; defaultValue = "私信" },
+                    navArgument("avatar") { type = NavType.StringType; defaultValue = "" }
                 )
             ) { entry ->
                 com.kb.kbplatform.shell.ui.messages.DmChatScreen(
                     peerId = entry.arguments?.getLong("peerId") ?: 0L,
                     peerName = entry.arguments?.getString("name").orEmpty(),
+                    initialAvatar = entry.arguments?.getString("avatar").orEmpty(),
                     onBack = { nav.popBackStack() }
                 )
             }

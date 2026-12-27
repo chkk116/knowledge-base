@@ -244,22 +244,16 @@ object KbApi {
     // ---------- Wave B（课程/错题本/徽章/文件/版本/角色/内容管理/发现/统计/用户/帖子/编辑） ----------
 
     /** PUT /doc-shares/{sid}/docs/{did} { title, content }（原生编辑保存，后写赢） */
-    suspend fun updateShareDoc(shareId: Long, docId: Long, title: String, content: String): JSONObject =
+    suspend fun updateShareDoc(shareId: Long, docId: Long, title: String, content: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            ApiClient.put(
-                "/api/doc-shares/$shareId/docs/$docId",
-                JSONObject().put("title", title).put("content", content)
-            )
+            val body = JSONObject().put("title", title)
+            if (content != null) body.put("content", content)
+            ApiClient.put("/api/doc-shares/$shareId/docs/$docId", body)
         }
 
     /** PUT /doc-shares/{sid}/docs/{did} { title }（仅重命名，不破坏正文与协同态） */
     suspend fun renameShareDoc(shareId: Long, docId: Long, title: String): JSONObject =
-        withContext(Dispatchers.IO) {
-            ApiClient.put(
-                "/api/doc-shares/$shareId/docs/$docId",
-                JSONObject().put("title", title)
-            )
-        }
+        updateShareDoc(shareId, docId, title, null)
 
     /** GET /doc-templates → 文档模板列表 */
     suspend fun docTemplates(): JSONArray =
@@ -1529,9 +1523,11 @@ object KbApi {
         }
 
     /** GET /search?q= → [{ id, title, snippet, ... }]（Agent 知识库检索工具用） */
-    suspend fun aiSearchDocs(query: String): JSONArray = withContext(Dispatchers.IO) {
-        val enc = java.net.URLEncoder.encode(query, "UTF-8")
-        ApiClient.getArray("/api/search?q=$enc&size=5")
+    suspend fun aiSearchDocs(query: String): JSONArray = searchArticles(query, 5)
+
+    /** GET /api/doc-shares/docs/all?withContent=true → 跨空间一次聚合我可读的全部共享文档（含截断正文与 spaceName，服务端逐篇鉴权） */
+    suspend fun searchAllShareDocs(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/doc-shares/docs/all?withContent=true")
     }
 
     /** GET /api/search?q=&size= → 公开文章全文检索（供移动端搜索页与共享文档并行联合检索） */

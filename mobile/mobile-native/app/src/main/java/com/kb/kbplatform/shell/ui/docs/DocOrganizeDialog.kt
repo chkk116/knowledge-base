@@ -63,6 +63,8 @@ fun DocOrganizeDialog(
     var note by remember { mutableStateOf("") }
     var noteIsErr by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var busyKind by remember { mutableStateOf("") }
+    var currentTitle by remember(docId) { mutableStateOf(title) }
     var movingTo by remember { mutableStateOf<Long?>(null) }
     var confirmTarget by remember { mutableStateOf<JSONObject?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -80,9 +82,11 @@ fun DocOrganizeDialog(
             return
         }
         busy = true
+        busyKind = "title"
         cs.launch {
             try {
                 KbApi.renameShareDoc(shareId, docId, next)
+                currentTitle = next
                 noteIsErr = false
                 note = "已重命名为「$next」"
                 onDone(note)
@@ -92,12 +96,14 @@ fun DocOrganizeDialog(
                 note = e.message ?: "重命名失败"
             } finally {
                 busy = false
+                busyKind = ""
             }
         }
     }
 
     fun saveTags() {
         busy = true
+        busyKind = "tags"
         cs.launch {
             try {
                 val list = splitTags(tags).take(20)
@@ -111,6 +117,7 @@ fun DocOrganizeDialog(
                 note = e.message ?: "保存标签失败"
             } finally {
                 busy = false
+                busyKind = ""
             }
         }
     }
@@ -146,9 +153,9 @@ fun DocOrganizeDialog(
                 )
                 Row(Modifier.padding(top = 2.dp)) {
                     TextButton(
-                        enabled = !busy && titleInput.trim().isNotEmpty() && titleInput.trim() != title,
+                        enabled = !busy && titleInput.trim().isNotEmpty() && titleInput.trim() != currentTitle,
                         onClick = { saveTitle() }
-                    ) { Text(if (busy) "保存中…" else "保存标题", fontSize = 12.sp) }
+                    ) { Text(if (busy && busyKind == "title") "保存中…" else "保存标题", fontSize = 12.sp) }
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -167,7 +174,7 @@ fun DocOrganizeDialog(
                 )
                 Row(Modifier.padding(top = 2.dp)) {
                     TextButton(enabled = !busy, onClick = { saveTags() }) {
-                        Text(if (busy) "保存中…" else "保存标签", fontSize = 12.sp)
+                        Text(if (busy && busyKind == "tags") "保存中…" else "保存标签", fontSize = 12.sp)
                     }
                     TextButton(enabled = !busy && tags.isNotEmpty(), onClick = { tags = "" }) {
                         Text("清空输入", fontSize = 12.sp)
@@ -252,12 +259,13 @@ fun DocOrganizeDialog(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("确认删除「${title.ifBlank { "当前文档" }}」？", fontWeight = FontWeight.SemiBold) },
+            title = { Text("确认删除「${currentTitle.ifBlank { "当前文档" }}」？", fontWeight = FontWeight.SemiBold) },
             text = { Text("删除后将移除该文档及其历史版本，且无法撤销。", fontSize = 12.5.sp) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     busy = true
+                    busyKind = "delete"
                     cs.launch {
                         try {
                             KbApi.deleteShareDoc(shareId, docId)
@@ -270,6 +278,7 @@ fun DocOrganizeDialog(
                             note = e.message ?: "删除失败"
                         } finally {
                             busy = false
+                            busyKind = ""
                         }
                     }
                 }) {
