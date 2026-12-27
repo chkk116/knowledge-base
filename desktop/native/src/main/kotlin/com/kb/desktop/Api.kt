@@ -1083,6 +1083,31 @@ class ApiClient(private val base: String) {
         bytes
     }
 
+    /** POST /api/dm/attachment (multipart file) → {ok, ref:"dm:<name>"}：上传私信图片后随 IMAGE 消息发送 */
+    suspend fun dmUploadAttachment(token: String, file: java.io.File, mime: String): String =
+        withContext(Dispatchers.IO) {
+            val boundary = "----kbdm" + System.nanoTime()
+            val body = java.io.ByteArrayOutputStream()
+            fun w(s: String) { body.write(s.toByteArray(Charsets.UTF_8)) }
+            val safeName = file.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "image.png" }
+            w("--$boundary\r\n")
+            w("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
+            w("Content-Type: $mime\r\n\r\n")
+            body.write(file.readBytes())
+            w("\r\n--$boundary--\r\n")
+            val resp = sendAuth(
+                "POST", uri("/api/dm/attachment"), token,
+                body.toByteArray(), "multipart/form-data; boundary=$boundary",
+                60, HttpResponse.BodyHandlers.ofString(),
+            )
+            if (resp.statusCode() == 401) throw ApiError("登录已过期，请重新登录")
+            if (resp.statusCode() >= 400) {
+                throw ApiError(parse(resp.body())?.str("error") ?: "图片上传失败（${resp.statusCode()}）")
+            }
+            parse(resp.body())?.str("ref")?.takeIf { it.isNotBlank() }
+                ?: throw ApiError("图片上传返回异常")
+        }
+
     /** GET /api/users/search?q= → 选人发起私信（排除自己） */
     suspend fun searchUsers(token: String, q: String): List<UserPick> = withContext(Dispatchers.IO) {
         val enc = java.net.URLEncoder.encode(q, "UTF-8")

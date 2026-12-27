@@ -1534,6 +1534,12 @@ object KbApi {
         ApiClient.getArray("/api/search?q=$enc&size=5")
     }
 
+    /** GET /api/search?q=&size= → 公开文章全文检索（供移动端搜索页与共享文档并行联合检索） */
+    suspend fun searchArticles(query: String, size: Int = 30): JSONArray = withContext(Dispatchers.IO) {
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        ApiClient.getArray("/api/search?q=$enc&size=$size")
+    }
+
     /** POST /docs { title, content, status } → (id, status)（Agent 新建文档工具用） */
     suspend fun aiCreateDoc(title: String, html: String, draft: Boolean): Pair<Long, String> =
         withContext(Dispatchers.IO) {

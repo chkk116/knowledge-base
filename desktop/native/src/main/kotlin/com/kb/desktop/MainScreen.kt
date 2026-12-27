@@ -390,6 +390,18 @@ private fun Sidebar(
 ) {
     // 默认收起低频的「学习成长」6 项，让首屏只露 ~11 个清晰入口；外部跳进该组时自动展开
     var collapsedGroups by remember { mutableStateOf(setOf("学习成长")) }
+    val sidebarApi = remember(session.server) { ApiClient(session.server) }
+    var myProfile by remember(session.server, session.token) {
+        mutableStateOf(SwrCache.get<ApiClient.DmMeProfile>(session, "sidebar-me"))
+    }
+    LaunchedEffect(session.server, session.token) {
+        runCatching { sidebarApi.dmMeProfile(session.token) }.getOrNull()?.let {
+            myProfile = it
+            SwrCache.put(session, "sidebar-me", it)
+        }
+    }
+    val displayName = myProfile?.name?.takeIf { it.isNotBlank() } ?: session.username
+    val avatarUrl = myProfile?.avatar.orEmpty()
     LaunchedEffect(selected) {
         val owner = SIDEBAR_GROUPS.firstOrNull { selected in it.second }?.first
         if (owner != null && owner in collapsedGroups) {
@@ -540,7 +552,7 @@ private fun Sidebar(
                         .clickable { onSelect(MenuKind.SETTINGS) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    UserAvatar(session.username)
+                    UserAvatar(displayName, avatarUrl = avatarUrl, server = session.server)
                 }
             }
         } else {
@@ -570,11 +582,11 @@ private fun Sidebar(
                         .clickable { onSelect(MenuKind.SETTINGS) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    UserAvatar(session.username)
+                    UserAvatar(displayName, avatarUrl = avatarUrl, server = session.server)
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            session.username,
+                            displayName,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = if (settingsSel) KbPrimary else KbTextMain,
@@ -965,21 +977,36 @@ private fun MenuItem(kind: MenuKind, sel: Boolean, rail: Boolean, badge: Int = 0
 }
 
 @Composable
-private fun UserAvatar(username: String, onClick: (() -> Unit)? = null) {
-    Box(
-        Modifier
-            .size(28.dp)
-            .clip(CircleShape)
-            .background(KbIconGradient(KbTileBlue.first, KbTileBlue.second))
-            .let { m -> if (onClick != null) m.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else m },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            username.take(1).uppercase(),
-            color = Color.White,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
+private fun UserAvatar(
+    username: String,
+    avatarUrl: String = "",
+    server: String = "",
+    onClick: (() -> Unit)? = null,
+) {
+    val bmp = rememberDmPublicBitmap(avatarUrl, server)
+    val baseMod = Modifier
+        .size(28.dp)
+        .clip(CircleShape)
+        .let { m -> if (onClick != null) m.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else m }
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = username,
+            contentScale = ContentScale.Crop,
+            modifier = baseMod.border(0.8.dp, KbBorder, CircleShape),
         )
+    } else {
+        Box(
+            baseMod.background(KbIconGradient(KbTileBlue.first, KbTileBlue.second)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                username.take(1).uppercase(),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
     }
 }
 
@@ -2500,52 +2527,70 @@ private fun DocsPanel(
                     }
                     inMine && mineItems.isEmpty() -> PanelHint("还没有写过文章\n点右上角「+ 新建」开始创作")
                     inMine && mineShown.isEmpty() -> PanelHint("没有匹配「${q.trim()}」的文章")
-                    inMine -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(mineShown, key = { it.id }) { m ->
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                MineWideCard(
-                                    item = m,
-                                    modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
-                                    onOpen = {
-                                        if (m.status == "PUBLISHED" || m.status == "BLOCKED") {
-                                            selected = DocSummary(
-                                                id = m.id, title = m.title, ownerName = m.ownerName,
-                                                updatedAt = m.updatedAt, views = m.views,
-                                                category = m.category, snippet = null,
-                                            )
-                                        }
-                                    },
-                                    onEdit = { editing = true; editTarget = m.id },
-                                    onSubmit = {
-                                        mineActionErr = null
-                                        scope.launch {
-                                            runCatching { api.submitDocReview(session.token, m.id) }
-                                                .onFailure { mineActionErr = it.message ?: "提交失败" }
-                                            refresh++
-                                        }
-                                    },
-                                    onWithdraw = {
-                                        mineActionErr = null
-                                        scope.launch {
-                                            runCatching { api.withdrawDocReview(session.token, m.id) }
-                                                .onFailure { mineActionErr = it.message ?: "撤回失败" }
-                                            refresh++
-                                        }
-                                    },
-                                    onDelete = {
-                                        mineActionErr = null
-                                        scope.launch {
-                                            runCatching { api.deleteOwnDoc(session.token, m.id) }
-                                                .onFailure { mineActionErr = it.message ?: "删除失败" }
-                                            refresh++
-                                        }
-                                    },
-                                )
+                    inMine -> {
+                        val mineListState = rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = mineListState,
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(mineShown, key = { it.id }) { m ->
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        MineWideCard(
+                                            item = m,
+                                            modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
+                                            onOpen = {
+                                                if (m.status == "PUBLISHED" || m.status == "BLOCKED") {
+                                                    selected = DocSummary(
+                                                        id = m.id, title = m.title, ownerName = m.ownerName,
+                                                        updatedAt = m.updatedAt, views = m.views,
+                                                        category = m.category, snippet = null,
+                                                    )
+                                                }
+                                            },
+                                            onEdit = { editing = true; editTarget = m.id },
+                                            onSubmit = {
+                                                mineActionErr = null
+                                                scope.launch {
+                                                    runCatching { api.submitDocReview(session.token, m.id) }
+                                                        .onFailure { mineActionErr = it.message ?: "提交失败" }
+                                                    refresh++
+                                                }
+                                            },
+                                            onWithdraw = {
+                                                mineActionErr = null
+                                                scope.launch {
+                                                    runCatching { api.withdrawDocReview(session.token, m.id) }
+                                                        .onFailure { mineActionErr = it.message ?: "撤回失败" }
+                                                    refresh++
+                                                }
+                                            },
+                                            onDelete = {
+                                                mineActionErr = null
+                                                scope.launch {
+                                                    runCatching { api.deleteOwnDoc(session.token, m.id) }
+                                                        .onFailure { mineActionErr = it.message ?: "删除失败" }
+                                                    refresh++
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(mineListState),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                                style = defaultScrollbarStyle().copy(
+                                    thickness = 6.dp,
+                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                                ),
+                            )
                         }
                     }
 
@@ -2560,25 +2605,43 @@ private fun DocsPanel(
                         TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
                     }
                     inSub && subs.isEmpty() -> PanelHint("还没有订阅任何文章\n打开文章后可在阅读页点「订阅」")
-                    inSub -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(subs, key = { it.docId }) { s ->
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                SubWideCard(
-                                    s = s,
-                                    modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
-                                ) {
-                                    if (!s.deleted) {
-                                        selected = DocSummary(
-                                            id = s.docId, title = s.title, ownerName = "", updatedAt = "",
-                                            views = 0, category = s.category, snippet = null,
-                                        )
+                    inSub -> {
+                        val subListState = rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = subListState,
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(subs, key = { it.docId }) { s ->
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        SubWideCard(
+                                            s = s,
+                                            modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
+                                        ) {
+                                            if (!s.deleted) {
+                                                selected = DocSummary(
+                                                    id = s.docId, title = s.title, ownerName = "", updatedAt = "",
+                                                    views = 0, category = s.category, snippet = null,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(subListState),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                                style = defaultScrollbarStyle().copy(
+                                    thickness = 6.dp,
+                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                                ),
+                            )
                         }
                     }
 
@@ -2595,41 +2658,57 @@ private fun DocsPanel(
                     shown.isEmpty() -> PanelHint(if (q.trim().isNotEmpty()) "没有匹配「${q.trim()}」的文章" else "暂无文章")
                     else -> {
                         val rows = remember(shown, cols) { shown.chunked(cols) }
-                        LazyColumn(
-                            Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            items(rows, key = { row -> row.joinToString("-") { it.id.toString() } }) { row ->
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
-                                    row.forEach { d ->
-                                        ArticleGridCard(
-                                            d = d,
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { selected = d },
-                                        )
-                                    }
-                                    repeat(cols - row.size) {
-                                        Spacer(Modifier.weight(1f))
+                        val gridListState = rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = gridListState,
+                                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                items(rows, key = { row -> row.joinToString("-") { it.id.toString() } }) { row ->
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    ) {
+                                        row.forEach { d ->
+                                            ArticleGridCard(
+                                                d = d,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { selected = d },
+                                            )
+                                        }
+                                        repeat(cols - row.size) {
+                                            Spacer(Modifier.weight(1f))
+                                        }
                                     }
                                 }
-                            }
-                            if (q.trim().isEmpty() && docs.size < total) {
-                                item {
-                                    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
-                                        when {
-                                            loadingMore -> Text("加载中…", fontSize = 11.5.sp, color = KbTextSub)
-                                            moreError != null -> TextButton(onClick = { loadMore() }) {
-                                                Text(moreError + "（点此重试）", fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                                if (q.trim().isEmpty() && docs.size < total) {
+                                    item {
+                                        Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+                                            when {
+                                                loadingMore -> Text("加载中…", fontSize = 11.5.sp, color = KbTextSub)
+                                                moreError != null -> TextButton(onClick = { loadMore() }) {
+                                                    Text(moreError + "（点此重试）", fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                                                }
+                                                else -> KbGhostAction("加载更多（还有 ${total - docs.size} 篇）") { loadMore() }
                                             }
-                                            else -> KbGhostAction("加载更多（还有 ${total - docs.size} 篇）") { loadMore() }
                                         }
                                     }
                                 }
                             }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(gridListState),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                                style = defaultScrollbarStyle().copy(
+                                    thickness = 6.dp,
+                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                                ),
+                            )
                         }
                     }
                 }
@@ -3348,20 +3427,38 @@ private fun FilesPanel(
                             }
                             files.isEmpty() -> KbEmptyState(MenuKind.FILES, "暂无文件", "上传的图片、PDF 与音视频会出现在这里")
                             filteredFiles.isEmpty() -> PanelHint("没有匹配的文件")
-                            else -> LazyColumn(
-                                Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                items(filteredFiles, key = { it.id }) { f ->
-                                    FileRow(
-                                        f = f,
-                                        selected = sel?.id == f.id,
-                                        copied = copiedId == f.id,
-                                        confirming = pendingDel == f.id,
-                                        onSelect = { sel = f; pendingDel = null },
-                                        onCopy = { copyFileUrl(f) },
-                                        onDelete = { requestDeleteFile(f) },
+                            else -> {
+                                val filesListState = rememberLazyListState()
+                                Box(Modifier.fillMaxSize()) {
+                                    LazyColumn(
+                                        Modifier.fillMaxSize().padding(end = 8.dp),
+                                        state = filesListState,
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        items(filteredFiles, key = { it.id }) { f ->
+                                            FileRow(
+                                                f = f,
+                                                selected = sel?.id == f.id,
+                                                copied = copiedId == f.id,
+                                                confirming = pendingDel == f.id,
+                                                onSelect = { sel = f; pendingDel = null },
+                                                onCopy = { copyFileUrl(f) },
+                                                onDelete = { requestDeleteFile(f) },
+                                            )
+                                        }
+                                    }
+                                    VerticalScrollbar(
+                                        adapter = rememberScrollbarAdapter(filesListState),
+                                        modifier = Modifier
+                                            .align(Alignment.CenterEnd)
+                                            .fillMaxHeight()
+                                            .padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                        style = defaultScrollbarStyle().copy(
+                                            thickness = 5.dp,
+                                            unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                            hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                                        ),
                                     )
                                 }
                             }
@@ -4038,107 +4135,125 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                 }
                 rows.isEmpty() -> KbEmptyState(MenuKind.FAVORITES, "还没有收藏文章", "打开任意文章点击「收藏」后会集中展示在这里")
                 shown.isEmpty() -> KbEmptyState(MenuKind.FAVORITES, "没有匹配的收藏", "换个关键词或切换分组试试")
-                else -> LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(shown, key = { it.id }) { d ->
-                        val favGroup = groupMap[d.id]?.takeIf { it.isNotBlank() }
-                        val cat = d.category?.takeIf { it.isNotBlank() }
-                        val snippet = d.snippet?.trim()?.takeIf { it.isNotEmpty() }
-                        val cardSrc = remember { MutableInteractionSource() }
-                        val cardHovered by cardSrc.collectIsHoveredAsState()
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Row(
-                                Modifier
-                                    .widthIn(max = 920.dp)
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (cardHovered) Color(0xFFFAFBFD) else Color.White)
-                                    .border(
-                                        1.dp,
-                                        if (cardHovered) KbCardBorderHover else KbBorder,
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .hoverable(cardSrc)
-                                    .pointerHoverIcon(PointerIcon.Hand)
-                                    .clickable { onOpenDoc(d.id) }
-                                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SelectionContainer(Modifier.weight(1f)) {
-                                    Column {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                        ) {
-                                            if (favGroup != null) KbTag(favGroup, KbTone.Primary)
-                                            if (cat != null) KbTag(cat, KbTone.Neutral)
-                                            Text(
-                                                d.title.ifBlank { "（无标题）" },
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (cardHovered) KbPrimary else KbTextMain,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
+                else -> {
+                    val favListState = rememberLazyListState()
+                    Box(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = favListState,
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(shown, key = { it.id }) { d ->
+                                val favGroup = groupMap[d.id]?.takeIf { it.isNotBlank() }
+                                val cat = d.category?.takeIf { it.isNotBlank() }
+                                val snippet = d.snippet?.trim()?.takeIf { it.isNotEmpty() }
+                                val cardSrc = remember { MutableInteractionSource() }
+                                val cardHovered by cardSrc.collectIsHoveredAsState()
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Row(
+                                        Modifier
+                                            .widthIn(max = 920.dp)
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (cardHovered) Color(0xFFFAFBFD) else Color.White)
+                                            .border(
+                                                1.dp,
+                                                if (cardHovered) KbCardBorderHover else KbBorder,
+                                                RoundedCornerShape(12.dp),
                                             )
-                                        }
-                                        if (snippet != null) {
-                                            Spacer(Modifier.height(5.dp))
-                                            Text(
-                                                snippet,
-                                                fontSize = 12.sp,
-                                                lineHeight = 18.sp,
-                                                color = KbTextSub,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            listOfNotNull(
-                                                d.ownerName.takeIf { it.isNotBlank() },
-                                                fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
-                                                if (d.views > 0) "${d.views} 浏览" else null,
-                                                if (d.likes > 0) "${d.likes} 赞" else null,
-                                            ).joinToString(" · ").ifBlank { "—" },
-                                            fontSize = 11.sp,
-                                            color = KbTextSub,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    KbGhostAction("打开") { onOpenDoc(d.id) }
-                                    KbGhostAction(if (favGroup == null) "归组" else "改分组") {
-                                        groupInput = groupMap[d.id].orEmpty()
-                                        groupDlgFor = d
-                                    }
-                                    TextButton(
-                                        enabled = busyId != d.id,
-                                        onClick = {
-                                            busyId = d.id
-                                            scope.launch {
-                                                try {
-                                                    api.unfavoriteDoc(session.token, d.id)
-                                                    rows = rows.filterNot { it.id == d.id }
-                                                    SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
-                                                    actErr = null
-                                                } catch (e: Exception) {
-                                                    if (!e.canceled()) actErr = e.message ?: "取消收藏失败"
-                                                } finally {
-                                                    busyId = null
+                                            .hoverable(cardSrc)
+                                            .pointerHoverIcon(PointerIcon.Hand)
+                                            .clickable { onOpenDoc(d.id) }
+                                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        SelectionContainer(Modifier.weight(1f)) {
+                                            Column {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                ) {
+                                                    if (favGroup != null) KbTag(favGroup, KbTone.Primary)
+                                                    if (cat != null) KbTag(cat, KbTone.Neutral)
+                                                    Text(
+                                                        d.title.ifBlank { "（无标题）" },
+                                                        fontSize = 14.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = if (cardHovered) KbPrimary else KbTextMain,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false),
+                                                    )
                                                 }
+                                                if (snippet != null) {
+                                                    Spacer(Modifier.height(5.dp))
+                                                    Text(
+                                                        snippet,
+                                                        fontSize = 12.sp,
+                                                        lineHeight = 18.sp,
+                                                        color = KbTextSub,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                Spacer(Modifier.height(6.dp))
+                                                Text(
+                                                    listOfNotNull(
+                                                        d.ownerName.takeIf { it.isNotBlank() },
+                                                        fmtTime(d.updatedAt).takeIf { it.isNotBlank() },
+                                                        if (d.views > 0) "${d.views} 浏览" else null,
+                                                        if (d.likes > 0) "${d.likes} 赞" else null,
+                                                    ).joinToString(" · ").ifBlank { "—" },
+                                                    fontSize = 11.sp,
+                                                    color = KbTextSub,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp),
-                                    ) { Text("取消收藏", fontSize = 11.5.sp, color = Color(0xFFDC2626)) }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            KbGhostAction("打开") { onOpenDoc(d.id) }
+                                            KbGhostAction(if (favGroup == null) "归组" else "改分组") {
+                                                groupInput = groupMap[d.id].orEmpty()
+                                                groupDlgFor = d
+                                            }
+                                            TextButton(
+                                                enabled = busyId != d.id,
+                                                onClick = {
+                                                    busyId = d.id
+                                                    scope.launch {
+                                                        try {
+                                                            api.unfavoriteDoc(session.token, d.id)
+                                                            rows = rows.filterNot { it.id == d.id }
+                                                            SwrCache.put(session, "favs", FavSnap(rows, groups, groupMap))
+                                                            actErr = null
+                                                        } catch (e: Exception) {
+                                                            if (!e.canceled()) actErr = e.message ?: "取消收藏失败"
+                                                        } finally {
+                                                            busyId = null
+                                                        }
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp),
+                                            ) { Text("取消收藏", fontSize = 11.5.sp, color = Color(0xFFDC2626)) }
+                                        }
+                                    }
                                 }
                             }
                         }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(favListState),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                            style = defaultScrollbarStyle().copy(
+                                thickness = 6.dp,
+                                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                            ),
+                        )
                     }
                 }
             }
@@ -4449,11 +4564,23 @@ private val DM_QUICK_EMOJIS = listOf(
     "👍", "👌", "👏", "🙏", "🎉", "🔥", "❤️", "✅", "⚡", "📌",
 )
 
-/** 私信：左会话列表 + 右消息流（双方头像 / 可拖滚动条 / 聊天记录检索 / 历史翻页 / 引用回复 / 表情与图片直显） */
+private val DM_IMG_EXT_MIME = mapOf(
+    "png" to "image/png",
+    "jpg" to "image/jpeg",
+    "jpeg" to "image/jpeg",
+    "gif" to "image/gif",
+    "webp" to "image/webp",
+    "bmp" to "image/bmp",
+)
+
+/** 私信：左会话列表 + 右消息流（双方头像 / 可拖滚动条 / 聊天记录检索 / 历史翻页 / 引用回复 / 表情与图片收发） */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun DmPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
+    val awtFrame = LocalAwtWindow.current as? Frame
+    var uploadingImg by remember { mutableStateOf(false) }
     var myProfile by remember(session.server, session.token) {
         mutableStateOf(ApiClient.DmMeProfile(0L, session.username.ifBlank { "我" }, ""))
     }
@@ -4733,6 +4860,52 @@ private fun DmPanel(session: Session) {
                 if (!e.canceled()) note = e.message ?: "发送失败"
             } finally {
                 sending = false
+            }
+        }
+    }
+
+    fun pickAndSendImage() {
+        val p = peer ?: return
+        if (sending || uploadingImg) return
+        val frame = awtFrame ?: run { note = "无法打开文件选择器"; return }
+        val fd = FileDialog(frame, "选择要发送的图片", FileDialog.LOAD)
+        fd.isMultipleMode = false
+        fd.setFilenameFilter { _, fname ->
+            fname.substringAfterLast('.', "").lowercase() in DM_IMG_EXT_MIME
+        }
+        fd.isVisible = true
+        val f = fd.files.firstOrNull() ?: return
+        val mime = DM_IMG_EXT_MIME[f.extension.lowercase()]
+        if (mime == null) {
+            note = "仅支持 PNG / JPG / GIF / WebP / BMP 图片"
+            return
+        }
+        if (f.length() > 8L * 1024 * 1024) {
+            note = "图片大小不能超过 8MB"
+            return
+        }
+        val replyId = replyTarget?.id
+        uploadingImg = true
+        note = null
+        scope.launch {
+            try {
+                val ref = api.dmUploadAttachment(session.token, f, mime)
+                api.dmSend(session.token, p, ref, kind = "IMAGE", replyId = replyId)
+                if (peer == p) {
+                    replyTarget = null
+                    showEmojiBar = false
+                    note = null
+                    val fresh = api.dmMessages(session.token, p, null, 30)
+                    msgs = mergeDmMessages(msgs, fresh)
+                    jumpToEnd = true
+                }
+                tick++
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (!e.canceled()) note = e.message ?: "图片发送失败"
+            } finally {
+                uploadingImg = false
             }
         }
     }
@@ -5359,7 +5532,9 @@ private fun DmPanel(session: Session) {
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    KbGhostAction(if (showEmojiBar) "收起表情" else "表情") { showEmojiBar = !showEmojiBar }
+                    KbGhostAction(if (showEmojiBar) "收起" else "表情") { showEmojiBar = !showEmojiBar }
+                    Spacer(Modifier.width(6.dp))
+                    KbGhostAction(if (uploadingImg) "上传中…" else "图片", enabled = !sending && !uploadingImg) { pickAndSendImage() }
                     Spacer(Modifier.width(8.dp))
                     OutlinedTextField(
                         value = draft,

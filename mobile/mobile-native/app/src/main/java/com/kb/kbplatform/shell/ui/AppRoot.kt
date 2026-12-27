@@ -192,9 +192,13 @@ fun AppRoot() {
         composable("recycle") { RecycleScreen(onBack = { nav.popBackStack() }) }
         composable("notes") { NotesScreen(onBack = { nav.popBackStack() }) }
             composable("search") {
-                SearchScreen(openWeb = { path, title ->
-                    safeNav("web?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
-                }, openRoute = { r -> safeNav(r) })
+                SearchScreen(
+                    onBack = { nav.popBackStack() },
+                    openWeb = { path, title ->
+                        safeNav("web?path=${Uri.encode(path)}&title=${Uri.encode(title)}")
+                    },
+                    openRoute = { r -> safeNav(r) },
+                )
             }
             composable("ai") {
                 AiChatScreen(

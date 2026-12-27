@@ -1,9 +1,11 @@
 package com.kb.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +26,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -296,51 +301,69 @@ fun NotificationsPanel(
                             desc = "试试切换「全部」或清空筛选关键词",
                         )
                     }
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(bottom = 18.dp),
-                    ) {
-                        items(shown, key = { it.id }) { n ->
-                            NotiRowCard(
-                                n = n,
-                                onOpen = {
-                                    if (!n.read) {
-                                        items = items.map { if (it.id == n.id) it.copy(read = true) else it }
-                                        unreadTotal = (unreadTotal - 1).coerceAtLeast(0)
-                                        report()
-                                        scope.launch { runCatching { api.markNotificationRead(session.token, n.id) } }
-                                    }
-                                    val docId = n.docId
-                                    if (docId != null && n.shareId == null) onOpenDoc(docId)
-                                },
-                                onDelete = {
-                                    items = items.filterNot { it.id == n.id }
-                                    if (!n.read) unreadTotal = (unreadTotal - 1).coerceAtLeast(0)
-                                    report()
-                                    scope.launch { runCatching { api.deleteNotification(session.token, n.id) } }
-                                },
-                            )
-                        }
-                        if (hasMore || loadingMore || moreMsg.isNotEmpty()) {
-                            item {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    if (moreMsg.isNotEmpty()) {
-                                        Text(moreMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
-                                        Spacer(Modifier.height(6.dp))
-                                    }
-                                    if (loadingMore) {
-                                        Text("加载更多通知…", fontSize = 12.sp, color = KbTextSub)
-                                    } else if (hasMore) {
-                                        TextButton(onClick = { loadMore() }) {
-                                            Text("加载更多（当前已载入 ${items.size} 条）", fontSize = 12.5.sp)
+                    else -> {
+                        val listState = rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                Modifier.fillMaxSize().padding(end = 10.dp),
+                                state = listState,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                contentPadding = PaddingValues(bottom = 18.dp),
+                            ) {
+                                items(shown, key = { it.id }) { n ->
+                                    NotiRowCard(
+                                        n = n,
+                                        onOpen = {
+                                            if (!n.read) {
+                                                items = items.map { if (it.id == n.id) it.copy(read = true) else it }
+                                                unreadTotal = (unreadTotal - 1).coerceAtLeast(0)
+                                                report()
+                                                scope.launch { runCatching { api.markNotificationRead(session.token, n.id) } }
+                                            }
+                                            val docId = n.docId
+                                            if (docId != null && n.shareId == null) onOpenDoc(docId)
+                                        },
+                                        onDelete = {
+                                            items = items.filterNot { it.id == n.id }
+                                            if (!n.read) unreadTotal = (unreadTotal - 1).coerceAtLeast(0)
+                                            report()
+                                            scope.launch { runCatching { api.deleteNotification(session.token, n.id) } }
+                                        },
+                                    )
+                                }
+                                if (hasMore || loadingMore || moreMsg.isNotEmpty()) {
+                                    item {
+                                        Column(
+                                            Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            if (moreMsg.isNotEmpty()) {
+                                                Text(moreMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                                                Spacer(Modifier.height(6.dp))
+                                            }
+                                            if (loadingMore) {
+                                                Text("加载更多通知…", fontSize = 12.sp, color = KbTextSub)
+                                            } else if (hasMore) {
+                                                TextButton(onClick = { loadMore() }) {
+                                                    Text("加载更多（当前已载入 ${items.size} 条）", fontSize = 12.5.sp)
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(listState),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .fillMaxHeight()
+                                    .padding(vertical = 4.dp),
+                                style = defaultScrollbarStyle().copy(
+                                    thickness = 6.dp,
+                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                                ),
+                            )
                         }
                     }
                 }
