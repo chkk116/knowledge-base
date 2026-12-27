@@ -1019,6 +1019,107 @@ class ApiClient(private val base: String) {
 
     data class DmMeProfile(val id: Long, val name: String, val avatar: String)
 
+    data class UserProfile(
+        val id: Long = 0L,
+        val username: String = "",
+        val displayName: String = "",
+        val avatar: String = "",
+        val avatarPending: String? = null,
+        val bio: String = "",
+        val gender: String = "",
+        val email: String = "",
+        val role: String = "",
+        val departmentName: String = "",
+        val position: String = "",
+        val employeeNo: String = "",
+    )
+
+    private fun parseUserProfile(o: JsonObject): UserProfile = UserProfile(
+        id = o.long("id") ?: 0L,
+        username = o.str("username").orEmpty(),
+        displayName = o.str("displayName").orEmpty().ifBlank { o.str("username").orEmpty() },
+        avatar = o.str("avatar").orEmpty(),
+        avatarPending = o.str("avatarPending")?.takeIf { it.isNotBlank() },
+        bio = o.str("bio").orEmpty(),
+        gender = o.str("gender").orEmpty(),
+        email = o.str("email").orEmpty(),
+        role = o.str("role").orEmpty(),
+        departmentName = o.str("departmentName").orEmpty(),
+        position = o.str("position").orEmpty(),
+        employeeNo = o.str("employeeNo").orEmpty(),
+    )
+
+    /** GET /api/auth/me → 完整个人资料（含昵称、头像、待审头像、简介、性别、组织信息） */
+    suspend fun myProfile(token: String): UserProfile = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/auth/me", token)) ?: throw ApiError("资料响应异常")
+        parseUserProfile(o)
+    }
+
+    /**
+     * POST /api/files → 通用图片上传（用于头像/正文插图，不污染「我的文件」列表），
+     * 返回图片 URL（如 /uploads/2026/... 或 /cos/...）。
+     */
+    suspend fun uploadInlineImage(token: String, file: java.io.File, mime: String): String =
+        withContext(Dispatchers.IO) {
+            val boundary = "----kbav" + System.nanoTime()
+            val body = java.io.ByteArrayOutputStream()
+            fun w(s: String) { body.write(s.toByteArray(Charsets.UTF_8)) }
+            val safeName = file.name.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "avatar.png" }
+            w("--$boundary\r\n")
+            w("Content-Disposition: form-data; name=\"file\"; filename=\"$safeName\"\r\n")
+            w("Content-Type: $mime\r\n\r\n")
+            body.write(file.readBytes())
+            w("\r\n--$boundary--\r\n")
+            val resp = sendAuth(
+                "POST", uri("/api/files"), token,
+                body.toByteArray(), "multipart/form-data; boundary=$boundary",
+                60, HttpResponse.BodyHandlers.ofString(),
+            )
+            if (resp.statusCode() == 401) throw ApiError("登录已过期，请重新登录")
+            if (resp.statusCode() >= 400) {
+                throw ApiError(parse(resp.body())?.str("error") ?: parse(resp.body())?.str("message") ?: "上传失败（${resp.statusCode()}）")
+            }
+            val root = parse(resp.body()) ?: throw ApiError("图片上传返回异常")
+            val dataObj = root["data"] as? JsonObject
+            val url = dataObj?.str("url").orEmpty().ifBlank { root.str("url").orEmpty() }
+            url.takeIf { it.isNotBlank() } ?: throw ApiError("图片上传未返回地址")
+        }
+
+    /**
+     * PUT /api/auth/profile → 更新个人资料。
+     * 注意：仅当用户确实更换或清空了头像时才传 avatar 字段（null 表示不改头像，避免重复触发头像审核）。
+     */
+    suspend fun updateMyProfile(
+        token: String,
+        displayName: String,
+        bio: String,
+        gender: String,
+        avatar: String? = null,
+    ): UserProfile = withContext(Dispatchers.IO) {
+        val sb = StringBuilder("{")
+        sb.append("\"displayName\":").append(jsonStr(displayName.trim()))
+        sb.append(",\"bio\":").append(jsonStr(bio.trim()))
+        sb.append(",\"gender\":").append(jsonStr(gender))
+        if (avatar != null) {
+            sb.append(",\"avatar\":").append(jsonStr(avatar))
+        }
+        sb.append("}")
+        val o = parse(authReq("PUT", "/api/auth/profile", token, sb.toString())) ?: throw ApiError("资料保存响应异常")
+        parseUserProfile(o)
+    }
+
+    /** POST /api/auth/change-password {oldPassword, newPassword} → 修改当前登录密码 */
+    suspend fun changePassword(token: String, oldPassword: String, newPassword: String) {
+        withContext(Dispatchers.IO) {
+            authReq(
+                "POST",
+                "/api/auth/change-password",
+                token,
+                """{"oldPassword":${jsonStr(oldPassword)},"newPassword":${jsonStr(newPassword)}}""",
+            )
+        }
+    }
+
     suspend fun dmMeProfile(token: String): DmMeProfile? = withContext(Dispatchers.IO) {
         try {
             val o = Json.parseToJsonElement(getAuth("/api/auth/me", token)).jsonObject

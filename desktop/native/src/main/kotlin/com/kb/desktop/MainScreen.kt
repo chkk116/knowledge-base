@@ -182,6 +182,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var userRail by remember { mutableStateOf(false) }
     var focusRail by remember { mutableStateOf(false) }
     var nativeWebViewActive by remember { mutableStateOf(false) }
+    var profileSyncTick by remember(session.server, session.token) { mutableStateOf(0) }
     LaunchedEffect(selected) {
         if (selected != MenuKind.SHARES) focusRail = false
         if (selected != MenuKind.SHARES && selected != MenuKind.DOCS && selected != MenuKind.FILES) {
@@ -237,6 +238,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                 onLogout = onLogout,
                 notiUnread = notiUnread,
                 canAdmin = canAdmin,
+                profileSyncTick = profileSyncTick,
                 onQuickJump = { quickJumpOpen = true },
             )
             Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
@@ -315,7 +317,11 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                                 access = adminAccess,
                                 onOpenDoc = { id -> jumpDocId = id; selected = MenuKind.DOCS },
                             )
-                            MenuKind.SETTINGS -> SettingsPanel(session, onLogout = onLogout)
+                            MenuKind.SETTINGS -> SettingsPanel(
+                                session = session,
+                                onLogout = onLogout,
+                                onProfileUpdated = { profileSyncTick++ },
+                            )
                             MenuKind.NOTIFICATIONS -> NotificationsPanel(
                                 session = session,
                                 onOpenDoc = { id -> jumpDocId = id; selected = MenuKind.DOCS },
@@ -386,6 +392,7 @@ private fun Sidebar(
     onLogout: () -> Unit,
     notiUnread: Int = 0,
     canAdmin: Boolean,
+    profileSyncTick: Int = 0,
     onQuickJump: () -> Unit,
 ) {
     // 默认收起低频的「学习成长」6 项，让首屏只露 ~11 个清晰入口；外部跳进该组时自动展开
@@ -394,7 +401,8 @@ private fun Sidebar(
     var myProfile by remember(session.server, session.token) {
         mutableStateOf(SwrCache.get<ApiClient.DmMeProfile>(session, "sidebar-me"))
     }
-    LaunchedEffect(session.server, session.token) {
+    LaunchedEffect(session.server, session.token, profileSyncTick) {
+        SwrCache.get<ApiClient.DmMeProfile>(session, "sidebar-me")?.let { myProfile = it }
         runCatching { sidebarApi.dmMeProfile(session.token) }.onFailure { it.rethrowCancel() }.getOrNull()?.let {
             myProfile = it
             SwrCache.put(session, "sidebar-me", it)
@@ -1576,10 +1584,152 @@ private object DesktopPrefs {
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
+private fun SettingsPanel(
+    session: Session,
+    onLogout: () -> Unit = {},
+    onProfileUpdated: () -> Unit = {},
+) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
+    val awtFrame = LocalAwtWindow.current as? Frame
+    // 个人资料编辑（头像上传/清除 + 昵称 + 简介 + 性别 + 修改密码）
+    var profile by remember(session.server, session.token) { mutableStateOf<ApiClient.UserProfile?>(null) }
+    var profileLoading by remember(session.server, session.token) { mutableStateOf(true) }
+    var displayNameDraft by remember(session.server, session.token) { mutableStateOf(session.username) }
+    var bioDraft by remember(session.server, session.token) { mutableStateOf("") }
+    var genderDraft by remember(session.server, session.token) { mutableStateOf("") }
+    var avatarAtLoad by remember(session.server, session.token) { mutableStateOf("") }
+    var avatarDraft by remember(session.server, session.token) { mutableStateOf("") }
+    var localAvatarBmp by remember(session.server, session.token) { mutableStateOf<ImageBitmap?>(null) }
+    var avatarUploading by remember { mutableStateOf(false) }
+    var profileSaving by remember { mutableStateOf(false) }
+    var profileMsg by remember { mutableStateOf("") }
+    var profileMsgOk by remember { mutableStateOf(true) }
+    var pwdDialogOpen by remember { mutableStateOf(false) }
+    var oldPwd by remember { mutableStateOf("") }
+    var newPwd by remember { mutableStateOf("") }
+    var confirmPwd by remember { mutableStateOf("") }
+    var pwdBusy by remember { mutableStateOf(false) }
+    var pwdMsg by remember { mutableStateOf("") }
+
+    LaunchedEffect(session.server, session.token) {
+        profileLoading = true
+        runCatching { api.myProfile(session.token) }
+            .onFailure { it.rethrowCancel() }
+            .onSuccess { p ->
+                profile = p
+                displayNameDraft = p.displayName.ifBlank { p.username }
+                bioDraft = p.bio
+                genderDraft = p.gender
+                avatarAtLoad = p.avatar
+                avatarDraft = p.avatar
+                localAvatarBmp = null
+            }
+        profileLoading = false
+    }
+
+    fun pickAvatarImage() {
+        if (avatarUploading || profileSaving) return
+        val frame = awtFrame ?: run { profileMsg = "无法打开文件选择器"; profileMsgOk = false; return }
+        val fd = FileDialog(frame, "选择头像图片", FileDialog.LOAD)
+        fd.isMultipleMode = false
+        fd.setFilenameFilter { _, fname ->
+            fname.substringAfterLast('.', "").lowercase() in DM_IMG_EXT_MIME
+        }
+        fd.isVisible = true
+        val f = fd.files.firstOrNull() ?: return
+        val mime = DM_IMG_EXT_MIME[f.extension.lowercase()]
+        if (mime == null) {
+            profileMsg = "仅支持 PNG / JPG / GIF / WebP / BMP 图片"
+            profileMsgOk = false
+            return
+        }
+        if (f.length() > 8L * 1024 * 1024) {
+            profileMsg = "头像图片不能超过 8MB"
+            profileMsgOk = false
+            return
+        }
+        avatarUploading = true
+        profileMsg = "正在上传头像…"
+        profileMsgOk = true
+        scope.launch {
+            try {
+                val preview = withContext(Dispatchers.IO) {
+                    runCatching { f.inputStream().use { loadImageBitmap(it) } }.getOrNull()
+                }
+                if (preview != null) localAvatarBmp = preview
+                val url = api.uploadInlineImage(session.token, f, mime)
+                avatarDraft = url
+                profileMsg = "头像已上传，点击「保存资料」生效（需管理员审核通过后对外展示）"
+                profileMsgOk = true
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                localAvatarBmp = null
+                if (!e.canceled()) {
+                    profileMsg = e.message ?: "头像上传失败"
+                    profileMsgOk = false
+                }
+            } finally {
+                avatarUploading = false
+            }
+        }
+    }
+
+    fun saveProfile() {
+        val dn = displayNameDraft.trim()
+        if (dn.isEmpty()) {
+            profileMsg = "昵称不能为空"
+            profileMsgOk = false
+            return
+        }
+        if (profileSaving || avatarUploading) return
+        profileSaving = true
+        profileMsg = ""
+        val avatarToSend: String? = if (avatarDraft != avatarAtLoad) avatarDraft else null
+        scope.launch {
+            try {
+                val updated = api.updateMyProfile(
+                    token = session.token,
+                    displayName = dn,
+                    bio = bioDraft.trim().take(200),
+                    gender = genderDraft,
+                    avatar = avatarToSend,
+                )
+                profile = updated
+                displayNameDraft = updated.displayName.ifBlank { updated.username }
+                bioDraft = updated.bio
+                genderDraft = updated.gender
+                avatarAtLoad = updated.avatar
+                avatarDraft = updated.avatar
+                if (updated.avatarPending == null) localAvatarBmp = null
+                SwrCache.put(
+                    session,
+                    "sidebar-me",
+                    ApiClient.DmMeProfile(updated.id, updated.displayName, updated.avatar),
+                )
+                onProfileUpdated()
+                profileMsgOk = true
+                profileMsg = if (!updated.avatarPending.isNullOrBlank()) {
+                    "资料已保存；新头像已提交审核，通过前对外仍展示原头像，请勿重复提交"
+                } else {
+                    "个人资料已保存并同步"
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (!e.canceled()) {
+                    profileMsg = e.message ?: "保存失败"
+                    profileMsgOk = false
+                }
+            } finally {
+                profileSaving = false
+            }
+        }
+    }
+
     var checking by remember { mutableStateOf(false) }
     var checked by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1614,10 +1764,188 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
         return catOk && qOk
     }
 
+    val showProfileCard = matchCard("profile", "个人资料 头像 昵称 名称 修改头像 修改名字 简介 性别 修改密码 ${profile?.displayName.orEmpty()} ${session.username}")
     val showUpdateCard = matchCard("update", "版本与软件更新 检查更新 当前版本 更新通道 下载并安装 手动下载 静默覆盖安装 ${AppInfo.versionName} ${AppInfo.channel}")
     val showStorageCard = matchCard("storage", "本地缓存与存储 显示 封面 图片 列表封面图 正文图片缓存 配置目录 清空图片缓存 内存态 打开配置目录 ${ConfigStore.dirPath()}")
     val showConnCard = matchCard("account", "连接与运行环境 服务器 账号 网页版 令牌 ${session.server} ${session.username} $osRuntime")
     val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出")
+
+    // 个人资料与头像编辑卡片
+    val profileCard: @Composable () -> Unit = {
+        val pendingAvatar = profile?.avatarPending
+        val remoteAvatarBmp = rememberDmPublicBitmap(avatarDraft, session.server)
+        val previewBmp = localAvatarBmp ?: remoteAvatarBmp
+        val avatarChanged = avatarDraft != avatarAtLoad
+        KbSurface(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                SettingsCardHeader(
+                    glyph = "资",
+                    gradient = KbTileViolet,
+                    title = "个人资料与头像",
+                    subtitle = "修改昵称、头像、简介与性别，保存后自动同步全端",
+                    tagText = if (!pendingAvatar.isNullOrBlank()) "头像审核中" else if (avatarChanged) "待保存" else "已同步",
+                    tagTone = if (!pendingAvatar.isNullOrBlank() || avatarChanged) KbTone.Warning else KbTone.Success,
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(14.dp))
+
+                // 头像预览与操作行
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(KbIconGradient(KbTileBlue.first, KbTileBlue.second))
+                            .border(1.dp, KbBorder, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (previewBmp != null) {
+                            Image(
+                                bitmap = previewBmp,
+                                contentDescription = "头像预览",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Text(
+                                displayNameDraft.ifBlank { session.username }.take(1).uppercase(),
+                                color = Color.White,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            KbGhostAction(
+                                if (avatarUploading) "上传中…" else "更换头像",
+                                enabled = !avatarUploading && !profileSaving,
+                            ) { pickAvatarImage() }
+                            if (avatarDraft.isNotBlank() || localAvatarBmp != null) {
+                                KbGhostAction("恢复默认", enabled = !avatarUploading && !profileSaving) {
+                                    avatarDraft = ""
+                                    localAvatarBmp = null
+                                    profileMsg = "已设为默认首字头像，点击「保存资料」立即生效"
+                                    profileMsgOk = true
+                                }
+                            }
+                        }
+                        Text(
+                            "支持 PNG / JPG / WebP / GIF（≤ 8MB），上传新头像需管理员审核通过后对外展示",
+                            fontSize = 11.sp,
+                            color = KbTextSub,
+                        )
+                    }
+                }
+
+                if (!pendingAvatar.isNullOrBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFFBEB))
+                            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            "新头像正在审核中，通过前对外仍显示当前头像，审核结果会通过站内通知告知，无需重复上传。",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFFB45309),
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("显示昵称", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        Spacer(Modifier.height(5.dp))
+                        OutlinedTextField(
+                            value = displayNameDraft,
+                            onValueChange = { if (it.length <= 32) displayNameDraft = it },
+                            singleLine = true,
+                            placeholder = { Text("输入显示名称", fontSize = 12.sp, color = KbTextSub) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(9.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = KbPrimary,
+                                unfocusedBorderColor = KbBorder,
+                            ),
+                        )
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text("性别", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("" to "不填", "男" to "男", "女" to "女", "保密" to "保密").forEach { (value, label) ->
+                                SortChip(label, sel = genderDraft == value) { genderDraft = value }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("个人简介", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                    Text("${bioDraft.length}/200", fontSize = 11.sp, color = KbTextSub)
+                }
+                Spacer(Modifier.height(5.dp))
+                OutlinedTextField(
+                    value = bioDraft,
+                    onValueChange = { if (it.length <= 200) bioDraft = it },
+                    minLines = 2,
+                    maxLines = 3,
+                    placeholder = { Text("一句话介绍自己…", fontSize = 12.sp, color = KbTextSub) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = KbPrimary,
+                        unfocusedBorderColor = KbBorder,
+                    ),
+                )
+
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    KbPrimaryAction(
+                        if (profileSaving) "保存中…" else "保存资料",
+                        enabled = !profileSaving && !avatarUploading && !profileLoading,
+                    ) { saveProfile() }
+                    KbGhostAction("修改密码") {
+                        oldPwd = ""
+                        newPwd = ""
+                        confirmPwd = ""
+                        pwdMsg = ""
+                        pwdDialogOpen = true
+                    }
+                    if (profileMsg.isNotBlank()) {
+                        Text(
+                            profileMsg,
+                            fontSize = 11.5.sp,
+                            color = if (profileMsgOk) Color(0xFF059669) else Color(0xFFDC2626),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     // 版本更新卡片内容
     val updateCard: @Composable () -> Unit = {
@@ -1941,12 +2269,13 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
         if (showSecurityCard) add(securityCard)
     }
 
+    val settingsScroll = rememberScrollState()
     Box(Modifier.fillMaxSize().background(KbBg), contentAlignment = Alignment.TopCenter) {
         BoxWithConstraints(
             Modifier
                 .widthIn(max = 1000.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(settingsScroll)
                 .padding(horizontal = 28.dp, vertical = 22.dp)
         ) {
             val twoCols = maxWidth >= 680.dp
@@ -1956,7 +2285,7 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                     Column(Modifier.weight(1f)) {
                         Text("设置与偏好", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
                         Spacer(Modifier.height(2.dp))
-                        Text("集中管理账号连接、本机缓存目录与桌面客户端更新", fontSize = 12.sp, color = KbTextSub)
+                        Text("管理个人资料与头像、账号安全、本机缓存及桌面客户端更新", fontSize = 12.sp, color = KbTextSub)
                     }
                     SearchBox(
                         value = query,
@@ -1969,17 +2298,23 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                 Spacer(Modifier.height(14.dp))
 
                 // ── 顶部账号横幅概览卡 ──
+                val shownName = profile?.displayName?.takeIf { it.isNotBlank() } ?: session.username
+                val shownAvatar = profile?.avatar.orEmpty()
                 KbSurface(Modifier.fillMaxWidth()) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        UserAvatar(session.username)
+                        UserAvatar(shownName, avatarUrl = shownAvatar, server = session.server)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(session.username, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                Text(shownName, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                Text("@${session.username}", fontSize = 11.5.sp, color = KbTextSub)
                                 KbTag("在线", KbTone.Success)
+                                if (!profile?.avatarPending.isNullOrBlank()) {
+                                    KbTag("头像审核中", KbTone.Warning)
+                                }
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -1990,6 +2325,14 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
+                        KbGhostAction("修改密码") {
+                            oldPwd = ""
+                            newPwd = ""
+                            confirmPwd = ""
+                            pwdMsg = ""
+                            pwdDialogOpen = true
+                        }
+                        Spacer(Modifier.width(8.dp))
                         KbGhostAction("网页端") { openInBrowser(session.server, "/") }
                         Spacer(Modifier.width(8.dp))
                         KbGhostAction("退出登录") { confirmLogout = true }
@@ -2004,6 +2347,7 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     SortChip("全部设置", sel = category == "all") { category = "all" }
+                    SortChip("个人资料", sel = category == "profile") { category = "profile" }
                     SortChip("版本与更新", sel = category == "update") { category = "update" }
                     SortChip("存储与缓存", sel = category == "storage") { category = "storage" }
                     SortChip("账号与连接", sel = category == "account") { category = "account" }
@@ -2012,8 +2356,14 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
 
                 Spacer(Modifier.height(14.dp))
 
+                // 个人资料与头像全宽卡片（优先展示，改名换头像不用再切网页端）
+                if (showProfileCard) {
+                    profileCard()
+                    if (visibleCards.isNotEmpty()) Spacer(Modifier.height(14.dp))
+                }
+
                 // ── 双列自适应 Bento 卡片区 ──
-                if (visibleCards.isEmpty()) {
+                if (!showProfileCard && visibleCards.isEmpty()) {
                     KbSurface(Modifier.fillMaxWidth()) {
                         KbEmptyState(
                             glyph = "查",
@@ -2038,13 +2388,91 @@ private fun SettingsPanel(session: Session, onLogout: () -> Unit = {}) {
                             rightCards.forEach { it() }
                         }
                     }
-                } else {
+                } else if (visibleCards.isNotEmpty()) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         visibleCards.forEach { it() }
                     }
                 }
             }
         }
+        VerticalScrollbar(
+            adapter = rememberScrollbarAdapter(settingsScroll),
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+            style = defaultScrollbarStyle().copy(
+                thickness = 6.dp,
+                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+            ),
+        )
+    }
+
+    if (pwdDialogOpen) {
+        KbDialog(
+            onDismissRequest = { if (!pwdBusy) pwdDialogOpen = false },
+            title = { Text("修改登录密码", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = {
+                Column(Modifier.widthIn(min = 320.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = oldPwd,
+                        onValueChange = { oldPwd = it },
+                        singleLine = true,
+                        label = { Text("当前密码", fontSize = 12.sp) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = newPwd,
+                        onValueChange = { newPwd = it },
+                        singleLine = true,
+                        label = { Text("新密码（至少 6 位）", fontSize = 12.sp) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = confirmPwd,
+                        onValueChange = { confirmPwd = it },
+                        singleLine = true,
+                        label = { Text("确认新密码", fontSize = 12.sp) },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (pwdMsg.isNotBlank()) {
+                        Text(pwdMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                    }
+                }
+            },
+            confirmButton = {
+                KbPrimaryAction(if (pwdBusy) "提交中…" else "确认修改", enabled = !pwdBusy) {
+                    when {
+                        oldPwd.isBlank() -> { pwdMsg = "请输入当前密码"; return@KbPrimaryAction }
+                        newPwd.length < 6 -> { pwdMsg = "新密码长度至少 6 位"; return@KbPrimaryAction }
+                        newPwd != confirmPwd -> { pwdMsg = "两次输入的新密码不一致"; return@KbPrimaryAction }
+                    }
+                    pwdBusy = true
+                    pwdMsg = ""
+                    scope.launch {
+                        try {
+                            api.changePassword(session.token, oldPwd, newPwd)
+                            pwdDialogOpen = false
+                            profileMsg = "登录密码已修改"
+                            profileMsgOk = true
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            if (!e.canceled()) pwdMsg = e.message ?: "修改密码失败"
+                        } finally {
+                            pwdBusy = false
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!pwdBusy) pwdDialogOpen = false }) { Text("取消", fontSize = 12.sp) }
+            },
+        )
     }
 
     if (confirmLogout) {

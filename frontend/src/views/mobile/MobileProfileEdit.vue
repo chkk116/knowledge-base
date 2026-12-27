@@ -1,0 +1,419 @@
+<script setup>
+/**
+ * 移动端「编辑个人资料」页（/m/profile/edit）
+ * - 支持更换头像（上传图片 / 选择默认头像 / 重置默认）+ 待审头像持久提示
+ * - 支持修改显示昵称、个人简介、性别，保存后实时更新 auth.user
+ * - 支持修改登录密码
+ */
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '../../store/auth'
+import { me, updateProfile } from '../../api/auth'
+import { uploadFile } from '../../api/file'
+import { changePassword } from '../../api/kb'
+import { DEFAULT_AVATARS } from '../../utils/defaultAvatars'
+import { resolveUrl } from '../../utils/runtimeBase'
+import { errMsg } from '../../utils/errMsg'
+
+const router = useRouter()
+const auth = useAuthStore()
+
+const displayName = ref('')
+const bio = ref('')
+const gender = ref('')
+const avatar = ref('')
+const avatarAtLoad = ref('')
+const avatarPending = ref('')
+const localPreview = ref('')
+const showDefaultPicker = ref(false)
+const fileInput = ref(null)
+
+const uploading = ref(false)
+const saving = ref(false)
+const tip = ref('')
+const tipErr = ref(false)
+
+// 修改密码弹层
+const showPwd = ref(false)
+const oldPwd = ref('')
+const newPwd = ref('')
+const confirmPwd = ref('')
+const pwdBusy = ref(false)
+const pwdErr = ref('')
+
+const previewUrl = computed(() => {
+  if (localPreview.value) return localPreview.value
+  return avatar.value ? resolveUrl(avatar.value) : ''
+})
+const initial = computed(() => (displayName.value || auth.user?.username || '?').charAt(0).toUpperCase())
+
+function syncFromUser(u) {
+  if (!u) return
+  displayName.value = u.displayName || u.username || ''
+  bio.value = u.bio || ''
+  gender.value = u.gender || ''
+  avatar.value = u.avatar || ''
+  avatarAtLoad.value = avatar.value
+  avatarPending.value = u.avatarPending || ''
+}
+
+onMounted(async () => {
+  syncFromUser(auth.user)
+  try {
+    const { data } = await me()
+    auth.setProfile(data)
+    syncFromUser(data)
+  } catch { /* 弱网沿用内存态 */ }
+})
+
+function pickFile() {
+  fileInput.value?.click()
+}
+
+async function onFileChange(e) {
+  const input = e.target
+  const file = input.files && input.files[0]
+  input.value = ''
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    tip.value = '请选择图片文件'
+    tipErr.value = true
+    return
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    tip.value = '图片大小不能超过 8MB'
+    tipErr.value = true
+    return
+  }
+  uploading.value = true
+  tip.value = '正在上传头像…'
+  tipErr.value = false
+  try { localPreview.value = URL.createObjectURL(file) } catch { /* ignore */ }
+  try {
+    const { data } = await uploadFile(file)
+    const url = data?.data?.url || data?.url || ''
+    if (!url) throw new Error('未返回图片地址')
+    avatar.value = url
+    tip.value = '头像已上传，点击「保存修改」提交审核'
+    tipErr.value = false
+  } catch (err) {
+    localPreview.value = ''
+    tip.value = '头像上传失败：' + errMsg(err, '请重试')
+    tipErr.value = true
+  } finally {
+    uploading.value = false
+  }
+}
+
+function selectDefault(url) {
+  localPreview.value = ''
+  avatar.value = url
+  showDefaultPicker.value = false
+  tip.value = '已选择新头像，点击「保存修改」提交'
+  tipErr.value = false
+}
+
+function resetAvatar() {
+  localPreview.value = ''
+  avatar.value = ''
+  tip.value = '已恢复默认首字头像，点击「保存修改」立即生效'
+  tipErr.value = false
+}
+
+async function save() {
+  const dn = displayName.value.trim()
+  if (!dn) {
+    tip.value = '昵称不能为空'
+    tipErr.value = true
+    return
+  }
+  if (saving.value || uploading.value) return
+  saving.value = true
+  tip.value = ''
+  tipErr.value = false
+  try {
+    const payload = {
+      displayName: dn,
+      bio: bio.value.trim().slice(0, 200),
+      gender: gender.value,
+    }
+    if (avatar.value !== avatarAtLoad.value) {
+      payload.avatar = avatar.value
+    }
+    const { data } = await updateProfile(payload)
+    auth.setProfile(data)
+    syncFromUser(data)
+    if (!data.avatarPending) localPreview.value = ''
+    tipErr.value = false
+    tip.value = data.avatarPending
+      ? '资料已保存；新头像已提交审核，通过前对外仍展示原头像，请勿重复提交'
+      : '个人资料已保存并同步'
+    window.__kbMsg?.success?.(data.avatarPending ? '资料已保存，头像待审' : '资料已更新')
+  } catch (err) {
+    tip.value = errMsg(err, '保存失败，请稍后重试')
+    tipErr.value = true
+  } finally {
+    saving.value = false
+  }
+}
+
+async function submitPwd() {
+  pwdErr.value = ''
+  if (!oldPwd.value) { pwdErr.value = '请输入当前密码'; return }
+  if (newPwd.value.length < 6) { pwdErr.value = '新密码长度至少 6 位'; return }
+  if (newPwd.value !== confirmPwd.value) { pwdErr.value = '两次输入的新密码不一致'; return }
+  pwdBusy.value = true
+  try {
+    await changePassword(oldPwd.value, newPwd.value)
+    showPwd.value = false
+    oldPwd.value = ''
+    newPwd.value = ''
+    confirmPwd.value = ''
+    tip.value = '登录密码已修改'
+    tipErr.value = false
+    window.__kbMsg?.success?.('密码已修改')
+  } catch (err) {
+    pwdErr.value = errMsg(err, '修改密码失败')
+  } finally {
+    pwdBusy.value = false
+  }
+}
+
+const GENDERS = [
+  { value: '', label: '不填' },
+  { value: '男', label: '男' },
+  { value: '女', label: '女' },
+  { value: '保密', label: '保密' },
+]
+</script>
+
+<template>
+  <div class="pe">
+    <header class="pe-head">
+      <button class="m-header-act" type="button" @click="router.back()">
+        <el-icon :size="20"><ArrowLeft /></el-icon>
+      </button>
+      <div class="pe-title">个人资料</div>
+      <button class="pe-save-top" type="button" :disabled="saving || uploading" @click="save">
+        {{ saving ? '保存中…' : '保存' }}
+      </button>
+    </header>
+
+    <div class="pe-body">
+      <!-- 头像编辑卡 -->
+      <section class="pe-card pe-avatar-card">
+        <div class="av-wrap" @click="pickFile">
+          <img v-if="previewUrl" :src="previewUrl" class="av-img" alt="" />
+          <span v-else class="av-init">{{ initial }}</span>
+          <span class="av-cam"><el-icon :size="14"><Camera /></el-icon></span>
+        </div>
+        <input ref="fileInput" type="file" accept="image/*" hidden @change="onFileChange" />
+
+        <div class="av-btns">
+          <button class="av-btn primary" type="button" :disabled="uploading || saving" @click="pickFile">
+            {{ uploading ? '上传中…' : '上传头像' }}
+          </button>
+          <button class="av-btn" type="button" :disabled="uploading || saving" @click="showDefaultPicker = !showDefaultPicker">
+            {{ showDefaultPicker ? '收起默认' : '默认头像' }}
+          </button>
+          <button v-if="avatar || localPreview" class="av-btn" type="button" :disabled="uploading || saving" @click="resetAvatar">
+            重置
+          </button>
+        </div>
+
+        <div v-if="showDefaultPicker" class="av-grid">
+          <button
+            v-for="a in DEFAULT_AVATARS"
+            :key="a.url"
+            type="button"
+            class="av-opt"
+            :class="{ on: avatar === a.url }"
+            :title="a.label"
+            @click="selectDefault(a.url)"
+          >
+            <img :src="a.url" alt="" />
+          </button>
+        </div>
+
+        <div v-if="avatarPending" class="pe-pending">
+          新头像正在审核中，通过前对外仍展示当前头像，审核结果会通过站内通知告知您，无需重复上传。
+        </div>
+      </section>
+
+      <!-- 基本信息表单 -->
+      <section class="pe-card pe-form">
+        <div class="f-row ro">
+          <span class="f-lb">登录账号</span>
+          <span class="f-ro">@{{ auth.user?.username }}</span>
+        </div>
+
+        <label class="f-field">
+          <span class="f-lb">显示昵称</span>
+          <input v-model="displayName" class="f-inp" type="text" maxlength="32" placeholder="输入显示名称" />
+        </label>
+
+        <label class="f-field">
+          <div class="f-lb-row">
+            <span class="f-lb">个人简介</span>
+            <span class="f-cnt">{{ bio.length }}/200</span>
+          </div>
+          <textarea v-model="bio" class="f-ta" rows="3" maxlength="200" placeholder="一句话介绍自己…" />
+        </label>
+
+        <div class="f-field">
+          <span class="f-lb">性别</span>
+          <div class="f-seg">
+            <button
+              v-for="g in GENDERS"
+              :key="g.value"
+              type="button"
+              class="seg-btn"
+              :class="{ on: gender === g.value }"
+              @click="gender = g.value"
+            >
+              {{ g.label }}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <div v-if="tip" class="pe-tip" :class="{ err: tipErr }">{{ tip }}</div>
+
+      <button class="pe-submit" type="button" :disabled="saving || uploading" @click="save">
+        {{ saving ? '保存中…' : '保存修改' }}
+      </button>
+
+      <section class="pe-card">
+        <button class="pe-pwd-row" type="button" @click="pwdErr = ''; showPwd = true">
+          <span>修改登录密码</span>
+          <el-icon><Right /></el-icon>
+        </button>
+      </section>
+    </div>
+
+    <!-- 修改密码弹层 -->
+    <div v-if="showPwd" class="pe-mask" @click.self="!pwdBusy && (showPwd = false)">
+      <div class="pe-modal">
+        <div class="pe-modal-title">修改登录密码</div>
+        <input v-model="oldPwd" class="f-inp" type="password" placeholder="当前密码" />
+        <input v-model="newPwd" class="f-inp" type="password" placeholder="新密码（至少 6 位）" />
+        <input v-model="confirmPwd" class="f-inp" type="password" placeholder="确认新密码" />
+        <div v-if="pwdErr" class="pe-tip err">{{ pwdErr }}</div>
+        <div class="pe-modal-acts">
+          <button class="av-btn" type="button" :disabled="pwdBusy" @click="showPwd = false">取消</button>
+          <button class="av-btn primary" type="button" :disabled="pwdBusy" @click="submitPwd">
+            {{ pwdBusy ? '提交中…' : '确认修改' }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.pe { min-height: 100vh; background: var(--m-bg); padding-bottom: 32px; }
+.pe-head {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) 12px 10px;
+  background: var(--m-card); border-bottom: 1px solid var(--m-border);
+}
+.pe-title { font-size: 16px; font-weight: 600; color: var(--m-text); }
+.pe-save-top {
+  border: none; background: transparent; color: var(--m-primary);
+  font-size: 14.5px; font-weight: 600; padding: 6px 8px;
+}
+.pe-save-top:disabled { opacity: .45; }
+.pe-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+.pe-card {
+  background: var(--m-card); border: 1px solid var(--m-border);
+  border-radius: 14px; padding: 16px;
+}
+.pe-avatar-card { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.av-wrap {
+  position: relative; width: 82px; height: 82px; border-radius: 50%;
+  background: color-mix(in srgb, var(--m-primary) 12%, transparent);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; border: 1px solid var(--m-border);
+}
+.av-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.av-init { font-size: 30px; font-weight: 700; color: var(--m-primary); }
+.av-cam {
+  position: absolute; right: 0; bottom: 0; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--m-primary); color: #fff; border: 2px solid var(--m-card);
+  display: flex; align-items: center; justify-content: center;
+}
+.av-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.av-btn {
+  border: 1px solid var(--m-border); background: var(--m-card-2); color: var(--m-text);
+  border-radius: 9px; padding: 7px 14px; font-size: 13px; font-weight: 500;
+}
+.av-btn.primary { background: var(--m-primary); color: #fff; border-color: var(--m-primary); }
+.av-btn:disabled { opacity: .5; }
+.av-grid {
+  width: 100%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px;
+  padding-top: 6px;
+}
+.av-opt {
+  aspect-ratio: 1; border-radius: 50%; padding: 2px;
+  border: 2px solid transparent; background: var(--m-card-2); overflow: hidden;
+}
+.av-opt.on { border-color: var(--m-primary); }
+.av-opt img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.pe-pending {
+  width: 100%; box-sizing: border-box;
+  background: #fffbeb; border: 1px solid #fde68a; color: #b45309;
+  border-radius: 10px; padding: 9px 12px; font-size: 12px; line-height: 1.5;
+}
+.pe-form { display: flex; flex-direction: column; gap: 14px; }
+.f-row.ro {
+  display: flex; justify-content: space-between; align-items: center;
+  padding-bottom: 12px; border-bottom: 1px solid var(--m-border);
+}
+.f-ro { font-size: 13.5px; font-weight: 500; color: var(--m-text); }
+.f-field { display: flex; flex-direction: column; gap: 6px; }
+.f-lb-row { display: flex; justify-content: space-between; align-items: center; }
+.f-lb { font-size: 13px; color: var(--m-text-sub); font-weight: 500; }
+.f-cnt { font-size: 11.5px; color: var(--m-text-dim); }
+.f-inp, .f-ta {
+  width: 100%; box-sizing: border-box;
+  border: 1px solid var(--m-border); border-radius: 10px;
+  background: var(--m-card-2); color: var(--m-text);
+  padding: 10px 12px; font-size: 14px; outline: none; font-family: inherit;
+}
+.f-inp:focus, .f-ta:focus { border-color: var(--m-primary); background: var(--m-card); }
+.f-seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.seg-btn {
+  border: 1px solid var(--m-border); background: var(--m-card-2); color: var(--m-text-sub);
+  border-radius: 999px; padding: 7px 0; font-size: 13px;
+}
+.seg-btn.on {
+  border-color: var(--m-primary); color: var(--m-primary); font-weight: 600;
+  background: color-mix(in srgb, var(--m-primary) 12%, transparent);
+}
+.pe-tip {
+  border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5;
+  background: #ecfdf5; color: #047857;
+}
+.pe-tip.err { background: #fef2f2; color: #dc2626; }
+.pe-submit {
+  width: 100%; border: none; border-radius: 12px; padding: 13px;
+  background: var(--m-primary); color: #fff; font-size: 15px; font-weight: 600;
+}
+.pe-submit:disabled { opacity: .55; }
+.pe-pwd-row {
+  width: 100%; border: none; background: transparent; padding: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 14px; font-weight: 500; color: var(--m-text);
+}
+.pe-mask {
+  position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .45);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.pe-modal {
+  width: 100%; max-width: 360px; background: var(--m-card); border-radius: 16px;
+  padding: 18px; display: flex; flex-direction: column; gap: 10px;
+}
+.pe-modal-title { font-size: 16px; font-weight: 600; color: var(--m-text); margin-bottom: 4px; }
+.pe-modal-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+</style>

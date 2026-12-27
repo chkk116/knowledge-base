@@ -114,6 +114,32 @@ object KbApi {
     /** GET /auth/me → 当前用户资料 */
     suspend fun me(): JSONObject = withContext(Dispatchers.IO) { ApiClient.get("/api/auth/me") }
 
+    /**
+     * PUT /api/auth/profile → 更新个人资料（昵称 / 简介 / 性别 / 可选头像）。
+     * 仅在确实更换或清空头像时传入 avatar（null 表示不提交该字段，避免重复触发头像审核）。
+     */
+    suspend fun updateProfile(
+        displayName: String,
+        bio: String,
+        gender: String,
+        avatar: String? = null,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("displayName", displayName.trim())
+            .put("bio", bio.trim())
+            .put("gender", gender)
+        if (avatar != null) body.put("avatar", avatar)
+        ApiClient.put("/api/auth/profile", body)
+    }
+
+    /** POST /api/auth/change-password {oldPassword, newPassword} → 修改登录密码 */
+    suspend fun changePassword(oldPassword: String, newPassword: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post(
+            "/api/auth/change-password",
+            JSONObject().put("oldPassword", oldPassword).put("newPassword", newPassword),
+        )
+    }
+
     /** GET /api/auth/sso/options → { ldap:Boolean, oidc:Boolean }：登录页据此决定是否显示域账号入口 */
     suspend fun ssoOptions(): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.get("/api/auth/sso/options")

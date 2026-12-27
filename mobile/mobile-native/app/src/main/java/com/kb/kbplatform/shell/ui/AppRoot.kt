@@ -573,6 +573,11 @@ fun AppRoot() {
                     openRoute = { r -> safeNav(r) }
                 )
             }
+            composable("edit-profile") {
+                com.kb.kbplatform.shell.ui.profile.EditProfileScreen(
+                    onBack = { nav.popBackStack() }
+                )
+            }
             composable(
                 route = "web?path={path}&title={title}",
                 arguments = listOf(

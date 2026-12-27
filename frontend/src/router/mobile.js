@@ -30,6 +30,7 @@ const routes = [
   { path: '/dm', component: () => import('../views/mobile/MobileDm.vue'), meta: { title: '私信' } },
   { path: '/dm/:peerId', component: () => import('../views/mobile/MobileDmChat.vue'), meta: { title: '私信' } },
   { path: '/profile', component: () => import('../views/mobile/MobileProfile.vue'), meta: { tab: 'profile', title: '我的' } },
+  { path: '/profile/edit', component: () => import('../views/mobile/MobileProfileEdit.vue'), meta: { title: '个人资料' } },
 
   // ---- ＋号：拍照识别建文档（全屏，不占 Tab） ----
   { path: '/capture', component: () => import('../views/mobile/MobileCapture.vue'), meta: { title: '拍照建文档' } },

@@ -154,12 +154,12 @@ onUnmounted(() => {
     <section class="grp">
       <h3 class="gt">账号</h3>
       <div class="card">
-        <button class="row" type="button" @click="router.push('/profile')">
+        <button class="row" type="button" @click="router.push('/profile/edit')">
           <span class="ic" style="background:linear-gradient(135deg,#4f86ff,#1677ff)">
             <el-icon :size="17"><User /></el-icon>
           </span>
           <span class="lb">{{ name }}</span>
-          <span class="val">@{{ auth.user?.username }}</span>
+          <span class="val">编辑资料</span>
           <el-icon class="chev"><Right /></el-icon>
         </button>
         <button class="row" type="button" @click="router.push('/points')">

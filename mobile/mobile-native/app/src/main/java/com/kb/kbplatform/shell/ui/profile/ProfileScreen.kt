@@ -4,8 +4,15 @@
  */
 package com.kb.kbplatform.shell.ui.profile
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
@@ -42,8 +50,11 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Public
@@ -58,10 +69,14 @@ import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,8 +93,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import com.kb.kbplatform.shell.data.ImageDecode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -111,11 +130,14 @@ import com.kb.kbplatform.shell.ui.theme.KbToneKind
 import com.kb.kbplatform.shell.ui.theme.kbIconGradient
 import com.kb.kbplatform.shell.ui.theme.kbTone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 /**
  * 「我的」Tab（2026-12-16 格局重构）：
@@ -131,8 +153,8 @@ fun ProfileScreen(
     openRoute: (String) -> Unit = {}
 ) {
     val ctx = LocalContext.current
-    // 先用 TokenStore 内存里的身份首帧直出昵称/头像/积分，消除切到「我的」时昵称闪一下「…」
-    var me by remember { mutableStateOf(TokenStore.info.value) }
+    // 直接订阅 TokenStore.info：编辑个人资料保存返回后，昵称、头像、待审角标立刻同步刷新
+    val me by TokenStore.info.collectAsState()
     val updateState by AppUpdater.state.collectAsState()
     val cachedStats = remember { AppSwrCache.get<ProfileStatsSnap>("tab-profile-stats") }
     var docCount by remember { mutableStateOf(cachedStats?.docCount ?: -1L) }
@@ -158,7 +180,7 @@ fun ProfileScreen(
         coroutineScope {
             // 三个请求各自独立回填：任何一个慢/超时都不能阻塞另外两个的赋值。
             // 12-27 复现：mine/myShares 已 200 返回，但 me() 挂到 15s 读超时，顺序 await 把计数堵在「—」。
-            launch { fetchRetry { KbApi.me() }?.let { m -> me = m; TokenStore.setInfo(m) } }
+            launch { fetchRetry { KbApi.me() }?.let { m -> TokenStore.setInfo(m) } }
             launch { fetchRetry { KbApi.myDocs().objects().size.toLong() }?.let { if (it >= 0) docCount = it } }
             launch { fetchRetry { KbApi.myShares().objects().size.toLong() }?.let { if (it >= 0) spaceCount = it } }
         }
@@ -193,7 +215,7 @@ fun ProfileScreen(
             .verticalScroll(rememberScrollState())
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // ── 顶部个人名片 + 右上角「扫码登录 / 系统设置」快捷圆钮 ──
+        // ── 顶部个人名片（点头像/姓名直达原生「编辑个人资料」）+ 右上角「扫码登录 / 系统设置」 ──
         Row(
             Modifier
                 .fillMaxWidth()
@@ -206,65 +228,114 @@ fun ProfileScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val avatarUrl = me?.str("avatar").orEmpty()
-            Box(
+            val avatarPending = me?.str("avatarPending").orEmpty()
+            Row(
                 Modifier
-                    .size(56.dp)
-                    .background(Color.White.copy(alpha = 0.22f), CircleShape)
-                    .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                    .clip(CircleShape),
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .kbPress(scaleDown = 0.99f) { openRoute("edit-profile") }
+                    .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                KbAvatarContent(
-                    url = avatarUrl,
-                    fallbackText = name,
-                    fontSize = 22.sp,
-                    tint = Color.White,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Spacer(Modifier.size(13.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    name, color = Color.White, fontSize = 19.5.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (roleText.isNotEmpty()) {
-                        Text(
-                            roleText, fontSize = 11.sp, color = Color.White,
-                            modifier = Modifier
-                                .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
-                                .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                Box(Modifier.size(58.dp)) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .background(Color.White.copy(alpha = 0.22f), CircleShape)
+                            .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                            .clip(CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        KbAvatarContent(
+                            url = avatarUrl,
+                            fallbackText = name,
+                            fontSize = 22.sp,
+                            tint = Color.White,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Spacer(Modifier.size(7.dp))
                     }
-                    if (username.isNotEmpty()) {
-                        Text(
-                            "@$username", fontSize = 12.5.sp,
-                            color = Color.White.copy(alpha = 0.8f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .border(1.2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "编辑资料",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(11.dp)
                         )
                     }
                 }
-                // 组织信息（后端 /auth/me 已返回）：职位 · 工号 · 部门负责人
-                val position = me?.str("position").orEmpty()
-                val employeeNo = me?.str("employeeNo").orEmpty()
-                val isDeptLeader = me?.optBoolean("deptLeader", false) == true
-                val orgLine = buildList {
-                    val deptName = me?.str("departmentName").orEmpty()
-                    if (deptName.isNotBlank()) add(deptName)
-                    if (position.isNotBlank()) add(position)
-                    if (employeeNo.isNotBlank()) add("工号 $employeeNo")
-                    if (isDeptLeader) add("部门负责人")
-                }.joinToString(" · ")
-                if (orgLine.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        orgLine, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                Spacer(Modifier.size(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            name, color = Color.White, fontSize = 19.5.sp,
+                            fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "编辑资料",
+                            fontSize = 10.5.sp,
+                            color = Color.White.copy(alpha = 0.92f),
+                            modifier = Modifier
+                                .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (roleText.isNotEmpty()) {
+                            Text(
+                                roleText, fontSize = 11.sp, color = Color.White,
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
+                            )
+                            Spacer(Modifier.size(7.dp))
+                        }
+                        if (avatarPending.isNotBlank()) {
+                            Text(
+                                "头像审中", fontSize = 10.5.sp, color = Color(0xFFFEF3C7),
+                                modifier = Modifier
+                                    .background(Color(0xFFD97706).copy(alpha = 0.55f), RoundedCornerShape(7.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                            Spacer(Modifier.size(6.dp))
+                        }
+                        if (username.isNotEmpty()) {
+                            Text(
+                                "@$username", fontSize = 12.5.sp,
+                                color = Color.White.copy(alpha = 0.8f),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    // 组织信息（后端 /auth/me 已返回）：职位 · 工号 · 部门负责人
+                    val position = me?.str("position").orEmpty()
+                    val employeeNo = me?.str("employeeNo").orEmpty()
+                    val isDeptLeader = me?.optBoolean("deptLeader", false) == true
+                    val orgLine = buildList {
+                        val deptName = me?.str("departmentName").orEmpty()
+                        if (deptName.isNotBlank()) add(deptName)
+                        if (position.isNotBlank()) add(position)
+                        if (employeeNo.isNotBlank()) add("工号 $employeeNo")
+                        if (isDeptLeader) add("部门负责人")
+                    }.joinToString(" · ")
+                    if (orgLine.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            orgLine, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
@@ -424,8 +495,10 @@ fun SettingsScreen(
     var showLockDialog by remember { mutableStateOf(false) }
     var showNotifyDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
     var lockEnabled by remember { mutableStateOf(AppLock.enabled()) }
     val offlineCount = remember { OfflineCache.listDocContents(ctx).size }
+    val hasPendingAvatar = info?.str("avatarPending").orEmpty().isNotBlank()
 
     val themeLabel = when (themeMode) {
         "light" -> "浅色模式"
@@ -447,6 +520,21 @@ fun SettingsScreen(
     val hasUpdate = updateState is AppUpdater.State.Available || updateState is AppUpdater.State.Ready
 
     val securityItems = listOf(
+        RichMenuRowSpec(
+            icon = Icons.Filled.Person,
+            tone = KbToneKind.Primary,
+            title = "个人资料与头像",
+            subtitle = "修改昵称、头像、个人简介与性别",
+            trailingTag = if (hasPendingAvatar) "头像审核中" else "编辑",
+            onClick = { openRoute("edit-profile") }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Lock,
+            tone = KbToneKind.Orange,
+            title = "修改登录密码",
+            subtitle = "验证当前密码后更新账号密码",
+            onClick = { showPasswordDialog = true }
+        ),
         RichMenuRowSpec(
             icon = Icons.Filled.Security,
             tone = KbToneKind.Green,
@@ -576,11 +664,14 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp)
                 )
 
-                // 当前登录账号与服务器信息卡（无搜索词时展示）
+                // 当前登录账号与服务器信息卡（点击直达原生编辑资料页）
                 if (q.isEmpty()) {
                     KbCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .kbPress(scaleDown = 0.99f) { openRoute("edit-profile") }
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
@@ -625,6 +716,14 @@ fun SettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Text("编辑", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(2.dp))
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = KbTextDim,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
@@ -706,6 +805,10 @@ fun SettingsScreen(
                 TextButton(onClick = { showLogoutConfirm = false }) { Text("取消") }
             }
         )
+    }
+
+    if (showPasswordDialog) {
+        ChangePasswordDialog(onDismiss = { showPasswordDialog = false })
     }
 
     if (showNotifyDialog) {
@@ -1198,4 +1301,534 @@ private fun RichMenuRow(row: RichMenuRowSpec) {
             modifier = Modifier.size(18.dp)
         )
     }
+}
+
+// ============================================================================
+// 原生「编辑个人资料」二级页（route = "edit-profile"）
+// 支持修改头像（相册选图 / 拍照 / 恢复默认 + 审核状态持久提醒）、昵称、简介、性别与密码
+// ============================================================================
+
+@Composable
+fun EditProfileScreen(onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    val storeInfo by TokenStore.info.collectAsState()
+
+    var displayName by remember { mutableStateOf(storeInfo?.str("displayName").orEmpty().ifBlank { storeInfo?.str("username").orEmpty() }) }
+    var bio by remember { mutableStateOf(storeInfo?.str("bio").orEmpty()) }
+    var gender by remember { mutableStateOf(storeInfo?.str("gender").orEmpty()) }
+    var avatarAtLoad by remember { mutableStateOf(storeInfo?.str("avatar").orEmpty()) }
+    var avatarDraft by remember { mutableStateOf(storeInfo?.str("avatar").orEmpty()) }
+    var avatarPending by remember { mutableStateOf(storeInfo?.str("avatarPending").orEmpty()) }
+    var localPreviewBmp by remember { mutableStateOf<Bitmap?>(null) }
+
+    var loading by remember { mutableStateOf(false) }
+    var uploadingAvatar by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var tipText by remember { mutableStateOf("") }
+    var tipIsError by remember { mutableStateOf(false) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
+
+    // 进页拉一次最新 /api/auth/me，保证拿到最新的 avatarPending / bio / gender
+    LaunchedEffect(Unit) {
+        loading = true
+        try {
+            val fresh = KbApi.me()
+            TokenStore.setInfo(fresh)
+            displayName = fresh.str("displayName").ifBlank { fresh.str("username") }
+            bio = fresh.str("bio")
+            gender = fresh.str("gender")
+            avatarAtLoad = fresh.str("avatar")
+            avatarDraft = avatarAtLoad
+            avatarPending = fresh.str("avatarPending")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 弱网回退使用本地 TokenStore 缓存
+        } finally {
+            loading = false
+        }
+    }
+
+    fun uploadAvatarUri(uri: android.net.Uri?, sourceFile: File? = null) {
+        if (uri == null || uploadingAvatar || saving) return
+        uploadingAvatar = true
+        tipText = "正在上传头像…"
+        tipIsError = false
+        scope.launch {
+            var tmp: File? = null
+            try {
+                val (fileToUpload, previewBmp) = withContext(Dispatchers.IO) {
+                    val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+                        ImageDecode.decodeScaled(it, ctx.cacheDir, 1024)
+                    } ?: throw IllegalStateException("图片读取失败，请换一张图片")
+                    val f = File(ctx.cacheDir, "avatar_up_${System.currentTimeMillis()}.jpg")
+                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                    f to bmp
+                }
+                tmp = fileToUpload
+                localPreviewBmp = previewBmp
+                val up = KbApi.uploadFile(fileToUpload, "image/jpeg")
+                val url = up.optJSONObject("data")?.optString("url").orEmpty()
+                    .ifBlank { up.optString("url").orEmpty() }
+                if (url.isBlank()) throw IllegalStateException("上传未返回头像地址")
+                avatarDraft = url
+                tipText = "新头像已上传，点击下方「保存修改」提交审核"
+                tipIsError = false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                localPreviewBmp = null
+                tipText = "头像上传失败：${e.message ?: "请重试"}"
+                tipIsError = true
+            } finally {
+                tmp?.let { runCatching { it.delete() } }
+                sourceFile?.let { runCatching { it.delete() } }
+                uploadingAvatar = false
+            }
+        }
+    }
+
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uploadAvatarUri(uri)
+    }
+
+    var pendingCamUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingCamFile by remember { mutableStateOf<File?>(null) }
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = pendingCamUri
+        val f = pendingCamFile
+        pendingCamUri = null
+        pendingCamFile = null
+        if (ok) uploadAvatarUri(u, f) else f?.let { runCatching { it.delete() } }
+    }
+
+    fun launchCamera() {
+        runCatching {
+            val dir = File(ctx.cacheDir, "web_capture").apply { mkdirs() }
+            val f = File(dir, "avatar_cam_${System.currentTimeMillis()}.jpg")
+            pendingCamFile = f
+            val u = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+            pendingCamUri = u
+            takePhoto.launch(u)
+        }.onFailure {
+            tipText = "无法打开相机：${it.message ?: ""}"
+            tipIsError = true
+        }
+    }
+
+    val askCamPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera() else {
+            tipText = "未授予相机权限，可改用相册选图"
+            tipIsError = true
+        }
+    }
+
+    fun startCamera() {
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            ctx, android.Manifest.permission.CAMERA,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) launchCamera() else askCamPerm.launch(android.Manifest.permission.CAMERA)
+    }
+
+    fun save() {
+        val dn = displayName.trim()
+        if (dn.isEmpty()) {
+            tipText = "昵称不能为空"
+            tipIsError = true
+            return
+        }
+        if (saving || uploadingAvatar) return
+        saving = true
+        tipText = ""
+        val avatarToSend: String? = if (avatarDraft != avatarAtLoad) avatarDraft else null
+        scope.launch {
+            try {
+                val updated = KbApi.updateProfile(
+                    displayName = dn,
+                    bio = bio.trim().take(200),
+                    gender = gender,
+                    avatar = avatarToSend,
+                )
+                TokenStore.setInfo(updated)
+                displayName = updated.str("displayName").ifBlank { updated.str("username") }
+                bio = updated.str("bio")
+                gender = updated.str("gender")
+                avatarAtLoad = updated.str("avatar")
+                avatarDraft = avatarAtLoad
+                avatarPending = updated.str("avatarPending")
+                if (avatarPending.isBlank()) localPreviewBmp = null
+                tipIsError = false
+                tipText = if (avatarPending.isNotBlank()) {
+                    "资料已保存；新头像已提交审核，通过前对外仍展示原头像，请勿重复提交"
+                } else {
+                    "个人资料已更新并同步"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                tipText = "保存失败：${e.message ?: "请稍后重试"}"
+                tipIsError = true
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    val username = storeInfo?.str("username").orEmpty()
+
+    Column(Modifier.fillMaxSize().background(cs.background)) {
+        TopBar(title = "个人资料", onBack = onBack)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                // ── 头像卡片 ──
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cs.surface,
+                    border = BorderStroke(0.8.dp, cs.outline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(86.dp)) {
+                            Box(
+                                Modifier
+                                    .size(84.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary.copy(alpha = 0.12f))
+                                    .border(1.dp, cs.outline, CircleShape)
+                                    .clickable(enabled = !uploadingAvatar && !saving) {
+                                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val local = localPreviewBmp
+                                if (local != null) {
+                                    Image(
+                                        bitmap = local.asImageBitmap(),
+                                        contentDescription = "新头像预览",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    KbAvatarContent(
+                                        url = avatarDraft,
+                                        fallbackText = displayName.ifBlank { username.ifBlank { "?" } },
+                                        fontSize = 30.sp,
+                                        tint = cs.primary,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                                if (uploadingAvatar) {
+                                    Box(
+                                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.4.dp,
+                                            modifier = Modifier.size(26.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(cs.primary)
+                                    .border(2.dp, cs.surface, CircleShape)
+                                    .clickable(enabled = !uploadingAvatar && !saving) {
+                                        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = "换头像", tint = Color.White, modifier = Modifier.size(14.dp))
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !uploadingAvatar && !saving,
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = {
+                                    pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                },
+                            ) {
+                                Icon(Icons.Filled.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("相册选图", fontSize = 13.sp)
+                            }
+                            OutlinedButton(
+                                enabled = !uploadingAvatar && !saving,
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = { startCamera() },
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("拍照", fontSize = 13.sp)
+                            }
+                            if (avatarDraft.isNotBlank() || localPreviewBmp != null) {
+                                TextButton(
+                                    enabled = !uploadingAvatar && !saving,
+                                    onClick = {
+                                        avatarDraft = ""
+                                        localPreviewBmp = null
+                                        tipText = "已恢复默认首字头像，点击「保存修改」立即生效"
+                                        tipIsError = false
+                                    },
+                                ) { Text("重置", fontSize = 13.sp, color = cs.onSurfaceVariant) }
+                            }
+                        }
+
+                        if (avatarPending.isNotBlank()) {
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFFFBEB),
+                                border = BorderStroke(0.8.dp, Color(0xFFFDE68A)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "新头像正在审核中，通过前对外仍展示当前头像，审核结果会通过站内通知告知您，无需重复上传。",
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = Color(0xFFB45309),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ── 基本信息表单卡 ──
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cs.surface,
+                    border = BorderStroke(0.8.dp, cs.outline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (username.isNotBlank()) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("登录账号", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                                Text("@$username", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                            }
+                            HorizontalDivider(thickness = 0.5.dp, color = cs.outline)
+                        }
+
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = { if (it.length <= 32) displayName = it },
+                            label = { Text("显示昵称") },
+                            placeholder = { Text("输入希望展示的名称") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        OutlinedTextField(
+                            value = bio,
+                            onValueChange = { if (it.length <= 200) bio = it },
+                            label = { Text("个人简介（${bio.length}/200）") },
+                            placeholder = { Text("一句话介绍自己…") },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("性别", fontSize = 13.sp, color = cs.onSurfaceVariant)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf("" to "不填", "男" to "男", "女" to "女", "保密" to "保密").forEach { (v, label) ->
+                                    val selected = gender == v
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) cs.primary.copy(alpha = 0.12f) else cs.surfaceVariant,
+                                        border = BorderStroke(
+                                            0.8.dp,
+                                            if (selected) cs.primary.copy(alpha = 0.4f) else cs.outline,
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable { gender = v },
+                                    ) {
+                                        Text(
+                                            label,
+                                            fontSize = 13.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) cs.primary else cs.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (tipText.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (tipIsError) cs.error.copy(alpha = 0.10f) else Color(0xFFECFDF5),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            tipText,
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp,
+                            color = if (tipIsError) cs.error else Color(0xFF047857),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = { save() },
+                    enabled = !saving && !uploadingAvatar && !loading,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                ) {
+                    Text(if (saving) "保存中…" else "保存修改", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                // ── 修改登录密码入口 ──
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.surface,
+                    border = BorderStroke(0.8.dp, cs.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { showPasswordDialog = true },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Lock, contentDescription = null, tint = cs.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("修改登录密码", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = cs.onSurface, modifier = Modifier.weight(1f))
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = KbTextDim, modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showPasswordDialog) {
+        ChangePasswordDialog(
+            onDismiss = { showPasswordDialog = false },
+            onSuccess = {
+                showPasswordDialog = false
+                tipText = "登录密码已修改"
+                tipIsError = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onSuccess: () -> Unit = onDismiss,
+) {
+    val scope = rememberCoroutineScope()
+    var oldPwd by remember { mutableStateOf("") }
+    var newPwd by remember { mutableStateOf("") }
+    var confirmPwd by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("修改登录密码", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = oldPwd,
+                    onValueChange = { oldPwd = it },
+                    label = { Text("当前密码") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = newPwd,
+                    onValueChange = { newPwd = it },
+                    label = { Text("新密码（至少 6 位）") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = confirmPwd,
+                    onValueChange = { confirmPwd = it },
+                    label = { Text("确认新密码") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (err.isNotBlank()) {
+                    Text(err, fontSize = 12.sp, color = KbRed)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    when {
+                        oldPwd.isBlank() -> { err = "请输入当前密码"; return@TextButton }
+                        newPwd.length < 6 -> { err = "新密码长度至少 6 位"; return@TextButton }
+                        newPwd != confirmPwd -> { err = "两次输入的新密码不一致"; return@TextButton }
+                    }
+                    busy = true
+                    err = ""
+                    scope.launch {
+                        try {
+                            KbApi.changePassword(oldPwd, newPwd)
+                            onSuccess()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            err = e.message ?: "修改密码失败"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (busy) "提交中…" else "确认修改", fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") }
+        },
+    )
 }

@@ -212,7 +212,7 @@ fun HomeScreen(
         }
     }
 
-    val me = TokenStore.info.value
+    val me by TokenStore.info.collectAsState()
     val userName = me?.str("displayName").orEmpty().ifBlank {
         me?.str("username").orEmpty().ifBlank { "成员" }
     }

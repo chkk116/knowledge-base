@@ -182,8 +182,8 @@ const groups = computed(() => {
 
 <template>
   <div class="me">
-    <!-- 个人卡 -->
-    <div class="prof" @click="go('/settings')">
+    <!-- 个人卡（点击进入编辑个人资料：头像 / 昵称 / 简介 / 性别 / 密码） -->
+    <div class="prof" @click="go('/profile/edit')">
       <div class="prof-avatar">
         <img v-if="auth.user?.avatar" :src="resolveUrl(auth.user.avatar)" alt="" />
         <span v-else>{{ name.charAt(0) }}</span>
