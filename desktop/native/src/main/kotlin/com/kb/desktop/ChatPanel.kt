@@ -2,9 +2,12 @@ package com.kb.desktop
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.defaultScrollbarStyle
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -635,20 +638,31 @@ fun ChatPanel(session: Session, onOpenDoc: (Long) -> Unit) {
                             send()
                         }
                         msgs.isEmpty() -> ChatHint("还没有消息，开始提问吧")
-                        else -> LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            itemsIndexed(msgs) { _, m ->
-                                ChatMsgRow(
-                                    m = m,
-                                    liveNowMs = liveNowMs,
-                                    onOpenDoc = onOpenDoc,
-                                    rateMsg = rateMsg,
-                                    onPreviewImg = { previewBmp = it },
-                                )
+                        else -> {
+                            LazyColumn(
+                                state = listState,
+                                modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                itemsIndexed(msgs) { _, m ->
+                                    ChatMsgRow(
+                                        m = m,
+                                        liveNowMs = liveNowMs,
+                                        onOpenDoc = onOpenDoc,
+                                        rateMsg = rateMsg,
+                                        onPreviewImg = { previewBmp = it },
+                                    )
+                                }
                             }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(listState),
+                                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                                style = defaultScrollbarStyle().copy(
+                                    thickness = 7.dp,
+                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.35f),
+                                    hoverColor = Color(0xFF475569).copy(alpha = 0.65f),
+                                ),
+                            )
                         }
                     }
                 }

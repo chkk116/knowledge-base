@@ -1,11 +1,15 @@
 package com.kb.desktop
 
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -387,46 +391,58 @@ internal fun MailPanel(session: Session) {
                         else -> "收件箱是空的\n点「刷新」或同步此邮箱"
                     }
                 )
-                else -> LazyColumn(Modifier.fillMaxSize()) {
-                    items(mails, key = { it.id }) { m ->
-                        MailRow(m, sel = sel?.id == m.id, draft = folder == "DRAFT") { sel = m }
-                    }
-                    if (mails.size < total) {
-                        item {
-                            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                                var loadingMore by remember { mutableStateOf(false) }
-                                TextButton(
-                                    enabled = !loadingMore,
-                                    onClick = {
-                                        loadingMore = true
-                                        scope.launch {
-                                            try {
-                                                val next = page + 1
-                                                val (more, _) = api.mailMessages(
-                                                    session.token, accountId = accId.takeIf { it > 0 },
-                                                    folder = folder, q = q, page = next, size = 80,
-                                                )
-                                                val known = mails.map { it.id }.toSet()
-                                                mails = mails + more.filter { it.id !in known }
-                                                page = next
-                                            } catch (e: Exception) {
-                                                e.rethrowCancel()
-                                                msg = e.message ?: "加载更多失败"
-                                            } finally {
-                                                loadingMore = false
+                else -> Box(Modifier.fillMaxSize()) {
+                    val mailListState = rememberLazyListState()
+                    LazyColumn(Modifier.fillMaxSize(), state = mailListState) {
+                        items(mails, key = { it.id }) { m ->
+                            MailRow(m, sel = sel?.id == m.id, draft = folder == "DRAFT") { sel = m }
+                        }
+                        if (mails.size < total) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                                    var loadingMore by remember { mutableStateOf(false) }
+                                    TextButton(
+                                        enabled = !loadingMore,
+                                        onClick = {
+                                            loadingMore = true
+                                            scope.launch {
+                                                try {
+                                                    val next = page + 1
+                                                    val (more, _) = api.mailMessages(
+                                                        session.token, accountId = accId.takeIf { it > 0 },
+                                                        folder = folder, q = q, page = next, size = 80,
+                                                    )
+                                                    val known = mails.map { it.id }.toSet()
+                                                    mails = mails + more.filter { it.id !in known }
+                                                    page = next
+                                                } catch (e: Exception) {
+                                                    e.rethrowCancel()
+                                                    msg = e.message ?: "加载更多失败"
+                                                } finally {
+                                                    loadingMore = false
+                                                }
                                             }
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp),
-                                ) {
-                                    Text(
-                                        if (loadingMore) "加载中…" else "加载更多（还有 ${total - mails.size} 封）",
-                                        fontSize = 10.5.sp,
-                                    )
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp),
+                                    ) {
+                                        Text(
+                                            if (loadingMore) "加载中…" else "加载更多（还有 ${total - mails.size} 封）",
+                                            fontSize = 10.5.sp,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                    VerticalScrollbar(
+                        adapter = rememberScrollbarAdapter(mailListState),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
+                        style = defaultScrollbarStyle().copy(
+                            thickness = 6.dp,
+                            unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                            hoverColor = Color(0xFF475569).copy(alpha = 0.55f),
+                        ),
+                    )
                 }
             }
             }

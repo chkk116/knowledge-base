@@ -4,11 +4,22 @@
  */
 package com.kb.kbplatform.shell.ui.messages
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import coil.compose.AsyncImage
+import com.kb.kbplatform.shell.AppConfig
+import com.kb.kbplatform.shell.ui.common.KbAvatarContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,8 +127,19 @@ import kotlin.math.abs
  * 图片私信走 `/dm/attachment`（私有目录 + 需要登录校验），本屏先只做文本，图片入口留给 Web。
  */
 
-private val DM_EMOJI_RE = Regex("""\[\[(e|t):[A-Za-z0-9_-]+]]""")
-private fun foldDmEmoji(s: String): String = DM_EMOJI_RE.replace(s, "[表情]")
+private val DM_EMOJI_RE = Regex("""\[\[(e|t):([A-Za-z0-9_-]+)]]""")
+private fun twemojiCodeToUnicode(code: String): String = runCatching {
+    val sb = StringBuilder()
+    code.split('-').forEach { hex ->
+        val cp = hex.toIntOrNull(16) ?: return "[表情]"
+        sb.append(Character.toChars(cp))
+    }
+    sb.toString().ifBlank { "[表情]" }
+}.getOrDefault("[表情]")
+
+private fun foldDmEmoji(s: String): String = DM_EMOJI_RE.replace(s) { m ->
+    if (m.groupValues[1] == "t") twemojiCodeToUnicode(m.groupValues[2]) else "[表情]"
+}
 
 private val DM_AVATAR_PALETTE = listOf(
     Color(0xFF2563EB), Color(0xFF0891B2), Color(0xFF059669),
@@ -125,19 +147,71 @@ private val DM_AVATAR_PALETTE = listOf(
 )
 
 @Composable
-private fun DmAvatar(name: String, id: Long, size: Dp = 38.dp) {
+private fun DmAvatar(name: String, id: Long, size: Dp = 38.dp, avatarUrl: String = "") {
     val tint = DM_AVATAR_PALETTE[(abs(id) % DM_AVATAR_PALETTE.size).toInt()]
     Box(
         Modifier.size(size).clip(CircleShape).background(tint.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            name.ifBlank { "?" }.take(1).uppercase(),
-            fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.Bold,
-            color = tint,
-        )
+        if (avatarUrl.isNotBlank()) {
+            KbAvatarContent(
+                url = avatarUrl,
+                fallbackText = name.ifBlank { "?" },
+                fontSize = (size.value * 0.42f).sp,
+                tint = tint,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                name.ifBlank { "?" }.take(1).uppercase(),
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+            )
+        }
     }
+}
+
+@Composable
+private fun DmRichTextMobile(raw: String, color: Color) {
+    val matches = remember(raw) { DM_EMOJI_RE.findAll(raw).toList() }
+    if (matches.isEmpty()) {
+        Text(raw, fontSize = 14.sp, lineHeight = 21.sp, color = color)
+        return
+    }
+    val base = AppConfig.effectiveBaseUrl.trimEnd('/')
+    val customIds = remember(matches) {
+        matches.filter { it.groupValues[1] == "e" }.map { it.groupValues[2] }.distinct()
+    }
+    val annotated = remember(raw) {
+        buildAnnotatedString {
+            var cursor = 0
+            for (m in DM_EMOJI_RE.findAll(raw)) {
+                if (m.range.first > cursor) append(raw.substring(cursor, m.range.first))
+                val kind = m.groupValues[1]
+                val id = m.groupValues[2]
+                if (kind == "t") append(twemojiCodeToUnicode(id))
+                else appendInlineContent("e:$id", "[表情]")
+                cursor = m.range.last + 1
+            }
+            if (cursor < raw.length) append(raw.substring(cursor))
+        }
+    }
+    val inlineMap = remember(customIds, base) {
+        customIds.associate { id ->
+            "e:$id" to InlineTextContent(
+                Placeholder(width = 22.sp, height = 22.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
+            ) {
+                AsyncImage(
+                    model = "$base/emojis/$id.png",
+                    contentDescription = "表情",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+    Text(text = annotated, inlineContent = inlineMap, fontSize = 14.sp, lineHeight = 22.sp, color = color)
 }
 
 private fun dmDayKey(raw: String): String = raw.take(10)
@@ -313,7 +387,7 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
                                 ),
                             ) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    DmAvatar(peerName, peerId, size = 40.dp)
+                                    DmAvatar(peerName, peerId, size = 40.dp, avatarUrl = c.optString("avatar"))
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -488,9 +562,23 @@ fun DmListScreen(onBack: () -> Unit, openChat: (Long, String) -> Unit) {
 fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    val me = TokenStore.info.value?.optLong("id", 0L) ?: 0L
+    val meInfo = TokenStore.info.value
+    val me = meInfo?.optLong("id", 0L) ?: 0L
+    val myName = meInfo?.optString("displayName").orEmpty().ifBlank { TokenStore.username.value.ifBlank { "我" } }
+    val myAvatar = meInfo?.optString("avatar").orEmpty()
+    var peerAvatar by remember(peerId) { mutableStateOf("") }
+    LaunchedEffect(peerId) {
+        peerAvatar = runCatching {
+            val all = KbApi.dmConversations(false).objects() + KbApi.dmConversations(true).objects()
+            all.firstOrNull { it.optLong("peerId", 0L) == peerId }?.optString("avatar").orEmpty()
+        }.getOrDefault("")
+    }
     var msgs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var input by remember { mutableStateOf("") }
+    var replyTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQ by remember { mutableStateOf("") }
+    var searchCursor by remember { mutableStateOf(0) }
     var sending by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
@@ -684,10 +772,82 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
         }
     }
 
+    val matchIndices = remember(msgs, searchOpen, searchQ) {
+        val kw = searchQ.trim()
+        if (!searchOpen || kw.isEmpty()) emptyList()
+        else msgs.mapIndexedNotNull { idx, m ->
+            val kind = m.optString("kind", "TEXT")
+            if (kind != "RECALL" && kind != "IMAGE" && foldDmEmoji(m.optString("content")).contains(kw, ignoreCase = true)) idx else null
+        }
+    }
+    val activeMatchId = matchIndices.getOrNull(searchCursor)?.let { msgs.getOrNull(it)?.optLong("id", -1L) }
+    LaunchedEffect(matchIndices) {
+        if (matchIndices.isNotEmpty()) {
+            searchCursor = matchIndices.lastIndex
+            runCatching { listState.animateScrollToItem(matchIndices.last() + 1) }
+        } else {
+            searchCursor = 0
+        }
+    }
+    val showJumpBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVis = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 4 && lastVis < total - 2
+        }
+    }
+
     Column(Modifier.fillMaxSize().imePadding()) {
         TopBar(title = peerName.ifBlank { "私信" }, onBack = onBack, actions = {
+            TextButton(onClick = { searchOpen = !searchOpen; if (!searchOpen) searchQ = "" }) {
+                Text(if (searchOpen) "关闭" else "查找", fontSize = 13.sp)
+            }
             TextButton(onClick = { load(silent = true) }) { Text("刷新", fontSize = 13.sp) }
         })
+        if (searchOpen) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OutlinedTextField(
+                    value = searchQ,
+                    onValueChange = { searchQ = it },
+                    placeholder = { Text("搜索聊天记录…", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                )
+                if (searchQ.isNotBlank()) {
+                    Text(
+                        if (matchIndices.isEmpty()) "0" else "${searchCursor + 1}/${matchIndices.size}",
+                        fontSize = 11.5.sp,
+                        color = if (matchIndices.isEmpty()) KbTextDim else KbBlue,
+                    )
+                    TextButton(
+                        enabled = matchIndices.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        onClick = {
+                            val next = if (searchCursor <= 0) matchIndices.lastIndex else searchCursor - 1
+                            searchCursor = next
+                            scope.launch { runCatching { listState.animateScrollToItem(matchIndices[next] + 1) } }
+                        },
+                    ) { Text("↑", fontSize = 14.sp) }
+                    TextButton(
+                        enabled = matchIndices.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        onClick = {
+                            val next = if (searchCursor >= matchIndices.lastIndex) 0 else searchCursor + 1
+                            searchCursor = next
+                            scope.launch { runCatching { listState.animateScrollToItem(matchIndices[next] + 1) } }
+                        },
+                    ) { Text("↓", fontSize = 14.sp) }
+                }
+            }
+        }
         if (quotaText.isNotEmpty()) {
             val warnTint = Color(0xFFD97706)
             Box(
@@ -756,29 +916,38 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                 }
                             }
                         } else {
+                            val isMatched = activeMatchId != null && activeMatchId == m.optLong("id", -2L)
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isMatched) Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(KbBlue.copy(alpha = 0.08f))
+                                            .padding(horizontal = 4.dp, vertical = 3.dp)
+                                        else Modifier
+                                    ),
                                 horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 if (!mine) {
-                                    DmAvatar(peerName.ifBlank { "?" }, peerId, size = 30.dp)
+                                    DmAvatar(peerName.ifBlank { "?" }, peerId, size = 30.dp, avatarUrl = peerAvatar)
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                                    val bubbleShape = if (mine) RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
-                                    else RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp)
+                                    val bubbleShape = if (mine) RoundedCornerShape(16.dp, 4.dp, 16.dp, 16.dp)
+                                    else RoundedCornerShape(4.dp, 16.dp, 16.dp, 16.dp)
                                     val replyId = m.optLong("replyId", 0L)
                                     val replyFrom = m.optLong("replyFrom", 0L)
                                     val replyText = m.optString("replyText")
                                     val hasReplyQuote = replyId > 0L && replyText.trim().isNotEmpty()
                                     val pureImage = kind == "IMAGE" && !hasReplyQuote
-                                    val displayText = if (kind == "IMAGE") "" else foldDmEmoji(m.optString("content"))
                                     Column(
                                         Modifier
-                                            .widthIn(max = 280.dp)
+                                            .widthIn(max = 264.dp)
                                             .clip(bubbleShape)
                                             .background(if (mine) KbBlue else MaterialTheme.colorScheme.surfaceVariant)
+                                            .then(if (isMatched) Modifier.border(1.5.dp, Color(0xFFF59E0B), bubbleShape) else Modifier)
                                             .combinedClickable(
                                                 onClick = { menuTarget = m },
                                                 onLongClick = { menuTarget = m },
@@ -875,10 +1044,8 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                                 }
                                             }
                                         } else {
-                                            Text(
-                                                displayText,
-                                                fontSize = 14.sp,
-                                                lineHeight = 21.sp,
+                                            DmRichTextMobile(
+                                                raw = m.optString("content"),
                                                 color = if (mine) Color.White else MaterialTheme.colorScheme.onSurface,
                                             )
                                         }
@@ -897,17 +1064,72 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                                         }
                                     }
                                 }
+                                if (mine) {
+                                    Spacer(Modifier.width(8.dp))
+                                    DmAvatar(myName, me, size = 30.dp, avatarUrl = myAvatar)
+                                }
                             }
                         }
                     }
+                }
+            }
+            if (showJumpBottom && state == L2.Ok) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 10.dp)
+                        .clickable {
+                            scope.launch {
+                                if (msgs.isNotEmpty()) runCatching { listState.animateScrollToItem(msgs.size) }
+                            }
+                        }
+                ) {
+                    Text(
+                        "↓ 回到底部",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KbBlue,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
         Surface(color = MaterialTheme.colorScheme.surface) {
-            // navigationBarsPadding：输入框与发送键要让开手势条/小白条，否则点不到
-            Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                replyTarget?.let { rt ->
+                    val rtMine = rt.optLong("fromId", 0L) == me
+                    val rtKind = rt.optString("kind", "TEXT")
+                    Row(
+                        Modifier
+                            .widthIn(max = 720.dp)
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 8.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "引用 ${if (rtMine) "我" else peerName.ifBlank { "对方" }}：" +
+                                (if (rtKind == "IMAGE") "[图片]" else foldDmEmoji(rt.optString("content")).replace("\n", " ")),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { replyTarget = null },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) { Text("取消", fontSize = 11.5.sp) }
+                    }
+                }
                 Row(
                     Modifier
                         .widthIn(max = 720.dp)
@@ -957,11 +1179,13 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
                             if (sending) return@FilledIconButton
                             val text = input.trim()
                             if (text.isEmpty()) return@FilledIconButton
+                            val replyId = replyTarget?.optLong("id", 0L)?.takeIf { it > 0L }
                             sending = true
                             scope.launch {
-                                runCatching { KbApi.dmSend(peerId, text) }
+                                runCatching { KbApi.dmSend(peerId, text, replyId = replyId) }
                                     .onSuccess {
                                         input = ""
+                                        replyTarget = null
                                         err = ""
                                         load(silent = true)
                                     }
@@ -995,6 +1219,15 @@ fun DmChatScreen(peerId: Long, peerName: String, onBack: () -> Unit) {
             title = { Text("消息操作", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            replyTarget = m
+                            menuTarget = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("引用回复", modifier = Modifier.fillMaxWidth())
+                    }
                     if (kind != "IMAGE") {
                         val plain = foldDmEmoji(m.optString("content"))
                         TextButton(

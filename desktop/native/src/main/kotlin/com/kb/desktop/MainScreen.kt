@@ -14,13 +14,23 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
@@ -4225,8 +4235,84 @@ private fun canRecall(createdAt: String): Boolean = try {
 private fun dmSig(list: List<ApiClient.DmMsg>): String =
     list.joinToString("|") { "${it.id}:${it.kind}:${it.read}:${it.content.hashCode()}" }
 
-private val DM_EMOJI_RE = Regex("""\[\[(e|t):[A-Za-z0-9_-]+]]""")
-private fun dmFoldEmoji(s: String): String = DM_EMOJI_RE.replace(s, "[表情]")
+private val DM_EMOJI_RE = Regex("""\[\[(e|t):([A-Za-z0-9_-]+)]]""")
+
+/** 将 [[t:1f604]] 转为真实 Unicode 表情字符，[[e:name]] 折叠为 [表情] 供列表预览或复制 */
+private fun dmTwemojiToUnicode(code: String): String = runCatching {
+    val sb = StringBuilder()
+    code.split('-').forEach { hex ->
+        val cp = hex.toIntOrNull(16) ?: return "[表情]"
+        sb.append(Character.toChars(cp))
+    }
+    sb.toString().ifBlank { "[表情]" }
+}.getOrDefault("[表情]")
+
+private fun dmFoldEmoji(s: String): String = DM_EMOJI_RE.replace(s) { m ->
+    if (m.groupValues[1] == "t") dmTwemojiToUnicode(m.groupValues[2]) else "[表情]"
+}
+
+private val dmImgHttp: java.net.http.HttpClient = java.net.http.HttpClient.newBuilder()
+    .connectTimeout(java.time.Duration.ofSeconds(6))
+    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+    .build()
+
+private val dmNetImgCache = java.util.Collections.synchronizedMap(
+    object : LinkedHashMap<String, ImageBitmap>(120, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > 180
+    }
+)
+
+private fun resolveDmUrl(url: String, server: String): String {
+    val u = url.trim()
+    if (u.isEmpty()) return ""
+    if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("data:")) return u
+    val base = server.trimEnd('/')
+    return if (u.startsWith("/")) base + u else "$base/$u"
+}
+
+private fun loadDmPublicBitmap(resolvedUrl: String): ImageBitmap? = try {
+    if (resolvedUrl.isBlank()) null
+    else if (resolvedUrl.startsWith("data:image/")) {
+        val comma = resolvedUrl.indexOf(',')
+        if (comma < 0) null
+        else {
+            val raw = java.util.Base64.getDecoder().decode(resolvedUrl.substring(comma + 1))
+            if (raw.size > 3 * 1024 * 1024) null else loadImageBitmap(java.io.ByteArrayInputStream(raw))
+        }
+    } else if (resolvedUrl.lowercase().endsWith(".svg")) {
+        null
+    } else {
+        val req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(resolvedUrl))
+            .GET()
+            .timeout(java.time.Duration.ofSeconds(10))
+            .header("User-Agent", "Mozilla/5.0 KbDesktop")
+            .build()
+        val resp = dmImgHttp.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+        if (resp.statusCode() !in 200..299) null
+        else {
+            val bytes = resp.body()
+            if (bytes.isEmpty() || bytes.size > 3 * 1024 * 1024) null
+            else loadImageBitmap(java.io.ByteArrayInputStream(bytes))
+        }
+    }
+} catch (_: Throwable) {
+    null
+}
+
+@Composable
+private fun rememberDmPublicBitmap(url: String, server: String): ImageBitmap? {
+    val resolved = remember(url, server) { resolveDmUrl(url, server) }
+    var bmp by remember(resolved) { mutableStateOf(if (resolved.isBlank()) null else dmNetImgCache[resolved]) }
+    LaunchedEffect(resolved) {
+        if (resolved.isBlank() || bmp != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) { loadDmPublicBitmap(resolved) }
+        if (loaded != null) {
+            dmNetImgCache[resolved] = loaded
+            bmp = loaded
+        }
+    }
+    return bmp
+}
 
 private fun dmDayKey(iso: String): String = iso.take(10)
 
@@ -4249,45 +4335,152 @@ private val DM_AVATAR_COLORS = listOf(
     Color(0xFFD97706), Color(0xFF7C3AED), Color(0xFFDB2777),
 )
 
+/** 私信头像：优先渲染用户真实头像图（带内存缓存），无头像或 SVG 回落清爽首字圆标 */
 @Composable
-private fun DmAvatar(name: String, id: Long, size: androidx.compose.ui.unit.Dp = 34.dp) {
-    // 用 floorMod：Long.MIN_VALUE 的 abs 仍是负数，取模后会得到负下标直接越界
-    val bg = DM_AVATAR_COLORS[Math.floorMod(id, DM_AVATAR_COLORS.size.toLong()).toInt()]
-    Box(
-        Modifier.size(size).clip(CircleShape).background(bg.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            name.ifBlank { "?" }.take(1).uppercase(),
-            fontSize = (size.value * 0.42f).sp,
-            fontWeight = FontWeight.SemiBold,
-            color = bg,
+private fun DmAvatar(
+    name: String,
+    id: Long,
+    size: androidx.compose.ui.unit.Dp = 34.dp,
+    avatarUrl: String = "",
+    server: String = "",
+) {
+    val bmp = if (avatarUrl.isNotBlank() && server.isNotBlank()) rememberDmPublicBitmap(avatarUrl, server) else null
+    if (bmp != null) {
+        Image(
+            bitmap = bmp,
+            contentDescription = name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(CircleShape)
+                .border(0.8.dp, KbBorder, CircleShape),
         )
+    } else {
+        // 用 floorMod：Long.MIN_VALUE 的 abs 仍是负数，取模后会得到负下标直接越界
+        val bg = DM_AVATAR_COLORS[Math.floorMod(id, DM_AVATAR_COLORS.size.toLong()).toInt()]
+        Box(
+            Modifier.size(size).clip(CircleShape).background(bg.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name.ifBlank { "?" }.take(1).uppercase(),
+                fontSize = (size.value * 0.42f).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = bg,
+            )
+        }
     }
 }
 
-/** 私信：左会话列表 + 右消息流（dm 接口；当前会话 30s 轮询） */
+/** 渲染含 [[e:id]] 自定义表情图与 [[t:code]] Twemoji 的私信正文 */
+@Composable
+private fun DmRichText(
+    raw: String,
+    server: String,
+    color: Color,
+) {
+    val matches = remember(raw) { DM_EMOJI_RE.findAll(raw).toList() }
+    if (matches.isEmpty()) {
+        Text(raw, fontSize = 13.sp, color = color, lineHeight = 20.sp)
+        return
+    }
+    val customIds = remember(matches) {
+        matches.filter { it.groupValues[1] == "e" }.map { it.groupValues[2] }.distinct()
+    }
+    val annotated = remember(raw) {
+        buildAnnotatedString {
+            var cursor = 0
+            for (m in DM_EMOJI_RE.findAll(raw)) {
+                if (m.range.first > cursor) append(raw.substring(cursor, m.range.first))
+                val kind = m.groupValues[1]
+                val id = m.groupValues[2]
+                if (kind == "t") {
+                    append(dmTwemojiToUnicode(id))
+                } else {
+                    appendInlineContent("e:$id", "[表情]")
+                }
+                cursor = m.range.last + 1
+            }
+            if (cursor < raw.length) append(raw.substring(cursor))
+        }
+    }
+    val inlineMap = remember(customIds, server) {
+        customIds.associate { id ->
+            "e:$id" to InlineTextContent(
+                Placeholder(width = 22.sp, height = 22.sp, placeholderVerticalAlign = PlaceholderVerticalAlign.Center)
+            ) {
+                val bmp = rememberDmPublicBitmap("/emojis/$id.png", server)
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = "表情",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("🙂", fontSize = 15.sp)
+                    }
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        inlineContent = inlineMap,
+        fontSize = 13.sp,
+        color = color,
+        lineHeight = 22.sp,
+    )
+}
+
+/** 合并远端最新一页消息到当前已翻页历史中（避免 30s 轮询覆盖已向上翻出的更早记录） */
+private fun mergeDmMessages(existing: List<ApiClient.DmMsg>, fresh: List<ApiClient.DmMsg>): List<ApiClient.DmMsg> {
+    if (existing.isEmpty()) return fresh
+    if (fresh.isEmpty()) return existing
+    val byId = LinkedHashMap<Long, ApiClient.DmMsg>(existing.size + fresh.size)
+    existing.forEach { byId[it.id] = it }
+    fresh.forEach { byId[it.id] = it }
+    return byId.values.sortedBy { it.id }
+}
+
+private val DM_QUICK_EMOJIS = listOf(
+    "😀", "😄", "😂", "😊", "😉", "😍", "🤔", "😅", "😭", "😮",
+    "👍", "👌", "👏", "🙏", "🎉", "🔥", "❤️", "✅", "⚡", "📌",
+)
+
+/** 私信：左会话列表 + 右消息流（双方头像 / 可拖滚动条 / 聊天记录检索 / 历史翻页 / 引用回复 / 表情与图片直显） */
 @Composable
 private fun DmPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
+    var myProfile by remember(session.server, session.token) {
+        mutableStateOf(ApiClient.DmMeProfile(0L, session.username.ifBlank { "我" }, ""))
+    }
+    LaunchedEffect(session.server, session.token) {
+        api.dmMeProfile(session.token)?.let { myProfile = it }
+    }
+
     val cachedConvs = remember(session.server, session.token) { SwrCache.get<List<ApiClient.DmConv>>(session, "dm-convs") }
     var convs by remember(session.server, session.token) { mutableStateOf(cachedConvs ?: emptyList()) }
     var convLoading by remember(session.server, session.token) { mutableStateOf(cachedConvs == null) }
     var convErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var convFilter by remember(session.server, session.token) { mutableStateOf("") }
+    val convListState = rememberLazyListState()
     var tick by remember { mutableStateOf(0) }
     var peer by remember(session.server, session.token) { mutableStateOf<Long?>(null) }
     var peerNameOverride by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var msgs by remember(session.server, session.token) { mutableStateOf<List<ApiClient.DmMsg>>(emptyList()) }
-    // N108：发送消息后消息流自动滚到底部（原来没有 listState，新消息在下方看不见）
     val msgListState = rememberLazyListState()
     var msgLoading by remember { mutableStateOf(false) }
-    // N109：每 30s 轮询推进一次，强制撤回按钮按当前时间重算可见性
+    var loadingOlder by remember { mutableStateOf(false) }
+    var hasMoreOlder by remember { mutableStateOf(false) }
     var recallTick by remember { mutableStateOf(0) }
     var draft by remember { mutableStateOf("") }
+    var replyTarget by remember { mutableStateOf<ApiClient.DmMsg?>(null) }
+    var showEmojiBar by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    var recalling by remember { mutableStateOf(false) }   // 撤回请求在途，防连点发出两次
+    var recalling by remember { mutableStateOf(false) }
     var recallTarget by remember { mutableStateOf<ApiClient.DmMsg?>(null) }
     var copiedMsgId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(copiedMsgId) {
@@ -4296,15 +4489,22 @@ private fun DmPanel(session: Session) {
             copiedMsgId = null
         }
     }
+    // 聊天记录内检索（Ctrl+F 或点顶栏「查找」）
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQ by remember { mutableStateOf("") }
+    var searchCursor by remember { mutableStateOf(0) }
+    val searchFocus = remember { FocusRequester() }
+    // 私信图片按需解码缓存（msgId → ImageBitmap）与大图预览
+    var dmImageMap by remember(session.server, session.token) { mutableStateOf<Map<Long, ImageBitmap>>(emptyMap()) }
+    var dmImgLoading by remember(session.server, session.token) { mutableStateOf<Set<Long>>(emptySet()) }
+    var dmImgFailed by remember(session.server, session.token) { mutableStateOf<Set<Long>>(emptySet()) }
+    var previewImg by remember { mutableStateOf<ImageBitmap?>(null) }
+
     var note by remember { mutableStateOf<String?>(null) }
-    // 发起新会话（N86）：搜索本站用户，选中后直接切到那个会话
     var newDlg by remember { mutableStateOf(false) }
     var newQ by remember { mutableStateOf("") }
     var picks by remember { mutableStateOf<List<ApiClient.UserPick>>(emptyList()) }
     var picking by remember { mutableStateOf(false) }
-    // 滚到底的「意图」：置位后由下面独立的 effect 等列表完成布局再滚。
-    // 不能在加载协程里直接调 animateScrollToItem：那时骨架屏还在、消息列表没进组合，
-    // 滚动会一直等一次永远不会发生的布局，finally 里的 msgLoading=false 也跟着执行不到（N111）。
     var jumpToEnd by remember { mutableStateOf(false) }
     var msgTick by remember { mutableStateOf(0) }
 
@@ -4314,13 +4514,108 @@ private fun DmPanel(session: Session) {
         else convs.filter { it.name.lowercase().contains(q) || it.lastMessage.lowercase().contains(q) }
     }
 
+    // 聊天内命中的消息下标列表（正序），切换关键词时默认跳到最新命中项
+    val matchIndices = remember(msgs, searchOpen, searchQ) {
+        val kw = searchQ.trim()
+        if (!searchOpen || kw.isEmpty()) emptyList()
+        else msgs.mapIndexedNotNull { idx, m ->
+            if (m.kind != "RECALL" && m.kind != "IMAGE" && dmFoldEmoji(m.content).contains(kw, ignoreCase = true)) idx else null
+        }
+    }
+    val activeMatchMsgId = matchIndices.getOrNull(searchCursor)?.let { msgs.getOrNull(it)?.id }
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            runCatching { searchFocus.requestFocus() }
+        } else {
+            searchQ = ""
+            searchCursor = 0
+        }
+    }
+    LaunchedEffect(matchIndices) {
+        if (matchIndices.isNotEmpty()) {
+            searchCursor = matchIndices.lastIndex
+            // +1 补偿列表顶部「加载更早消息」占位 item
+            runCatching { msgListState.animateScrollToItem(matchIndices.last() + 1) }
+        } else {
+            searchCursor = 0
+        }
+    }
+
+    // 是否已上翻离开底部：用于浮出「↓ 回到底部」按钮
+    val showScrollToBottom by remember {
+        derivedStateOf {
+            val total = msgListState.layoutInfo.totalItemsCount
+            val lastVis = msgListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 4 && lastVis < total - 2
+        }
+    }
+
     LaunchedEffect(jumpToEnd) {
         if (!jumpToEnd) return@LaunchedEffect
         if (msgs.isNotEmpty()) {
-            androidx.compose.runtime.withFrameNanos { }   // 等一帧，保证列表已完成首帧布局
-            msgListState.animateScrollToItem(msgs.lastIndex)
+            androidx.compose.runtime.withFrameNanos { }
+            // +1 补偿顶部「加载更早」头 item
+            runCatching { msgListState.animateScrollToItem(msgs.size) }
         }
         jumpToEnd = false
+    }
+
+    fun fetchDmImage(msgId: Long, ref: String) {
+        if (msgId <= 0L || dmImageMap.containsKey(msgId) || msgId in dmImgLoading) return
+        dmImgLoading = dmImgLoading + msgId
+        dmImgFailed = dmImgFailed - msgId
+        scope.launch {
+            try {
+                val bytes = api.dmAttachmentBytes(session.token, ref)
+                val bmp = withContext(Dispatchers.IO) { loadImageBitmap(java.io.ByteArrayInputStream(bytes)) }
+                dmImageMap = dmImageMap + (msgId to bmp)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                dmImgFailed = dmImgFailed + msgId
+            } finally {
+                dmImgLoading = dmImgLoading - msgId
+            }
+        }
+    }
+
+    LaunchedEffect(msgs) {
+        msgs.forEach { m ->
+            if (m.kind == "IMAGE" && m.id > 0L && !dmImageMap.containsKey(m.id) && m.id !in dmImgLoading && m.id !in dmImgFailed) {
+                fetchDmImage(m.id, m.content)
+            }
+        }
+    }
+
+    fun loadOlderMessages() {
+        val p = peer ?: return
+        if (loadingOlder || !hasMoreOlder || msgs.isEmpty()) return
+        val oldestId = msgs.first().id
+        loadingOlder = true
+        scope.launch {
+            try {
+                val older = api.dmMessages(session.token, p, oldestId, 30)
+                if (older.isEmpty()) {
+                    hasMoreOlder = false
+                } else {
+                    hasMoreOlder = older.size >= 30
+                    val merged = mergeDmMessages(older, msgs)
+                    val added = (merged.size - msgs.size).coerceAtLeast(0)
+                    msgs = merged
+                    if (added > 0) {
+                        // 保持阅读位置大致不变，避免加载后直接跳到最顶
+                        runCatching { msgListState.scrollToItem(added + 1) }
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (!e.canceled()) note = e.message ?: "加载更早消息失败"
+            } finally {
+                loadingOlder = false
+            }
+        }
     }
 
     LaunchedEffect(newQ) {
@@ -4337,23 +4632,24 @@ private fun DmPanel(session: Session) {
         } finally { picking = false }
     }
 
-    // 切账号/服务器后清掉上一个会话的收件人与草稿，避免旧对话配新 token 继续发送/撤回
     LaunchedEffect(session.server, session.token) {
         peer = null
         msgs = emptyList()
         draft = ""
-        note = null     // 上一个账号的报错不能留在新账号的标题栏
+        replyTarget = null
+        searchOpen = false
+        searchQ = ""
+        note = null
     }
 
     LaunchedEffect(session.server, session.token, tick) {
-        // 已有会话列表时（如打开未读会话/发消息触发 tick++）静默刷新角标，不再整栏闪骨架屏
         convLoading = convs.isEmpty()
         convErr = null
         try {
             convs = api.dmConversations(session.token)
             SwrCache.put(session, "dm-convs", convs)
         } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce   // tick 递增（发送/标已读/刷新）会取消在途请求，这不是加载失败
+            throw ce
         } catch (e: Exception) {
             if (!e.canceled() && convs.isEmpty()) convErr = e.message ?: "会话加载失败"
         } finally {
@@ -4363,33 +4659,33 @@ private fun DmPanel(session: Session) {
 
     LaunchedEffect(session.server, session.token, msgTick, peer) {
         val p = peer ?: return@LaunchedEffect
-        // 草稿跟着会话走：切人不清的话，上一段话会发给新选中的收件人
         draft = ""
+        replyTarget = null
+        searchOpen = false
+        searchQ = ""
         val cachedMsgs = SwrCache.get<List<ApiClient.DmMsg>>(session, "dm-msgs:$p")
         msgs = cachedMsgs ?: emptyList()
         msgLoading = cachedMsgs == null
+        hasMoreOlder = false
         try {
-            msgs = api.dmMessages(session.token, p, null, 30)
-            SwrCache.put(session, "dm-msgs:$p", msgs)
-            // 打开会话即标已读：只拉消息不标已读的话，桌面端角标与会话未读数会一直挂着（N85）
-            if (msgs.any { it.fromId == p && !it.read }) {
+            val fresh = api.dmMessages(session.token, p, null, 30)
+            msgs = fresh
+            hasMoreOlder = fresh.size >= 30
+            SwrCache.put(session, "dm-msgs:$p", fresh)
+            if (fresh.any { it.fromId == p && !it.read }) {
                 runCatching { api.dmMarkRead(session.token, p) }
-                tick++      // 让左侧会话列表的未读数一起刷新
+                tick++
             }
         } catch (ce: kotlinx.coroutines.CancellationException) {
-            throw ce   // 切会话/离开页面时的正常取消，不能当成「加载失败」弹红字
+            throw ce
         } catch (e: Exception) {
             if (!e.canceled() && msgs.isEmpty()) note = e.message ?: "消息加载失败"
         } finally {
-            // 先关骨架屏再谈滚动：列表要先完成组合，滚动才有布局可等
             msgLoading = false
         }
-        // N108：打开会话定位到最新一条（ msgs 为空时列表区是空态文案，不滚）
         jumpToEnd = true
         while (true) {
             kotlinx.coroutines.delay(30_000)
-            // 一次网络抖动不该把整段会话清成「还没有消息」：拿不到就跳过这一轮，保留已显示的内容。
-            // 也不能用 runCatching 兜底——它会把 CancellationException 一起吞掉，离开页面后循环还活着。
             val fresh = try {
                 api.dmMessages(session.token, p, null, 30)
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -4397,23 +4693,17 @@ private fun DmPanel(session: Session) {
             } catch (e: Exception) {
                 continue
             }
-            // 判据不能只看条数与最后一条 id：撤回不改这两者（content 清空、kind 变 RECALL），
-            // 只看它们的话撤回永远同步不过来，必须重开会话才更新（N105）
-            if (dmSig(fresh) != dmSig(msgs)) {
-                msgs = fresh
-                // N108：轮询到新消息也滚到底（仅当用户本来就在底部附近，避免打断向上翻阅）
+            val merged = mergeDmMessages(msgs, fresh)
+            if (dmSig(merged) != dmSig(msgs)) {
                 val atBottom = msgListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
                     ?.let { it >= msgListState.layoutInfo.totalItemsCount - 2 } ?: true
+                msgs = merged
                 if (atBottom && fresh.isNotEmpty()) jumpToEnd = true
-                // 轮询期间收到新消息，同样要标已读（用户正看着这个会话）
                 if (fresh.any { it.fromId == p && !it.read }) {
                     runCatching { api.dmMarkRead(session.token, p) }
                     tick++
                 }
             }
-            // N109：撤回窗口到点自动隐藏。canRecall 依赖当前时间，但消息内容不变时
-            // 上面不会更新 msgs → 不重组 → 按钮一直亮着。这里每轮推进一个分钟级 tick，
-            // 强制消息流重组并重算 canRecall（毫秒级无需，2 分钟窗口按分钟推进足够）。
             recallTick++
         }
     }
@@ -4422,17 +4712,18 @@ private fun DmPanel(session: Session) {
         val p = peer ?: return
         val text = draft.trim()
         if (text.isEmpty() || sending) return
+        val replyId = replyTarget?.id
         sending = true
         scope.launch {
             try {
-                api.dmSend(session.token, p, text)
-                // 请求在途时用户可能已经切到别的会话：这时不能把旧会话的消息写进当前列表，
-                // 更不能清掉他在新会话里已经打了一半的草稿（只有仍在同一会话才更新界面）
+                api.dmSend(session.token, p, text, replyId = replyId)
                 if (peer == p) {
                     draft = ""
+                    replyTarget = null
+                    showEmojiBar = false
                     note = null
-                    msgs = api.dmMessages(session.token, p, null, 30)
-                    // N108：自己发完消息滚到最新一条（走意图，不在请求协程里等布局）
+                    val fresh = api.dmMessages(session.token, p, null, 30)
+                    msgs = mergeDmMessages(msgs, fresh)
                     jumpToEnd = true
                 }
                 tick++
@@ -4509,7 +4800,8 @@ private fun DmPanel(session: Session) {
                         try {
                             api.dmRecall(session.token, target.id)
                             note = null
-                            msgs = api.dmMessages(session.token, p, null, 30)
+                            val fresh = api.dmMessages(session.token, p, null, 30)
+                            msgs = mergeDmMessages(msgs, fresh)
                             tick++
                             recallTarget = null
                         } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -4529,7 +4821,37 @@ private fun DmPanel(session: Session) {
         )
     }
 
-    Row(Modifier.fillMaxSize()) {
+    previewImg?.let { bmp ->
+        KbDialog(
+            onDismissRequest = { previewImg = null },
+            title = { Text("图片预览", fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Box(
+                    Modifier.widthIn(max = 680.dp).heightIn(max = 520.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        bitmap = bmp,
+                        contentDescription = "图片大图",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { previewImg = null }) { Text("关闭") } },
+        )
+    }
+
+    Row(
+        Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && ev.key == Key.F && (ev.isCtrlPressed || ev.isMetaPressed) && peer != null) {
+                    searchOpen = !searchOpen
+                    true
+                } else false
+            }
+    ) {
         Column(Modifier.width(276.dp).fillMaxHeight().background(KbRailBg)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
@@ -4562,57 +4884,71 @@ private fun DmPanel(session: Session) {
                     convLoading -> KbSkeletonList(rows = 5)
                     convErr != null -> PanelHint(convErr ?: "")
                     filteredConvs.isEmpty() -> PanelHint(if (convFilter.isNotBlank()) "没有匹配的会话" else "还没有私信会话")
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        items(filteredConvs, key = { it.peerId }) { c ->
-                            val sel = c.peerId == peer
-                            KbSelectCard(
-                                selected = sel,
-                                onClick = { peer = c.peerId; peerNameOverride = c.name; note = null },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
-                            ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    DmAvatar(c.name.ifBlank { "U" }, c.peerId, size = 36.dp)
-                                    Column(Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                c.name.ifBlank { "用户 ${c.peerId}" },
-                                                fontSize = 13.sp,
-                                                fontWeight = if (sel || c.unread > 0) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = KbTextMain,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                fmtTime(c.lastAt),
-                                                fontSize = 10.sp,
-                                                color = KbTextSub,
-                                            )
-                                        }
-                                        Spacer(Modifier.height(3.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                (if (c.lastFromMe) "我：" else "") + dmFoldEmoji(c.lastMessage).replace("\n", " "),
-                                                fontSize = 11.5.sp,
-                                                color = if (c.unread > 0) KbTextMain else KbTextSub,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            if (c.unread > 0) {
+                    else -> {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = convListState,
+                            contentPadding = PaddingValues(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            items(filteredConvs, key = { it.peerId }) { c ->
+                                val sel = c.peerId == peer
+                                KbSelectCard(
+                                    selected = sel,
+                                    onClick = { peer = c.peerId; peerNameOverride = c.name; note = null },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 9.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        DmAvatar(c.name.ifBlank { "U" }, c.peerId, size = 36.dp, avatarUrl = c.avatar, server = session.server)
+                                        Column(Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    c.name.ifBlank { "用户 ${c.peerId}" },
+                                                    fontSize = 13.sp,
+                                                    fontWeight = if (sel || c.unread > 0) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = KbTextMain,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
                                                 Spacer(Modifier.width(6.dp))
-                                                KbTag(if (c.unread > 99) "99+" else "${c.unread}", KbTone.Danger)
+                                                Text(
+                                                    fmtTime(c.lastAt),
+                                                    fontSize = 10.sp,
+                                                    color = KbTextSub,
+                                                )
+                                            }
+                                            Spacer(Modifier.height(3.dp))
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                val lastPreview = if (c.lastMessage.startsWith("dm:")) "[图片]"
+                                                else dmFoldEmoji(c.lastMessage).replace("\n", " ")
+                                                Text(
+                                                    (if (c.lastFromMe) "我：" else "") + lastPreview,
+                                                    fontSize = 11.5.sp,
+                                                    color = if (c.unread > 0) KbTextMain else KbTextSub,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                if (c.unread > 0) {
+                                                    Spacer(Modifier.width(6.dp))
+                                                    KbTag(if (c.unread > 99) "99+" else "${c.unread}", KbTone.Danger)
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(convListState),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
+                            style = defaultScrollbarStyle().copy(
+                                thickness = 6.dp,
+                                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                                hoverColor = Color(0xFF64748B).copy(alpha = 0.55f),
+                            ),
+                        )
                     }
                 }
             }
@@ -4632,13 +4968,15 @@ private fun DmPanel(session: Session) {
                 }
                 return@Column
             }
-            val name = convs.firstOrNull { it.peerId == p }?.name?.ifBlank { null } ?: peerNameOverride.orEmpty()
+            val curConv = convs.firstOrNull { it.peerId == p }
+            val name = curConv?.name?.ifBlank { null } ?: peerNameOverride.orEmpty()
+            val peerAvatar = curConv?.avatar.orEmpty()
             Row(
                 Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                DmAvatar(name.ifBlank { "U" }, p, size = 30.dp)
+                DmAvatar(name.ifBlank { "U" }, p, size = 30.dp, avatarUrl = peerAvatar, server = session.server)
                 Column(Modifier.weight(1f)) {
                     Text(name.ifBlank { "用户 $p" }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
                 }
@@ -4648,147 +4986,387 @@ private fun DmPanel(session: Session) {
                         Text("重试", fontSize = 11.5.sp)
                     }
                 }
+                TextButton(
+                    onClick = { searchOpen = !searchOpen },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(if (searchOpen) "关闭查找" else "查找记录", fontSize = 11.5.sp)
+                }
                 TextButton(onClick = { msgTick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text("刷新", fontSize = 11.5.sp)
                 }
             }
+            // 内嵌聊天记录搜索栏（支持关键词定位、上下条跳转与继续拉取更早记录）
+            if (searchOpen) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFF8FAFC))
+                        .padding(horizontal = 16.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SearchBox(
+                        value = searchQ,
+                        onValue = { searchQ = it },
+                        modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                        placeholder = "搜索当前会话聊天记录…（Ctrl+F）",
+                    )
+                    if (searchQ.isNotBlank()) {
+                        Text(
+                            if (matchIndices.isEmpty()) "0 条匹配" else "${searchCursor + 1} / ${matchIndices.size}",
+                            fontSize = 11.5.sp,
+                            color = if (matchIndices.isEmpty()) KbTextSub else KbPrimary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        KbGhostAction("↑", enabled = matchIndices.isNotEmpty()) {
+                            val next = if (searchCursor <= 0) matchIndices.lastIndex else searchCursor - 1
+                            searchCursor = next
+                            scope.launch { runCatching { msgListState.animateScrollToItem(matchIndices[next] + 1) } }
+                        }
+                        KbGhostAction("↓", enabled = matchIndices.isNotEmpty()) {
+                            val next = if (searchCursor >= matchIndices.lastIndex) 0 else searchCursor + 1
+                            searchCursor = next
+                            scope.launch { runCatching { msgListState.animateScrollToItem(matchIndices[next] + 1) } }
+                        }
+                    }
+                    if (hasMoreOlder) {
+                        TextButton(
+                            enabled = !loadingOlder,
+                            onClick = { loadOlderMessages() },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) {
+                            Text(if (loadingOlder) "加载中…" else "载入更早再找", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
             Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
-            // N109：读取 recallTick 使其成为重组依赖，轮询推进时 canRecall 按当前时间重算，
-            // 超过 2 分钟的「撤回」按钮自动隐藏（否则消息内容不变就不重组，按钮一直亮着）
             @Suppress("UNUSED_VARIABLE") val recallClock = recallTick
             Box(Modifier.weight(1f)) {
                 when {
                     msgLoading -> KbSkeletonList(rows = 5)
                     msgs.isEmpty() -> PanelHint("还没有消息，打个招呼吧")
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        state = msgListState,
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        itemsIndexed(msgs, key = { _, it -> it.id }) { idx, m ->
-                            val prevDay = if (idx > 0) dmDayKey(msgs[idx - 1].createdAt) else ""
-                            val curDay = dmDayKey(m.createdAt)
-                            if (curDay.isNotEmpty() && curDay != prevDay) {
-                                Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                                    Box(
-                                        Modifier.clip(RoundedCornerShape(999.dp))
-                                            .background(KbHoverBg)
-                                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                                    ) {
-                                        Text(dmDayLabel(m.createdAt), fontSize = 10.5.sp, color = KbTextSub)
+                    else -> {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = msgListState,
+                            contentPadding = PaddingValues(start = 20.dp, end = 24.dp, top = 12.dp, bottom = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            item(key = "dm_header_load_more") {
+                                Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
+                                    when {
+                                        loadingOlder -> Text("正在加载更早的消息…", fontSize = 11.5.sp, color = KbTextSub)
+                                        hasMoreOlder -> TextButton(
+                                            onClick = { loadOlderMessages() },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+                                        ) {
+                                            Text("↑ 加载更早的消息", fontSize = 11.5.sp, color = KbPrimary)
+                                        }
+                                        else -> Text("已显示全部聊天记录", fontSize = 10.5.sp, color = KbTextSub.copy(alpha = 0.7f))
                                     }
                                 }
                             }
-                            val mine = m.fromId != p
-                            // 撤回不是「（非文本消息）」：content 已被清空，按系统提示居中显示（与网页端一致，N88）
-                            if (m.kind == "RECALL") {
-                                Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
-                                    Box(
-                                        Modifier.clip(RoundedCornerShape(8.dp))
-                                            .background(KbHoverBg)
-                                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                                    ) {
-                                        Text(
-                                            if (m.fromId == p) "对方撤回了一条消息" else "你撤回了一条消息",
-                                            fontSize = 11.sp, color = KbTextSub,
-                                        )
-                                    }
-                                }
-                            } else {
-                                Row(
-                                    Modifier.fillMaxWidth(),
-                                    horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-                                    verticalAlignment = Alignment.Top,
-                                ) {
-                                    if (!mine) {
-                                        DmAvatar(name.ifBlank { "U" }, p, size = 28.dp)
-                                        Spacer(Modifier.width(8.dp))
-                                    }
-                                    Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                                        val bubbleShape = if (mine) RoundedCornerShape(14.dp, 14.dp, 4.dp, 14.dp)
-                                        else RoundedCornerShape(14.dp, 14.dp, 14.dp, 4.dp)
-                                        val displayText = when {
-                                            m.kind == "IMAGE" -> "[图片消息（请在 Web 端查看）]"
-                                            m.content.isBlank() -> "（非文本消息）"
-                                            else -> dmFoldEmoji(m.content)
-                                        }
+                            itemsIndexed(msgs, key = { _, it -> it.id }) { idx, m ->
+                                val prevDay = if (idx > 0) dmDayKey(msgs[idx - 1].createdAt) else ""
+                                val curDay = dmDayKey(m.createdAt)
+                                if (curDay.isNotEmpty() && curDay != prevDay) {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                                         Box(
-                                            Modifier
-                                                .widthIn(max = 440.dp)
-                                                .clip(bubbleShape)
-                                                .background(if (mine) KbPrimary else Color.White)
-                                                .then(if (!mine) Modifier.border(1.dp, KbBorder, bubbleShape) else Modifier)
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            Modifier.clip(RoundedCornerShape(999.dp))
+                                                .background(KbHoverBg)
+                                                .padding(horizontal = 10.dp, vertical = 3.dp),
                                         ) {
-                                            SelectionContainer {
-                                                Text(
-                                                    displayText,
-                                                    fontSize = 13.sp,
-                                                    color = if (mine) Color.White else KbTextMain,
-                                                    lineHeight = 20.sp,
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(3.dp))
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(fmtTime(m.createdAt), fontSize = 10.sp, color = KbTextSub)
-                                            if (m.kind != "IMAGE" && m.content.isNotBlank()) {
-                                                val copied = copiedMsgId == m.id
-                                                Text(
-                                                    if (copied) "已复制" else "复制",
-                                                    fontSize = 10.sp,
-                                                    color = if (copied) Color(0xFF059669) else KbTextSub,
-                                                    modifier = Modifier
-                                                        .pointerHoverIcon(PointerIcon.Hand)
-                                                        .clickable {
-                                                            if (copyToSystemClipboard(displayText)) copiedMsgId = m.id
-                                                        },
-                                                )
-                                            }
-                                            if (mine) {
-                                                Text(
-                                                    if (m.read) "已读" else "未读",
-                                                    fontSize = 10.sp,
-                                                    color = if (m.read) KbPrimary else KbTextSub,
-                                                )
-                                            }
-                                            // 2 分钟内可撤回（N96）；后端还有一道时间校验，这里只是别让按钮永远亮着
-                                            if (mine && canRecall(m.createdAt)) {
-                                                Text(
-                                                    "撤回",
-                                                    fontSize = 10.sp,
-                                                    color = KbPrimary,
-                                                    modifier = Modifier
-                                                        .pointerHoverIcon(PointerIcon.Hand)
-                                                        .clickable { if (!recalling) recallTarget = m },
-                                                )
-                                            }
+                                            Text(dmDayLabel(m.createdAt), fontSize = 10.5.sp, color = KbTextSub)
                                         }
                                     }
                                 }
+                                val mine = m.fromId != p
+                                val isMatched = activeMatchMsgId == m.id
+                                if (m.kind == "RECALL") {
+                                    Box(Modifier.fillMaxWidth().padding(vertical = 2.dp), contentAlignment = Alignment.Center) {
+                                        Box(
+                                            Modifier.clip(RoundedCornerShape(8.dp))
+                                                .background(KbHoverBg)
+                                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                        ) {
+                                            Text(
+                                                if (m.fromId == p) "对方撤回了一条消息" else "你撤回了一条消息",
+                                                fontSize = 11.sp, color = KbTextSub,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .then(
+                                                if (isMatched) Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(KbPrimary.copy(alpha = 0.08f))
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                else Modifier
+                                            ),
+                                        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        if (!mine) {
+                                            DmAvatar(name.ifBlank { "U" }, p, size = 30.dp, avatarUrl = peerAvatar, server = session.server)
+                                            Spacer(Modifier.width(8.dp))
+                                        }
+                                        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+                                            val bubbleShape = if (mine) RoundedCornerShape(14.dp, 4.dp, 14.dp, 14.dp)
+                                            else RoundedCornerShape(4.dp, 14.dp, 14.dp, 14.dp)
+                                            val hasQuote = m.replyId > 0L && m.replyText.isNotBlank()
+                                            val displayPlain = when {
+                                                m.kind == "IMAGE" -> "[图片]"
+                                                m.content.isBlank() -> "（非文本消息）"
+                                                else -> dmFoldEmoji(m.content)
+                                            }
+                                            Column(
+                                                Modifier
+                                                    .widthIn(max = 460.dp)
+                                                    .clip(bubbleShape)
+                                                    .background(if (mine) KbPrimary else Color.White)
+                                                    .then(
+                                                        if (isMatched) Modifier.border(1.5.dp, Color(0xFFF59E0B), bubbleShape)
+                                                        else if (!mine) Modifier.border(1.dp, KbBorder, bubbleShape)
+                                                        else Modifier
+                                                    )
+                                                    .padding(
+                                                        horizontal = if (m.kind == "IMAGE" && !hasQuote) 5.dp else 12.dp,
+                                                        vertical = if (m.kind == "IMAGE" && !hasQuote) 5.dp else 8.dp,
+                                                    ),
+                                            ) {
+                                                if (hasQuote) {
+                                                    Column(
+                                                        Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(if (mine) Color.White.copy(alpha = 0.16f) else Color(0xFFF1F5F9))
+                                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    ) {
+                                                        Text(
+                                                            if (m.replyFrom == p) name.ifBlank { "对方" } else "我",
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = if (mine) Color.White else KbPrimary,
+                                                        )
+                                                        Text(
+                                                            dmFoldEmoji(m.replyText),
+                                                            fontSize = 11.5.sp,
+                                                            color = if (mine) Color.White.copy(alpha = 0.88f) else KbTextSub,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Spacer(Modifier.height(6.dp))
+                                                }
+                                                if (m.kind == "IMAGE") {
+                                                    val bmp = dmImageMap[m.id]
+                                                    val failed = m.id in dmImgFailed
+                                                    if (bmp != null) {
+                                                        Image(
+                                                            bitmap = bmp,
+                                                            contentDescription = "图片消息",
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier
+                                                                .widthIn(max = 260.dp)
+                                                                .heightIn(max = 260.dp)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                                .clickable { previewImg = bmp },
+                                                        )
+                                                    } else {
+                                                        Box(
+                                                            Modifier
+                                                                .size(width = 180.dp, height = 110.dp)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(if (mine) Color.White.copy(alpha = 0.16f) else Color(0xFFF1F5F9))
+                                                                .clickable(enabled = failed) { fetchDmImage(m.id, m.content) },
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                if (failed) "图片加载失败，点击重试" else "图片加载中…",
+                                                                fontSize = 11.5.sp,
+                                                                color = if (mine) Color.White.copy(alpha = 0.9f) else KbTextSub,
+                                                            )
+                                                        }
+                                                    }
+                                                } else if (m.content.isBlank()) {
+                                                    Text(
+                                                        "（非文本消息）",
+                                                        fontSize = 13.sp,
+                                                        color = if (mine) Color.White else KbTextMain,
+                                                    )
+                                                } else {
+                                                    SelectionContainer {
+                                                        DmRichText(
+                                                            raw = m.content,
+                                                            server = session.server,
+                                                            color = if (mine) Color.White else KbTextMain,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Spacer(Modifier.height(3.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(fmtTime(m.createdAt), fontSize = 10.sp, color = KbTextSub)
+                                                if (m.kind != "IMAGE" && m.content.isNotBlank()) {
+                                                    val copied = copiedMsgId == m.id
+                                                    Text(
+                                                        if (copied) "已复制" else "复制",
+                                                        fontSize = 10.sp,
+                                                        color = if (copied) Color(0xFF059669) else KbTextSub,
+                                                        modifier = Modifier
+                                                            .pointerHoverIcon(PointerIcon.Hand)
+                                                            .clickable {
+                                                                if (copyToSystemClipboard(displayPlain)) copiedMsgId = m.id
+                                                            },
+                                                    )
+                                                }
+                                                Text(
+                                                    "引用",
+                                                    fontSize = 10.sp,
+                                                    color = KbTextSub,
+                                                    modifier = Modifier
+                                                        .pointerHoverIcon(PointerIcon.Hand)
+                                                        .clickable { replyTarget = m },
+                                                )
+                                                if (mine) {
+                                                    Text(
+                                                        if (m.read) "已读" else "未读",
+                                                        fontSize = 10.sp,
+                                                        color = if (m.read) KbPrimary else KbTextSub,
+                                                    )
+                                                }
+                                                if (mine && canRecall(m.createdAt)) {
+                                                    Text(
+                                                        "撤回",
+                                                        fontSize = 10.sp,
+                                                        color = KbPrimary,
+                                                        modifier = Modifier
+                                                            .pointerHoverIcon(PointerIcon.Hand)
+                                                            .clickable { if (!recalling) recallTarget = m },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (mine) {
+                                            Spacer(Modifier.width(8.dp))
+                                            DmAvatar(
+                                                name = myProfile.name.ifBlank { session.username.ifBlank { "我" } },
+                                                id = myProfile.id.takeIf { it > 0L } ?: session.username.hashCode().toLong(),
+                                                size = 30.dp,
+                                                avatarUrl = myProfile.avatar,
+                                                server = session.server,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // 可拖拽纵向滚动条（桌面端翻看长历史消息必备）
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(msgListState),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                            style = defaultScrollbarStyle().copy(
+                                thickness = 7.dp,
+                                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.35f),
+                                hoverColor = Color(0xFF475569).copy(alpha = 0.65f),
+                            ),
+                        )
+                        // 上翻历史时浮出「↓ 回到底部」快捷胶囊
+                        if (showScrollToBottom) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 20.dp, bottom = 12.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color.White)
+                                    .border(1.dp, KbBorder, RoundedCornerShape(999.dp))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { jumpToEnd = true }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text("↓ 回到底部", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = KbPrimary)
                             }
                         }
                     }
                 }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder))
-            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 9.dp)) {
+                replyTarget?.let { rt ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF1F5F9))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "引用 ${if (rt.fromId == p) name.ifBlank { "对方" } else "我"}：" +
+                                (if (rt.kind == "IMAGE") "[图片]" else dmFoldEmoji(rt.content).replace("\n", " ")),
+                            fontSize = 11.5.sp,
+                            color = KbTextSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "取消",
+                            fontSize = 11.sp,
+                            color = KbPrimary,
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { replyTarget = null }
+                                .padding(start = 8.dp),
+                        )
+                    }
+                }
+                if (showEmojiBar) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        DM_QUICK_EMOJIS.forEach { emo ->
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFFF8FAFC))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { draft += emo }
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                            ) {
+                                Text(emo, fontSize = 16.sp)
+                            }
+                        }
+                    }
+                }
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
                 ) {
+                    KbGhostAction(if (showEmojiBar) "收起表情" else "表情") { showEmojiBar = !showEmojiBar }
+                    Spacer(Modifier.width(8.dp))
                     OutlinedTextField(
                         value = draft,
                         onValueChange = { draft = it },
                         modifier = Modifier
                             .weight(1f)
                             .onPreviewKeyEvent { ev ->
-                                // 中文输入法合成时的回车不能被当成发送（会打断候选词），
-                                // 因此发送改为 Ctrl/⌘ + Enter；普通 Enter 交给输入框换行。
                                 if (ev.type == KeyEventType.KeyDown &&
                                     (ev.key == Key.Enter || ev.key == Key.NumPadEnter) &&
                                     (ev.isCtrlPressed || ev.isMetaPressed)

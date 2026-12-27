@@ -1100,10 +1100,12 @@ object KbApi {
             ApiClient.getArray("/api/dm/messages?peerId=$peerId&size=$size$q")
         }
 
-    /** POST /dm/messages {toId,content,kind} → 新消息（含 quota） */
-    suspend fun dmSend(toId: Long, content: String, kind: String = "TEXT"): JSONObject =
+    /** POST /dm/messages {toId,content,kind,replyId?} → 新消息（含 quota） */
+    suspend fun dmSend(toId: Long, content: String, kind: String = "TEXT", replyId: Long? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            ApiClient.post("/api/dm/messages", JSONObject().put("toId", toId).put("content", content).put("kind", kind))
+            val body = JSONObject().put("toId", toId).put("content", content).put("kind", kind)
+            if (replyId != null && replyId > 0L) body.put("replyId", replyId)
+            ApiClient.post("/api/dm/messages", body)
         }
 
     /** POST /dm/read {peerId} → 该会话标记已读，返回处理条数 */

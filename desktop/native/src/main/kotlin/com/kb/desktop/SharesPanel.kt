@@ -7,12 +7,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.defaultScrollbarStyle
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -992,44 +996,57 @@ fun SharesPanel(
                         else if (typeFilter != null || daysFilter != null) "没有符合筛选条件的文档"
                         else "没有匹配的文档"
                     )
-                    else -> LazyColumn(
-                        Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        items(shownDocs, key = { it.id }) { d ->
-                            // 跨空间视图里空间名要从文档自带的 shareId 反查，点选时同步真实 shareId
-                            val spaceLabel = spaces.firstOrNull { it.id == d.shareId }?.name
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                if (spaceId == ALL_SPACES) {
-                                    // 自绘小方块：Material Checkbox 的 48dp 触摸区会把 204dp 宽的列表行撑高
-                                    val checked = d.id in picked
-                                    Box(
-                                        Modifier
-                                            .padding(start = 4.dp)
-                                            .size(16.dp)
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(if (checked) KbAccent else Color.Transparent)
-                                            .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
-                                            .pointerHoverIcon(PointerIcon.Hand)
-                                            .clickable { picked = if (checked) picked - d.id else picked + d.id },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                    else -> {
+                        val docListState = rememberLazyListState()
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = docListState,
+                            contentPadding = PaddingValues(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(shownDocs, key = { it.id }) { d ->
+                                // 跨空间视图里空间名要从文档自带的 shareId 反查，点选时同步真实 shareId
+                                val spaceLabel = spaces.firstOrNull { it.id == d.shareId }?.name
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    if (spaceId == ALL_SPACES) {
+                                        // 自绘小方块：Material Checkbox 的 48dp 触摸区会把 204dp 宽的列表行撑高
+                                        val checked = d.id in picked
+                                        Box(
+                                            Modifier
+                                                .padding(start = 4.dp)
+                                                .size(16.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (checked) KbAccent else Color.Transparent)
+                                                .border(1.dp, if (checked) KbAccent else KbBorder, RoundedCornerShape(4.dp))
+                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                .clickable { picked = if (checked) picked - d.id else picked + d.id },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (checked) Text("✓", fontSize = 10.sp, color = Color.White)
+                                        }
+                                        Spacer(Modifier.width(4.dp))
                                     }
-                                    Spacer(Modifier.width(4.dp))
-                                }
-                                ShareDocRow(
-                                    d,
-                                    sel = d.id == docId,
-                                    spaceLabel = spaceLabel,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    docId = d.id
-                                    docShareId = d.shareId.takeIf { it > 0 }
+                                    ShareDocRow(
+                                        d,
+                                        sel = d.id == docId,
+                                        spaceLabel = spaceLabel,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        docId = d.id
+                                        docShareId = d.shareId.takeIf { it > 0 }
+                                    }
                                 }
                             }
                         }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(docListState),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
+                            style = defaultScrollbarStyle().copy(
+                                thickness = 6.dp,
+                                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                                hoverColor = Color(0xFF475569).copy(alpha = 0.55f),
+                            ),
+                        )
                     }
                 }
             }

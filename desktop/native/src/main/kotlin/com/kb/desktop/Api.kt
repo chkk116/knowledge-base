@@ -997,6 +997,7 @@ class ApiClient(private val base: String) {
     data class DmConv(
         val peerId: Long,
         val name: String,
+        val avatar: String = "",
         val lastMessage: String,
         val lastFromMe: Boolean,
         val lastAt: String,
@@ -1011,7 +1012,20 @@ class ApiClient(private val base: String) {
         val content: String,
         val createdAt: String,
         val read: Boolean,
+        val replyId: Long = 0L,
+        val replyFrom: Long = 0L,
+        val replyText: String = "",
     )
+
+    data class DmMeProfile(val id: Long, val name: String, val avatar: String)
+
+    suspend fun dmMeProfile(token: String): DmMeProfile? = withContext(Dispatchers.IO) {
+        val o = runCatching { parse(getAuth("/api/auth/me", token)) }.getOrNull() ?: return@withContext null
+        val id = o.long("id") ?: 0L
+        val name = o.str("displayName").orEmpty().ifBlank { o.str("username").orEmpty() }
+        val avatar = o.str("avatar").orEmpty()
+        DmMeProfile(id, name, avatar)
+    }
 
     suspend fun dmConversations(token: String): List<DmConv> = withContext(Dispatchers.IO) {
         // 不吞异常：调用方有「会话加载失败」分支，吞掉之后网络故障会显示成「没有会话」。
@@ -1022,6 +1036,7 @@ class ApiClient(private val base: String) {
             DmConv(
                 peerId = j.long("peerId") ?: return@mapNotNull null,
                 name = j.str("name").orEmpty(),
+                avatar = j.str("avatar").orEmpty(),
                 lastMessage = j.str("lastMessage").orEmpty(),
                 lastFromMe = j.bool("lastFromMe") ?: false,
                 lastAt = j.str("lastAt").orEmpty(),
@@ -1043,9 +1058,30 @@ class ApiClient(private val base: String) {
                     content = j.str("content").orEmpty(),
                     createdAt = j.str("createdAt").orEmpty(),
                     read = j.bool("read") ?: false,
+                    replyId = j.long("replyId") ?: 0L,
+                    replyFrom = j.long("replyFrom") ?: 0L,
+                    replyText = j.str("replyText").orEmpty(),
                 )
             }
         }
+
+    /** GET /api/dm/attachment?key=<dm:...> → 私有私信图片字节（带登录态鉴权） */
+    suspend fun dmAttachmentBytes(token: String, key: String): ByteArray = withContext(Dispatchers.IO) {
+        val enc = java.net.URLEncoder.encode(key, "UTF-8")
+        val req = java.net.http.HttpRequest.newBuilder(
+            java.net.URI.create("${base.trimEnd('/')}/api/dm/attachment?key=$enc")
+        )
+            .GET()
+            .timeout(java.time.Duration.ofSeconds(20))
+            .header("Authorization", "Bearer $token")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        val resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+        if (resp.statusCode() !in 200..299) throw ApiError("图片加载失败（HTTP ${resp.statusCode()}）")
+        val bytes = resp.body()
+        if (bytes.size > 10 * 1024 * 1024) throw ApiError("图片体积超过 10MB")
+        bytes
+    }
 
     /** GET /api/users/search?q= → 选人发起私信（排除自己） */
     suspend fun searchUsers(token: String, q: String): List<UserPick> = withContext(Dispatchers.IO) {
@@ -1072,10 +1108,22 @@ class ApiClient(private val base: String) {
         }
     }
 
-    /** POST /api/dm/messages {toId, content} → 发送私信 */
-    suspend fun dmSend(token: String, toId: Long, content: String) {
+    /** POST /api/dm/messages {toId, content, kind, replyId?} → 发送私信 */
+    suspend fun dmSend(
+        token: String,
+        toId: Long,
+        content: String,
+        kind: String = "TEXT",
+        replyId: Long? = null,
+    ) {
+        val replyPart = if (replyId != null && replyId > 0) ""","replyId":$replyId""" else ""
         withContext(Dispatchers.IO) {
-            authReq("POST", "/api/dm/messages", token, """{"toId":$toId,"content":${jsonStr(content)}}""")
+            authReq(
+                "POST",
+                "/api/dm/messages",
+                token,
+                """{"toId":$toId,"content":${jsonStr(content)},"kind":${jsonStr(kind)}$replyPart}""",
+            )
         }
     }
 
