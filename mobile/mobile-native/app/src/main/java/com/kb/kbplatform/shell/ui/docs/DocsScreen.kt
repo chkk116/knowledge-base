@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -214,13 +215,15 @@ fun DocsScreen(
                 AppSwrCache.put("tab-docs-space:$sid", SpaceDocsSnap(docs, spaceStorage))
             }
             offline = false
-            // 在线成功：刷新离线缓存（空间 + 已加载过的文档列表）
-            OfflineCache.save(ctx, spaces, docsLoaded.value.toMap())
+            // 在线成功：在 IO 线程刷新离线缓存（空间 + 已加载过的文档列表）
+            val spacesSnap = spaces.toList()
+            val docsSnap = docsLoaded.value.toMap()
+            withContext(Dispatchers.IO) { OfflineCache.save(ctx, spacesSnap, docsSnap) }
         } catch (e: java.util.concurrent.CancellationException) {
             throw e   // 切空间/刷新导致的取消要走结构化并发，别掉进下面的离线兜底
         } catch (e: Exception) {
-            // 断网兜底：读离线缓存展示列表（标题/时间可看）
-            val snap = OfflineCache.load(ctx)
+            // 断网兜底：IO 线程读离线缓存展示列表（标题/时间可看）
+            val snap = withContext(Dispatchers.IO) { OfflineCache.load(ctx) }
             if (snap != null) {
                 offline = true
                 offlineAt = snap.savedAt
@@ -299,7 +302,7 @@ fun DocsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(spaces, key = { it.optLong("id", 0) }) { s ->
+                        itemsIndexed(spaces, key = { idx, s -> "sp_${s.optLong("id", 0)}_$idx" }) { _, s ->
                             val id = s.optLong("id", 0)
                             val tint = SpaceTints[Math.floorMod(id, SpaceTints.size.toLong()).toInt()]
                             KbCard(
@@ -429,7 +432,7 @@ fun DocsScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(shown, key = { it.optLong("docId", it.optLong("id", it.hashCode().toLong())) }) { d ->
+                    itemsIndexed(shown, key = { idx, d -> "doc_${d.optLong("docId", d.optLong("id", 0))}_$idx" }) { _, d ->
                         val docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
                         val title = d.optString("title").ifBlank { "未命名文档" }
                         KbCard(

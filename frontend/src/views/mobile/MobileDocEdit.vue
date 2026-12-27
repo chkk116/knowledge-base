@@ -291,7 +291,12 @@ const charCount = computed(() => textLen.value)
     </div>
 
     <!-- 手机端工具栏：横向可滚，避免撑破窄屏 -->
-    <button class="de-bar-toggle" @click="barOpen = !barOpen">{{ barOpen ? '收起工具' : '展开工具' }}</button>
+    <div class="de-bar-head">
+      <button type="button" class="de-bar-toggle" @click="barOpen = !barOpen">
+        {{ barOpen ? '▾ 收起格式工具' : '▴ 展开格式与图块工具' }}
+      </button>
+      <span v-if="dirty" class="de-dirty-dot">未保存</span>
+    </div>
     <div v-show="barOpen" class="de-bar">
       <button class="tb" :class="{ on: editor?.isActive('bold') }" @click="cmd('toggleBold')"><b>B</b></button>
       <button class="tb" :class="{ on: editor?.isActive('italic') }" @click="cmd('toggleItalic')"><i>I</i></button>
@@ -369,10 +374,23 @@ html.dark .off-note { background: #3b2411; color: #fdba74; }
 .de-prose :deep(p.is-editor-empty:first-child::before) { color: var(--m-text-dim); content: '开始写点什么…'; float: left; height: 0; pointer-events: none; }
 
 /* 手机端工具栏：横向滚动，不换行 */
+.de-bar-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 14px; background: var(--m-card, #fff);
+  border-top: 1px solid var(--m-border);
+}
+.de-bar-toggle {
+  border: 1px solid var(--m-border); background: var(--m-bg);
+  color: var(--m-text-sub); font-size: 12px; font-weight: 500;
+  padding: 5px 11px; border-radius: 999px; cursor: pointer;
+}
+.de-dirty-dot {
+  font-size: 11.5px; color: var(--m-warn, #f59e0b); font-weight: 500;
+}
 .de-bar {
   flex: none; display: flex; align-items: center; gap: 6px;
-  padding: 8px 12px; overflow-x: auto; -webkit-overflow-scrolling: touch;
-  background: var(--m-card, #fff); border-top: 1px solid var(--m-border);
+  padding: 6px 12px 8px; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  background: var(--m-card, #fff);
 }
 .de-bar::-webkit-scrollbar { display: none; }
 .tb {

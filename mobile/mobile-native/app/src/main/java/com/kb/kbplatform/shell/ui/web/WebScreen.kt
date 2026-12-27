@@ -13,13 +13,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.net.http.SslError
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -91,6 +95,7 @@ fun WebScreen(
     title: String,
     onBack: () -> Unit,
     extraActions: @Composable RowScope.() -> Unit = {},
+    extraFallbackAction: (@Composable () -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val base = AppConfig.effectiveBaseUrl
@@ -194,6 +199,19 @@ fun WebScreen(
                                     settings.mediaPlaybackRequiresUserGesture = false
                                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                     settings.setSupportMultipleWindows(false)
+                                    // 标识 Kotlin 原生壳 UA，前端据此禁用并自愈清理 Service Worker，避免劫持编辑页
+                                    runCatching {
+                                        val ua = settings.userAgentString.orEmpty()
+                                        if (!ua.contains("KbAndroidShell")) {
+                                            settings.userAgentString = "$ua KbAndroidShell/1.0"
+                                        }
+                                    }
+                                    // 编辑页 / 协同画布强制不读旧缓存，避免发版后命中旧 HTML 引发 chunk 404 白屏
+                                    val isEditorPath = path.contains("/edit") || path.contains("/doc-shares/")
+                                    if (isEditorPath || reloadNonce > 0) {
+                                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                                        if (reloadNonce > 0) runCatching { clearCache(true) }
+                                    }
                                     runCatching {
                                         val cm = CookieManager.getInstance()
                                         cm.setAcceptCookie(true)
@@ -236,7 +254,21 @@ fun WebScreen(
                                             if (holder.released) return
                                             canGoBack = view.canGoBack()
                                             loading = false
-                                            // 异步挂载白屏兜底：10 秒后既无可见文字也无画布/输入框/编辑器节点才判定白屏，
+                                            // 兜底同步登录态并清理可能由旧版本注册的 Service Worker（即便被缓存跳过 interceptHtml 也能自愈）
+                                            runCatching {
+                                                val tok = TokenStore.token.value
+                                                val safeTok = tok?.replace("\\", "\\\\")?.replace("\"", "\\\"")?.replace("</", "<\\/")
+                                                val syncJs = buildString {
+                                                    append("(function(){try{window.__KB_NATIVE_SHELL__=true;")
+                                                    if (safeTok != null) {
+                                                        append("if(!localStorage.getItem('kb_token')){localStorage.setItem('kb_token',\"").append(safeTok).append("\");}")
+                                                    }
+                                                    append("if('serviceWorker'in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})})}")
+                                                    append("}catch(e){}})()")
+                                                }
+                                                view.evaluateJavascript(syncJs, null)
+                                            }
+                                            // 异步挂载白屏兜底：12 秒后既无可见文字也无画布/输入框/编辑器节点才判定白屏，
                                             // 避免流程图/导图/表格等图形画布被误判为「页面空白」。
                                             holder.blankCheck?.let { view.removeCallbacks(it) }
                                             val check = Runnable {
@@ -245,7 +277,7 @@ fun WebScreen(
                                                     view.evaluateJavascript(
                                                         "(function(){var b=document.body;if(!b)return '0';" +
                                                             "var txt=(b.innerText||'').trim().length;" +
-                                                            "var ui=b.querySelectorAll('canvas,svg,input,textarea,.ProseMirror,.kb-fc,.kb-mindmap,.kb-sheet').length;" +
+                                                            "var ui=b.querySelectorAll('canvas,svg,input,textarea,.ProseMirror,.tiptap,.de,.kb-fc,.kb-mindmap,.kb-sheet').length;" +
                                                             "return String(txt+ui);})()"
                                                     ) { v ->
                                                         if (holder.released) return@evaluateJavascript
@@ -255,7 +287,7 @@ fun WebScreen(
                                                 } catch (_: Exception) { /* WebView 已销毁 */ }
                                             }
                                             holder.blankCheck = check
-                                            view.postDelayed(check, 10_000)
+                                            view.postDelayed(check, 12_000)
                                         }
 
                                         override fun onReceivedError(
@@ -273,6 +305,18 @@ fun WebScreen(
                                             if (holder.released) return
                                             if (request.isForMainFrame && errorResponse.statusCode >= 400) {
                                                 markPageError("服务器返回 ${errorResponse.statusCode}")
+                                            }
+                                        }
+
+                                        override fun onReceivedSslError(
+                                            view: WebView,
+                                            handler: SslErrorHandler,
+                                            error: SslError
+                                        ) {
+                                            // 严格校验证书：拒绝不安全连接，同时给用户明确提示而不是留白屏
+                                            handler.cancel()
+                                            if (!holder.released) {
+                                                markPageError("安全连接证书校验未通过，请检查服务器 HTTPS 证书或系统时间")
                                             }
                                         }
 
@@ -302,6 +346,13 @@ fun WebScreen(
                                         }
                                     }
                                     webChromeClient = object : WebChromeClient() {
+                                        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                            if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                                                Log.w("KbWeb", "[JS] ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})")
+                                            }
+                                            return super.onConsoleMessage(consoleMessage)
+                                        }
+
                                         override fun onProgressChanged(view: WebView, newProgress: Int) {
                                             if (!holder.released) progress = newProgress
                                         }
@@ -438,6 +489,10 @@ fun WebScreen(
                         renderGone = false
                         reloadNonce++
                     }) { Text("重新加载") }
+                    if (extraFallbackAction != null) {
+                        Spacer(Modifier.height(8.dp))
+                        extraFallbackAction()
+                    }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = {
                         runCatching {
@@ -538,19 +593,20 @@ private fun interceptHtml(base: String, request: WebResourceRequest): WebResourc
         ).execute()
         resp.use { r ->
             if (!r.isSuccessful) return null   // 交回 WebView 默认处理
+            val ct = r.header("Content-Type").orEmpty()
+            if (ct.isNotBlank() && !ct.contains("text/html", ignoreCase = true)) return null
             var html = r.body?.string() ?: return null
             val token = TokenStore.token.value
+            val swCleanup = "window.__KB_NATIVE_SHELL__=true;" +
+                "try{if('serviceWorker'in navigator){navigator.serviceWorker.getRegistrations().then(function(rs){rs.forEach(function(r){r.unregister()})})}}catch(e){};"
             val js = if (token != null) {
                 // 除引号/反斜杠外还要挡 </script>：否则令牌里出现该串会提前闭合注入的 script 块（审查 r14）
                 val safe = token.replace("\\", "\\\\").replace("\"", "\\\"").replace("</", "<\\/")
-                // 直接落 localStorage，而不是只挂 window 变量等前端来读：
-                // 前端 main-mobile.js 当前**没有** __KB_NATIVE_TOKEN 的接收端，只挂变量等于没注入，
-                // WebView 页面会停在登录页。写盘之后仍挂变量，前端将来补了接收端也照常工作。
-                "<script>window.__KB_NATIVE_TOKEN=\"$safe\";" +
+                "<script>${swCleanup}window.__KB_NATIVE_TOKEN=\"$safe\";" +
                     "try{localStorage.setItem('kb_token',window.__KB_NATIVE_TOKEN)}catch(e){}</script>"
             } else {
                 // 已登出：连 localStorage 一起清，避免 WebView 里残留旧会话与用户缓存
-                "<script>window.__KB_NATIVE_TOKEN=null;" +
+                "<script>${swCleanup}window.__KB_NATIVE_TOKEN=null;" +
                     "try{localStorage.removeItem('kb_token');localStorage.removeItem('kb_user_cache')}catch(e){}</script>"
             }
             // 手工拼接而不是 replaceFirst 的替换串：替换串里的 $ 和 \ 会被当成组引用解析，
@@ -560,7 +616,14 @@ private fun interceptHtml(base: String, request: WebResourceRequest): WebResourc
                 val at = headMatch.range.last + 1
                 html = html.substring(0, at) + js + html.substring(at)
             }
-            WebResourceResponse("text/html", "utf-8", ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
+            WebResourceResponse(
+                "text/html",
+                "utf-8",
+                200,
+                "OK",
+                mapOf("Cache-Control" to "no-store, no-cache, must-revalidate"),
+                ByteArrayInputStream(html.toByteArray(Charsets.UTF_8))
+            )
         }
     } catch (e: Exception) {
         null

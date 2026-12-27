@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -87,7 +88,9 @@ import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbChip
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -137,6 +140,8 @@ fun DocReaderScreen(
     // 双链：本文引用 / 引用本文（可选信息，失败不打断阅读）
     var linkOut by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var linkBack by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    // 离线状态：打开即自动缓存，这里提供显式确认入口
+    var offlineSaved by remember(shareId, docId) { mutableStateOf(false) }
 
     val isAdminDoc = myPerm.uppercase() == "OWNER" || myPerm.uppercase() == "ADMIN"
     val anySec = secNoCopy || secNoCapture || secWatermark || secNoExport
@@ -228,8 +233,11 @@ fun DocReaderScreen(
             secNoExport = d.optBoolean("noExport", false)
             updatedAt = d.str("updatedAt")
             offline = false
-            OfflineCache.saveDocContent(ctx, shareId, docId, t, c)
-            HistoryStore.record(ctx, shareId, docId, t)   // 浏览历史（对标套壳 history store）
+            withContext(Dispatchers.IO) {
+                OfflineCache.saveDocContent(ctx, shareId, docId, t, c)
+                HistoryStore.record(ctx, shareId, docId, t)   // 浏览历史（对标套壳 history store）
+            }
+            offlineSaved = true
             // 双链（可选）：拿不到就保持空，不显示该区域
             try {
                 KbApi.docLinks(shareId, docId)?.let { lk ->
@@ -248,8 +256,8 @@ fun DocReaderScreen(
         } catch (e: java.util.concurrent.CancellationException) {
             throw e   // 结构化并发：取消不能被当成网络失败，否则会去读离线缓存覆盖新数据
         } catch (e: Exception) {
-            // 网络失败 → 落离线缓存
-            val cached = OfflineCache.loadDocContent(ctx, shareId, docId)
+            // 网络失败 → 落离线缓存（IO 线程读取，防大文件阻塞主线程）
+            val cached = withContext(Dispatchers.IO) { OfflineCache.loadDocContent(ctx, shareId, docId) }
             if (cached != null) {
                 title = cached.title.ifBlank { titleHint }
                 html = cached.content
@@ -265,10 +273,28 @@ fun DocReaderScreen(
     }
 
     val bookmarked = remember(title) { Bookmarks.isBookmarked(ctx, shareId, docId) }
-    // 离线状态：打开即自动缓存（下方 LaunchedEffect 里 saveDocContent），这里提供显式确认入口
-    var offlineSaved by remember { mutableStateOf(false) }
     LaunchedEffect(shareId, docId) {
-        offlineSaved = OfflineCache.isDocCached(ctx, shareId, docId)
+        offlineSaved = withContext(Dispatchers.IO) { OfflineCache.isDocCached(ctx, shareId, docId) }
+    }
+
+    // 从编辑页返回时自动刷新，保证刚保存的内容立刻同步到阅读页
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var wasPaused by remember(shareId, docId) { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner, shareId, docId) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> wasPaused = true
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (wasPaused && !loading && !refreshing) {
+                        wasPaused = false
+                        refreshKey++
+                    }
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
@@ -276,8 +302,13 @@ fun DocReaderScreen(
             IconButton(onClick = {
                 val h = html
                 if (!h.isNullOrBlank()) {
-                    OfflineCache.saveDocContent(ctx, shareId, docId, title, h)
-                    offlineSaved = true
+                    cs.launch {
+                        withContext(Dispatchers.IO) {
+                            OfflineCache.saveDocContent(ctx, shareId, docId, title, h)
+                        }
+                        offlineSaved = true
+                        Toast.makeText(ctx, "已保存到离线阅读", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }) {
                 Icon(
@@ -540,12 +571,17 @@ private fun NativeDocContent(
         ) {
             pieces.forEach { piece ->
                 when (piece) {
-                    is com.kb.kbplatform.shell.ui.diagram.DocPiece.Html -> Text(
-                        text = AnnotatedString.fromHtml(piece.html),
-                        fontSize = 16.sp,
-                        lineHeight = 28.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    is com.kb.kbplatform.shell.ui.diagram.DocPiece.Html -> {
+                        val styled = remember(piece.html) { safeFromHtml(piece.html) }
+                        if (styled.text.isNotBlank()) {
+                            Text(
+                                text = styled,
+                                fontSize = 16.sp,
+                                lineHeight = 28.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                     is com.kb.kbplatform.shell.ui.diagram.DocPiece.Diagram -> DisableSelection {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
@@ -696,7 +732,14 @@ private fun ReaderWebView(
     val doc = prepared.first
     val latestImages by rememberUpdatedState(prepared.second)
     var renderGone by remember { mutableStateOf(false) }
+    var webViewInitError by remember { mutableStateOf<String?>(null) }
     var reloadTick by remember { mutableIntStateOf(0) }
+    val docKey = remember(doc) { doc.length to doc.hashCode() }
+
+    if (webViewInitError != null) {
+        NativeHtmlText(contentHtml, allowCopy = allowCopy)
+        return
+    }
 
     if (renderGone) {
         Column(
@@ -715,66 +758,73 @@ private fun ReaderWebView(
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { ctx ->
-            WebView(ctx).apply {
-                settings.javaScriptEnabled = false
-                // 外部测试 N137 反复报「正文图片/视频不出来，只剩 [OBJ] 占位」，但线上文章
-                // 只有 <img>/<video>，没有 <object>/<embed>——说明是 WebView 里这些资源加载失败。
-                // 这里挂一个 WebViewClient 把失败原因打到 logcat（tag=KbReader），
-                // 同时拦截 kbimg://preview?i=N 拉起原生全屏灯箱看大图（无需开启 JS）。
-                webViewClient = object : android.webkit.WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: android.webkit.WebResourceRequest,
-                    ): Boolean {
-                        val u = request.url
-                        if (u.scheme == "kbimg") {
-                            val idx = u.getQueryParameter("i")?.toIntOrNull() ?: 0
-                            val imgs = latestImages
-                            if (imgs.isNotEmpty()) latestOnPreview(imgs, idx.coerceIn(0, imgs.lastIndex))
+            try {
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = false
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: android.webkit.WebResourceRequest,
+                        ): Boolean {
+                            val u = request.url
+                            if (u.scheme == "kbimg") {
+                                val idx = u.getQueryParameter("i")?.toIntOrNull() ?: 0
+                                val imgs = latestImages
+                                if (imgs.isNotEmpty()) latestOnPreview(imgs, idx.coerceIn(0, imgs.lastIndex))
+                                return true
+                            }
+                            return false
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError
+                        ) {
+                            android.util.Log.w("KbReader", "资源加载失败 ${request.url} : ${error.description}")
+                        }
+
+                        override fun onRenderProcessGone(
+                            view: WebView,
+                            detail: android.webkit.RenderProcessGoneDetail?
+                        ): Boolean {
+                            android.util.Log.w("KbReader", "阅读页 WebView 渲染进程已回收，已拦截防闪退")
+                            renderGone = true
+                            runCatching {
+                                (view.parent as? android.view.ViewGroup)?.removeView(view)
+                                view.destroy()
+                            }
                             return true
                         }
-                        return false
                     }
-
-                    override fun onReceivedError(
-                        view: WebView, request: android.webkit.WebResourceRequest, error: android.webkit.WebResourceError
-                    ) {
-                        android.util.Log.w("KbReader", "资源加载失败 ${request.url} : ${error.description}")
-                    }
-
-                    override fun onRenderProcessGone(
-                        view: WebView,
-                        detail: android.webkit.RenderProcessGoneDetail?
-                    ): Boolean {
-                        android.util.Log.w("KbReader", "阅读页 WebView 渲染进程已回收，已拦截防闪退")
-                        renderGone = true
-                        runCatching {
-                            (view.parent as? android.view.ViewGroup)?.removeView(view)
-                            view.destroy()
-                        }
-                        return true
-                    }
+                    settings.loadsImagesAutomatically = true
+                    settings.blockNetworkImage = false
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    setOnLongClickListener { !latestAllowCopy }
                 }
-                // 图片必须显式打开：个别 ROM / 省流模式下默认会是关的（N137 里「图片全不出来」的疑因之一）
-                settings.loadsImagesAutomatically = true
-                settings.blockNetworkImage = false
-                settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                setOnLongClickListener { !latestAllowCopy }
+            } catch (e: Throwable) {
+                android.util.Log.w("KbReader", "初始化阅读 WebView 失败，降级原生渲染", e)
+                webViewInitError = e.message ?: "WebView 不可用"
+                android.view.View(ctx)
             }
         },
         onRelease = { view ->
-            runCatching {
-                view.stopLoading()
-                (view.parent as? android.view.ViewGroup)?.removeView(view)
-                view.removeAllViews()
-                view.destroy()
+            if (view is WebView) {
+                runCatching {
+                    view.stopLoading()
+                    (view.parent as? android.view.ViewGroup)?.removeView(view)
+                    view.removeAllViews()
+                    view.destroy()
+                }
             }
         }
     ) { view ->
-        // 避免点击图片弹/关灯箱引起重组时重复 loadDataWithBaseURL 导致页面滚回顶部
-        if (!renderGone && view.tag != doc) {
-            view.tag = doc
-            view.loadDataWithBaseURL(base + "/", doc, "text/html", "utf-8", null)
+        // 用轻量 key 比对避免把整篇大 HTML 挂在 view.tag 上滞留内存，也防止弹关灯箱触发重载滚回顶部
+        if (view is WebView && !renderGone && view.tag != docKey) {
+            view.tag = docKey
+            runCatching {
+                view.loadDataWithBaseURL(base + "/", doc, "text/html", "utf-8", null)
+            }.onFailure {
+                webViewInitError = it.message ?: "加载正文失败"
+            }
         }
     }
     }
@@ -1048,7 +1098,9 @@ private fun DocPermDialog(shareId: Long, docId: Long, docTitle: String, onClose:
                     loading -> CenterHint("加载中…", loading = true)
                     err.isNotEmpty() -> CenterHint(err)
                     rows.isEmpty() -> CenterHint("这个空间还没有其他成员\n先在「成员」里邀请")
-                    else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    else -> androidx.compose.foundation.lazy.LazyColumn(
+                        Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(top = 4.dp)
+                    ) {
                         items(rows.size) { idx ->
                             val m = rows[idx]
                             val uid = m.optLong("userId", 0)

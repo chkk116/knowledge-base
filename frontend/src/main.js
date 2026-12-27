@@ -113,6 +113,16 @@ if (savedTheme === 'dark' || (savedTheme === null && prefersDark)) {
 // 原生壳 / 桌面 WebView 的登录态：在 createApp 与任何 useAuthStore() 之前落盘（见 utils/nativeToken）
 adoptNativeToken({ allowUrl: true })
 
+// Kotlin 原生壳 WebView 自愈清理：防止此前访问 /m/ 时注册的 Service Worker 劫持协同编辑页
+if (
+  (window.__KB_NATIVE_SHELL__ || /KbAndroidShell|KbNativeShell/i.test(navigator.userAgent || '')) &&
+  'serviceWorker' in navigator
+) {
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((r) => { r.unregister().catch(() => {}) })
+  }).catch(() => {})
+}
+
 const app = createApp(App)
 
 // 按需注册 Element Plus 组件（模板里直接写 <el-xxx> 靠全局注册解析）

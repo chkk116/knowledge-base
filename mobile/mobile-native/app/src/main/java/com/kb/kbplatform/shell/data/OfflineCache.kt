@@ -76,25 +76,61 @@ object OfflineCache {
         return File(ctx.filesDir, "offline_content_$user.json")
     }
 
-    /** 缓存一篇文档正文（title + content HTML）；同 id 覆盖，容量上限 100 篇（超出丢最旧） */
+    private const val MAX_SINGLE_DOC_CHARS = 260_000
+    private const val MAX_CACHE_FILE_BYTES = 6L * 1024L * 1024L
+    private const val MAX_CACHE_DOCS = 80
+    private val LARGE_DATA_URI_RE = Regex("data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]{16000,}", RegexOption.IGNORE_CASE)
+
+    /** 剥离超大内联 base64 图片（常见于 Word/WPS 导入），防止单篇缓存撑爆 JSON 文件引发 OOM 闪退 */
+    private fun compactForCache(content: String): String {
+        val stripped = if (content.contains("data:image/", ignoreCase = true)) {
+            content.replace(LARGE_DATA_URI_RE, "")
+        } else content
+        return if (stripped.length > MAX_SINGLE_DOC_CHARS) stripped.substring(0, MAX_SINGLE_DOC_CHARS) else stripped
+    }
+
+    /** 读取正文缓存根对象；若历史文件因 base64 膨胀超过安全上限则自动重建，防止打开任意文档触发 OOM 闪退 */
+    private fun readContentRootSafe(f: File): JSONObject {
+        if (!f.exists()) return JSONObject()
+        if (f.length() > MAX_CACHE_FILE_BYTES) {
+            Log.w(TAG, "离线正文缓存体积过大 (${f.length()} B)，已自动重置避免内存溢出")
+            runCatching { f.delete() }
+            return JSONObject()
+        }
+        return JSONObject(f.readText())
+    }
+
+    /** 缓存一篇文档正文（title + content HTML）；同 id 覆盖，容量上限 80 篇且限体积（超出丢最旧） */
     fun saveDocContent(ctx: Context, shareId: Long, docId: Long, title: String, content: String) {
         try {
+            val compact = compactForCache(content)
             val f = contentFile(ctx)
-            val root = if (f.exists()) JSONObject(f.readText()) else JSONObject()
+            val root = readContentRootSafe(f)
             root.put("$shareId:$docId", JSONObject()
                 .put("title", title)
-                .put("content", content)
+                .put("content", compact)
                 .put("savedAt", System.currentTimeMillis()))
-            // 容量控制：超过 100 篇按保存时间丢最旧
+            // 容量控制：超过上限按保存时间丢最旧
             val keys = mutableListOf<String>()
             val kit = root.keys()
             while (kit.hasNext()) keys.add(kit.next())
-            if (keys.size > 100) {
+            if (keys.size > MAX_CACHE_DOCS) {
                 keys.sortBy { root.optJSONObject(it)?.optLong("savedAt", 0) ?: 0 }
-                repeat(keys.size - 100) { root.remove(keys[it]) }
+                repeat(keys.size - MAX_CACHE_DOCS) { root.remove(keys[it]) }
             }
-            f.writeText(root.toString())
-        } catch (e: Exception) {
+            var serialized = root.toString()
+            // 总字符数仍过大时继续淘汰最旧文档，保证单文件可控
+            while (serialized.length > 3_500_000 && root.length() > 1) {
+                val remKeys = mutableListOf<String>()
+                val it2 = root.keys()
+                while (it2.hasNext()) remKeys.add(it2.next())
+                remKeys.sortBy { root.optJSONObject(it)?.optLong("savedAt", 0) ?: 0 }
+                val victim = remKeys.firstOrNull { it != "$shareId:$docId" } ?: break
+                root.remove(victim)
+                serialized = root.toString()
+            }
+            f.writeText(serialized)
+        } catch (e: Throwable) {
             Log.w(TAG, "写入正文缓存失败", e)
         }
     }
@@ -105,9 +141,9 @@ object OfflineCache {
         return try {
             val f = contentFile(ctx)
             if (!f.exists()) return null
-            val m = JSONObject(f.readText()).optJSONObject("$shareId:$docId") ?: return null
+            val m = readContentRootSafe(f).optJSONObject("$shareId:$docId") ?: return null
             DocContent(m.optString("title"), m.optString("content"), m.optLong("savedAt", 0))
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(TAG, "读取离线正文失败", e)
             null
         }
@@ -121,7 +157,7 @@ object OfflineCache {
     fun listDocContents(ctx: Context): List<CachedDoc> = try {
         val f = contentFile(ctx)
         if (!f.exists()) emptyList() else {
-            val root = JSONObject(f.readText())
+            val root = readContentRootSafe(f)
             val out = ArrayList<CachedDoc>()
             val kit = root.keys()
             while (kit.hasNext()) {
@@ -143,15 +179,15 @@ object OfflineCache {
             }
             out.sortedByDescending { it.savedAt }
         }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Log.w(TAG, "枚举离线文档失败", e)
         emptyList()
     }
 
     fun isDocCached(ctx: Context, shareId: Long, docId: Long): Boolean = try {
         val f = contentFile(ctx)
-        f.exists() && JSONObject(f.readText()).has("$shareId:$docId")
-    } catch (e: Exception) {
+        f.exists() && readContentRootSafe(f).has("$shareId:$docId")
+    } catch (e: Throwable) {
         Log.w(TAG, "检查离线文档失败", e)
         false
     }
@@ -160,10 +196,10 @@ object OfflineCache {
         try {
             val f = contentFile(ctx)
             if (!f.exists()) return
-            val root = JSONObject(f.readText())
+            val root = readContentRootSafe(f)
             root.remove("$shareId:$docId")
             f.writeText(root.toString())
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(TAG, "删除离线文档失败", e)
         }
     }

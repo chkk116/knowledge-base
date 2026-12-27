@@ -171,17 +171,32 @@ if (typeof requestIdleCallback === 'function') requestIdleCallback(runPrefetch, 
 else setTimeout(runPrefetch, 1500)
 
 /**
- * 注册 Service Worker：让移动端在断网时也能冷启动打开界面。
+ * 注册 Service Worker：让移动端浏览器在断网时也能冷启动打开界面。
  * - 生产环境才注册（开发环境 SW 会缓存 dev 资源，干扰 HMR）
- * - **App 端跳过**：Capacitor 套壳时页面由 WebView 从本地文件加载，
- *   资源本就随 APK 一起分发，不存在「断网打不开」，注册 /sw.js 反而会 404 报错。
- * - 失败不影响主流程（如 iOS 无痕模式不支持 SW）
+ * - **App 端跳过并自愈清理**：
+ *   1) Capacitor 套壳页面由本地文件加载，不需要 SW；
+ *   2) Kotlin 原生壳（mobile/mobile-native）内嵌 Android WebView 依靠 shouldInterceptRequest
+ *      实时注入登录态与最新 HTML，若注册了 /sw.js 会劫持导航、绕过令牌注入并返回旧版 chunk 导致
+ *      共享文档编辑页空白/打不开！因此在原生壳里不仅跳过注册，还要主动卸载历史残留的 SW 并清缓存。
  */
 const inNativeApp = (() => {
   try {
+    if (window.__KB_NATIVE_SHELL__) return true
+    if (typeof navigator !== 'undefined' && /KbAndroidShell|KbNativeShell/i.test(navigator.userAgent || '')) return true
     return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
   } catch (e) { return false }
 })()
+
+if (inNativeApp && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((r) => { r.unregister().catch(() => {}) })
+  }).catch(() => {})
+  if (typeof caches !== 'undefined' && caches.keys) {
+    caches.keys().then((keys) => {
+      keys.forEach((k) => { caches.delete(k).catch(() => {}) })
+    }).catch(() => {})
+  }
+}
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator && !inNativeApp) {
   window.addEventListener('load', () => {

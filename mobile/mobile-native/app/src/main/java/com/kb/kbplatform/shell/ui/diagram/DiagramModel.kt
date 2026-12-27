@@ -39,13 +39,29 @@ object DiagramParser {
     )
     private val ATTR_DATA = Regex("""data=('([^']*)'|"([^"]*)")""", RegexOption.IGNORE_CASE)
 
+    private fun unescapeHtmlAttr(raw: String): String =
+        raw.replace("&quot;", "\"")
+            .replace("&#34;", "\"")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
+
+    private fun safeCoord(v: Double?): Float {
+        if (v == null || !v.isFinite()) return 0f
+        return v.toFloat().coerceIn(-50_000f, 50_000f)
+    }
+
     fun parse(json: String?): DiagramData? {
         if (json.isNullOrBlank()) return null
         return try {
-            val o = JSONObject(json)
+            val decoded = unescapeHtmlAttr(json)
+            val o = JSONObject(decoded)
             val arr = o.optJSONArray("nodes") ?: return null
             val nodes = ArrayList<DNode>()
-            for (i in 0 until arr.length()) {
+            val cap = minOf(arr.length(), 200)
+            for (i in 0 until cap) {
                 val n = arr.optJSONObject(i) ?: continue
                 val pos = n.optJSONObject("position")
                 val d = n.optJSONObject("data")
@@ -53,8 +69,8 @@ object DiagramParser {
                     DNode(
                         id = n.optString("id", "n$i"),
                         label = d?.optString("label").orEmpty().ifBlank { "节点" },
-                        x = pos?.optDouble("x", 0.0)?.toFloat() ?: 0f,
-                        y = pos?.optDouble("y", 0.0)?.toFloat() ?: 0f,
+                        x = safeCoord(pos?.optDouble("x", 0.0)),
+                        y = safeCoord(pos?.optDouble("y", 0.0)),
                         shape = d?.optString("shape").orEmpty().ifBlank { "rect" }
                     )
                 )
@@ -62,7 +78,8 @@ object DiagramParser {
             val edgesArr = o.optJSONArray("edges")
             val edges = ArrayList<DEdge>()
             if (edgesArr != null) {
-                for (i in 0 until edgesArr.length()) {
+                val eCap = minOf(edgesArr.length(), 400)
+                for (i in 0 until eCap) {
                     val e = edgesArr.optJSONObject(i) ?: continue
                     edges.add(
                         DEdge(
@@ -75,9 +92,30 @@ object DiagramParser {
                 }
             }
             DiagramData(nodes, edges)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             null
         }
+    }
+
+    /** 查找与起始 `<div ...>` 配对的闭合 `</div>` 位置（兼容内部嵌套 div，防止截断出残缺 HTML） */
+    private fun findMatchingDivEnd(html: String, afterOpenTag: Int): Int {
+        var depth = 1
+        var idx = afterOpenTag
+        val lower = html.lowercase()
+        while (idx < lower.length && depth > 0) {
+            val nextOpen = lower.indexOf("<div", idx)
+            val nextClose = lower.indexOf("</div>", idx)
+            if (nextClose < 0) return -1
+            if (nextOpen in 0 until nextClose) {
+                depth++
+                idx = nextOpen + 4
+            } else {
+                depth--
+                if (depth == 0) return nextClose
+                idx = nextClose + 6
+            }
+        }
+        return -1
     }
 
     /** 按顺序取出每个图块的 data JSON（编辑页按序号取原始串用） */
@@ -86,7 +124,7 @@ object DiagramParser {
         for (m in BLOCK.findAll(html)) {
             val raw = ATTR_DATA.find(m.value) ?: continue
             val v = raw.groupValues.let { if (it[2].isNotEmpty()) it[2] else it[3] }
-            if (v.isNotBlank()) out.add(v)
+            if (v.isNotBlank()) out.add(unescapeHtmlAttr(v))
         }
         return out
     }
@@ -96,38 +134,42 @@ object DiagramParser {
      * 没有图块时返回单个 Html 片段，调用方可以继续走原来的纯文本渲染。
      */
     fun split(html: String): List<DocPiece> {
-        val pieces = ArrayList<DocPiece>()
-        var cursor = 0
-        for (m in BLOCK.findAll(html)) {
-            val openTag = m.value
-            // 图块的结束标签：同名 div 里可能嵌套，取紧跟其后的 </div>
-            val closeIdx = html.indexOf("</div>", m.range.last + 1)
-            if (closeIdx < 0) continue
-            if (m.range.first > cursor) {
-                val text = html.substring(cursor, m.range.first)
-                if (text.isNotBlank()) pieces.add(DocPiece.Html(text))
+        return runCatching {
+            val pieces = ArrayList<DocPiece>()
+            var cursor = 0
+            for (m in BLOCK.findAll(html)) {
+                if (m.range.first < cursor) continue
+                val openTag = m.value
+                val closeIdx = findMatchingDivEnd(html, m.range.last + 1)
+                if (closeIdx < 0) continue
+                if (m.range.first > cursor) {
+                    val text = html.substring(cursor, m.range.first)
+                    if (text.isNotBlank()) pieces.add(DocPiece.Html(text))
+                }
+                val raw = ATTR_DATA.find(openTag)
+                val json = raw?.groupValues?.let { if (it[2].isNotEmpty()) it[2] else it[3] }
+                val data = parse(json)
+                val title = Regex("""title=(['"])(.*?)\1""").find(openTag)?.groupValues?.get(2)
+                    ?.let { unescapeHtmlAttr(it) }
+                    ?: "图表"
+                val kind = Regex("""data-type=\"([a-z-]+)\"""", RegexOption.IGNORE_CASE)
+                    .find(openTag)?.groupValues?.get(1).orEmpty()
+                if (kind.startsWith("sheet", ignoreCase = true)) {
+                    // 表格是工作簿 JSON，原生端不绘制（避免半吊子渲染），统一给占位卡
+                    pieces.add(DocPiece.DiagramShell("sheet", title))
+                } else if (data != null && data.nodes.isNotEmpty()) {
+                    pieces.add(DocPiece.Diagram(data, title))
+                } else {
+                    // 没有 data：Web 端还没保存含图数据的快照（数据只在 yjs 里），给「编辑页打开」卡片
+                    pieces.add(DocPiece.DiagramShell(kind, title))
+                }
+                cursor = closeIdx + "</div>".length
             }
-            val raw = ATTR_DATA.find(openTag)
-            val json = raw?.groupValues?.let { if (it[2].isNotEmpty()) it[2] else it[3] }
-            val data = parse(json)
-            val title = Regex("""title=(['"])(.*?)\1""").find(openTag)?.groupValues?.get(2)
-                ?: "图表"
-            val kind = Regex("""data-type=\"([a-z-]+)\""").find(openTag)?.groupValues?.get(1).orEmpty()
-            if (kind.startsWith("sheet")) {
-                // 表格是工作簿 JSON，原生端不绘制（避免半吊子渲染），统一给占位卡
-                pieces.add(DocPiece.DiagramShell("sheet", title))
-            } else if (data != null && data.nodes.isNotEmpty()) {
-                pieces.add(DocPiece.Diagram(data, title))
-            } else {
-                // 没有 data：Web 端还没保存含图数据的快照（数据只在 yjs 里），给「编辑页打开」卡片
-                pieces.add(DocPiece.DiagramShell(kind, title))
+            if (cursor < html.length) {
+                val rest = html.substring(cursor)
+                if (rest.isNotBlank()) pieces.add(DocPiece.Html(rest))
             }
-            cursor = closeIdx + "</div>".length
-        }
-        if (cursor < html.length) {
-            val rest = html.substring(cursor)
-            if (rest.isNotBlank()) pieces.add(DocPiece.Html(rest))
-        }
-        return if (pieces.isEmpty()) listOf(DocPiece.Html(html)) else pieces
+            if (pieces.isEmpty()) listOf(DocPiece.Html(html)) else pieces
+        }.getOrElse { listOf(DocPiece.Html(html)) }
     }
 }
