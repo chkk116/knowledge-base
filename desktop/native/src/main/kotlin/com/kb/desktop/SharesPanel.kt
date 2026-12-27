@@ -170,6 +170,7 @@ fun SharesPanel(
     var creatingDoc by remember { mutableStateOf(false) }
     var newDocMenuOpen by remember { mutableStateOf(false) }
     var showCreateDocDialog by remember { mutableStateOf(false) }
+    var showTemplateDialog by remember { mutableStateOf(false) }
     // 新建文档后待自动选中并进入协同编辑器的目标 (shareId, docId)
     var pendingCreatedDoc by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     var pendingOpenEditorDocId by remember { mutableStateOf<Long?>(null) }
@@ -275,6 +276,7 @@ fun SharesPanel(
         showBatchTags = false
         newDocMenuOpen = false
         showCreateDocDialog = false
+        showTemplateDialog = false
         pendingCreatedDoc = null
         pendingOpenEditorDocId = null
     }
@@ -491,20 +493,14 @@ fun SharesPanel(
     val space = spaces.firstOrNull { it.id == (docShareId ?: spaceId) }
     val writableSpaces = remember(spaces) { spaces.filter { isEditablePerm(it.myPermission) } }
 
-    fun createDocInSpace(targetSid: Long, kind: String, customTitle: String = "") {
+    fun createDocWithContent(targetSid: Long, title: String, content: String) {
         if (creatingDoc || targetSid <= 0) return
-        val (defaultTitle, seedContent) = when (kind) {
-            "flowchart" -> "未命名流程图" to """<div data-type="flowchart-block" title="流程图"></div>"""
-            "mindmap" -> "未命名导图" to """<div data-type="mindmap-block" title="思维导图"></div>"""
-            "sheet" -> "未命名电子表格" to """<div data-type="sheet-block" title="电子表格"></div>"""
-            else -> "未命名文档" to ""
-        }
-        val finalTitle = customTitle.trim().ifBlank { defaultTitle }
+        val finalTitle = title.trim().ifBlank { "未命名文档" }
         creatingDoc = true
         officeNotice = null
         scope.launch {
             try {
-                val createdId = api.createShareDoc(session.token, targetSid, finalTitle, seedContent)
+                val createdId = api.createShareDoc(session.token, targetSid, finalTitle, content)
                 pendingCreatedDoc = targetSid to createdId
                 pendingOpenEditorDocId = createdId
                 if (spaceId != targetSid && spaceId != ALL_SPACES) {
@@ -521,6 +517,16 @@ fun SharesPanel(
                 creatingDoc = false
             }
         }
+    }
+
+    fun createDocInSpace(targetSid: Long, kind: String, customTitle: String = "") {
+        val (defaultTitle, seedContent) = when (kind) {
+            "flowchart" -> "未命名流程图" to """<div data-type="flowchart-block" title="流程图"></div>"""
+            "mindmap" -> "未命名导图" to """<div data-type="mindmap-block" title="思维导图"></div>"""
+            "sheet" -> "未命名电子表格" to """<div data-type="sheet-block" title="电子表格"></div>"""
+            else -> "未命名文档" to ""
+        }
+        createDocWithContent(targetSid, customTitle.trim().ifBlank { defaultTitle }, seedContent)
     }
 
     fun importDocIntoCurrentSpace() {
@@ -868,6 +874,10 @@ fun SharesPanel(
                         )
                         HorizontalDivider(color = KbBorder)
                         DropdownMenuItem(
+                            text = { Text("📑 从模板新建…", fontSize = 12.5.sp) },
+                            onClick = { newDocMenuOpen = false; showTemplateDialog = true }
+                        )
+                        DropdownMenuItem(
                             text = { Text("⤒ 导入本地文件（Word / Excel / WPS / PDF / MD）", fontSize = 12.sp, color = KbTextSub) },
                             onClick = { newDocMenuOpen = false; importDocIntoCurrentSpace() }
                         )
@@ -1169,6 +1179,20 @@ fun SharesPanel(
         }
     }
 
+    if (showTemplateDialog && writableSpaces.isNotEmpty()) {
+        val targetSid = spaces.firstOrNull { it.id == spaceId && isEditablePerm(it.myPermission) }?.id
+            ?: writableSpaces.first().id
+        DocTemplatePickerDialog(
+            session = session,
+            api = api,
+            onClose = { showTemplateDialog = false },
+            onPick = { tpl ->
+                showTemplateDialog = false
+                createDocWithContent(targetSid, tpl.name, tpl.content)
+            },
+        )
+    }
+
     // 历史版本面板：查看 / 恢复 / 把当前内容存成新版本
     if (showCreateDocDialog && writableSpaces.isNotEmpty()) {
         var pickedSid by remember(showCreateDocDialog) { mutableStateOf(writableSpaces.first().id) }
@@ -1216,6 +1240,20 @@ fun SharesPanel(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDocDialog = false }) { Text("取消") }
+            },
+        )
+    }
+
+    if (showTemplateDialog && writableSpaces.isNotEmpty()) {
+        val targetSid = spaces.firstOrNull { it.id == spaceId && isEditablePerm(it.myPermission) }?.id
+            ?: writableSpaces.first().id
+        DocTemplatePickerDialog(
+            session = session,
+            api = api,
+            onClose = { showTemplateDialog = false },
+            onPick = { tpl ->
+                showTemplateDialog = false
+                createDocWithContent(targetSid, tpl.name, tpl.content)
             },
         )
     }
@@ -1414,7 +1452,7 @@ fun SharesPanel(
         )
     }
 
-    // 文档整理（标签 / 移动）：改动后刷新列表；移动成功后该文档已不在当前空间，直接收起阅读区
+    // 文档整理（重命名 / 标签 / 移动 / 删除）：改动后刷新列表；移动或删除成功后刷新并重置当前选中
     val organizeDoc = detail
     if (showOrganize && shareSid != null && shareSid > 0 && shareDid != null && organizeDoc != null) {
         DocOrganizeDialog(
@@ -1431,6 +1469,13 @@ fun SharesPanel(
             onMoved = {
                 showOrganize = false
                 detailTick++
+                docsTick++
+            },
+            onDeleted = {
+                showOrganize = false
+                docId = null
+                docShareId = null
+                detail = null
                 docsTick++
             },
         )
@@ -2892,6 +2937,108 @@ private fun DocPermDialog(
  * `POST …/docs/{docId}/move {targetShareId}`（需空间/文档管理员或**文档所有者**，目标空间要有写权限）。
  */
 @Composable
+private fun DocTemplatePickerDialog(
+    session: Session,
+    api: ApiClient,
+    onClose: () -> Unit,
+    onPick: (DocTemplateItem) -> Unit,
+) {
+    var list by remember { mutableStateOf<List<DocTemplateItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var kw by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        loading = true
+        err = null
+        try {
+            list = api.docTemplates(session.token)
+        } catch (e: Exception) {
+            e.rethrowCancel()
+            err = e.message ?: "加载模板失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    val shown = remember(list, kw) {
+        val q = kw.trim()
+        if (q.isEmpty()) list
+        else list.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.category.contains(q, ignoreCase = true) ||
+                it.description.contains(q, ignoreCase = true)
+        }
+    }
+
+    KbDialog(
+        onDismissRequest = onClose,
+        title = { Text("从模板新建文档", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.width(500.dp).heightIn(max = 420.dp)) {
+                OutlinedTextField(
+                    value = kw,
+                    onValueChange = { kw = it },
+                    placeholder = { Text("搜索模板名称或分类…", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                when {
+                    loading -> Text("加载模板中…", fontSize = 12.5.sp, color = KbTextSub)
+                    err != null -> Text(err ?: "", fontSize = 12.5.sp, color = ShareErrRed)
+                    shown.isEmpty() -> Text(
+                        if (list.isEmpty()) "暂无可用模板，管理员可在 Web 端创建文档模板" else "没有匹配的模板",
+                        fontSize = 12.5.sp,
+                        color = KbTextSub,
+                    )
+                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(shown, key = { it.id }) { tpl ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFF8FAFC))
+                                    .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { onPick(tpl) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(tpl.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                                        if (tpl.category.isNotBlank()) {
+                                            Spacer(Modifier.width(6.dp))
+                                            KbTag(tpl.category, KbTone.Neutral)
+                                        }
+                                    }
+                                    if (tpl.description.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            tpl.description,
+                                            fontSize = 11.5.sp,
+                                            color = KbTextSub,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text("使用 →", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbPrimary)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text("关闭") }
+        },
+    )
+}
+
+@Composable
 private fun DocOrganizeDialog(
     session: Session,
     api: ApiClient,
@@ -2901,17 +3048,45 @@ private fun DocOrganizeDialog(
     onClose: () -> Unit,
     onChanged: () -> Unit,
     onMoved: () -> Unit,
+    onDeleted: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    var titleInput by remember(doc.id) { mutableStateOf(doc.title) }
     var tags by remember(doc.id) { mutableStateOf(splitSharedTags(doc.tags).joinToString("，")) }
     var note by remember { mutableStateOf("") }
+    var noteIsErr by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var movingTo by remember { mutableStateOf<Long?>(null) }
     var confirmingTarget by remember { mutableStateOf<AgentSpace?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     // 只有能写的空间才能作为目标（后端也会再校验）
     val targets = allSpaces.filter { s ->
         s.id != shareId && s.myPermission.uppercase().let { it == "WRITE" || it == "ADMIN" || it == "OWNER" }
+    }
+
+    fun saveTitle() {
+        val next = titleInput.trim()
+        if (next.isEmpty()) {
+            noteIsErr = true
+            note = "标题不能为空"
+            return
+        }
+        busy = true
+        scope.launch {
+            try {
+                api.renameShareDoc(session.token, shareId, doc.id, next)
+                noteIsErr = false
+                note = "已重命名为「$next」"
+                onChanged()
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                noteIsErr = true
+                note = e.message ?: "重命名失败"
+            } finally {
+                busy = false
+            }
+        }
     }
 
     fun saveTags() {
@@ -2920,10 +3095,12 @@ private fun DocOrganizeDialog(
             try {
                 val list = tags.split(SHARED_TAG_SEP).map { it.trim() }.filter { it.isNotEmpty() }.take(20)
                 api.updateShareDocTags(session.token, shareId, doc.id, list)
+                noteIsErr = false
                 note = if (list.isEmpty()) "已清空标签" else "已保存 " + list.size + " 个标签"
                 onChanged()
             } catch (e: Exception) {
                 e.rethrowCancel()
+                noteIsErr = true
                 note = e.message ?: "保存标签失败"
             } finally {
                 busy = false
@@ -2937,8 +3114,32 @@ private fun DocOrganizeDialog(
         text = {
             Column(Modifier.width(500.dp)) {
                 if (note.isNotEmpty()) {
-                    Text(note, fontSize = 11.5.sp, color = ShareErrRed, modifier = Modifier.padding(bottom = 4.dp))
+                    Text(
+                        note,
+                        fontSize = 11.5.sp,
+                        color = if (noteIsErr) ShareErrRed else KbPrimary,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
                 }
+                Text("文档标题（重命名不影响正文与协同状态）", fontSize = 11.sp, color = KbTextSub)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = titleInput,
+                        onValueChange = { titleInput = it },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = !busy && titleInput.trim().isNotEmpty() && titleInput.trim() != doc.title,
+                        onClick = { saveTitle() },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("保存标题", fontSize = 12.sp) }
+                }
+                Spacer(Modifier.height(10.dp))
                 Text("标签（逗号分隔，最多 20 个）", fontSize = 11.sp, color = KbTextSub)
                 OutlinedTextField(
                     value = tags,
@@ -2966,7 +3167,7 @@ private fun DocOrganizeDialog(
                     color = KbTextSub,
                 )
                 Spacer(Modifier.height(4.dp))
-                Box(Modifier.heightIn(max = 220.dp)) {
+                Box(Modifier.heightIn(max = 190.dp)) {
                     if (targets.isEmpty()) {
                         ShareHint("没有可移动的目标空间")
                     } else {
@@ -2991,7 +3192,7 @@ private fun DocOrganizeDialog(
                                         )
                                     }
                                     TextButton(
-                                        enabled = movingTo == null,
+                                        enabled = movingTo == null && !busy,
                                         onClick = { confirmingTarget = s },
                                         contentPadding = PaddingValues(horizontal = 6.dp),
                                     ) { Text(if (movingTo == s.id) "移动中…" else "移到这里", fontSize = 11.5.sp) }
@@ -2999,6 +3200,25 @@ private fun DocOrganizeDialog(
                             }
                         }
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(color = KbBorder)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "删除文档（仅文档所有者或空间/文档管理员可操作）",
+                        fontSize = 11.sp,
+                        color = KbTextSub,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { confirmDelete = true },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("删除文档", fontSize = 12.sp, color = ShareErrRed, fontWeight = FontWeight.Medium) }
                 }
             }
         },
@@ -3008,6 +3228,35 @@ private fun DocOrganizeDialog(
             }
         },
     )
+
+    if (confirmDelete) {
+        KbDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("确认删除「${doc.title.ifBlank { "当前文档" }}」？", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = { Text("删除后将移除该文档及其历史版本，且无法撤销，请确认是否继续。", fontSize = 12.sp, color = KbTextSub) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    busy = true
+                    scope.launch {
+                        try {
+                            api.deleteShareDoc(session.token, shareId, doc.id)
+                            onDeleted()
+                        } catch (e: Exception) {
+                            e.rethrowCancel()
+                            noteIsErr = true
+                            note = e.message ?: "删除失败"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("确认删除", color = ShareErrRed, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            },
+        )
+    }
 
     // 移动二次确认（不可撤销的整理动作）
     confirmingTarget?.let { target ->
@@ -3024,10 +3273,12 @@ private fun DocOrganizeDialog(
                     scope.launch {
                         try {
                             api.moveShareDoc(session.token, shareId, doc.id, t.id)
+                            noteIsErr = false
                             note = "已移动到「" + t.name.ifBlank { "空间 " + t.id } + "」"
                             onMoved()
                         } catch (e: Exception) {
                             e.rethrowCancel()
+                            noteIsErr = true
                             note = e.message ?: "移动失败"
                         } finally {
                             movingTo = null

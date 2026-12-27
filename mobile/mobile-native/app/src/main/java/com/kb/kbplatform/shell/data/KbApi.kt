@@ -252,6 +252,19 @@ object KbApi {
             )
         }
 
+    /** PUT /doc-shares/{sid}/docs/{did} { title }（仅重命名，不破坏正文与协同态） */
+    suspend fun renameShareDoc(shareId: Long, docId: Long, title: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            ApiClient.put(
+                "/api/doc-shares/$shareId/docs/$docId",
+                JSONObject().put("title", title)
+            )
+        }
+
+    /** GET /doc-templates → 文档模板列表 */
+    suspend fun docTemplates(): JSONArray =
+        withContext(Dispatchers.IO) { ApiClient.getArray("/api/doc-templates") }
+
     /** GET /courses → 课程列表 */
     suspend fun courses(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/courses") }
 

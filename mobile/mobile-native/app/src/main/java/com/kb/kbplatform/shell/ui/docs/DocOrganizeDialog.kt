@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 北寻·浅光
+ * 本源代码基于 AGPL-3.0 许可证开源，详见仓库根目录 LICENSE 文件。
+ */
 package com.kb.kbplatform.shell.ui.docs
 
 import androidx.compose.foundation.layout.Box
@@ -11,6 +15,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -25,20 +31,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
+import com.kb.kbplatform.shell.data.OfflineCache
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * 文档整理（清单右下角「⋯」入口）：改标签 / 移动到其他空间。
- *
- * 后端：`PUT /doc-shares/{sid}/docs/{docId}/tags {tags:[…]}`（库里存逗号分隔字符串）、
- * `POST …/docs/{docId}/move {targetShareId}`（需空间/文档管理员或**文档所有者**，目标空间要可写，
- * 归属人不变）。标签最多取 20 个，分隔符兼容中英文逗号/顿号/分号/空白。
+ * 文档整理（清单右侧「⋯」入口）：重命名 / 改标签 / 移动到其他空间 / 删除文档。
  */
 @Composable
 fun DocOrganizeDialog(
@@ -50,17 +56,44 @@ fun DocOrganizeDialog(
     onClose: () -> Unit,
     onDone: (String) -> Unit,
 ) {
+    val ctx = LocalContext.current
     val cs = rememberCoroutineScope()
+    var titleInput by remember(docId) { mutableStateOf(title) }
     var tags by remember(docId) { mutableStateOf(splitTags(tagsRaw).joinToString("，")) }
     var note by remember { mutableStateOf("") }
+    var noteIsErr by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var movingTo by remember { mutableStateOf<Long?>(null) }
     var confirmTarget by remember { mutableStateOf<JSONObject?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    // 目标空间：排除当前空间，且我的权限为可写
     val targets = spaces.filter { s ->
         s.optLong("id", 0) != shareId &&
             s.optString("myPermission").uppercase().let { it == "WRITE" || it == "ADMIN" || it == "OWNER" }
+    }
+
+    fun saveTitle() {
+        val next = titleInput.trim()
+        if (next.isEmpty()) {
+            noteIsErr = true
+            note = "标题不能为空"
+            return
+        }
+        busy = true
+        cs.launch {
+            try {
+                KbApi.renameShareDoc(shareId, docId, next)
+                noteIsErr = false
+                note = "已重命名为「$next」"
+                onDone(note)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                noteIsErr = true
+                note = e.message ?: "重命名失败"
+            } finally {
+                busy = false
+            }
+        }
     }
 
     fun saveTags() {
@@ -69,10 +102,12 @@ fun DocOrganizeDialog(
             try {
                 val list = splitTags(tags).take(20)
                 KbApi.updateDocTags(shareId, docId, list)
+                noteIsErr = false
                 note = if (list.isEmpty()) "已清空标签" else "已保存 " + list.size + " 个标签"
                 onDone(note)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                noteIsErr = true
                 note = e.message ?: "保存标签失败"
             } finally {
                 busy = false
@@ -84,32 +119,51 @@ fun DocOrganizeDialog(
         onDismissRequest = onClose,
         title = { Text("整理文档", fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    "「" + title.ifBlank { "当前文档" } + "」",
-                    fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
                 if (note.isNotEmpty()) {
                     Text(
                         note,
                         fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 4.dp)
+                        color = if (noteIsErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(bottom = 6.dp)
                     )
                 }
+                Text(
+                    "文档标题",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = titleInput,
+                    onValueChange = { titleInput = it },
+                    singleLine = true,
+                    placeholder = { Text("输入新标题", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
+                )
+                Row(Modifier.padding(top = 2.dp)) {
+                    TextButton(
+                        enabled = !busy && titleInput.trim().isNotEmpty() && titleInput.trim() != title,
+                        onClick = { saveTitle() }
+                    ) { Text(if (busy) "保存中…" else "保存标题", fontSize = 12.sp) }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
                     "标签（逗号分隔，最多 20 个）",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
+                    modifier = Modifier.padding(top = 8.dp)
                 )
                 OutlinedTextField(
                     value = tags,
                     onValueChange = { tags = it },
                     singleLine = true,
                     placeholder = { Text("例如：产品，需求，2026", fontSize = 11.5.sp) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().padding(top = 3.dp)
                 )
                 Row(Modifier.padding(top = 2.dp)) {
                     TextButton(enabled = !busy, onClick = { saveTags() }) {
@@ -119,14 +173,15 @@ fun DocOrganizeDialog(
                         Text("清空输入", fontSize = 12.sp)
                     }
                 }
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(
-                    "移动到其他空间（只列出你可写的空间；你需要对本文档有管理权或是作者）",
+                    "移动到其他空间",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp)
+                    modifier = Modifier.padding(top = 8.dp)
                 )
-                Box(Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(top = 2.dp)) {
+                Box(Modifier.fillMaxWidth().heightIn(max = 180.dp).padding(top = 2.dp)) {
                     if (targets.isEmpty()) {
                         Text(
                             "没有可移动的目标空间",
@@ -156,7 +211,7 @@ fun DocOrganizeDialog(
                                         )
                                     }
                                     TextButton(
-                                        enabled = movingTo == null,
+                                        enabled = movingTo == null && !busy,
                                         onClick = { confirmTarget = s },
                                         contentPadding = PaddingValues(horizontal = 6.dp)
                                     ) { Text(if (movingTo == sid) "移动中…" else "移到这里", fontSize = 11.5.sp) }
@@ -165,12 +220,67 @@ fun DocOrganizeDialog(
                         }
                     }
                 }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "删除文档（不可撤销）",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(enabled = !busy, onClick = { confirmDelete = true }) {
+                        Text(
+                            "删除",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = onClose) { Text("关闭") }
         }
     )
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("确认删除「${title.ifBlank { "当前文档" }}」？", fontWeight = FontWeight.SemiBold) },
+            text = { Text("删除后将移除该文档及其历史版本，且无法撤销。", fontSize = 12.5.sp) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    busy = true
+                    cs.launch {
+                        try {
+                            KbApi.deleteShareDoc(shareId, docId)
+                            withContext(Dispatchers.IO) { OfflineCache.deleteDocContent(ctx, shareId, docId) }
+                            onDone("已删除文档")
+                            onClose()
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            noteIsErr = true
+                            note = e.message ?: "删除失败"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) {
+                    Text("确认删除", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            }
+        )
+    }
 
     confirmTarget?.let { target ->
         val targetId = target.optLong("id", 0)
@@ -187,11 +297,13 @@ fun DocOrganizeDialog(
                     cs.launch {
                         try {
                             KbApi.moveShareDoc(shareId, docId, targetId)
+                            noteIsErr = false
                             note = "已移动到「$targetName」"
                             onDone(note)
                             onClose()
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
+                            noteIsErr = true
                             note = e.message ?: "移动失败"
                         } finally {
                             movingTo = null

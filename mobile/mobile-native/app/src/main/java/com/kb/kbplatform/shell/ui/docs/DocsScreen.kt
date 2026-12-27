@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,27 +27,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.kb.kbplatform.shell.ui.common.KbError
@@ -85,14 +90,8 @@ import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.common.formatDateTime
 import org.json.JSONObject
 
-private val SpaceTints = listOf(
-    Color(0xFF409EFF), Color(0xFF22C55E), Color(0xFFF59E0B),
-    Color(0xFF8B5CF6), Color(0xFF06B6D4), Color(0xFFEC4899)
-)
-
 /**
- * 文档库 Tab：两级结构（空间列表 → 文档列表），与 Capacitor 版 /docs 一致。
- * 文档点开进入 WebView 承载的 Tiptap 阅读页（协同编辑能力原样保留）。
+ * 文档库 Tab：两级结构（空间列表 → 文档列表），与首页极简中性画布视觉统一。
  */
 private data class SpaceDocsSnap(val docs: List<JSONObject>, val storage: JSONObject?)
 
@@ -252,28 +251,23 @@ fun DocsScreen(
     }
 
     val space = selectedSpace
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hairline = BorderStroke(0.65.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.55f else 0.72f))
     val writableSpaces = remember(spaces) {
         spaces.filter {
             it.optString("myPermission").uppercase() in setOf("OWNER", "ADMIN", "WRITE", "EDIT")
         }
     }
 
-    fun createDocInMobileSpace(targetSid: Long, kind: String, customTitle: String = "") {
+    fun createDocWithSeed(targetSid: Long, finalTitle: String, seedContent: String, fallbackDocType: String) {
         if (creatingDoc || targetSid <= 0) return
-        val (defaultTitle, seedContent, docTypeStr) = when (kind) {
-            "flowchart" -> Triple("未命名流程图", """<div data-type="flowchart-block" title="流程图"></div>""", "FLOWCHART")
-            "mindmap" -> Triple("未命名导图", """<div data-type="mindmap-block" title="思维导图"></div>""", "MINDMAP")
-            "sheet" -> Triple("未命名电子表格", """<div data-type="sheet-block" title="电子表格"></div>""", "SHEET")
-            else -> Triple("未命名文档", "", "NORMAL")
-        }
-        val finalTitle = customTitle.trim().ifBlank { defaultTitle }
         creatingDoc = true
         scope.launch {
             try {
                 val created = KbApi.createShareDoc(targetSid, finalTitle, seedContent)
                 val docId = created.optLong("id", 0)
                 val createdTitle = created.optString("title").ifBlank { finalTitle }
-                val createdType = created.optString("docType").ifBlank { docTypeStr }
+                val createdType = created.optString("docType").ifBlank { fallbackDocType }
                 showCreateDocSheet = false
                 refreshKey++
                 if (docId > 0) {
@@ -292,6 +286,16 @@ fun DocsScreen(
                 creatingDoc = false
             }
         }
+    }
+
+    fun createDocInMobileSpace(targetSid: Long, kind: String, customTitle: String = "") {
+        val (defaultTitle, seedContent, docTypeStr) = when (kind) {
+            "flowchart" -> Triple("未命名流程图", """<div data-type="flowchart-block" title="流程图"></div>""", "FLOWCHART")
+            "mindmap" -> Triple("未命名导图", """<div data-type="mindmap-block" title="思维导图"></div>""", "MINDMAP")
+            "sheet" -> Triple("未命名电子表格", """<div data-type="sheet-block" title="电子表格"></div>""", "SHEET")
+            else -> Triple("未命名文档", "", "NORMAL")
+        }
+        createDocWithSeed(targetSid, customTitle.trim().ifBlank { defaultTitle }, seedContent, docTypeStr)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -364,36 +368,48 @@ fun DocsScreen(
                 } else {
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         itemsIndexed(spaces, key = { idx, s -> "sp_${s.optLong("id", 0)}_$idx" }) { _, s ->
-                            val id = s.optLong("id", 0)
-                            val tint = SpaceTints[Math.floorMod(id, SpaceTints.size.toLong()).toInt()]
-                            KbCard(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            val spName = s.optString("name").ifBlank { "未命名空间" }
+                            Surface(
+                                shape = RoundedCornerShape(15.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = hairline,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateItem()
                                     .clickable { selectedSpace = s }
                             ) {
-                                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    Modifier.padding(start = 15.dp, end = 8.dp, top = 13.dp, bottom = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Box(
                                         Modifier
                                             .size(38.dp)
-                                            .background(tint.copy(alpha = 0.16f), CircleShape),
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            s.optString("name").ifBlank { "空" }.take(1),
-                                            color = tint,
-                                            fontWeight = FontWeight.Bold, fontSize = 16.sp
+                                            spName.take(1),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.5.sp
                                         )
                                     }
                                     Spacer(Modifier.size(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(s.optString("name").ifBlank { "未命名空间" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            spName,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                         Spacer(Modifier.height(2.dp))
                                         val typeCn = when (s.optString("type").uppercase()) {
                                             "PUBLIC" -> "公开空间"
@@ -402,27 +418,28 @@ fun DocsScreen(
                                             else -> s.optString("type").ifBlank { "团队空间" }
                                         }
                                         Text(
-                                            "$typeCn · ${s.optLong("memberCount", 0)} 名成员",
+                                            "$typeCn · ${s.optLong("memberCount", 0)} 位成员",
                                             fontSize = 12.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                IconButton(onClick = { settingsSpace = s }) {
+                                    IconButton(onClick = { settingsSpace = s }) {
+                                        Icon(
+                                            Icons.Filled.MoreVert,
+                                            contentDescription = "空间设置",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                     Icon(
-                                        Icons.Filled.MoreVert,
-                                        contentDescription = "空间设置",
-                                        modifier = Modifier.size(18.dp)
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                     )
                                 }
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
                         }
                     }
-                }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
@@ -458,28 +475,62 @@ fun DocsScreen(
                     }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = hairline,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("搜索标题", fontSize = 13.sp) },
-                    singleLine = true,
-                    leadingIcon = {
-                        Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    },
-                    trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            TextButton(onClick = { query = "" }) { Text("清除", fontSize = 12.sp) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .padding(horizontal = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                "搜索当前空间文档标题…",
+                                fontSize = 13.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                            )
                         }
-                    },
-                    modifier = Modifier.weight(1f)
-                )
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
+                            Icon(
+                                Icons.Filled.Close,
+                                contentDescription = "清除",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 KbChip("最近更新", selected = order == "time", onClick = { order = "time" })
@@ -515,87 +566,82 @@ fun DocsScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(shown, key = { idx, d -> "doc_${d.optLong("docId", d.optLong("id", 0))}_$idx" }) { _, d ->
                         val docId = if (d.has("docId")) d.optLong("docId") else d.optLong("id", 0)
                         val title = d.optString("title").ifBlank { "未命名文档" }
-                        KbCard(
+                        val kindLabel = when (d.str("docType").uppercase()) {
+                            "MINDMAP" -> "思维导图"
+                            "FLOWCHART" -> "流程图"
+                            "SHEET" -> "表格"
+                            else -> null
+                        }
+                        val isProtected = d.optBoolean("noCapture", false) ||
+                            d.optBoolean("noCopy", false) ||
+                            d.optBoolean("noExport", false) ||
+                            d.optBoolean("watermark", false)
+                        Surface(
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = hairline,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItem()
                                 .clickable {
-                                    // 原生阅读器：正文缓存离线可读；编辑在阅读器内进 WebView
                                     openRoute("reader/${space.optLong("id", 0)}/$docId?title=${android.net.Uri.encode(title)}")
                                 }
                         ) {
-                            Column(Modifier.padding(14.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        val kindLabel = when (d.str("docType").uppercase()) {
-                                            "MINDMAP" -> "思维导图"
-                                            "FLOWCHART" -> "流程图"
-                                            "SHEET" -> "表格"
-                                            else -> null
-                                        }
-                                        val secLabel = when {
-                                            d.optBoolean("noCapture", false) -> "🛡 防截屏"
-                                            d.optBoolean("noCopy", false) -> "🛡 禁复制"
-                                            d.optBoolean("noExport", false) -> "🛡 禁导出"
-                                            d.optBoolean("watermark", false) -> "🛡 水印"
-                                            else -> null
-                                        }
-                                        Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                        Spacer(Modifier.height(4.dp))
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (kindLabel != null) {
-                                                Text(
-                                                    kindLabel,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier
-                                                        .background(
-                                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                                            RoundedCornerShape(4.dp)
-                                                        )
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                            }
-                                            if (secLabel != null) {
-                                                Text(
-                                                    secLabel,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = Color(0xFFB45309),
-                                                    modifier = Modifier
-                                                        .background(
-                                                            Color(0xFFFEF3C7),
-                                                            RoundedCornerShape(4.dp)
-                                                        )
-                                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                                )
-                                                Spacer(Modifier.width(6.dp))
-                                            }
+                            Row(
+                                Modifier.padding(start = 15.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        title,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(5.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (kindLabel != null) {
                                             Text(
-                                                formatDateTime(d.optString("updatedAt")),
-                                                fontSize = 12.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                kindLabel,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Text("·", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        if (isProtected) {
+                                            Icon(
+                                                Icons.Filled.Lock,
+                                                contentDescription = "受安全属性保护",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(12.dp)
                                             )
                                         }
-                                    }
-                                    // 用明确的「⋯」而不是长按：改标签 / 移动到其他空间
-                                    IconButton(onClick = { organizing = d }) {
-                                        Icon(
-                                            Icons.Filled.MoreVert,
-                                            contentDescription = "整理文档",
-                                            modifier = Modifier.size(18.dp)
+                                        Text(
+                                            formatDateTime(d.optString("updatedAt")),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
+                                }
+                                IconButton(onClick = { organizing = d }) {
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = "整理文档",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }
@@ -613,6 +659,10 @@ fun DocsScreen(
         val defaultSid = currentSid ?: writableSpaces.firstOrNull()?.optLong("id", 0) ?: 0L
         var pickedSid by remember(showCreateDocSheet, defaultSid) { mutableStateOf(defaultSid) }
         var titleInput by remember(showCreateDocSheet) { mutableStateOf("") }
+        var templates by remember(showCreateDocSheet) { mutableStateOf<List<JSONObject>>(emptyList()) }
+        LaunchedEffect(showCreateDocSheet) {
+            templates = runCatching { KbApi.docTemplates().objects() }.getOrDefault(emptyList())
+        }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { if (!creatingDoc) showCreateDocSheet = false },
@@ -674,6 +724,25 @@ fun DocsScreen(
                     enabled = !creatingDoc && pickedSid > 0,
                     onClick = { createDocInMobileSpace(pickedSid, "sheet", titleInput) },
                 )
+                if (templates.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    Text("从模板快速新建", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        itemsIndexed(templates, key = { idx, t -> "tpl_${t.optLong("id", 0)}_$idx" }) { _, tpl ->
+                            val tName = tpl.optString("name").ifBlank { "未命名模板" }
+                            KbChip(
+                                tName,
+                                selected = false,
+                                onClick = {
+                                    if (!creatingDoc && pickedSid > 0) {
+                                        val finalTitle = titleInput.trim().ifBlank { tName }
+                                        createDocWithSeed(pickedSid, finalTitle, tpl.optString("content"), "NORMAL")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
                 if (space != null) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
                     CreateDocTypeRow(

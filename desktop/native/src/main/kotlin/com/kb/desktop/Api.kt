@@ -401,6 +401,14 @@ data class ExamRecordItem(
     val questionCount: Int,
 )
 
+data class DocTemplateItem(
+    val id: Long,
+    val name: String,
+    val category: String,
+    val description: String,
+    val content: String,
+)
+
 /** 协同正文（GET /api/doc-shares/{sid}/docs/{docId}/yjs）：base64 的 Yjs 状态，客户端本地解析渲染。 */
 data class ShareYjs(
     val state: String?,
@@ -3795,6 +3803,37 @@ class ApiClient(private val base: String) {
         val o = parse(authReq("POST", "/api/doc-shares/$shareId/docs", token, body))
             ?: throw ApiError("创建共享文档响应异常")
         o.long("id") ?: throw ApiError("创建共享文档未返回 id")
+    }
+
+    /** PUT /api/doc-shares/{sid}/docs/{docId} → 仅重命名标题（不传 content，不破坏协同态与正文）。 */
+    suspend fun renameShareDoc(token: String, shareId: Long, docId: Long, title: String) = withContext(Dispatchers.IO) {
+        authReq(
+            "PUT", "/api/doc-shares/$shareId/docs/$docId", token,
+            """{"title":${jsonStr(title)}}""",
+        )
+    }
+
+    /** DELETE /api/doc-shares/{sid}/docs/{docId} → 删除共享文档（需文档管理权或文档所有者）。 */
+    suspend fun deleteShareDoc(token: String, shareId: Long, docId: Long) = withContext(Dispatchers.IO) {
+        authReq("DELETE", "/api/doc-shares/$shareId/docs/$docId", token)
+    }
+
+    /** GET /api/doc-templates → 文档模板列表（用于从模板新建共享文档）。 */
+    suspend fun docTemplates(token: String): List<DocTemplateItem> = withContext(Dispatchers.IO) {
+        val e = runCatching {
+            Json.parseToJsonElement(authReq("GET", "/api/doc-templates", token))
+        }.getOrNull() ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            DocTemplateItem(
+                id = id,
+                name = j.str("name").orEmpty().ifBlank { "未命名模板" },
+                category = j.str("category").orEmpty(),
+                description = j.str("description").orEmpty(),
+                content = j.str("content").orEmpty(),
+            )
+        }
     }
 
     /** PUT /api/doc-shares/{sid}/docs/{docId} → 覆盖正文（在已有文档追加流程图）。 */
