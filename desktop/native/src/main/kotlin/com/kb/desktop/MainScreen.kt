@@ -1943,6 +1943,18 @@ private fun SettingsPanel(
                         )
                     }
                 }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider()
+                Spacer(Modifier.height(12.dp))
+                DesktopEmailBindBlock(
+                    session = session,
+                    api = api,
+                    onFeedback = { m, ok ->
+                        profileMsg = m
+                        profileMsgOk = ok
+                    },
+                )
             }
         }
     }
@@ -2516,6 +2528,204 @@ private fun SettingsPanel(
                 TextButton(onClick = { confirmReset = false }) { Text("取消", fontSize = 12.sp) }
             },
         )
+    }
+}
+
+@Composable
+private fun DesktopEmailBindBlock(
+    session: Session,
+    api: ApiClient,
+    onFeedback: (String, Boolean) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var email by remember(session.server, session.token) { mutableStateOf("") }
+    var verified by remember(session.server, session.token) { mutableStateOf(false) }
+    var notifyEnabled by remember(session.server, session.token) { mutableStateOf(false) }
+    var mailConfigured by remember(session.server, session.token) { mutableStateOf(true) }
+    var code by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(false) }
+    var cooldown by remember { mutableStateOf(0) }
+    var sending by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
+    var unbinding by remember { mutableStateOf(false) }
+    var togglingNotify by remember { mutableStateOf(false) }
+
+    LaunchedEffect(session.server, session.token) {
+        runCatching { api.emailStatus(session.token) }
+            .onFailure { it.rethrowCancel() }
+            .onSuccess { st ->
+                email = st.email
+                verified = st.verified
+                notifyEnabled = st.notifyEnabled
+                mailConfigured = st.mailConfigured
+            }
+    }
+
+    LaunchedEffect(cooldown) {
+        if (cooldown > 0) {
+            delay(1000)
+            cooldown -= 1
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("安全邮箱与邮件通知", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Spacer(Modifier.width(8.dp))
+            KbTag(if (verified) "已绑定" else "未绑定", if (verified) KbTone.Success else KbTone.Neutral)
+        }
+
+        if (verified) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KbBg)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(email, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain, modifier = Modifier.weight(1f))
+                KbGhostAction(if (unbinding) "解绑中…" else "解绑邮箱", enabled = !unbinding) {
+                    unbinding = true
+                    scope.launch {
+                        try {
+                            api.unbindEmail(session.token)
+                            verified = false
+                            notifyEnabled = false
+                            email = ""
+                            code = ""
+                            codeSent = false
+                            onFeedback("已解绑安全邮箱", true)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            if (!e.canceled()) onFeedback(e.message ?: "解绑失败", false)
+                        } finally {
+                            unbinding = false
+                        }
+                    }
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KbBg)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("站内通知同步发邮件", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                    Text("开启后评论回复、@提及与审核提醒同步发送至绑定邮箱", fontSize = 11.sp, color = KbTextSub)
+                }
+                Switch(
+                    checked = notifyEnabled,
+                    enabled = !togglingNotify,
+                    onCheckedChange = { target ->
+                        val prev = notifyEnabled
+                        notifyEnabled = target
+                        togglingNotify = true
+                        scope.launch {
+                            try {
+                                api.setEmailNotify(session.token, target)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                notifyEnabled = prev
+                                if (!e.canceled()) onFeedback(e.message ?: "保存邮件通知开关失败", false)
+                            } finally {
+                                togglingNotify = false
+                            }
+                        }
+                    },
+                )
+            }
+        } else if (!mailConfigured) {
+            Text("管理员尚未配置邮件服务，暂时无法发送绑定验证码。", fontSize = 11.5.sp, color = Color(0xFFB45309))
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    singleLine = true,
+                    placeholder = { Text("输入安全邮箱获取 6 位验证码", fontSize = 12.sp, color = KbTextSub) },
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = KbPrimary,
+                        unfocusedBorderColor = KbBorder,
+                    ),
+                )
+                KbGhostAction(
+                    when {
+                        sending -> "发送中…"
+                        cooldown > 0 -> "重新发送(${cooldown}s)"
+                        codeSent -> "重新发送"
+                        else -> "获取验证码"
+                    },
+                    enabled = email.isNotBlank() && !sending && cooldown <= 0,
+                ) {
+                    sending = true
+                    scope.launch {
+                        try {
+                            api.sendEmailCode(session.token, email.trim())
+                            codeSent = true
+                            cooldown = 60
+                            onFeedback("验证码已发送至邮箱（10 分钟内有效）", true)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            if (!e.canceled()) onFeedback(e.message ?: "发送验证码失败", false)
+                        } finally {
+                            sending = false
+                        }
+                    }
+                }
+            }
+            if (codeSent) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { if (it.length <= 6) code = it },
+                        singleLine = true,
+                        placeholder = { Text("输入收到的 6 位验证码", fontSize = 12.sp, color = KbTextSub) },
+                        modifier = Modifier.width(220.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = KbPrimary,
+                            unfocusedBorderColor = KbBorder,
+                        ),
+                    )
+                    KbPrimaryAction(if (verifying) "验证中…" else "验证并绑定", enabled = code.trim().length >= 4 && !verifying) {
+                        verifying = true
+                        scope.launch {
+                            try {
+                                api.verifyEmailCode(session.token, email.trim(), code.trim())
+                                verified = true
+                                codeSent = false
+                                code = ""
+                                onFeedback("安全邮箱绑定成功", true)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                if (!e.canceled()) onFeedback(e.message ?: "验证码校验失败", false)
+                            } finally {
+                                verifying = false
+                            }
+                        }
+                    }
+                }
+            }
+            Text("绑定安全邮箱后可用于接收密码重置链接与站内通知邮件。", fontSize = 11.sp, color = KbTextSub)
+        }
     }
 }
 
@@ -5204,12 +5414,17 @@ private fun DmPanel(session: Session) {
         note = null
     }
 
-    LaunchedEffect(session.server, session.token, tick) {
+    var showArchivedConvs by remember(session.server, session.token) { mutableStateOf(false) }
+    var deleteConvTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    var convActionBusy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(session.server, session.token, tick, showArchivedConvs) {
         convLoading = convs.isEmpty()
         convErr = null
         try {
-            convs = api.dmConversations(session.token)
-            SwrCache.put(session, "dm-convs", convs)
+            val loaded = api.dmConversations(session.token, archived = showArchivedConvs)
+            convs = loaded
+            if (!showArchivedConvs) SwrCache.put(session, "dm-convs", loaded)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -5394,6 +5609,45 @@ private fun DmPanel(session: Session) {
         )
     }
 
+    deleteConvTarget?.let { (targetPeerId, targetPeerName) ->
+        KbDialog(
+            onDismissRequest = { if (!convActionBusy) deleteConvTarget = null },
+            title = { Text("删除私信会话", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = {
+                Text(
+                    "确定从你的列表里移除与「$targetPeerName」的会话吗？（仅在你的视角隐藏，不影响对方聊天记录）",
+                    fontSize = 13.sp,
+                    color = KbTextSub,
+                    lineHeight = 20.sp,
+                )
+            },
+            confirmButton = {
+                KbPrimaryAction(if (convActionBusy) "删除中…" else "确认删除", enabled = !convActionBusy) {
+                    convActionBusy = true
+                    scope.launch {
+                        try {
+                            api.dmDeleteConv(session.token, targetPeerId)
+                            convs = convs.filterNot { it.peerId == targetPeerId }
+                            if (peer == targetPeerId) peer = null
+                            deleteConvTarget = null
+                            tick++
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            if (!e.canceled()) note = e.message ?: "删除会话失败"
+                            deleteConvTarget = null
+                        } finally {
+                            convActionBusy = false
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!convActionBusy) deleteConvTarget = null }) { Text("取消", fontSize = 12.sp) }
+            },
+        )
+    }
+
     recallTarget?.let { target ->
         val p = peer
         KbDialog(
@@ -5486,12 +5740,34 @@ private fun DmPanel(session: Session) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
                 placeholder = "搜索会话或消息",
             )
-            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SortChip("活跃会话", sel = !showArchivedConvs) {
+                    if (showArchivedConvs) {
+                        showArchivedConvs = false
+                        peer = null
+                    }
+                }
+                SortChip("已归档", sel = showArchivedConvs) {
+                    if (!showArchivedConvs) {
+                        showArchivedConvs = true
+                        peer = null
+                    }
+                }
+            }
             Box(Modifier.weight(1f)) {
                 when {
                     convLoading -> KbSkeletonList(rows = 5)
                     convErr != null -> PanelHint(convErr ?: "")
-                    filteredConvs.isEmpty() -> PanelHint(if (convFilter.isNotBlank()) "没有匹配的会话" else "还没有私信会话")
+                    filteredConvs.isEmpty() -> PanelHint(
+                        when {
+                            convFilter.isNotBlank() -> "没有匹配的会话"
+                            showArchivedConvs -> "暂无已归档会话"
+                            else -> "还没有私信会话"
+                        }
+                    )
                     else -> {
                         LazyColumn(
                             Modifier.fillMaxSize(),
@@ -5599,6 +5875,37 @@ private fun DmPanel(session: Session) {
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
                     Text(if (searchOpen) "关闭查找" else "查找记录", fontSize = 11.5.sp)
+                }
+                TextButton(
+                    enabled = !convActionBusy,
+                    onClick = {
+                        convActionBusy = true
+                        val targetArchived = !showArchivedConvs
+                        scope.launch {
+                            try {
+                                api.dmArchiveConv(session.token, p, archived = targetArchived)
+                                convs = convs.filterNot { it.peerId == p }
+                                peer = null
+                                tick++
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                if (!e.canceled()) note = e.message ?: "归档操作失败"
+                            } finally {
+                                convActionBusy = false
+                            }
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(if (showArchivedConvs) "移出归档" else "归档", fontSize = 11.5.sp)
+                }
+                TextButton(
+                    enabled = !convActionBusy,
+                    onClick = { deleteConvTarget = p to name.ifBlank { "用户 $p" } },
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("删除会话", fontSize = 11.5.sp, color = Color(0xFFDC2626))
                 }
                 TextButton(onClick = { msgTick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text("刷新", fontSize = 11.5.sp)

@@ -68,7 +68,12 @@ import org.json.JSONObject
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
+fun MyPostsScreen(
+    onBack: () -> Unit,
+    openPost: (Long, String) -> Unit,
+    onWriteNew: () -> Unit = {},
+    onEditPost: (Long) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
@@ -106,6 +111,9 @@ fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = "我的帖子", onBack = onBack, actions = {
+            TextButton(onClick = onWriteNew) {
+                Text("+ 写文章", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
             TextButton(onClick = { tick++ }) { Text("刷新", fontSize = 13.sp) }
         })
         if (msg.isNotEmpty()) {
@@ -140,7 +148,20 @@ fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
             L2.Empty -> if (msg.isNotEmpty()) {
                 KbError("加载失败：$msg", onRetry = { load(userRefresh = false) })
             } else {
-                KbEmpty("📝", "还没有写过文章\n在 Web 端编辑器里可以写")
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("还没有写过文章", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(6.dp))
+                    Text("支持直接撰写公开文章、插入配图并保存草稿或提交审核", fontSize = 12.5.sp, color = KbTextDim)
+                    Spacer(Modifier.height(16.dp))
+                    androidx.compose.material3.Button(
+                        onClick = onWriteNew,
+                        shape = RoundedCornerShape(10.dp),
+                    ) { Text("+ 立即写一篇", fontSize = 13.5.sp) }
+                }
             }
             L2.Ok -> if (shown.isEmpty()) {
                 KbEmpty("🔍", "没有匹配「$q」的文章")
@@ -196,12 +217,18 @@ fun MyPostsScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (status == "PUBLISHED" || status == "BLOCKED") {
                                     TextButton(
                                         onClick = { openPost(id, d.optString("title")) },
                                         contentPadding = PaddingValues(horizontal = 8.dp)
                                     ) { Text("查看", fontSize = 12.sp) }
+                                }
+                                if (id > 0L) {
+                                    TextButton(
+                                        onClick = { onEditPost(id) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp)
+                                    ) { Text("编辑", fontSize = 12.sp) }
                                 }
                                 if (status == "DRAFT") {
                                     TextButton(

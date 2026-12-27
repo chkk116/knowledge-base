@@ -1120,6 +1120,57 @@ class ApiClient(private val base: String) {
         }
     }
 
+    data class EmailBindStatus(
+        val email: String = "",
+        val verified: Boolean = false,
+        val notifyEnabled: Boolean = false,
+        val mailConfigured: Boolean = true,
+    )
+
+    /** GET /api/account/email/status → 当前账号安全邮箱绑定与通知开关状态 */
+    suspend fun emailStatus(token: String): EmailBindStatus = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/account/email/status", token)) ?: return@withContext EmailBindStatus()
+        EmailBindStatus(
+            email = o.str("email").orEmpty(),
+            verified = o.bool("verified") ?: false,
+            notifyEnabled = o.bool("notifyEnabled") ?: false,
+            mailConfigured = o.bool("mailConfigured") ?: true,
+        )
+    }
+
+    /** POST /api/account/email/send-code {email} → 发送 6 位绑定验证码 */
+    suspend fun sendEmailCode(token: String, email: String) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/account/email/send-code", token, """{"email":${jsonStr(email.trim())}}""")
+        }
+    }
+
+    /** POST /api/account/email/verify {email, code} → 校验验证码并绑定 */
+    suspend fun verifyEmailCode(token: String, email: String, code: String) {
+        withContext(Dispatchers.IO) {
+            authReq(
+                "POST",
+                "/api/account/email/verify",
+                token,
+                """{"email":${jsonStr(email.trim())},"code":${jsonStr(code.trim())}}""",
+            )
+        }
+    }
+
+    /** POST /api/account/email/unbind → 解绑安全邮箱 */
+    suspend fun unbindEmail(token: String) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/account/email/unbind", token)
+        }
+    }
+
+    /** PUT /api/auth/profile {emailNotifyEnabled} → 切换邮件同步通知 */
+    suspend fun setEmailNotify(token: String, enabled: Boolean) {
+        withContext(Dispatchers.IO) {
+            authReq("PUT", "/api/auth/profile", token, """{"emailNotifyEnabled":$enabled}""")
+        }
+    }
+
     suspend fun dmMeProfile(token: String): DmMeProfile? = withContext(Dispatchers.IO) {
         try {
             val o = Json.parseToJsonElement(getAuth("/api/auth/me", token)).jsonObject
@@ -1135,10 +1186,10 @@ class ApiClient(private val base: String) {
         }
     }
 
-    suspend fun dmConversations(token: String): List<DmConv> = withContext(Dispatchers.IO) {
+    suspend fun dmConversations(token: String, archived: Boolean = false): List<DmConv> = withContext(Dispatchers.IO) {
         // 不吞异常：调用方有「会话加载失败」分支，吞掉之后网络故障会显示成「没有会话」。
         // 解析失败也照实抛，交给同一套错误处理。
-        val e = Json.parseToJsonElement(getAuth("/api/dm/conversations", token))
+        val e = Json.parseToJsonElement(getAuth("/api/dm/conversations?archived=$archived", token))
         (e as? JsonArray).orEmpty().mapNotNull { item ->
             val j = item as? JsonObject ?: return@mapNotNull null
             DmConv(
@@ -1150,6 +1201,20 @@ class ApiClient(private val base: String) {
                 lastAt = j.str("lastAt").orEmpty(),
                 unread = j.int("unread") ?: 0,
             )
+        }
+    }
+
+    /** POST /api/dm/conversations/{peerId}/archive {archived} → 归档或取消归档会话 */
+    suspend fun dmArchiveConv(token: String, peerId: Long, archived: Boolean) {
+        withContext(Dispatchers.IO) {
+            authReq("POST", "/api/dm/conversations/$peerId/archive", token, """{"archived":$archived}""")
+        }
+    }
+
+    /** DELETE /api/dm/conversations/{peerId} → 删除本人视角的私信会话 */
+    suspend fun dmDeleteConv(token: String, peerId: Long) {
+        withContext(Dispatchers.IO) {
+            authReq("DELETE", "/api/dm/conversations/$peerId", token)
         }
     }
 
@@ -3939,6 +4004,164 @@ class ApiClient(private val base: String) {
                 status = j.str("status").orEmpty(),
                 practiceEnabled = j.bool("practiceEnabled") ?: true,
             )
+        }
+    }
+
+    data class ExamOptionDto(val label: String, val content: String)
+    data class ExamQuestionDto(
+        val id: Long,
+        val type: String,
+        val content: String,
+        val score: Int,
+        val options: List<ExamOptionDto>,
+    )
+    data class ExamTakeDetailDto(
+        val title: String,
+        val totalScore: Int,
+        val passScore: Int,
+        val durationMin: Int,
+        val questions: List<ExamQuestionDto>,
+    )
+    data class ExamStartDto(val recordId: Long, val deadlineAt: String)
+    data class ExamSubmitResultDto(val score: Double, val passed: Boolean)
+    data class PracticeSessionDto(val sessionId: String, val questions: List<ExamQuestionDto>)
+    data class PracticeCheckDto(
+        val correct: Boolean,
+        val manual: Boolean,
+        val correctText: String,
+        val analysis: String,
+    )
+    data class WrongQuestionDto(
+        val id: Long,
+        val content: String,
+        val correctText: String,
+        val lastAnswer: String,
+        val analysis: String,
+    )
+
+    private fun parseExamQuestions(arr: JsonArray?): List<ExamQuestionDto> =
+        arr.orEmpty().mapNotNull { item ->
+            val q = item as? JsonObject ?: return@mapNotNull null
+            val qid = q.long("id") ?: return@mapNotNull null
+            val opts = (q["options"] as? JsonArray).orEmpty().mapNotNull { oi ->
+                val o = oi as? JsonObject ?: return@mapNotNull null
+                ExamOptionDto(o.str("label").orEmpty(), o.str("content").orEmpty())
+            }
+            ExamQuestionDto(
+                id = qid,
+                type = q.str("type").orEmpty().ifBlank { "SINGLE" },
+                content = q.str("content").orEmpty(),
+                score = q.int("score") ?: 0,
+                options = opts,
+            )
+        }
+
+    private fun formatCorrectAnswer(arr: kotlinx.serialization.json.JsonElement?): String {
+        val ja = arr as? JsonArray ?: return ""
+        return ja.mapNotNull { item ->
+            when (item) {
+                is JsonObject -> {
+                    val lb = item.str("label").orEmpty()
+                    val ct = item.str("content").orEmpty()
+                    when {
+                        lb.isNotBlank() && ct.isNotBlank() -> "$lb. ${plainText(ct)}"
+                        lb.isNotBlank() -> lb
+                        else -> plainText(ct)
+                    }
+                }
+                else -> item.toString().trim('"')
+            }
+        }.filter { it.isNotBlank() }.joinToString("　")
+    }
+
+    /** GET /api/exams/{id} → 试卷详情与不含答案的题目列表 */
+    suspend fun examTakeDetail(token: String, paperId: Long): ExamTakeDetailDto = withContext(Dispatchers.IO) {
+        val o = parse(getAuth("/api/exams/$paperId", token)) ?: throw ApiError("试卷加载失败")
+        val p = o["paper"] as? JsonObject
+        ExamTakeDetailDto(
+            title = p?.str("title").orEmpty(),
+            totalScore = p?.int("totalScore") ?: 0,
+            passScore = p?.int("passScore") ?: 60,
+            durationMin = p?.int("durationMin") ?: 0,
+            questions = parseExamQuestions(o["questions"] as? JsonArray),
+        )
+    }
+
+    /** POST /api/exams/{id}/start → 开启作答记录并返回 recordId 与截止时间 */
+    suspend fun startExam(token: String, paperId: Long): ExamStartDto = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/exams/$paperId/start", token)) ?: throw ApiError("无法开启考试")
+        ExamStartDto(
+            recordId = o.long("id") ?: throw ApiError("缺少考试记录编号"),
+            deadlineAt = o.str("deadlineAt").orEmpty(),
+        )
+    }
+
+    /** POST /api/exams/{paperId}/submit → 提交试卷并返回得分与通过状态 */
+    suspend fun submitExam(
+        token: String,
+        paperId: Long,
+        recordId: Long,
+        items: List<Pair<Long, List<String>>>,
+    ): ExamSubmitResultDto = withContext(Dispatchers.IO) {
+        val itemsJson = items.joinToString(",") { (qid, ans) ->
+            val ansArr = ans.joinToString(",") { jsonStr(it) }
+            """{"questionId":$qid,"answer":[$ansArr]}"""
+        }
+        val body = """{"recordId":$recordId,"items":[$itemsJson]}"""
+        val o = parse(authReq("POST", "/api/exams/$paperId/submit", token, body)) ?: throw ApiError("交卷响应异常")
+        val score = (o["score"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
+        ExamSubmitResultDto(score = score, passed = o.bool("passed") ?: false)
+    }
+
+    /** POST /api/exams/practice/session {count} → 开启刷题练习会话 */
+    suspend fun startPractice(token: String, count: Int = 10): PracticeSessionDto = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/exams/practice/session", token, """{"count":$count}"""))
+            ?: throw ApiError("开启练习失败")
+        PracticeSessionDto(
+            sessionId = o.str("sessionId").orEmpty(),
+            questions = parseExamQuestions(o["questions"] as? JsonArray),
+        )
+    }
+
+    /** POST /api/exams/practice/check → 单题即时判分并返回正确答案与解析 */
+    suspend fun practiceCheck(
+        token: String,
+        sessionId: String,
+        questionId: Long,
+        answer: List<String>,
+    ): PracticeCheckDto = withContext(Dispatchers.IO) {
+        val ansArr = answer.joinToString(",") { jsonStr(it) }
+        val body = """{"sessionId":${jsonStr(sessionId)},"questionId":$questionId,"answer":[$ansArr]}"""
+        val o = parse(authReq("POST", "/api/exams/practice/check", token, body)) ?: throw ApiError("判题失败")
+        PracticeCheckDto(
+            correct = o.bool("correct") ?: false,
+            manual = o.bool("manual") ?: false,
+            correctText = formatCorrectAnswer(o["correctAnswer"]),
+            analysis = plainText(o.str("analysis").orEmpty()),
+        )
+    }
+
+    /** GET /api/exams/practice/wrong → 我的错题本 */
+    suspend fun wrongBook(token: String): List<WrongQuestionDto> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/exams/practice/wrong", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            WrongQuestionDto(
+                id = id,
+                content = plainText(j.str("content").orEmpty()),
+                correctText = formatCorrectAnswer(j["correctAnswer"]),
+                lastAnswer = j.str("lastAnswer").orEmpty().let { if (it == "null") "" else it },
+                analysis = plainText(j.str("analysis").orEmpty()),
+            )
+        }
+    }
+
+    /** DELETE /api/exams/practice/wrong/{qid} → 标记已掌握并移出错题本 */
+    suspend fun clearWrong(token: String, questionId: Long) {
+        withContext(Dispatchers.IO) {
+            authReq("DELETE", "/api/exams/practice/wrong/$questionId", token)
         }
     }
 

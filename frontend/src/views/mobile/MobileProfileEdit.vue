@@ -8,7 +8,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../store/auth'
-import { me, updateProfile } from '../../api/auth'
+import { me, updateProfile, emailStatus, sendEmailCode, verifyEmailCode, unbindEmailApi } from '../../api/auth'
 import { uploadFile } from '../../api/file'
 import { changePassword } from '../../api/kb'
 import { DEFAULT_AVATARS } from '../../utils/defaultAvatars'
@@ -32,6 +32,98 @@ const uploading = ref(false)
 const saving = ref(false)
 const tip = ref('')
 const tipErr = ref(false)
+
+// 安全邮箱绑定与邮件通知
+const emailAddr = ref('')
+const emailVerified = ref(false)
+const emailNotify = ref(false)
+const mailConfigured = ref(true)
+const emailCode = ref('')
+const emailCodeSent = ref(false)
+const sendingCode = ref(false)
+const verifyingCode = ref(false)
+const unbindingEmail = ref(false)
+
+async function loadEmail() {
+  try {
+    const { data } = await emailStatus()
+    emailAddr.value = data.email || ''
+    emailVerified.value = !!data.verified
+    emailNotify.value = !!data.notifyEnabled
+    mailConfigured.value = data.mailConfigured !== false
+  } catch { /* ignore */ }
+}
+
+async function doSendEmailCode() {
+  if (!emailAddr.value.trim() || sendingCode.value) return
+  sendingCode.value = true
+  try {
+    await sendEmailCode(emailAddr.value.trim())
+    emailCodeSent.value = true
+    tip.value = '验证码已发送，请查收邮箱'
+    tipErr.value = false
+  } catch (err) {
+    tip.value = errMsg(err, '发送验证码失败')
+    tipErr.value = true
+  } finally {
+    sendingCode.value = false
+  }
+}
+
+async function doVerifyEmail() {
+  if (!emailCode.value.trim() || verifyingCode.value) return
+  verifyingCode.value = true
+  try {
+    await verifyEmailCode(emailAddr.value.trim(), emailCode.value.trim())
+    const { data: meData } = await me()
+    auth.setProfile(meData)
+    emailVerified.value = true
+    emailCodeSent.value = false
+    emailCode.value = ''
+    tip.value = '安全邮箱绑定成功'
+    tipErr.value = false
+  } catch (err) {
+    tip.value = errMsg(err, '验证码验证失败')
+    tipErr.value = true
+  } finally {
+    verifyingCode.value = false
+  }
+}
+
+async function doUnbindEmail() {
+  if (unbindingEmail.value) return
+  unbindingEmail.value = true
+  try {
+    await unbindEmailApi()
+    const { data: meData } = await me()
+    auth.setProfile(meData)
+    emailVerified.value = false
+    emailNotify.value = false
+    emailAddr.value = ''
+    emailCodeSent.value = false
+    emailCode.value = ''
+    tip.value = '已解绑安全邮箱'
+    tipErr.value = false
+  } catch (err) {
+    tip.value = errMsg(err, '解绑失败')
+    tipErr.value = true
+  } finally {
+    unbindingEmail.value = false
+  }
+}
+
+async function toggleEmailNotify() {
+  const next = !emailNotify.value
+  emailNotify.value = next
+  try {
+    const { data } = await updateProfile({ emailNotifyEnabled: next })
+    auth.setProfile(data)
+  } catch (err) {
+    emailNotify.value = !next
+    tip.value = errMsg(err, '设置保存失败')
+    tipErr.value = true
+  }
+}
 
 // 修改密码弹层
 const showPwd = ref(false)
@@ -59,6 +151,7 @@ function syncFromUser(u) {
 
 onMounted(async () => {
   syncFromUser(auth.user)
+  loadEmail()
   try {
     const { data } = await me()
     auth.setProfile(data)
@@ -282,6 +375,45 @@ const GENDERS = [
       <button class="pe-submit" type="button" :disabled="saving || uploading" @click="save">
         {{ saving ? '保存中…' : '保存修改' }}
       </button>
+
+      <!-- 安全邮箱与邮件通知 -->
+      <section class="pe-card pe-form">
+        <div class="f-lb-row">
+          <span class="f-ro">安全邮箱与邮件通知</span>
+          <span class="f-cnt">{{ emailVerified ? '已绑定' : '未绑定' }}</span>
+        </div>
+        <template v-if="emailVerified">
+          <div class="f-lb-row">
+            <span class="f-ro">{{ emailAddr }}</span>
+            <button class="av-btn" type="button" :disabled="unbindingEmail" @click="doUnbindEmail">
+              {{ unbindingEmail ? '解绑中…' : '解绑' }}
+            </button>
+          </div>
+          <div class="f-lb-row">
+            <span class="f-lb">站内通知同步发邮件</span>
+            <button class="av-btn" :class="{ primary: emailNotify }" type="button" @click="toggleEmailNotify">
+              {{ emailNotify ? '已开启' : '未开启' }}
+            </button>
+          </div>
+        </template>
+        <template v-else-if="!mailConfigured">
+          <span class="f-cnt">管理员尚未配置邮件服务，暂无法绑定邮箱</span>
+        </template>
+        <template v-else>
+          <div style="display:flex;gap:8px">
+            <input v-model="emailAddr" class="f-inp" style="flex:1" type="email" placeholder="输入邮箱获取验证码" />
+            <button class="av-btn" type="button" :disabled="!emailAddr || sendingCode" @click="doSendEmailCode">
+              {{ sendingCode ? '发送中' : (emailCodeSent ? '重发' : '发验证码') }}
+            </button>
+          </div>
+          <div v-if="emailCodeSent" style="display:flex;gap:8px">
+            <input v-model="emailCode" class="f-inp" style="flex:1" maxlength="6" placeholder="输入 6 位验证码" />
+            <button class="av-btn primary" type="button" :disabled="!emailCode || verifyingCode" @click="doVerifyEmail">
+              {{ verifyingCode ? '验证中' : '绑定' }}
+            </button>
+          </div>
+        </template>
+      </section>
 
       <section class="pe-card">
         <button class="pe-pwd-row" type="button" @click="pwdErr = ''; showPwd = true">

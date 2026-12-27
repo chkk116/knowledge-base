@@ -467,8 +467,15 @@ fun PostViewScreen(
         )
     }
 
+    val canEditArticle = authorId > 0L && (authorId == meId || TokenStore.hasPerm("POST_MANAGE") || TokenStore.info.value?.str("role") == "ADMIN")
+
     Column(Modifier.fillMaxSize()) {
         TopBar(title = titleHint.ifBlank { "文章" }, onBack = onBack, actions = {
+            if (canEditArticle && postId > 0L) {
+                TextButton(onClick = { openRoute("article-edit/$postId") }) {
+                    Text("编辑", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
             TextButton(onClick = {
                 val url = com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl.trimEnd('/') + "/m/post/$postId"
                 runCatching {

@@ -362,11 +362,30 @@ fun AppRoot() {
             composable("admin-taxonomy") {
                 com.kb.kbplatform.shell.ui.admin.AdminTaxonomyScreen(onBack = { nav.popBackStack() })
             }
-            // 我的帖子（作者视角）：草稿提交审核 / 待审撤回 / 删除
+            // 我的帖子（作者视角）：新建写作 / 编辑 / 草稿提交审核 / 待审撤回 / 删除
             composable("my-posts") {
                 com.kb.kbplatform.shell.ui.docs.MyPostsScreen(
                     onBack = { nav.popBackStack() },
-                    openPost = { id, title -> safeNav("post/$id?title=${Uri.encode(title)}") }
+                    openPost = { id, title -> safeNav("post/$id?title=${Uri.encode(title)}") },
+                    onWriteNew = { safeNav("article-edit") },
+                    onEditPost = { id -> safeNav("article-edit/$id") },
+                )
+            }
+            composable("article-edit") {
+                com.kb.kbplatform.shell.ui.docs.ArticleEditScreen(
+                    articleId = 0L,
+                    onBack = { nav.popBackStack() },
+                    onSaved = { _, _ -> nav.popBackStack() },
+                )
+            }
+            composable(
+                route = "article-edit/{id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType })
+            ) { entry ->
+                com.kb.kbplatform.shell.ui.docs.ArticleEditScreen(
+                    articleId = entry.arguments?.getLong("id") ?: 0L,
+                    onBack = { nav.popBackStack() },
+                    onSaved = { _, _ -> nav.popBackStack() },
                 )
             }
             // 邮箱：账号 / 收件箱 / 阅读（后端 /api/mail/*）
@@ -526,7 +545,8 @@ fun AppRoot() {
             composable("admin-docs") { com.kb.kbplatform.shell.ui.misc.AdminDocsScreen(onBack = { nav.popBackStack() }) }
             composable("discover") { com.kb.kbplatform.shell.ui.misc.DiscoverScreen(
                 onBack = { nav.popBackStack() },
-                openPost = { id, title -> safeNav("post/$id?title=${Uri.encode(title)}") }
+                openPost = { id, title -> safeNav("post/$id?title=${Uri.encode(title)}") },
+                onWrite = { safeNav("article-edit") },
             ) }
             composable("stats") { com.kb.kbplatform.shell.ui.misc.StatsScreen(onBack = { nav.popBackStack() }) }
             composable(

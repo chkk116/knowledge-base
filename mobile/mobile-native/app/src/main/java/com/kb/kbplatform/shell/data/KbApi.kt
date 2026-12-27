@@ -140,6 +140,76 @@ object KbApi {
         )
     }
 
+    // ---------- 邮箱绑定与邮件通知（/api/account/email/*）----------
+
+    /** GET /api/account/email/status → { email, verified, notifyEnabled, mailConfigured } */
+    suspend fun emailStatus(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/account/email/status")
+    }
+
+    /** POST /api/account/email/send-code {email} → 发送 6 位绑定验证码 */
+    suspend fun sendEmailCode(email: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/account/email/send-code", JSONObject().put("email", email.trim()))
+    }
+
+    /** POST /api/account/email/verify {email, code} → 校验验证码并完成绑定 */
+    suspend fun verifyEmailCode(email: String, code: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post(
+            "/api/account/email/verify",
+            JSONObject().put("email", email.trim()).put("code", code.trim()),
+        )
+    }
+
+    /** POST /api/account/email/unbind → 解绑当前账号邮箱 */
+    suspend fun unbindEmail(): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/account/email/unbind")
+    }
+
+    /** PUT /api/auth/profile {emailNotifyEnabled} → 切换邮件同步通知开关 */
+    suspend fun setEmailNotify(enabled: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.put("/api/auth/profile", JSONObject().put("emailNotifyEnabled", enabled))
+    }
+
+    // ---------- 公开文章新建与编辑（/api/docs）----------
+
+    /** GET /api/docs/categories → 已发布文章聚合出的分类名数组 */
+    suspend fun docCategories(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/docs/categories")
+    }
+
+    /** POST /api/docs → 新建公开文章或草稿 */
+    suspend fun createArticle(
+        title: String,
+        content: String,
+        category: String,
+        tags: String,
+        draft: Boolean,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("title", title.trim())
+            .put("content", content)
+        if (category.isNotBlank()) body.put("category", category.trim())
+        if (tags.isNotBlank()) body.put("tags", tags.trim())
+        if (draft) body.put("status", "DRAFT")
+        ApiClient.post("/api/docs", body)
+    }
+
+    /** PUT /api/docs/{id} → 更新自己名下的公开文章（管理员可改任意） */
+    suspend fun updateArticle(
+        id: Long,
+        title: String,
+        content: String,
+        category: String,
+        tags: String,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("title", title.trim())
+            .put("content", content)
+            .put("category", category.trim())
+            .put("tags", tags.trim())
+        ApiClient.put("/api/docs/$id", body)
+    }
+
     /** GET /api/auth/sso/options → { ldap:Boolean, oidc:Boolean }：登录页据此决定是否显示域账号入口 */
     suspend fun ssoOptions(): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.get("/api/auth/sso/options")

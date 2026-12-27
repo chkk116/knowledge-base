@@ -1717,6 +1717,14 @@ fun EditProfileScreen(onBack: () -> Unit) {
                     Text(if (saving) "保存中…" else "保存修改", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
 
+                // ── 安全邮箱绑定与邮件通知卡 ──
+                EmailBindSectionCard(
+                    onUpdated = { msg, isErr ->
+                        tipText = msg
+                        tipIsError = isErr
+                    }
+                )
+
                 // ── 修改登录密码入口 ──
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -1752,6 +1760,230 @@ fun EditProfileScreen(onBack: () -> Unit) {
                 tipIsError = false
             },
         )
+    }
+}
+
+@Composable
+private fun EmailBindSectionCard(onUpdated: (String, Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    var email by remember { mutableStateOf("") }
+    var verified by remember { mutableStateOf(false) }
+    var notifyEnabled by remember { mutableStateOf(false) }
+    var mailConfigured by remember { mutableStateOf(true) }
+    var code by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(false) }
+    var cooldown by remember { mutableStateOf(0) }
+    var sending by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
+    var unbinding by remember { mutableStateOf(false) }
+    var togglingNotify by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val st = KbApi.emailStatus()
+            email = st.str("email")
+            verified = st.optBoolean("verified", false)
+            notifyEnabled = st.optBoolean("notifyEnabled", false)
+            mailConfigured = st.optBoolean("mailConfigured", true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {}
+    }
+
+    LaunchedEffect(cooldown) {
+        if (cooldown > 0) {
+            delay(1000)
+            cooldown -= 1
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = cs.surface,
+        border = BorderStroke(0.8.dp, cs.outline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Email, contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("安全邮箱与邮件通知", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface, modifier = Modifier.weight(1f))
+                Text(
+                    if (verified) "已绑定" else "未绑定",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (verified) Color(0xFF059669) else KbTextDim,
+                    modifier = Modifier
+                        .background(if (verified) Color(0xFFECFDF5) else cs.surfaceVariant, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+
+            if (verified) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(email, fontSize = 13.5.sp, color = cs.onSurface, modifier = Modifier.weight(1f))
+                    TextButton(
+                        enabled = !unbinding,
+                        onClick = {
+                            unbinding = true
+                            scope.launch {
+                                try {
+                                    KbApi.unbindEmail()
+                                    runCatching { TokenStore.setInfo(KbApi.me()) }
+                                    verified = false
+                                    notifyEnabled = false
+                                    email = ""
+                                    code = ""
+                                    codeSent = false
+                                    onUpdated("已解绑安全邮箱", false)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    onUpdated(e.message ?: "解绑失败", true)
+                                } finally {
+                                    unbinding = false
+                                }
+                            }
+                        },
+                    ) { Text(if (unbinding) "解绑中…" else "解绑", fontSize = 12.5.sp, color = KbRed) }
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = cs.outline)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("站内通知同步发邮件", fontSize = 13.5.sp, color = cs.onSurface)
+                        Text("评论、@提及与审核动态同步发送至绑定邮箱", fontSize = 11.5.sp, color = cs.onSurfaceVariant)
+                    }
+                    Switch(
+                        checked = notifyEnabled,
+                        enabled = !togglingNotify,
+                        onCheckedChange = { target ->
+                            val prev = notifyEnabled
+                            notifyEnabled = target
+                            togglingNotify = true
+                            scope.launch {
+                                try {
+                                    val updated = KbApi.setEmailNotify(target)
+                                    TokenStore.setInfo(updated)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    notifyEnabled = prev
+                                    onUpdated(e.message ?: "通知开关保存失败", true)
+                                } finally {
+                                    togglingNotify = false
+                                }
+                            }
+                        },
+                    )
+                }
+            } else {
+                if (!mailConfigured) {
+                    Text(
+                        "管理员尚未配置邮件服务，暂时无法发送绑定验证码。",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB45309),
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = email,
+                            onValueChange = { email = it },
+                            label = { Text("邮箱地址") },
+                            placeholder = { Text("name@example.com") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            enabled = email.isNotBlank() && !sending && cooldown <= 0,
+                            shape = RoundedCornerShape(10.dp),
+                            onClick = {
+                                sending = true
+                                scope.launch {
+                                    try {
+                                        KbApi.sendEmailCode(email.trim())
+                                        codeSent = true
+                                        cooldown = 60
+                                        onUpdated("验证码已发送至邮箱（10 分钟内有效）", false)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        onUpdated(e.message ?: "发送验证码失败", true)
+                                    } finally {
+                                        sending = false
+                                    }
+                                }
+                            },
+                        ) {
+                            Text(
+                                when {
+                                    sending -> "发送中"
+                                    cooldown > 0 -> "${cooldown}s"
+                                    codeSent -> "重发"
+                                    else -> "发验证码"
+                                },
+                                fontSize = 12.5.sp,
+                            )
+                        }
+                    }
+                    if (codeSent) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = code,
+                                onValueChange = { if (it.length <= 6) code = it },
+                                label = { Text("6 位验证码") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            Button(
+                                enabled = code.trim().length >= 4 && !verifying,
+                                shape = RoundedCornerShape(10.dp),
+                                onClick = {
+                                    verifying = true
+                                    scope.launch {
+                                        try {
+                                            KbApi.verifyEmailCode(email.trim(), code.trim())
+                                            runCatching { TokenStore.setInfo(KbApi.me()) }
+                                            verified = true
+                                            codeSent = false
+                                            code = ""
+                                            onUpdated("安全邮箱绑定成功", false)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            onUpdated(e.message ?: "验证码校验失败", true)
+                                        } finally {
+                                            verifying = false
+                                        }
+                                    }
+                                },
+                            ) { Text(if (verifying) "验证中…" else "绑定", fontSize = 13.sp) }
+                        }
+                    }
+                    Text("绑定后可用于找回密码与接收站内通知邮件", fontSize = 11.5.sp, color = KbTextDim)
+                }
+            }
+        }
     }
 }
 

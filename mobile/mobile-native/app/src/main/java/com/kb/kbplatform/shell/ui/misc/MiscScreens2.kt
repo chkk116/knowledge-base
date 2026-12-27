@@ -1015,7 +1015,11 @@ private fun statusCn(s: String) = when (s) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
+fun DiscoverScreen(
+    onBack: () -> Unit,
+    openPost: (Long, String) -> Unit,
+    onWrite: (() -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     val coverCtx = LocalContext.current
     val showCovers by AppThemeState.showCovers.collectAsState()
@@ -1044,7 +1048,17 @@ fun DiscoverScreen(onBack: () -> Unit, openPost: (Long, String) -> Unit) {
     LaunchedEffect(sort) { load(userRefresh = false) }
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar(title = "发现文章", onBack = onBack)
+        TopBar(
+            title = "发现文章",
+            onBack = onBack,
+            actions = {
+                if (onWrite != null) {
+                    TextButton(onClick = onWrite) {
+                        Text("+ 写文章", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+        )
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
