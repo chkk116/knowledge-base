@@ -167,6 +167,12 @@ fun SharesPanel(
     var officeBusy by remember { mutableStateOf(false) }
     var officeNotice by remember { mutableStateOf<Pair<Boolean, String>?>(null) } // first=isError
     var importingDoc by remember { mutableStateOf(false) }
+    var creatingDoc by remember { mutableStateOf(false) }
+    var newDocMenuOpen by remember { mutableStateOf(false) }
+    var showCreateDocDialog by remember { mutableStateOf(false) }
+    // 新建文档后待自动选中并进入协同编辑器的目标 (shareId, docId)
+    var pendingCreatedDoc by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var pendingOpenEditorDocId by remember { mutableStateOf<Long?>(null) }
     var webReloadTick by remember { mutableStateOf(0) }
     // 文档整理：改标签 / 移动到其他空间
     var showOrganize by remember { mutableStateOf(false) }
@@ -267,6 +273,10 @@ fun SharesPanel(
         showVersions = false
         picked = emptySet()
         showBatchTags = false
+        newDocMenuOpen = false
+        showCreateDocDialog = false
+        pendingCreatedDoc = null
+        pendingOpenEditorDocId = null
     }
 
     // 搜索词或筛选条件一变可见集合就变了，旧勾选留着会批量到当前看不见的文档
@@ -362,11 +372,16 @@ fun SharesPanel(
         }
         // 缓存命中时用户可能已经在后台请求期间点了别的文档，成功返回不能把他的选择抢回第一篇
         val chosenBeforeFetch = docId
+        val pendingTarget = pendingCreatedDoc
         try {
             docs = if (sid == ALL_SPACES) api.allShareDocs(session.token)
             else api.shareDocs(session.token, sid)
             SwrCache.put(session, slot, docs)
-            if (chosenBeforeFetch == null || docs.none { it.id == chosenBeforeFetch }) {
+            if (pendingTarget != null && docs.any { it.id == pendingTarget.second }) {
+                pendingCreatedDoc = null
+                docShareId = pendingTarget.first
+                docId = pendingTarget.second
+            } else if (chosenBeforeFetch == null || docs.none { it.id == chosenBeforeFetch }) {
                 val first = docs.firstOrNull()
                 docId = first?.id
                 // 「全部文档」视图下 sid 是虚拟哨兵 -1，不能当 shareId 用，否则后续详情/版本/链接全部 404
@@ -474,6 +489,39 @@ fun SharesPanel(
     }
 
     val space = spaces.firstOrNull { it.id == (docShareId ?: spaceId) }
+    val writableSpaces = remember(spaces) { spaces.filter { isEditablePerm(it.myPermission) } }
+
+    fun createDocInSpace(targetSid: Long, kind: String, customTitle: String = "") {
+        if (creatingDoc || targetSid <= 0) return
+        val (defaultTitle, seedContent) = when (kind) {
+            "flowchart" -> "未命名流程图" to """<div data-type="flowchart-block" title="流程图"></div>"""
+            "mindmap" -> "未命名导图" to """<div data-type="mindmap-block" title="思维导图"></div>"""
+            "sheet" -> "未命名电子表格" to """<div data-type="sheet-block" title="电子表格"></div>"""
+            else -> "未命名文档" to ""
+        }
+        val finalTitle = customTitle.trim().ifBlank { defaultTitle }
+        creatingDoc = true
+        officeNotice = null
+        scope.launch {
+            try {
+                val createdId = api.createShareDoc(session.token, targetSid, finalTitle, seedContent)
+                pendingCreatedDoc = targetSid to createdId
+                pendingOpenEditorDocId = createdId
+                if (spaceId != targetSid && spaceId != ALL_SPACES) {
+                    spaceId = targetSid
+                }
+                docsTick++
+                docShareId = targetSid
+                docId = createdId
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                officeNotice = true to (e.message ?: "新建失败")
+            } finally {
+                creatingDoc = false
+            }
+        }
+    }
 
     fun importDocIntoCurrentSpace() {
         val targetSid = spaceId?.takeIf { it > 0 } ?: return
@@ -771,6 +819,61 @@ fun SharesPanel(
                     }
                 }
             }
+            // 空间内新建文档 / 流程图 / 思维导图 / 电子表格快捷条（对齐 Web 端「新建 ▾」）
+            val activeSpaceForCreate = spaces.firstOrNull { it.id == spaceId }
+            val canCreateHere = (activeSpaceForCreate != null && isEditablePerm(activeSpaceForCreate.myPermission)) ||
+                (spaceId == ALL_SPACES && writableSpaces.isNotEmpty())
+            if (canCreateHere) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(KbPrimary)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(enabled = !creatingDoc) {
+                                if (spaceId == ALL_SPACES) showCreateDocDialog = true
+                                else newDocMenuOpen = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (creatingDoc) "正在创建…" else "＋ 新建文档 / 图表 ▾",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                    val targetSid = activeSpaceForCreate?.id ?: 0L
+                    DropdownMenu(expanded = newDocMenuOpen, onDismissRequest = { newDocMenuOpen = false }) {
+                        DropdownMenuItem(
+                            text = { Text("📄 空白文档", fontSize = 12.5.sp) },
+                            onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "doc") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("🔀 流程图", fontSize = 12.5.sp) },
+                            onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "flowchart") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("🧠 思维导图", fontSize = 12.5.sp) },
+                            onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "mindmap") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("📊 电子表格", fontSize = 12.5.sp) },
+                            onClick = { newDocMenuOpen = false; createDocInSpace(targetSid, "sheet") }
+                        )
+                        HorizontalDivider(color = KbBorder)
+                        DropdownMenuItem(
+                            text = { Text("⤒ 导入本地文件（Word / Excel / WPS / PDF / MD）", fontSize = 12.sp, color = KbTextSub) },
+                            onClick = { newDocMenuOpen = false; importDocIntoCurrentSpace() }
+                        )
+                    }
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -836,10 +939,31 @@ fun SharesPanel(
                     spaceId == null -> ShareHint("先在左侧选择一个空间")
                     docsLoading -> ShareHint("加载中…", glyph = "⏳")
                     docsErr != null -> ShareError(docsErr ?: "", onRetry = { docsTick++ })
-                    docs.isEmpty() -> ShareHint(
-                        if (spaceId == ALL_SPACES) "所有空间里都还没有文档\n可在 Web 端新建或导入"
-                        else "这个空间还没有文档\n可在 Web 端新建或导入"
-                    )
+                    docs.isEmpty() -> Column(
+                        Modifier.fillMaxSize().padding(14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            if (spaceId == ALL_SPACES) "所有空间里都还没有文档" else "这个空间还没有文档",
+                            fontSize = 12.5.sp,
+                            color = KbTextSub,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (canCreateHere) {
+                            Spacer(Modifier.height(10.dp))
+                            val targetSid = activeSpaceForCreate?.id ?: writableSpaces.firstOrNull()?.id ?: 0L
+                            KbGhostAction("＋ 新建空白文档") {
+                                if (spaceId == ALL_SPACES) showCreateDocDialog = true
+                                else createDocInSpace(targetSid, "doc")
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            KbGhostAction("🔀 新建流程图") {
+                                if (spaceId == ALL_SPACES) showCreateDocDialog = true
+                                else createDocInSpace(targetSid, "flowchart")
+                            }
+                        }
+                    }
                     shownDocs.isEmpty() -> ShareHint(
                         if (tag != null) "没有带标签「$tag」的文档"
                         else if (typeFilter != null || daysFilter != null) "没有符合筛选条件的文档"
@@ -895,9 +1019,17 @@ fun SharesPanel(
             val d = detail
             val editSid = docShareId
             val editDid = docId
-            // 切换文档就退出编辑态：editorUrl 里带着 docId，remember 会把 WebView 整体重建、
-            // 悄悄换成新文档，用户以为还在编辑原来那篇；文档被删（id 归 0）时也不该留着编辑器
-            LaunchedEffect(editSid, editDid) { showEditor = false }
+            // 切换文档就退出编辑态；若是刚在本页新建的文档，则自动打开实时协同编辑器立即开始写/画
+            LaunchedEffect(editSid, editDid) {
+                if (pendingOpenEditorDocId != null && editDid == pendingOpenEditorDocId) {
+                    pendingOpenEditorDocId = null
+                    onEditorModeChange(true)
+                    navCollapsed = true
+                    showEditor = true
+                } else {
+                    showEditor = false
+                }
+            }
             if (showEditor && editSid != null && editSid > 0 && editDid != null) {
                 val curPerm = d?.myPerm ?: docs.firstOrNull { it.id == editDid }?.myPerm
                 ShareWebEditor(
@@ -946,7 +1078,36 @@ fun SharesPanel(
                             KbGhostAction("» 展开目录") { navCollapsed = false }
                         }
                     }
-                    ShareHint("在左侧目录选择一篇文档\n支持只读浏览、双链跳转、历史版本回滚与实时协同编辑")
+                    val targetSid = spaces.firstOrNull { it.id == spaceId && isEditablePerm(it.myPermission) }?.id
+                        ?: writableSpaces.firstOrNull()?.id
+                    Column(
+                        Modifier.align(Alignment.Center).padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            "在左侧选择一篇文档，或直接新建",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KbTextMain,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "支持空白文档、流程图、思维导图、电子表格与 Office / WPS 导入",
+                            fontSize = 12.sp,
+                            color = KbTextSub,
+                        )
+                        if (targetSid != null) {
+                            Spacer(Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                KbPrimaryAction("＋ 新建文档", enabled = !creatingDoc) {
+                                    createDocInSpace(targetSid, "doc")
+                                }
+                                KbGhostAction("🔀 流程图") { createDocInSpace(targetSid, "flowchart") }
+                                KbGhostAction("🧠 思维导图") { createDocInSpace(targetSid, "mindmap") }
+                                KbGhostAction("📊 电子表格") { createDocInSpace(targetSid, "sheet") }
+                            }
+                        }
+                    }
                 }
                 detailLoading -> ShareDocSkeleton()
                 detailErr != null -> ShareError(detailErr ?: "", onRetry = { detailTick++ })
@@ -1006,6 +1167,57 @@ fun SharesPanel(
                 )
             }
         }
+    }
+
+    // 历史版本面板：查看 / 恢复 / 把当前内容存成新版本
+    if (showCreateDocDialog && writableSpaces.isNotEmpty()) {
+        var pickedSid by remember(showCreateDocDialog) { mutableStateOf(writableSpaces.first().id) }
+        var pickedKind by remember(showCreateDocDialog) { mutableStateOf("doc") }
+        var titleInput by remember(showCreateDocDialog) { mutableStateOf("") }
+        KbDialog(
+            onDismissRequest = { showCreateDocDialog = false },
+            title = { Text("新建共享文档 / 图表", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.width(420.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("文档类型", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "doc" to "📄 空白文档",
+                            "flowchart" to "🔀 流程图",
+                            "mindmap" to "🧠 思维导图",
+                            "sheet" to "📊 电子表格",
+                        ).forEach { (k, label) ->
+                            SortChip(label, pickedKind == k) { pickedKind = k }
+                        }
+                    }
+                    Text("所属空间", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        writableSpaces.forEach { sp ->
+                            SortChip(sp.name.ifBlank { "未命名空间" }, pickedSid == sp.id) { pickedSid = sp.id }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = titleInput,
+                        onValueChange = { titleInput = it },
+                        label = { Text("标题（留空使用默认名称）", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                KbPrimaryAction(if (creatingDoc) "创建中…" else "立即创建并编辑", enabled = !creatingDoc) {
+                    showCreateDocDialog = false
+                    createDocInSpace(pickedSid, pickedKind, titleInput)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateDocDialog = false }) { Text("取消") }
+            },
+        )
     }
 
     // 历史版本面板：查看 / 恢复 / 把当前内容存成新版本

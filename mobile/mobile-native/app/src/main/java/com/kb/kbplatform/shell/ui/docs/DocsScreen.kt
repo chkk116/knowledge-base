@@ -31,13 +31,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.kb.kbplatform.shell.ui.common.KbError
@@ -114,6 +123,9 @@ fun DocsScreen(
     var settingsSpace by remember { mutableStateOf<JSONObject?>(null) }
     // 新建团队空间对话框
     var showCreateSpace by remember { mutableStateOf(false) }
+    // 新建共享文档 / 流程图 / 思维导图 / 电子表格底部面板
+    var showCreateDocSheet by remember { mutableStateOf(false) }
+    var creatingDoc by remember { mutableStateOf(false) }
     // 扩容申请对话框
     var showCapacity by remember { mutableStateOf(false) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -240,9 +252,56 @@ fun DocsScreen(
     }
 
     val space = selectedSpace
+    val writableSpaces = remember(spaces) {
+        spaces.filter {
+            it.optString("myPermission").uppercase() in setOf("OWNER", "ADMIN", "WRITE", "EDIT")
+        }
+    }
+
+    fun createDocInMobileSpace(targetSid: Long, kind: String, customTitle: String = "") {
+        if (creatingDoc || targetSid <= 0) return
+        val (defaultTitle, seedContent, docTypeStr) = when (kind) {
+            "flowchart" -> Triple("未命名流程图", """<div data-type="flowchart-block" title="流程图"></div>""", "FLOWCHART")
+            "mindmap" -> Triple("未命名导图", """<div data-type="mindmap-block" title="思维导图"></div>""", "MINDMAP")
+            "sheet" -> Triple("未命名电子表格", """<div data-type="sheet-block" title="电子表格"></div>""", "SHEET")
+            else -> Triple("未命名文档", "", "NORMAL")
+        }
+        val finalTitle = customTitle.trim().ifBlank { defaultTitle }
+        creatingDoc = true
+        scope.launch {
+            try {
+                val created = KbApi.createShareDoc(targetSid, finalTitle, seedContent)
+                val docId = created.optLong("id", 0)
+                val createdTitle = created.optString("title").ifBlank { finalTitle }
+                val createdType = created.optString("docType").ifBlank { docTypeStr }
+                showCreateDocSheet = false
+                refreshKey++
+                if (docId > 0) {
+                    openRoute(
+                        "doc-edit/$targetSid/$docId?title=${android.net.Uri.encode(createdTitle)}" +
+                            "&docType=${android.net.Uri.encode(createdType)}"
+                    )
+                } else {
+                    Toast.makeText(ctx, "已创建「$createdTitle」", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(ctx, e.message ?: "创建失败，请检查空间权限或网络", Toast.LENGTH_LONG).show()
+            } finally {
+                creatingDoc = false
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         if (space == null) {
             com.kb.kbplatform.shell.ui.common.KbPageHeader(title = "文档库") {
+                if (writableSpaces.isNotEmpty()) {
+                    TextButton(onClick = { showCreateDocSheet = true }) {
+                        Text("＋ 新建", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 IconButton(onClick = { showCreateSpace = true }) {
                     Icon(Icons.Filled.Add, contentDescription = "新建空间")
                 }
@@ -257,6 +316,12 @@ fun DocsScreen(
                 actions = {
                     val spPerm = space.optString("myPermission").uppercase()
                     if (spPerm == "OWNER" || spPerm == "ADMIN" || spPerm == "WRITE" || spPerm == "EDIT") {
+                        TextButton(
+                            enabled = !creatingDoc,
+                            onClick = { showCreateDocSheet = true }
+                        ) {
+                            Text("＋ 新建", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
                         TextButton(
                             enabled = !importingDoc,
                             onClick = { importPicker.launch(arrayOf("*/*")) }
@@ -423,10 +488,31 @@ fun DocsScreen(
             }
             Spacer(Modifier.height(6.dp))
             if (shown.isEmpty()) {
-                com.kb.kbplatform.shell.ui.common.KbEmpty(
-                    "🔍",
-                    if (q.isBlank()) "这个空间还没有文档" else "没有匹配「$q」的文档"
-                )
+                val canWriteHere = space.optString("myPermission").uppercase() in setOf("OWNER", "ADMIN", "WRITE", "EDIT")
+                if (q.isBlank() && canWriteHere) {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text("这个空间还没有文档", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "支持新建空白文档、流程图、思维导图、电子表格或导入 Office 文件",
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        androidx.compose.material3.Button(onClick = { showCreateDocSheet = true }) {
+                            Text("＋ 新建文档 / 图表")
+                        }
+                    }
+                } else {
+                    com.kb.kbplatform.shell.ui.common.KbEmpty(
+                        "🔍",
+                        if (q.isBlank()) "这个空间还没有文档" else "没有匹配「$q」的文档"
+                    )
+                }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
@@ -521,6 +607,90 @@ fun DocsScreen(
         }
     }
 
+    // 新建共享文档 / 流程图 / 思维导图 / 电子表格底部抽屉
+    if (showCreateDocSheet) {
+        val currentSid = space?.optLong("id", 0)?.takeIf { it > 0 }
+        val defaultSid = currentSid ?: writableSpaces.firstOrNull()?.optLong("id", 0) ?: 0L
+        var pickedSid by remember(showCreateDocSheet, defaultSid) { mutableStateOf(defaultSid) }
+        var titleInput by remember(showCreateDocSheet) { mutableStateOf("") }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { if (!creatingDoc) showCreateDocSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("新建内容", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                if (currentSid == null && writableSpaces.size > 1) {
+                    Text("选择所属空间", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(writableSpaces, key = { it.optLong("id", 0) }) { sp ->
+                            val sid = sp.optLong("id", 0)
+                            KbChip(
+                                sp.optString("name").ifBlank { "未命名空间" },
+                                selected = pickedSid == sid,
+                                onClick = { pickedSid = sid },
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = titleInput,
+                    onValueChange = { titleInput = it },
+                    placeholder = { Text("输入标题（留空使用默认名称）", fontSize = 13.5.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                CreateDocTypeRow(
+                    icon = Icons.Filled.Description,
+                    title = "空白文档",
+                    desc = "原生秒开写作，也支持切网页协同",
+                    enabled = !creatingDoc && pickedSid > 0,
+                    onClick = { createDocInMobileSpace(pickedSid, "doc", titleInput) },
+                )
+                CreateDocTypeRow(
+                    icon = Icons.Filled.AccountTree,
+                    title = "流程图",
+                    desc = "节点连线画布，与 Web/桌面实时协同",
+                    enabled = !creatingDoc && pickedSid > 0,
+                    onClick = { createDocInMobileSpace(pickedSid, "flowchart", titleInput) },
+                )
+                CreateDocTypeRow(
+                    icon = Icons.Filled.Hub,
+                    title = "思维导图",
+                    desc = "发散整理层级结构与脑图节点",
+                    enabled = !creatingDoc && pickedSid > 0,
+                    onClick = { createDocInMobileSpace(pickedSid, "mindmap", titleInput) },
+                )
+                CreateDocTypeRow(
+                    icon = Icons.Filled.GridOn,
+                    title = "电子表格",
+                    desc = "多行列在线表格，支持导出 Excel",
+                    enabled = !creatingDoc && pickedSid > 0,
+                    onClick = { createDocInMobileSpace(pickedSid, "sheet", titleInput) },
+                )
+                if (space != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                    CreateDocTypeRow(
+                        icon = Icons.Filled.UploadFile,
+                        title = "从本地文件导入",
+                        desc = "支持 Word / Excel / WPS / PDF / Markdown",
+                        enabled = !importingDoc && !creatingDoc,
+                        onClick = {
+                            showCreateDocSheet = false
+                            importPicker.launch(arrayOf("*/*"))
+                        },
+                    )
+                }
+            }
+        }
+    }
+
     // 扩容申请：当前空间 + 历史申请记录
     if (showCapacity && space != null) {
         CapacityRequestDialog(
@@ -582,6 +752,43 @@ fun DocsScreen(
                 onDone = { refreshKey++ }
             )
         }
+    }
+}
+
+@Composable
+private fun CreateDocTypeRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    desc: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+            Text(desc, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
