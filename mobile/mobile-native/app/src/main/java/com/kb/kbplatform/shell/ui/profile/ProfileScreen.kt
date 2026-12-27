@@ -156,18 +156,14 @@ fun ProfileScreen(
             return null
         }
         coroutineScope {
-            val meJob = async { fetchRetry { KbApi.me() } }
-            val docJob = async { fetchRetry { KbApi.myDocs().objects().size.toLong() } }
-            val spJob = async { fetchRetry { KbApi.myShares().objects().size.toLong() } }
-            meJob.await()?.let { m ->
-                me = m
-                TokenStore.setInfo(m)
-            }
-            docJob.await()?.let { if (it >= 0) docCount = it }
-            spJob.await()?.let { if (it >= 0) spaceCount = it }
-            if (docCount >= 0 && spaceCount >= 0) {
-                AppSwrCache.put("tab-profile-stats", ProfileStatsSnap(docCount, spaceCount))
-            }
+            // 三个请求各自独立回填：任何一个慢/超时都不能阻塞另外两个的赋值。
+            // 12-27 复现：mine/myShares 已 200 返回，但 me() 挂到 15s 读超时，顺序 await 把计数堵在「—」。
+            launch { fetchRetry { KbApi.me() }?.let { m -> me = m; TokenStore.setInfo(m) } }
+            launch { fetchRetry { KbApi.myDocs().objects().size.toLong() }?.let { if (it >= 0) docCount = it } }
+            launch { fetchRetry { KbApi.myShares().objects().size.toLong() }?.let { if (it >= 0) spaceCount = it } }
+        }
+        if (docCount >= 0 && spaceCount >= 0) {
+            AppSwrCache.put("tab-profile-stats", ProfileStatsSnap(docCount, spaceCount))
         }
         AppUpdater.check(ctx)
     }
