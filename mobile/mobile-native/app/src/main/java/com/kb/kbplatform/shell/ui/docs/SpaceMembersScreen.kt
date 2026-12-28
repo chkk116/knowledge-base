@@ -78,6 +78,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
     var capacity by remember { mutableStateOf(0L) }
 
     var inviting by remember { mutableStateOf(false) }
+    var showInviteLink by remember { mutableStateOf(false) }
     var kw by remember { mutableStateOf("") }
     var candidates by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var invitePerm by remember { mutableStateOf("WRITE") }
@@ -211,6 +212,7 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = { inviting = true }) { Text("＋ 邀请成员", fontSize = 13.sp) }
+                TextButton(onClick = { showInviteLink = true }) { Text("邀请链接", fontSize = 13.sp) }
                 Spacer(Modifier.weight(1f))
                 Text("仅可管理成员能增删", fontSize = 11.sp, color = KbTextDim)
             }
@@ -222,6 +224,121 @@ fun SpaceMembersScreen(shareId: Long, spaceName: String, onBack: () -> Unit) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
         }
+    }
+
+    if (showInviteLink) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var inviteInfo by remember(shareId) { mutableStateOf<JSONObject?>(null) }
+        var linkLoading by remember(shareId) { mutableStateOf(true) }
+        var linkBusy by remember(shareId) { mutableStateOf(false) }
+        var linkErr by remember(shareId) { mutableStateOf("") }
+        var expireDays by remember(shareId) { mutableIntStateOf(7) }
+
+        LaunchedEffect(shareId) {
+            linkLoading = true
+            linkErr = ""
+            runCatching { com.kb.kbplatform.shell.ui.study.StudySelfApi.spaceInviteInfo(shareId) }
+                .onSuccess { inviteInfo = it }
+                .onFailure {
+                    if (it is CancellationException) throw it
+                    linkErr = it.message ?: "加载邀请链接失败"
+                }
+            linkLoading = false
+        }
+
+        val tok = inviteInfo?.str("token").orEmpty()
+        val urlPath = inviteInfo?.str("url").orEmpty()
+        val active = (inviteInfo?.optBoolean("active", tok.isNotBlank()) ?: false) && tok.isNotBlank()
+        val fullLink = if (urlPath.isBlank()) ""
+        else if (urlPath.startsWith("http")) urlPath
+        else com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl.trimEnd('/') + "/" + urlPath.trimStart('/')
+
+        AlertDialog(
+            onDismissRequest = { if (!linkBusy) showInviteLink = false },
+            title = { Text("空间邀请链接", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("成员凭此链接加入将获得只读权限；重新生成会使旧链接立即失效。", fontSize = 12.sp, color = KbTextDim)
+                    if (linkErr.isNotEmpty()) Text(linkErr, fontSize = 12.sp, color = KbRed)
+                    when {
+                        linkLoading -> Text("加载中…", fontSize = 12.5.sp, color = KbTextDim)
+                        active && fullLink.isNotBlank() -> {
+                            Text(fullLink, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary)
+                            val exp = inviteInfo?.str("expiresAt").orEmpty().replace('T', ' ').take(16)
+                            val usedCnt = inviteInfo?.optInt("usedCount", 0) ?: 0
+                            Text(
+                                buildString {
+                                    if (exp.isNotBlank()) append("有效期至 $exp · ")
+                                    append("已使用 $usedCnt 次")
+                                },
+                                fontSize = 11.5.sp,
+                                color = KbTextDim,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("invite", fullLink))
+                                    android.widget.Toast.makeText(ctx, "邀请链接已复制", android.widget.Toast.LENGTH_SHORT).show()
+                                }) { Text("复制链接") }
+                                TextButton(enabled = !linkBusy, onClick = {
+                                    linkBusy = true
+                                    linkErr = ""
+                                    cs.launch {
+                                        runCatching {
+                                            com.kb.kbplatform.shell.ui.study.StudySelfApi.createSpaceInvite(shareId, expireDays, 0)
+                                        }.onSuccess {
+                                            inviteInfo = it
+                                        }.onFailure {
+                                            linkErr = it.message ?: "重置失败"
+                                        }
+                                        linkBusy = false
+                                    }
+                                }) { Text(if (linkBusy) "处理中…" else "重置") }
+                                TextButton(enabled = !linkBusy, onClick = {
+                                    linkBusy = true
+                                    linkErr = ""
+                                    cs.launch {
+                                        runCatching {
+                                            com.kb.kbplatform.shell.ui.study.StudySelfApi.revokeSpaceInvite(shareId)
+                                        }.onSuccess {
+                                            inviteInfo = JSONObject().put("active", false)
+                                        }.onFailure {
+                                            linkErr = it.message ?: "撤销失败"
+                                        }
+                                        linkBusy = false
+                                    }
+                                }) { Text("撤销", color = KbRed) }
+                            }
+                        }
+                        else -> {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("有效期：", fontSize = 12.sp, color = KbTextDim)
+                                listOf(1 to "1天", 7 to "7天", 30 to "30天").forEach { (d, lb) ->
+                                    KbChip(lb, selected = expireDays == d, onClick = { expireDays = d })
+                                }
+                            }
+                            TextButton(enabled = !linkBusy, onClick = {
+                                linkBusy = true
+                                linkErr = ""
+                                cs.launch {
+                                    runCatching {
+                                        com.kb.kbplatform.shell.ui.study.StudySelfApi.createSpaceInvite(shareId, expireDays, 0)
+                                    }.onSuccess {
+                                        inviteInfo = it
+                                    }.onFailure {
+                                        linkErr = it.message ?: "生成失败"
+                                    }
+                                    linkBusy = false
+                                }
+                            }) { Text(if (linkBusy) "生成中…" else "生成邀请链接") }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !linkBusy, onClick = { showInviteLink = false }) { Text("关闭") }
+            },
+        )
     }
 
     if (inviting) {

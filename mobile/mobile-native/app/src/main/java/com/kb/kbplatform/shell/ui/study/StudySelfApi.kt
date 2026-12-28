@@ -168,6 +168,47 @@ object StudySelfApi {
                 .put("answer", arr),
         )
     }
+
+    // ---- 个人数据导出（GET /api/me/export） ----
+
+    suspend fun exportPersonalData(destFile: java.io.File): java.io.File = withContext(Dispatchers.IO) {
+        ApiClient.download("/api/me/export", destFile)
+    }
+
+    // ---- 团队空间邀请链接（/api/space-invites/*） ----
+
+    fun extractInviteToken(raw: String): String {
+        val s = raw.trim()
+        if (s.isEmpty()) return ""
+        val m = Regex("(?:^|/)join/([A-Za-z0-9_-]{20,80})").find(s)
+        if (m != null) return m.groupValues[1]
+        return s.substringAfter("token=").substringBefore("&").substringBefore("#").trim()
+    }
+
+    suspend fun spaceInviteInfo(spaceId: Long): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.get("/api/space-invites/space/$spaceId")
+    }
+
+    suspend fun createSpaceInvite(spaceId: Long, expireDays: Int = 7, maxUses: Int = 0): JSONObject =
+        withContext(Dispatchers.IO) {
+            ApiClient.post(
+                "/api/space-invites/space/$spaceId",
+                JSONObject().put("expireDays", expireDays).put("maxUses", maxUses),
+            )
+        }
+
+    suspend fun revokeSpaceInvite(spaceId: Long): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.delete("/api/space-invites/space/$spaceId")
+    }
+
+    suspend fun previewSpaceInvite(inviteToken: String): JSONObject = withContext(Dispatchers.IO) {
+        val enc = android.net.Uri.encode(inviteToken.trim())
+        ApiClient.get("/api/space-invites/preview?token=$enc")
+    }
+
+    suspend fun redeemSpaceInvite(inviteToken: String): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.post("/api/space-invites/redeem", JSONObject().put("token", inviteToken.trim()))
+    }
 }
 
 /** 批量粘贴文本解析器（与桌面端 / Web 端一致，支持单选/多选/判断）。 */

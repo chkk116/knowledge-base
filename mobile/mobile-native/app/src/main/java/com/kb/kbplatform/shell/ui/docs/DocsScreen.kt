@@ -125,6 +125,8 @@ fun DocsScreen(
     var settingsSpace by remember { mutableStateOf<JSONObject?>(null) }
     // 新建团队空间对话框
     var showCreateSpace by remember { mutableStateOf(false) }
+    // 凭邀请链接加入空间对话框
+    var showJoinByInvite by remember { mutableStateOf(false) }
     // 新建共享文档 / 流程图 / 思维导图 / 电子表格底部面板
     var showCreateDocSheet by remember { mutableStateOf(false) }
     var creatingDoc by remember { mutableStateOf(false) }
@@ -308,6 +310,9 @@ fun DocsScreen(
                     TextButton(onClick = { showCreateDocSheet = true }) {
                         Text("＋ 新建", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
+                TextButton(onClick = { showJoinByInvite = true }) {
+                    Text("邀请加入", fontSize = 12.5.sp)
                 }
                 IconButton(onClick = { showCreateSpace = true }) {
                     Icon(Icons.Filled.Add, contentDescription = "新建空间")
@@ -818,6 +823,100 @@ fun DocsScreen(
             onRequested = {
                 showCreateSpace = false
             }
+        )
+    }
+
+    // 凭邀请链接加入协作空间
+    if (showJoinByInvite) {
+        var rawInput by remember { mutableStateOf("") }
+        var preview by remember { mutableStateOf<JSONObject?>(null) }
+        var busy by remember { mutableStateOf(false) }
+        var inviteErr by remember { mutableStateOf("") }
+        val inviteToken = remember(rawInput) { com.kb.kbplatform.shell.ui.study.StudySelfApi.extractInviteToken(rawInput) }
+
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!busy) showJoinByInvite = false },
+            title = { Text("凭邀请链接加入空间", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("粘贴空间管理员分享的邀请链接或 43 位邀请令牌：", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = rawInput,
+                        onValueChange = { rawInput = it; preview = null; inviteErr = "" },
+                        placeholder = { Text("https://.../join/...", fontSize = 13.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (inviteErr.isNotEmpty()) {
+                        Text(inviteErr, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                    preview?.let { p ->
+                        val spName = p.str("spaceName").ifBlank { "团队空间" }
+                        val creator = p.str("creatorName").ifBlank { "空间管理员" }
+                        val already = p.optBoolean("alreadyMember", false)
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Text(spName, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("邀请人：$creator", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (already) "你已是该空间成员" else "加入后获得只读权限",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(
+                            enabled = inviteToken.isNotBlank() && !busy,
+                            onClick = {
+                                busy = true
+                                inviteErr = ""
+                                scope.launch {
+                                    runCatching {
+                                        com.kb.kbplatform.shell.ui.study.StudySelfApi.previewSpaceInvite(inviteToken)
+                                    }.onSuccess {
+                                        preview = it
+                                    }.onFailure {
+                                        inviteErr = it.message ?: "邀请链接无效或已失效"
+                                    }
+                                    busy = false
+                                }
+                            },
+                        ) { Text(if (busy && preview == null) "验证中…" else "预览空间") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = inviteToken.isNotBlank() && !busy,
+                    onClick = {
+                        busy = true
+                        inviteErr = ""
+                        scope.launch {
+                            runCatching {
+                                com.kb.kbplatform.shell.ui.study.StudySelfApi.redeemSpaceInvite(inviteToken)
+                            }.onSuccess { res ->
+                                showJoinByInvite = false
+                                refreshKey++
+                                val nm = res.str("spaceName").ifBlank { "协作空间" }
+                                Toast.makeText(ctx, "已加入「$nm」", Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                inviteErr = it.message ?: "加入空间失败"
+                            }
+                            busy = false
+                        }
+                    },
+                ) { Text(if (busy && preview != null) "加入中…" else "确认加入") }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { showJoinByInvite = false }) { Text("取消") }
+            },
         )
     }
 

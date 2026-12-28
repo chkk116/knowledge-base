@@ -163,6 +163,8 @@ fun SharesPanel(
     var versionsTick by remember { mutableStateOf(0) }
     // 空间成员管理（仅 OWNER/ADMIN 能改；后端仍会二次校验）
     var showMembers by remember { mutableStateOf(false) }
+    var showJoinByInvite by remember { mutableStateOf(false) }
+    val studyInviteClient = remember(session) { StudySelfClient(session.server) }
     // 外部分享链接（`/s/{token}`，只有能管理该文档的人可生成/撤销）
     var showShareLink by remember { mutableStateOf(false) }
     // 文档级权限（单篇覆盖空间权限，能管理该文档的人可改）
@@ -692,6 +694,8 @@ fun SharesPanel(
             Column(Modifier.width(168.dp).fillMaxHeight().background(ShareRailBg)) {
                 KbColumnHeader("协作空间", "我的空间") {
                     KbMiniIconButton("＋", "新建团队空间") { showCreateSpace = true }
+                    Spacer(Modifier.width(2.dp))
+                    KbMiniIconButton("↗", "凭邀请链接加入空间") { showJoinByInvite = true }
                     Spacer(Modifier.width(2.dp))
                     KbMiniIconButton("↻", "刷新") { spacesTick++ }
                     Spacer(Modifier.width(2.dp))
@@ -1398,6 +1402,19 @@ fun SharesPanel(
             space = memberSpace,
             onClose = { showMembers = false },
             onChanged = { spacesTick++ },
+        )
+    }
+
+    if (showJoinByInvite) {
+        DesktopRedeemSpaceInviteDialog(
+            session = session,
+            client = studyInviteClient,
+            onJoined = { joinedId, _ ->
+                showJoinByInvite = false
+                if (joinedId > 0L) spaceId = joinedId
+                spacesTick++
+            },
+            onDismiss = { showJoinByInvite = false },
         )
     }
 
@@ -2712,6 +2729,13 @@ private fun SpaceMembersDialog(
                             }
                         }
                     }
+                    Spacer(Modifier.height(10.dp))
+                    val inviteClient = remember(session) { StudySelfClient(session.server) }
+                    DesktopSpaceInviteSection(
+                        session = session,
+                        spaceId = space.id,
+                        client = inviteClient,
+                    )
                 }
             }
         },

@@ -503,10 +503,11 @@ fun SettingsScreen(
     var showNotifyDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
-    // 登录设备（N181）/ API 密钥 / 注销账号（N180）
+    // 登录设备（N181）/ API 密钥 / 注销账号（N180）/ 个人数据导出
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showApiKeysDialog by remember { mutableStateOf(false) }
     var showDeleteAccount by remember { mutableStateOf(false) }
+    var exportingPersonalData by remember { mutableStateOf(false) }
     var lockEnabled by remember { mutableStateOf(AppLock.enabled()) }
     val offlineCount = remember { OfflineCache.listDocContents(ctx).size }
     val hasPendingAvatar = info?.str("avatarPending").orEmpty().isNotBlank()
@@ -574,6 +575,43 @@ fun SettingsScreen(
             title = "API 密钥",
             subtitle = "给脚本或外部系统调用；密钥只显示一次",
             onClick = { showApiKeysDialog = true }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Download,
+            tone = KbToneKind.Blue,
+            title = "导出个人数据",
+            subtitle = "打包下载我的资料、文章、收藏与批注备份（JSON）",
+            trailingTag = if (exportingPersonalData) "导出中…" else "JSON",
+            onClick = {
+                if (exportingPersonalData) return@RichMenuRowSpec
+                exportingPersonalData = true
+                scope.launch {
+                    try {
+                        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                        val outDir = java.io.File(ctx.cacheDir, "exports").apply { mkdirs() }
+                        val outFile = java.io.File(outDir, "kb-export-$today.json")
+                        com.kb.kbplatform.shell.ui.study.StudySelfApi.exportPersonalData(outFile)
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            ctx,
+                            "${ctx.packageName}.fileprovider",
+                            outFile,
+                        )
+                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, outFile.name)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        ctx.startActivity(android.content.Intent.createChooser(share, "保存或分享个人数据备份"))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.widget.Toast.makeText(ctx, e.message ?: "导出失败", android.widget.Toast.LENGTH_SHORT).show()
+                    } finally {
+                        exportingPersonalData = false
+                    }
+                }
+            }
         ),
     )
 
@@ -1964,7 +2002,7 @@ private fun EmailBindSectionCard(onUpdated: (String, Boolean) -> Unit) {
                     val emailValid = remember(trimmedEmail) {
                         val at = trimmedEmail.indexOf('@')
                         trimmedEmail.length <= 254 && at in 1..64 &&
-                            Regex("^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}$")
+                            Regex("^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]{2,59})$")
                                 .matches(trimmedEmail)
                     }
                     val showEmailErr = trimmedEmail.isNotEmpty() && !emailValid

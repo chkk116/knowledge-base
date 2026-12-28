@@ -10,10 +10,13 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import java.io.File
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets
 import java.time.Duration
 
 /** 学习计划清单条目（支持自定义文字 / 关联文档 / 关联课程）。 */
@@ -76,6 +79,42 @@ data class DraftExamQuestion(
     val analysis: String,
     val options: List<DraftExamOption>,
 )
+
+/** 我的文档摘录 / 批注。 */
+data class DocAnnotationDto(
+    val id: Long,
+    val shareId: Long,
+    val docId: Long,
+    val quote: String,
+    val note: String,
+    val docTitle: String,
+    val spaceName: String,
+    val createdAt: String,
+)
+
+/** 团队空间邀请链接状态与预览结果。 */
+data class SpaceInviteInfoDto(
+    val active: Boolean = false,
+    val token: String = "",
+    val url: String = "",
+    val spaceId: Long = 0L,
+    val spaceName: String = "",
+    val expiresAt: String = "",
+    val maxUses: Int = 0,
+    val usedCount: Int = 0,
+    val alreadyMember: Boolean = false,
+    val creatorName: String = "",
+    val joined: Boolean = false,
+)
+
+/** 从完整邀请链接（https://.../join/<token>）或纯令牌中提取 43 位邀请令牌。 */
+internal fun extractSpaceInviteToken(raw: String): String {
+    val s = raw.trim()
+    if (s.isEmpty()) return ""
+    val m = Regex("(?:^|/)join/([A-Za-z0-9_-]{20,80})").find(s)
+    if (m != null) return m.groupValues[1]
+    return s.substringAfter("token=").substringBefore("&").substringBefore("#").trim()
+}
 
 /**
  * 学习计划、课程章节笔记与个人自建题库专用客户端。
@@ -318,6 +357,94 @@ class StudySelfClient(private val base: String) {
             sessionId = o.s("sessionId"),
             questions = qs,
         )
+    }
+
+    // ---------------- 个人数据导出（GET /api/me/export） ----------------
+
+    suspend fun exportPersonalData(token: String, destFile: File): File = withContext(Dispatchers.IO) {
+        val req = HttpRequest.newBuilder(uri("/api/me/export"))
+            .timeout(Duration.ofSeconds(60))
+            .header("User-Agent", "KbDesktop/1.1")
+            .header("Authorization", "Bearer $token")
+            .GET()
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        val body = resp.body().orEmpty()
+        if (resp.statusCode() == 401) throw ApiError("登录已过期，请重新登录")
+        if (resp.statusCode() !in 200..299) throw ApiError(extractError(body, resp.statusCode()))
+        destFile.parentFile?.mkdirs()
+        destFile.writeText(body, StandardCharsets.UTF_8)
+        destFile
+    }
+
+    // ---------------- 我的文档摘录 / 批注 ----------------
+
+    suspend fun myAnnotations(token: String, limit: Int = 100): List<DocAnnotationDto> {
+        val text = sendJson("GET", "/api/doc-shares/annotations/mine?limit=$limit", token)
+        val arr = runCatching { Json.parseToJsonElement(text) as? JsonArray }.getOrNull().orEmpty()
+        return arr.mapNotNull { el ->
+            val j = el as? JsonObject ?: return@mapNotNull null
+            val id = j.l("id") ?: return@mapNotNull null
+            DocAnnotationDto(
+                id = id,
+                shareId = j.l("shareId") ?: 0L,
+                docId = j.l("docId") ?: 0L,
+                quote = j.s("quote").ifBlank { j.s("text").ifBlank { j.s("content") } },
+                note = j.s("note"),
+                docTitle = j.s("docTitle").ifBlank { "文档 #${j.l("docId") ?: 0L}" },
+                spaceName = j.s("spaceName"),
+                createdAt = j.s("createdAt"),
+            )
+        }
+    }
+
+    suspend fun deleteAnnotation(token: String, shareId: Long, docId: Long, annoId: Long) {
+        sendJson("DELETE", "/api/doc-shares/$shareId/docs/$docId/annotations/$annoId", token)
+    }
+
+    // ---------------- 团队空间邀请链接 ----------------
+
+    private fun parseInvite(o: JsonObject?): SpaceInviteInfoDto {
+        if (o == null) return SpaceInviteInfoDto(active = false)
+        val tok = o.s("token")
+        return SpaceInviteInfoDto(
+            active = o.b("active") ?: tok.isNotBlank(),
+            token = tok,
+            url = o.s("url"),
+            spaceId = o.l("spaceId") ?: 0L,
+            spaceName = o.s("spaceName"),
+            expiresAt = o.s("expiresAt"),
+            maxUses = o.i("maxUses") ?: 0,
+            usedCount = o.i("usedCount") ?: 0,
+            alreadyMember = o.b("alreadyMember") ?: false,
+            creatorName = o.s("creatorName"),
+            joined = o.b("joined") ?: false,
+        )
+    }
+
+    suspend fun spaceInviteInfo(token: String, spaceId: Long): SpaceInviteInfoDto {
+        val text = sendJson("GET", "/api/space-invites/space/$spaceId", token)
+        return parseInvite(runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull())
+    }
+
+    suspend fun createSpaceInvite(token: String, spaceId: Long, expireDays: Int = 7, maxUses: Int = 0): SpaceInviteInfoDto {
+        val text = sendJson("POST", "/api/space-invites/space/$spaceId", token, """{"expireDays":$expireDays,"maxUses":$maxUses}""")
+        return parseInvite(runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull())
+    }
+
+    suspend fun revokeSpaceInvite(token: String, spaceId: Long) {
+        sendJson("DELETE", "/api/space-invites/space/$spaceId", token)
+    }
+
+    suspend fun previewSpaceInvite(token: String, inviteToken: String): SpaceInviteInfoDto {
+        val enc = URLEncoder.encode(inviteToken.trim(), StandardCharsets.UTF_8)
+        val text = sendJson("GET", "/api/space-invites/preview?token=$enc", token)
+        return parseInvite(runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull())
+    }
+
+    suspend fun redeemSpaceInvite(token: String, inviteToken: String): SpaceInviteInfoDto {
+        val text = sendJson("POST", "/api/space-invites/redeem", token, """{"token":${jStr(inviteToken.trim())}}""")
+        return parseInvite(runCatching { Json.parseToJsonElement(text) as? JsonObject }.getOrNull())
     }
 }
 

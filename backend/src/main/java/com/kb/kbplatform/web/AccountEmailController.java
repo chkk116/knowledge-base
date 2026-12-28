@@ -41,7 +41,7 @@ public class AccountEmailController {
 
     private static final Logger log = LoggerFactory.getLogger(AccountEmailController.class);
     private static final Pattern EMAIL = Pattern.compile(
-            "^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}$"
+            "^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]{2,59})$"
     );
     private static final Pattern SIX_DIGITS = Pattern.compile("^\\d{6}$");
 

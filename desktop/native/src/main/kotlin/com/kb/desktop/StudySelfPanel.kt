@@ -1228,3 +1228,467 @@ private fun SelfBatchPasteDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消", fontSize = 12.sp) } },
     )
 }
+
+// ==================== 桌面端：团队空间邀请链接（生成/复制/撤销 + 凭链接加入） ====================
+
+private fun copyDesktopClipboard(text: String) {
+    runCatching {
+        val sel = java.awt.datatransfer.StringSelection(text)
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard.setContents(sel, null)
+    }
+}
+
+@Composable
+fun DesktopSpaceInviteSection(
+    session: Session,
+    spaceId: Long,
+    client: StudySelfClient,
+) {
+    val scope = rememberCoroutineScope()
+    var info by remember(spaceId) { mutableStateOf<SpaceInviteInfoDto?>(null) }
+    var loading by remember(spaceId) { mutableStateOf(true) }
+    var busy by remember(spaceId) { mutableStateOf(false) }
+    var msg by remember(spaceId) { mutableStateOf("") }
+    var expireDays by remember(spaceId) { mutableStateOf(7) }
+
+    LaunchedEffect(session.server, session.token, spaceId) {
+        loading = true
+        runCatching { client.spaceInviteInfo(session.token, spaceId) }
+            .onSuccess { info = it }
+            .onFailure { it.rethrowCancel() }
+        loading = false
+    }
+
+    val cur = info
+    val fullUrl = remember(cur, session.server) {
+        val u = cur?.url.orEmpty()
+        if (u.isBlank()) ""
+        else if (u.startsWith("http")) u
+        else session.server.trimEnd('/') + "/" + u.trimStart('/')
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(StudyRailBg)
+            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("团队邀请链接", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Text("通过链接加入默认「只读」权限", fontSize = 10.5.sp, color = KbTextSub, modifier = Modifier.weight(1f))
+            if (msg.isNotEmpty()) {
+                Text(msg, fontSize = 11.sp, color = if (msg.contains("失败")) StudyErrRed else StudyGreen)
+            }
+        }
+        when {
+            loading -> Text("加载邀请链接状态…", fontSize = 11.5.sp, color = KbTextSub)
+            cur != null && cur.active && fullUrl.isNotBlank() -> {
+                SelectionContainer {
+                    Text(
+                        fullUrl,
+                        fontSize = 11.5.sp,
+                        color = KbPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    buildString {
+                        if (cur.expiresAt.isNotBlank()) append("有效期至 ${fmtStudyTime(cur.expiresAt)}")
+                        append(" · 已使用 ${cur.usedCount} 次")
+                        if (cur.maxUses > 0) append(" / 上限 ${cur.maxUses} 次")
+                    },
+                    fontSize = 10.5.sp,
+                    color = KbTextSub,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KbPrimaryAction("复制链接") {
+                        copyDesktopClipboard(fullUrl)
+                        msg = "已复制到剪贴板"
+                    }
+                    KbGhostAction(if (busy) "处理中…" else "重置链接", enabled = !busy) {
+                        busy = true
+                        msg = ""
+                        scope.launch {
+                            try {
+                                info = client.createSpaceInvite(session.token, spaceId, expireDays, 0)
+                                msg = "已生成新链接（旧链接失效）"
+                            } catch (e: Exception) {
+                                e.rethrowCancel()
+                                msg = e.message ?: "重置失败"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            busy = true
+                            msg = ""
+                            scope.launch {
+                                try {
+                                    client.revokeSpaceInvite(session.token, spaceId)
+                                    info = SpaceInviteInfoDto(active = false)
+                                    msg = "已撤销邀请链接"
+                                } catch (e: Exception) {
+                                    e.rethrowCancel()
+                                    msg = e.message ?: "撤销失败"
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                    ) {
+                        Text("撤销", fontSize = 11.5.sp, color = StudyErrRed)
+                    }
+                }
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("有效期：", fontSize = 11.5.sp, color = KbTextSub)
+                    listOf(1 to "1天", 7 to "7天", 30 to "30天").forEach { (d, lb) ->
+                        val on = expireDays == d
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (on) KbPrimary else Color.White)
+                                .border(1.dp, if (on) KbPrimary else KbBorder, RoundedCornerShape(6.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { expireDays = d }
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        ) {
+                            Text(lb, fontSize = 11.sp, color = if (on) Color.White else KbTextMain)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    KbPrimaryAction(if (busy) "生成中…" else "生成邀请链接", enabled = !busy) {
+                        busy = true
+                        msg = ""
+                        scope.launch {
+                            try {
+                                info = client.createSpaceInvite(session.token, spaceId, expireDays, 0)
+                                msg = "已生成邀请链接"
+                            } catch (e: Exception) {
+                                e.rethrowCancel()
+                                msg = e.message ?: "生成失败"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DesktopRedeemSpaceInviteDialog(
+    session: Session,
+    client: StudySelfClient,
+    onJoined: (spaceId: Long, spaceName: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var rawInput by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf<SpaceInviteInfoDto?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+
+    val token = remember(rawInput) { extractSpaceInviteToken(rawInput) }
+
+    KbDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("凭邀请链接加入协作空间", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+        text = {
+            Column(Modifier.width(440.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("粘贴管理员分享的邀请链接（如 https://.../join/...）或 43 位邀请令牌：", fontSize = 12.sp, color = KbTextSub)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = rawInput,
+                        onValueChange = { rawInput = it; preview = null; err = "" },
+                        placeholder = { Text("粘贴邀请链接或令牌", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    KbGhostAction(if (busy && preview == null) "查询中…" else "验证链接", enabled = token.isNotBlank() && !busy) {
+                        busy = true
+                        err = ""
+                        scope.launch {
+                            try {
+                                preview = client.previewSpaceInvite(session.token, token)
+                            } catch (e: Exception) {
+                                e.rethrowCancel()
+                                err = e.message ?: "邀请链接无效或已失效"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                }
+                if (err.isNotEmpty()) {
+                    Text(err, fontSize = 11.5.sp, color = StudyErrRed)
+                }
+                preview?.let { p ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(StudyRailBg)
+                            .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(p.spaceName.ifBlank { "团队空间 #${p.spaceId}" }, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
+                        Text(
+                            "邀请人：${p.creatorName.ifBlank { "空间管理员" }}" +
+                                if (p.expiresAt.isNotBlank()) " · 有效期至 ${fmtStudyTime(p.expiresAt)}" else "",
+                            fontSize = 11.5.sp,
+                            color = KbTextSub,
+                        )
+                        Text(
+                            if (p.alreadyMember) "你已经是该空间成员，点击下方直接进入"
+                            else "加入后将获得该空间的只读权限",
+                            fontSize = 11.5.sp,
+                            color = if (p.alreadyMember) StudyGreen else KbPrimary,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val p = preview
+            KbPrimaryAction(
+                if (busy && p != null) "加入中…" else if (p?.alreadyMember == true) "进入空间" else "确认加入",
+                enabled = token.isNotBlank() && !busy,
+            ) {
+                busy = true
+                err = ""
+                scope.launch {
+                    try {
+                        val res = client.redeemSpaceInvite(session.token, token)
+                        onJoined(res.spaceId, res.spaceName)
+                    } catch (e: Exception) {
+                        e.rethrowCancel()
+                        err = e.message ?: "加入空间失败"
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消", fontSize = 12.sp) } },
+    )
+}
+
+// ==================== 桌面端：我的文档摘录 / 批注 ====================
+
+@Composable
+fun DesktopMyAnnotationsBody(
+    session: Session,
+    client: StudySelfClient,
+) {
+    val scope = rememberCoroutineScope()
+    var rows by remember(session.server, session.token) { mutableStateOf<List<DocAnnotationDto>>(emptyList()) }
+    var loading by remember(session.server, session.token) { mutableStateOf(true) }
+    var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
+    var tick by remember { mutableStateOf(0) }
+    var kw by remember { mutableStateOf("") }
+    var toast by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<DocAnnotationDto?>(null) }
+
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(2200)
+            toast = null
+        }
+    }
+
+    LaunchedEffect(session.server, session.token, tick) {
+        loading = rows.isEmpty()
+        err = null
+        try {
+            rows = client.myAnnotations(session.token, 100)
+        } catch (e: Exception) {
+            e.rethrowCancel()
+            if (rows.isEmpty()) err = e.message ?: "加载摘录失败"
+        } finally {
+            loading = false
+        }
+    }
+
+    val filtered = remember(rows, kw) {
+        val q = kw.trim().lowercase()
+        if (q.isEmpty()) rows
+        else rows.filter {
+            it.quote.lowercase().contains(q) ||
+                it.note.lowercase().contains(q) ||
+                it.docTitle.lowercase().contains(q) ||
+                it.spaceName.lowercase().contains(q)
+        }
+    }
+    val listState = rememberLazyListState()
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(StudyRailBg)
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("共 ${filtered.size} 条文档摘录", fontSize = 12.sp, color = KbTextSub)
+                Spacer(Modifier.weight(1f))
+                SearchBox(kw, { kw = it }, Modifier.width(240.dp), placeholder = "搜索摘录原文 / 笔记 / 文档名")
+                KbGhostAction("刷新") { tick++ }
+            }
+            HorizontalDivider(color = KbBorder)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    loading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 5) }
+                    err != null -> Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(err.orEmpty(), fontSize = 12.5.sp, color = StudyErrRed)
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { tick++ }) { Text("重试", fontSize = 12.sp) }
+                    }
+                    rows.isEmpty() -> Column(
+                        Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text("还没有文档摘录", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        Spacer(Modifier.height(4.dp))
+                        Text("在文档阅读页划词摘录并记录笔记后，会统一汇总在这里", fontSize = 12.sp, color = KbTextSub)
+                    }
+                    filtered.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("没有匹配的摘录内容", fontSize = 12.5.sp, color = KbTextSub)
+                    }
+                    else -> {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = listState,
+                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(filtered, key = { it.id }) { item ->
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    KbSurface(Modifier.widthIn(max = 860.dp).fillMaxWidth()) {
+                                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                if (item.spaceName.isNotBlank()) {
+                                                    KbTag(item.spaceName, KbTone.Primary)
+                                                }
+                                                Text(
+                                                    item.docTitle,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = KbTextSub,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(fmtStudyTime(item.createdAt), fontSize = 11.sp, color = KbTextSub)
+                                                TextButton(
+                                                    onClick = { deleting = item },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                                ) {
+                                                    Text("删除", fontSize = 11.sp, color = StudyErrRed)
+                                                }
+                                            }
+                                            SelectionContainer {
+                                                Row(Modifier.fillMaxWidth()) {
+                                                    Box(
+                                                        Modifier
+                                                            .width(3.dp)
+                                                            .heightIn(min = 22.dp)
+                                                            .clip(RoundedCornerShape(2.dp))
+                                                            .background(KbPrimary.copy(alpha = 0.65f)),
+                                                    )
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text(
+                                                        item.quote.ifBlank { "（无引用片段）" },
+                                                        fontSize = 13.5.sp,
+                                                        lineHeight = 21.sp,
+                                                        color = KbTextMain,
+                                                    )
+                                                }
+                                            }
+                                            if (item.note.isNotBlank()) {
+                                                SelectionContainer {
+                                                    Text(
+                                                        "我的笔记：${item.note}",
+                                                        fontSize = 12.5.sp,
+                                                        lineHeight = 19.sp,
+                                                        color = KbTextSub,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        VerticalScrollbar(
+                            adapter = rememberScrollbarAdapter(listState),
+                            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 4.dp),
+                            style = defaultScrollbarStyle().copy(
+                                thickness = 6.dp,
+                                unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                                hoverColor = Color(0xFF475569).copy(alpha = 0.58f),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+
+        toast?.let { m ->
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF323232))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(m, fontSize = 12.sp, color = Color.White)
+            }
+        }
+    }
+
+    deleting?.let { target ->
+        KbDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("删除摘录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = { Text("确定删除这条摘录与笔记吗？删除后不会影响原文档内容。", fontSize = 13.sp, color = KbTextSub) },
+            confirmButton = {
+                KbPrimaryAction("确认删除") {
+                    scope.launch {
+                        try {
+                            client.deleteAnnotation(session.token, target.shareId, target.docId, target.id)
+                            deleting = null
+                            rows = rows.filterNot { it.id == target.id }
+                            toast = "已删除摘录"
+                        } catch (e: Exception) {
+                            e.rethrowCancel()
+                            toast = e.message ?: "删除失败"
+                        }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消", fontSize = 12.sp) } },
+        )
+    }
+}
+

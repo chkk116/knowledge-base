@@ -498,12 +498,15 @@ fun RecycleScreen(onBack: () -> Unit) {
 
 @Composable
 fun NotesScreen(onBack: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(Load.Loading) }
     var err by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(tick) {
         state = Load.Loading
+        err = ""
         try {
             items = KbApi.myAnnotations().objects()
             state = if (items.isEmpty()) Load.Empty else Load.Ok
@@ -520,28 +523,59 @@ fun NotesScreen(onBack: () -> Unit) {
             Load.Empty -> KbEmpty("✂️", "还没有摘录\n在文档阅读页划词保存摘录")
             Load.Error -> com.kb.kbplatform.shell.ui.common.KbError("摘录加载失败：$err", onRetry = { tick++ })
             Load.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(items, key = { it.optString("id", it.hashCode().toString()) + it.hashCode() }) { n ->
+                items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { n ->
+                    val annoId = n.optLong("id", 0L)
+                    val shareId = n.optLong("shareId", 0L)
+                    val docId = n.optLong("docId", 0L)
+                    val quote = n.str("quote").ifBlank { n.str("text").ifBlank { n.str("content") } }
+                    val note = n.str("note")
+                    val spaceName = n.str("spaceName")
+                    val docTitle = n.str("docTitle").ifBlank { "文档" }
                     KbCard(Modifier.fillMaxWidth()) {
-                        SelectionContainer {
-                            Column(Modifier.padding(12.dp)) {
-                                Text(
-                                    n.optString("text").ifBlank { n.optString("content") },
-                                    fontSize = 14.sp, lineHeight = 21.sp,
-                                )
-                                if (n.optString("note").isNotEmpty()) {
-                                    Spacer(Modifier.height(4.dp))
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SelectionContainer {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        "笔记：${n.optString("note")}",
-                                        fontSize = 12.sp, color = KbTextDim, lineHeight = 18.sp,
+                                        quote.ifBlank { "（无引用片段）" },
+                                        fontSize = 14.sp, lineHeight = 21.sp,
                                     )
+                                    if (note.isNotEmpty()) {
+                                        Text(
+                                            "笔记：$note",
+                                            fontSize = 12.sp, color = KbTextDim, lineHeight = 18.sp,
+                                        )
+                                    }
                                 }
+                            }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    listOf(
-                                        n.optString("docTitle").ifBlank { "文档" },
-                                        formatDateTime(n.optString("createdAt"))
+                                    listOfNotNull(
+                                        spaceName.takeIf { it.isNotBlank() },
+                                        docTitle,
+                                        formatDateTime(n.str("createdAt")).takeIf { it.isNotBlank() },
                                     ).joinToString(" · "),
-                                    fontSize = 11.sp, color = KbTextDim
+                                    fontSize = 11.sp,
+                                    color = KbTextDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (annoId > 0L && shareId > 0L && docId > 0L) {
+                                    TextButton(
+                                        onClick = {
+                                            scope.launch {
+                                                runCatching {
+                                                    KbApi.deleteAnnotation(shareId, docId, annoId)
+                                                    items = items.filterNot { it.optLong("id", 0L) == annoId }
+                                                    if (items.isEmpty()) state = Load.Empty
+                                                }.onFailure {
+                                                    android.widget.Toast.makeText(ctx, it.message ?: "删除失败", android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                    ) { Text("删除", fontSize = 11.5.sp, color = KbRed) }
+                                }
                             }
                         }
                     }

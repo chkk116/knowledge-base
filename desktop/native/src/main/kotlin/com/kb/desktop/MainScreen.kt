@@ -1834,7 +1834,7 @@ private fun SettingsPanel(
     val showUpdateCard = matchCard("update", "版本与软件更新 检查更新 当前版本 更新通道 下载并安装 手动下载 静默覆盖安装 ${AppInfo.versionName} ${AppInfo.channel}")
     val showStorageCard = matchCard("storage", "本地缓存与存储 显示 封面 图片 列表封面图 正文图片缓存 配置目录 清空图片缓存 内存态 打开配置目录 ${ConfigStore.dirPath()}")
     val showConnCard = matchCard("account", "连接与运行环境 服务器 账号 网页版 令牌 ${session.server} ${session.username} $osRuntime")
-    val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出 注销账号 删除账号")
+    val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出 注销账号 删除账号 导出个人数据 备份 隐私")
     val showDevicesCard = matchCard("security", "登录设备 设备管理 会话 下线 当前设备")
     val showApiKeysCard = matchCard("account", "API 密钥 密钥 开放接口 调用 脚本")
 
@@ -2312,20 +2312,27 @@ private fun SettingsPanel(
     }
 
     // 安全退出与重置卡片
+    var exportingData by remember { mutableStateOf(false) }
+    var exportDataMsg by remember { mutableStateOf("") }
+    var exportDataOk by remember { mutableStateOf(true) }
+    var exportDataFile by remember { mutableStateOf<java.io.File?>(null) }
+    val studyExportClient = remember(session) { StudySelfClient(session.server) }
+
     val securityCard: @Composable () -> Unit = {
         KbSurface(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(18.dp)) {
                 SettingsCardHeader(
                     glyph = "安",
                     gradient = KbTileAmber,
-                    title = "账号退出与本地重置",
-                    subtitle = "切换登录账号或彻底清理本机记住的服务器配置",
+                    title = "账号退出、数据导出与注销",
+                    subtitle = "导出我的个人数据备份、切换账号或清理本机配置",
                 )
                 Spacer(Modifier.height(12.dp))
                 HorizontalDivider()
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "• 退出当前账号：立即销毁内存中的登录令牌并返回登录页，保留上次填写的服务器地址。\n" +
+                    "• 导出个人数据：将你的资料、文章、收藏、批注与积分记录打包为 JSON 保存到本地（每小时最多 3 次）。\n" +
+                        "• 退出当前账号：立即销毁内存中的登录令牌并返回登录页，保留上次填写的服务器地址。\n" +
                         "• 清除本地配置并退出：额外删除本机配置文件，不会影响服务器上的任何文档与数据。\n" +
                         "• 注销账号：永久删除账号与关联的个人数据（需输入登录密码确认，不可恢复）；企业组织架构成员、部门负责人或团队空间所有者请联系管理员处理。",
                     fontSize = 11.5.sp,
@@ -2334,6 +2341,37 @@ private fun SettingsPanel(
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    KbGhostAction(if (exportingData) "导出中…" else "导出个人数据（JSON）", enabled = !exportingData) {
+                        val today = java.time.LocalDate.now().toString()
+                        val defaultName = "kb-export-$today.json"
+                        val fd = java.awt.FileDialog(null as java.awt.Frame?, "保存个人数据导出", java.awt.FileDialog.SAVE)
+                        fd.file = defaultName
+                        fd.isVisible = true
+                        val dir = fd.directory
+                        val name = fd.file
+                        if (!dir.isNullOrBlank() && !name.isNullOrBlank()) {
+                            val dest = java.io.File(dir, if (name.endsWith(".json", true)) name else "$name.json")
+                            exportingData = true
+                            exportDataMsg = ""
+                            scope.launch {
+                                try {
+                                    studyExportClient.exportPersonalData(session.token, dest)
+                                    exportDataFile = dest
+                                    exportDataOk = true
+                                    exportDataMsg = "已导出至：${dest.absolutePath}"
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (e: Exception) {
+                                    if (!e.canceled()) {
+                                        exportDataOk = false
+                                        exportDataMsg = e.message ?: "导出失败"
+                                    }
+                                } finally {
+                                    exportingData = false
+                                }
+                            }
+                        }
+                    }
                     KbGhostAction("退出当前账号") { confirmLogout = true }
                     Box(
                         Modifier
@@ -2357,6 +2395,25 @@ private fun SettingsPanel(
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text("注销账号", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFFDC2626))
+                    }
+                }
+                if (exportDataMsg.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            exportDataMsg,
+                            fontSize = 11.5.sp,
+                            color = if (exportDataOk) Color(0xFF059669) else Color(0xFFDC2626),
+                            modifier = Modifier.weight(1f),
+                        )
+                        exportDataFile?.parentFile?.takeIf { exportDataOk && it.exists() }?.let { parent ->
+                            TextButton(
+                                onClick = { runCatching { java.awt.Desktop.getDesktop().open(parent) } },
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                            ) {
+                                Text("打开所在文件夹", fontSize = 11.5.sp)
+                            }
+                        }
                     }
                 }
             }
@@ -2949,7 +3006,7 @@ private fun fmtShortTime(t: String): String {
 }
 
 private val STRICT_EMAIL_RE = Regex(
-    "^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}$"
+    "^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]{2,59})$"
 )
 
 private fun isValidEmailAddress(raw: String): Boolean {
@@ -5398,11 +5455,13 @@ private data class FavSnap(
     val groupMap: Map<Long, String>,
 )
 
-/** 我的收藏：GET /api/favorites/mine，行内可打开或取消收藏 */
+/** 我的收藏 & 我的摘录：收藏（GET /api/favorites/mine）+ 文档摘录批注（GET /api/doc-shares/annotations/mine） */
 @Composable
 private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
     val api = remember(session) { ApiClient(session.server) }
+    val studyClient = remember(session) { StudySelfClient(session.server) }
     val scope = rememberCoroutineScope()
+    var favSubTab by remember(session.server, session.token) { mutableStateOf("favs") }
     val cachedFav = remember(session.server, session.token) { SwrCache.get<FavSnap>(session, "favs") }
     var rows by remember(session.server, session.token) { mutableStateOf(cachedFav?.rows ?: emptyList()) }
     var loading by remember(session.server, session.token) { mutableStateOf(cachedFav == null) }
@@ -5469,16 +5528,27 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("共 ${shown.size} 篇收藏", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
-            Spacer(Modifier.width(6.dp))
-            SortChip("最近更新", favOrder == "time") { favOrder = "time" }
-            SortChip("标题", favOrder == "title") { favOrder = "title" }
-            SortChip("最热", favOrder == "views") { favOrder = "views" }
-            Spacer(Modifier.weight(1f))
-            SearchBox(q, { q = it }, Modifier.width(230.dp), placeholder = "搜索收藏标题 / 摘要 / 分类")
-            KbGhostAction("刷新") { tick++ }
+            SortChip("我的收藏", favSubTab == "favs") { favSubTab = "favs" }
+            SortChip("我的摘录", favSubTab == "notes") { favSubTab = "notes" }
+            if (favSubTab == "favs") {
+                Spacer(Modifier.width(6.dp))
+                Text("共 ${shown.size} 篇", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                Spacer(Modifier.width(4.dp))
+                SortChip("最近更新", favOrder == "time") { favOrder = "time" }
+                SortChip("标题", favOrder == "title") { favOrder = "title" }
+                SortChip("最热", favOrder == "views") { favOrder = "views" }
+                Spacer(Modifier.weight(1f))
+                SearchBox(q, { q = it }, Modifier.width(230.dp), placeholder = "搜索收藏标题 / 摘要 / 分类")
+                KbGhostAction("刷新") { tick++ }
+            }
         }
         HorizontalDivider()
+        if (favSubTab == "notes") {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                DesktopMyAnnotationsBody(session = session, client = studyClient)
+            }
+            return
+        }
         if (actErr != null) {
             Text(
                 actErr.orEmpty(),
