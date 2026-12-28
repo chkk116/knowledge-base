@@ -95,6 +95,9 @@ fun CoursesPanel(session: Session) {
 
     var listLoading by remember(session.server, session.token) { mutableStateOf(initCourses == null) }
     var detailLoading by remember(session.server, session.token) { mutableStateOf(false) }
+    var certDlgOpen by remember { mutableStateOf(false) }
+    var certs by remember(session.server, session.token) { mutableStateOf<List<ApiClient.CertificateItem>>(emptyList()) }
+    var certsLoading by remember { mutableStateOf(false) }
     var listErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var detailErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var listTick by remember { mutableStateOf(0) }
@@ -231,6 +234,24 @@ fun CoursesPanel(session: Session) {
                         Spacer(Modifier.width(6.dp))
                         Text("${filteredCourses.size}", fontSize = 11.sp, color = KbTextSub, style = TextStyle(fontFeatureSettings = "tnum"))
                         Spacer(Modifier.weight(1f))
+                        TextButton(
+                            onClick = {
+                                certDlgOpen = true
+                                certsLoading = true
+                                scope.launch {
+                                    try {
+                                        certs = api.myCertificates(session.token)
+                                    } catch (e: Exception) {
+                                        e.rethrowCancel()
+                                    } finally {
+                                        certsLoading = false
+                                    }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) {
+                            Text("我的证书", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
                         TextButton(onClick = { listTick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("刷新", fontSize = 11.sp)
                         }
@@ -259,14 +280,27 @@ fun CoursesPanel(session: Session) {
                             listErr != null -> LearnError(listErr ?: "", onRetry = { listTick++ })
                             courses.isEmpty() -> LearnHint("还没有课程\n可在 Web 端创建课程")
                             filteredCourses.isEmpty() -> LearnHint("没有匹配的课程")
-                            else -> LazyColumn(
-                                Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                items(filteredCourses, key = { it.id }) { c ->
-                                    CourseRow(c, sel = c.id == courseId) { courseId = c.id }
+                            else -> {
+                                val courseListState = rememberLazyListState()
+                                LazyColumn(
+                                    Modifier.fillMaxSize(),
+                                    state = courseListState,
+                                    contentPadding = PaddingValues(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    items(filteredCourses, key = { it.id }) { c ->
+                                        CourseRow(c, sel = c.id == courseId) { courseId = c.id }
+                                    }
                                 }
+                                VerticalScrollbar(
+                                    adapter = rememberScrollbarAdapter(courseListState),
+                                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                    style = defaultScrollbarStyle().copy(
+                                        thickness = 5.dp,
+                                        unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.28f),
+                                        hoverColor = Color(0xFF475569).copy(alpha = 0.58f),
+                                    ),
+                                )
                             }
                         }
                     }
@@ -409,6 +443,17 @@ fun CoursesPanel(session: Session) {
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) { Text(t, fontSize = 12.sp, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
+    }
+
+    if (certDlgOpen) {
+        val learnerName = SwrCache.get<ApiClient.DmMeProfile>(session, "sidebar-me")?.name?.takeIf { it.isNotBlank() }
+            ?: session.username.ifBlank { "学员" }
+        DesktopCertificatesDialog(
+            learnerName = learnerName,
+            loading = certsLoading,
+            certs = certs,
+            onClose = { certDlgOpen = false },
+        )
     }
 }
 
@@ -2090,4 +2135,81 @@ private fun openLearnInBrowser(server: String, path: String) {
     val base = server.trimEnd('/')
     val url = if (path.startsWith("http")) path else "$base/${path.trimStart('/')}"
     runCatching { Desktop.getDesktop().browse(URI.create(url)) }
+}
+
+@Composable
+private fun DesktopCertificatesDialog(
+    learnerName: String,
+    loading: Boolean,
+    certs: List<ApiClient.CertificateItem>,
+    onClose: () -> Unit,
+) {
+    var activeCert by remember(certs) { mutableStateOf(certs.firstOrNull()) }
+    KbDialog(
+        onDismissRequest = onClose,
+        title = { Text("我的结业证书", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+        text = {
+            Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when {
+                    loading -> KbSkeletonList(rows = 3)
+                    certs.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                        Text("暂未获得结业证书（完成课程全部章节并通过对应考试后自动颁发）", fontSize = 12.5.sp, color = KbTextSub)
+                    }
+                    else -> {
+                        if (certs.size > 1) {
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                certs.forEach { c ->
+                                    LearnChip(c.courseTitle, activeCert?.certNo == c.certNo) { activeCert = c }
+                                }
+                            }
+                        }
+                        val cur = activeCert ?: certs.first()
+                        SelectionContainer {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Brush.verticalGradient(listOf(Color(0xFFFDF9EE), Color(0xFFF6ECD2))))
+                                    .border(2.dp, Color(0xFFB08D3E), RoundedCornerShape(12.dp))
+                                    .padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text("结 业 证 书", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8A6A1D))
+                                Box(Modifier.width(140.dp).height(1.dp).background(Color(0xFFC9A94E)))
+                                Text("兹 证 明", fontSize = 12.5.sp, color = Color(0xFF6B5A38))
+                                Text(learnerName, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2D2018))
+                                Text(
+                                    "已完成课程《${cur.courseTitle}》全部章节学习，并通过结业考试",
+                                    fontSize = 13.5.sp,
+                                    color = Color(0xFF4A3A24),
+                                    textAlign = TextAlign.Center,
+                                )
+                                Text(
+                                    "成绩 ${cur.score} 分，成绩合格，特发此证。",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF8A1F1F),
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("证书编号：${cur.certNo.ifBlank { "—" }}", fontSize = 11.5.sp, color = Color(0xFF6B5A38))
+                                        Text("颁发日期：${fmtLearnTime(cur.issuedAt)}", fontSize = 11.5.sp, color = Color(0xFF6B5A38))
+                                    }
+                                    Text("知识库培训中心", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF8A6A1D))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) { Text("关闭", fontSize = 12.sp) }
+        },
+    )
 }

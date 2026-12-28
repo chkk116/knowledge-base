@@ -27,7 +27,7 @@ object NotificationRoute {
             type == "DOC_MENTION" && shareId > 0 && docId > 0 -> "reader/$shareId/$docId"
             type == "AVATAR_REVIEW_SUBMIT" -> "admin-avatars"
             type == "SECURITY_ALERT" -> "admin-insight"
-            type == "CERTIFICATE" -> "badges"
+            type == "CERTIFICATE" -> "certificates"
             type == "DM" || type == "DIRECT_MESSAGE" -> "dm"
             docId > 0 -> "post/$docId"
             else -> null

@@ -111,6 +111,37 @@ object KbApi {
             )
         }
 
+    /** POST /api/auth/register {username, password, displayName, captchaToken} → 注册账号（需滑动验证码票据） */
+    suspend fun register(
+        username: String,
+        password: String,
+        displayName: String,
+        captchaToken: String,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        val u = username.trim()
+        val body = JSONObject()
+            .put("username", u)
+            .put("password", password)
+            .put("displayName", displayName.trim().ifBlank { u })
+            .put("captchaToken", captchaToken)
+        ApiClient.post("/api/auth/register", body)
+    }
+
+    /** POST /api/auth/reset-password {token, password} → 使用重置链接或令牌设置新密码 */
+    suspend fun resetPasswordByToken(rawTokenOrUrl: String, newPassword: String): JSONObject =
+        withContext(Dispatchers.IO) {
+            val s = rawTokenOrUrl.trim()
+            val idx = s.indexOf("token=", ignoreCase = true)
+            val clean = if (idx >= 0) s.substring(idx + 6).substringBefore('&').substringBefore('#').trim() else s
+            if (clean.isBlank()) throw ApiError(400, "请输入有效的重置链接或令牌")
+            ApiClient.post("/api/auth/reset-password", JSONObject().put("token", clean).put("password", newPassword))
+        }
+
+    /** GET /api/courses/certificates → 我已获得的培训结业证书列表 */
+    suspend fun myCertificates(): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/courses/certificates")
+    }
+
     /** GET /auth/me → 当前用户资料 */
     suspend fun me(): JSONObject = withContext(Dispatchers.IO) { ApiClient.get("/api/auth/me") }
 

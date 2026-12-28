@@ -228,6 +228,7 @@ data class AgentSpace(
     val memberCount: Long = 0L,
     val used: Long = 0L,
     val capacity: Long = 0L,
+    val status: String = "ACTIVE",
 )
 
 /**
@@ -854,6 +855,39 @@ class ApiClient(private val base: String) {
             ?: throw ApiError("登录响应异常")
         o.str("token")?.takeIf { it.isNotBlank() }
             ?: throw ApiError(o.str("error") ?: "登录失败，请检查账号或密码", o.str("code"))
+    }
+
+    /** POST /api/auth/register {username,password,displayName,captchaToken} → 注册新账号（需消费滑动验证码票据） */
+    suspend fun register(
+        username: String,
+        password: String,
+        displayName: String,
+        captchaToken: String,
+    ) = withContext(Dispatchers.IO) {
+        val body = """{"username":${jsonStr(username.trim())},"password":${jsonStr(password)},"displayName":${jsonStr(displayName.trim().ifBlank { username.trim() })},"captchaToken":${jsonStr(captchaToken)}}"""
+        val o = parse(post("/api/auth/register", body)) ?: throw ApiError("注册响应异常")
+        if (o.bool("ok") == false) {
+            throw ApiError(o.str("error") ?: "注册失败", o.str("code"))
+        }
+    }
+
+    /** POST /api/auth/reset-password {token, password} → 使用重置令牌或完整重置链接设置新密码 */
+    suspend fun resetPasswordByToken(rawTokenOrUrl: String, newPassword: String) = withContext(Dispatchers.IO) {
+        val cleanToken = extractResetToken(rawTokenOrUrl)
+        if (cleanToken.isBlank()) throw ApiError("请输入有效的重置链接或令牌")
+        val o = parse(post("/api/auth/reset-password", """{"token":${jsonStr(cleanToken)},"password":${jsonStr(newPassword)}}"""))
+        if (o?.bool("ok") == false) {
+            throw ApiError(o.str("error") ?: "重置密码失败")
+        }
+    }
+
+    private fun extractResetToken(raw: String): String {
+        val s = raw.trim()
+        val idx = s.indexOf("token=", ignoreCase = true)
+        if (idx >= 0) {
+            return s.substring(idx + 6).substringBefore('&').substringBefore('#').trim()
+        }
+        return s
     }
 
     /** GET /api/docs?page&size&sort&category → Spring Page {content[], totalElements}
@@ -3425,6 +3459,7 @@ class ApiClient(private val base: String) {
                 memberCount = o.long("memberCount") ?: 0L,
                 used = o.long("used") ?: 0L,
                 capacity = o.long("capacity") ?: 0L,
+                status = o.str("status").orEmpty().ifBlank { "ACTIVE" },
             )
         }
     }
@@ -3669,6 +3704,7 @@ class ApiClient(private val base: String) {
             memberCount = o.long("memberCount") ?: 0L,
             used = o.long("used") ?: 0L,
             capacity = o.long("capacity") ?: 0L,
+            status = o.str("status").orEmpty().ifBlank { "ACTIVE" },
         )
     }
 
@@ -3736,9 +3772,16 @@ class ApiClient(private val base: String) {
      * 空间改名 / 改描述：`PUT /api/doc-shares/{id} {name, description}`。
      * 需要空间管理员（OWNER/ADMIN）；容量不在这里改（普通管理员走扩容申请，系统管理员用管理端直接设）。
      */
-    suspend fun updateShareSpace(token: String, shareId: Long, name: String, description: String): AgentSpace =
+    suspend fun updateShareSpace(
+        token: String,
+        shareId: Long,
+        name: String,
+        description: String,
+        status: String? = null,
+    ): AgentSpace =
         withContext(Dispatchers.IO) {
-            val body = "{\"name\":" + jsonStr(name) + ",\"description\":" + jsonStr(description) + "}"
+            val statusPart = if (!status.isNullOrBlank()) ",\"status\":" + jsonStr(status) else ""
+            val body = "{\"name\":" + jsonStr(name) + ",\"description\":" + jsonStr(description) + statusPart + "}"
             val o = parse(authReq("PUT", "/api/doc-shares/$shareId", token, body))
                 ?: throw ApiError("更新空间响应异常")
             AgentSpace(
@@ -3752,8 +3795,118 @@ class ApiClient(private val base: String) {
                 memberCount = o.long("memberCount") ?: 0L,
                 used = o.long("used") ?: 0L,
                 capacity = o.long("capacity") ?: 0L,
+                status = o.str("status").orEmpty().ifBlank { "ACTIVE" },
             )
         }
+
+    // ---- 普通用户个人回收站 / 网页剪藏 / 作者文章列表 / 我的结业证书 ----
+
+    /** GET /api/docs/recycle → 当前用户移入回收站的文章列表 */
+    suspend fun myRecycleDocs(token: String): List<AdminDocItem> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/docs/recycle", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            AdminDocItem(
+                id = id,
+                title = j.str("title").orEmpty(),
+                ownerName = j.str("ownerName").orEmpty(),
+                status = j.str("status").orEmpty(),
+                category = j.str("category"),
+                updatedAt = j.str("updatedAt").orEmpty(),
+                createdAt = j.str("createdAt").orEmpty(),
+                views = j.int("views") ?: 0,
+            )
+        }
+    }
+
+    /** POST /api/docs/{id}/restore → 从个人回收站恢复自己的文章 */
+    suspend fun restoreMyDoc(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("POST", "/api/docs/$id/restore", token) }
+    }
+
+    /** DELETE /api/docs/{id}/purge → 彻底删除个人回收站中的文章 */
+    suspend fun purgeMyDoc(token: String, id: Long) {
+        withContext(Dispatchers.IO) { authReq("DELETE", "/api/docs/$id/purge", token) }
+    }
+
+    data class WebClipPreview(
+        val url: String,
+        val title: String,
+        val site: String,
+        val excerpt: String,
+        val content: String,
+    )
+
+    /** POST /api/clip/preview {url} → 抓取网页标题与净化后 HTML 正文供预览剪藏 */
+    suspend fun previewWebClip(token: String, targetUrl: String): WebClipPreview = withContext(Dispatchers.IO) {
+        val o = parse(authReq("POST", "/api/clip/preview", token, """{"url":${jsonStr(targetUrl.trim())}}"""))
+            ?: throw ApiError("抓取网页响应异常")
+        WebClipPreview(
+            url = o.str("url").orEmpty().ifBlank { targetUrl.trim() },
+            title = o.str("title").orEmpty(),
+            site = o.str("site").orEmpty(),
+            excerpt = o.str("excerpt").orEmpty(),
+            content = o.str("content").orEmpty(),
+        )
+    }
+
+    /** POST /api/docs → 将剪藏或新建内容保存为本人草稿文章，返回新文章 id */
+    suspend fun createOwnArticleDraft(token: String, title: String, html: String, sourceUrl: String = ""): Long =
+        withContext(Dispatchers.IO) {
+            val fullHtml = if (sourceUrl.isNotBlank()) {
+                """<p><blockquote>来源链接：<a href="${sourceUrl.replace("\"", "&quot;")}">${sourceUrl}</a></blockquote></p>""" + html
+            } else html
+            val body = """{"title":${jsonStr(title.trim())},"content":${jsonStr(fullHtml)},"status":"DRAFT"}"""
+            val o = parse(authReq("POST", "/api/docs", token, body)) ?: throw ApiError("保存草稿响应异常")
+            o.long("id") ?: 0L
+        }
+
+    /** GET /api/users/{id}/articles → 指定作者已发布的公开文章列表 */
+    suspend fun userPublishedArticles(token: String, userId: Long, size: Int = 15): List<DocSummary> =
+        withContext(Dispatchers.IO) {
+            val o = runCatching { parse(getAuth("/api/users/$userId/articles?page=0&size=$size", token)) }.getOrNull()
+                ?: return@withContext emptyList()
+            val arr = (o["content"] as? JsonArray) ?: return@withContext emptyList()
+            arr.mapNotNull { item ->
+                val j = item as? JsonObject ?: return@mapNotNull null
+                val id = j.long("id") ?: return@mapNotNull null
+                DocSummary(
+                    id = id,
+                    title = j.str("title").orEmpty(),
+                    ownerName = j.str("ownerName").orEmpty(),
+                    updatedAt = j.str("updatedAt").orEmpty(),
+                    views = j.int("views") ?: 0,
+                    category = j.str("category"),
+                    snippet = j.str("snippet"),
+                )
+            }
+        }
+
+    data class CertificateItem(
+        val courseId: Long,
+        val courseTitle: String,
+        val score: Int,
+        val certNo: String,
+        val issuedAt: String,
+    )
+
+    /** GET /api/courses/certificates → 我已获得的培训结业证书 */
+    suspend fun myCertificates(token: String): List<CertificateItem> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/courses/certificates", token)) }.getOrNull()
+            ?: return@withContext emptyList()
+        (e as? JsonArray).orEmpty().mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            CertificateItem(
+                courseId = j.long("courseId") ?: 0L,
+                courseTitle = j.str("courseTitle").orEmpty().ifBlank { "培训课程" },
+                score = j.int("score") ?: 0,
+                certNo = j.str("certNo").orEmpty(),
+                issuedAt = j.str("issuedAt").orEmpty(),
+            )
+        }
+    }
 
     /**
      * 删除空间：`DELETE /api/doc-shares/{id}`（**仅空间所有者或系统管理员**）。

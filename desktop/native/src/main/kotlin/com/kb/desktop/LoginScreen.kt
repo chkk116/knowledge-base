@@ -159,6 +159,17 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     // 直接返回会话，不需要浏览器、也不弹滑块（域控自己会锁号，后端再做 IP/账号限流）。
     var ldapEnabled by remember { mutableStateOf(false) }
     var ldapMode by remember { mutableStateOf(false) }
+    // 原生注册账号 & 令牌重置密码（告别「没账号或忘密码必须开浏览器」）
+    var registerMode by remember { mutableStateOf(false) }
+    var regDisplayName by remember { mutableStateOf("") }
+    var regConfirmPwd by remember { mutableStateOf("") }
+    var successTip by remember { mutableStateOf("") }
+    var resetDlgOpen by remember { mutableStateOf(false) }
+    var resetTokenInput by remember { mutableStateOf("") }
+    var resetNewPwd by remember { mutableStateOf("") }
+    var resetConfirmPwd by remember { mutableStateOf("") }
+    var resetBusy by remember { mutableStateOf(false) }
+    var resetMsg by remember { mutableStateOf("") }
 
     LaunchedEffect(server) {
         if (server.isNotBlank()) {
@@ -193,16 +204,56 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
         try {
             val api = ApiClient(server)
             api.verifySlide(cap.token, pieceLeft.toInt(), trace.toList())
-            capMsg = "验证通过，正在登录…"
-            val token = api.login(pendingU, pendingP, cap.token)
-            ConfigStore.write(server, pendingU)
-            closeCaptcha()
-            onLogin(Session(server, token, pendingU))
+            if (registerMode) {
+                capMsg = "验证通过，正在创建账号…"
+                api.register(pendingU, pendingP, regDisplayName.trim().ifBlank { pendingU }, cap.token)
+                closeCaptcha()
+                capBusy = false
+                registerMode = false
+                regConfirmPwd = ""
+                val autoToken = runCatching { api.login(pendingU, pendingP, "") }.getOrNull()
+                if (!autoToken.isNullOrBlank()) {
+                    ConfigStore.write(server, pendingU)
+                    onLogin(Session(server, autoToken, pendingU))
+                } else {
+                    successTip = "账号「$pendingU」注册成功，请直接点击登录"
+                }
+            } else {
+                capMsg = "验证通过，正在登录…"
+                val token = api.login(pendingU, pendingP, cap.token)
+                ConfigStore.write(server, pendingU)
+                closeCaptcha()
+                onLogin(Session(server, token, pendingU))
+            }
         } catch (e: Exception) {
             e.rethrowCancel()
             capMsg = e.message ?: "验证失败"
             capErr = true
             capBusy = false
+            loadCaptcha()
+        }
+    }
+
+    fun tryRegister() {
+        if (busy || captcha != null) return
+        val u = username.trim()
+        when {
+            u.length < 2 -> { error = "用户名至少 2 个字符"; return }
+            password.length < 6 -> { error = "密码长度至少 6 位"; return }
+            password != regConfirmPwd -> { error = "两次输入的密码不一致"; return }
+        }
+        error = ""
+        successTip = ""
+        pendingU = u
+        pendingP = password
+        scope.launch {
+            try {
+                ApiClient(server)
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                error = "服务器地址无效"
+                return@launch
+            }
             loadCaptcha()
         }
     }
@@ -428,7 +479,25 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     },
                 )
 
-                if (ldapEnabled) {
+                if (registerMode) {
+                    Spacer(Modifier.height(12.dp))
+                    LoginField(
+                        value = regDisplayName,
+                        onChange = { regDisplayName = it.take(32); error = "" },
+                        hint = "显示昵称（选填，默认同用户名）",
+                        leading = { focused -> FieldGlyph(FieldIconKind.USER, if (focused) Accent else Placeholder, Modifier.size(17.dp)) },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LoginField(
+                        value = regConfirmPwd,
+                        onChange = { regConfirmPwd = it; error = "" },
+                        hint = "确认密码（至少 6 位）",
+                        obscure = !showPwd,
+                        leading = { focused -> FieldGlyph(FieldIconKind.LOCK, if (focused) Accent else Placeholder, Modifier.size(17.dp)) },
+                    )
+                }
+
+                if (ldapEnabled && !registerMode) {
                     Spacer(Modifier.height(8.dp))
                     Text(
                         if (ldapMode) "← 返回普通登录" else "使用域账号（AD/LDAP）登录",
@@ -441,11 +510,49 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                 }
 
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        "忘记密码？", fontSize = 12.sp, color = LinkColor,
-                        modifier = Modifier.kbClickable { openWeb(server, "/reset-password") },
+                        if (registerMode) "← 已有账号？返回登录" else "没有账号？立即注册",
+                        fontSize = 12.sp,
+                        color = LinkColor,
+                        modifier = Modifier.kbClickable {
+                            registerMode = !registerMode
+                            ldapMode = false
+                            error = ""
+                            successTip = ""
+                        },
                     )
+                    if (!registerMode) {
+                        Text(
+                            "忘记密码？",
+                            fontSize = 12.sp,
+                            color = LinkColor,
+                            modifier = Modifier.kbClickable {
+                                resetTokenInput = ""
+                                resetNewPwd = ""
+                                resetConfirmPwd = ""
+                                resetMsg = ""
+                                resetDlgOpen = true
+                            },
+                        )
+                    }
+                }
+                if (successTip.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFECFDF5))
+                            .border(1.dp, Color(0xFFA7F3D0), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(successTip, color = Color(0xFF047857), fontSize = 12.sp)
+                    }
                 }
                 if (error.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
@@ -470,11 +577,18 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                         .clip(RoundedCornerShape(11.dp))
                         .background(Brush.horizontalGradient(listOf(BrandStart, BrandEnd)))
                         .alpha(if (busy || capBusy) 0.55f else 1f)
-                        .kbClickable(enabled = !busy && !capBusy) { tryLogin() },
+                        .kbClickable(enabled = !busy && !capBusy) {
+                            if (registerMode) tryRegister() else tryLogin()
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (busy) "连接中…" else if (ldapMode) "域账号登录" else "登 录",
+                        when {
+                            busy -> "连接中…"
+                            registerMode -> "注 册 账 号"
+                            ldapMode -> "域账号登录"
+                            else -> "登 录"
+                        },
                         color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                     )
                 }
@@ -556,20 +670,96 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                         Column(Modifier.width(376.dp), content = fields)
                     }
                 }
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(
-                        Modifier
-                            .width(400.dp)
-                            .shadow(18.dp, RoundedCornerShape(20.dp), clip = false)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.White)
-                            .padding(horizontal = 34.dp, vertical = 32.dp),
-                        content = fields,
-                    )
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            Modifier
+                                .width(400.dp)
+                                .shadow(18.dp, RoundedCornerShape(20.dp), clip = false)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color.White)
+                                .padding(horizontal = 34.dp, vertical = 32.dp),
+                            content = fields,
+                        )
+                    }
                 }
             }
-        }
+
+            if (resetDlgOpen) {
+                KbDialog(
+                    onDismissRequest = { if (!resetBusy) resetDlgOpen = false },
+                    title = { Text("重置登录密码", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+                    text = {
+                        Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "请联系管理员生成一次性密码重置链接（或粘贴邮件中的重置链接 / 令牌），在此直接设置新密码：",
+                                fontSize = 12.sp,
+                                color = KbTextSub,
+                                lineHeight = 18.sp,
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = resetTokenInput,
+                                onValueChange = { resetTokenInput = it; resetMsg = "" },
+                                singleLine = true,
+                                label = { Text("重置链接或令牌", fontSize = 12.sp) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = resetNewPwd,
+                                onValueChange = { resetNewPwd = it; resetMsg = "" },
+                                singleLine = true,
+                                label = { Text("新密码（至少 6 位）", fontSize = 12.sp) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            androidx.compose.material3.OutlinedTextField(
+                                value = resetConfirmPwd,
+                                onValueChange = { resetConfirmPwd = it; resetMsg = "" },
+                                singleLine = true,
+                                label = { Text("确认新密码", fontSize = 12.sp) },
+                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (resetMsg.isNotEmpty()) {
+                                Text(resetMsg, fontSize = 11.5.sp, color = ErrRed)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            KbGhostAction("网页端打开") {
+                                openWeb(server, "/reset-password")
+                            }
+                            KbPrimaryAction(if (resetBusy) "提交中…" else "确认重置", enabled = !resetBusy) {
+                                when {
+                                    resetTokenInput.isBlank() -> { resetMsg = "请粘贴重置链接或令牌"; return@KbPrimaryAction }
+                                    resetNewPwd.length < 6 -> { resetMsg = "新密码长度至少 6 位"; return@KbPrimaryAction }
+                                    resetNewPwd != resetConfirmPwd -> { resetMsg = "两次输入的新密码不一致"; return@KbPrimaryAction }
+                                }
+                                resetBusy = true
+                                resetMsg = ""
+                                scope.launch {
+                                    try {
+                                        ApiClient(server).resetPasswordByToken(resetTokenInput, resetNewPwd)
+                                        resetDlgOpen = false
+                                        successTip = "密码已重置，请使用新密码登录"
+                                    } catch (e: Exception) {
+                                        e.rethrowCancel()
+                                        resetMsg = e.message ?: "重置失败"
+                                    } finally {
+                                        resetBusy = false
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { if (!resetBusy) resetDlgOpen = false }) {
+                            Text("取消", fontSize = 12.sp)
+                        }
+                    },
+                )
+            }
 
         // 验证码浮层（安全验证卡：头部标题 + 关闭，舞台右上角换一张）
         if (captcha != null) {

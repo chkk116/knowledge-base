@@ -100,7 +100,11 @@ private fun simpleList(raw: JSONArray?): List<JSONObject> {
 // ============ 课程中心（对标 MobileCourses）============
 
 @Composable
-fun CoursesScreen(onBack: () -> Unit, openCourse: (Long, String) -> Unit) {
+fun CoursesScreen(
+    onBack: () -> Unit,
+    openCourse: (Long, String) -> Unit,
+    openCertificates: (() -> Unit)? = null,
+) {
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
     var err by remember { mutableStateOf("") }
@@ -118,7 +122,17 @@ fun CoursesScreen(onBack: () -> Unit, openCourse: (Long, String) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar(title = "课程中心", onBack = onBack)
+        TopBar(
+            title = "课程中心",
+            onBack = onBack,
+            actions = {
+                if (openCertificates != null) {
+                    TextButton(onClick = openCertificates) {
+                        Text("我的证书", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            },
+        )
         when (state) {
             L2.Loading -> KbLoading()
             L2.Empty -> if (err.isNotEmpty()) {
@@ -278,6 +292,121 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
 }
 
 // ============ 错题本（对标 MobilePracticeWrong）============
+
+@Composable
+fun CertificatesScreen(onBack: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val storeInfo = com.kb.kbplatform.shell.TokenStore.info.value
+    val learnerName = storeInfo?.optString("displayName").orEmpty().ifBlank {
+        storeInfo?.optString("username").orEmpty().ifBlank { "学员" }
+    }
+    var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var state by remember { mutableStateOf(L2.Loading) }
+    var err by remember { mutableStateOf("") }
+    var tick by remember { mutableIntStateOf(0) }
+    var previewCert by remember { mutableStateOf<JSONObject?>(null) }
+
+    LaunchedEffect(tick) {
+        state = L2.Loading
+        err = ""
+        try {
+            items = simpleList(KbApi.myCertificates())
+            state = if (items.isEmpty()) L2.Empty else L2.Ok
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            err = e.message ?: "加载失败"
+            state = L2.Empty
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(cs.background).navigationBarsPadding()) {
+        TopBar(title = "结业证书", onBack = onBack)
+        when (state) {
+            L2.Loading -> KbLoading()
+            L2.Empty -> if (err.isNotEmpty()) {
+                com.kb.kbplatform.shell.ui.common.KbError("证书加载失败：$err", onRetry = { tick++ })
+            } else {
+                KbEmpty("🎓", "暂未获得结业证书\n学完课程全部章节并通过考试后自动颁发")
+            }
+            L2.Ok -> LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(items, key = { it.optString("certNo").ifBlank { "${it.optLong("courseId")}" } }) { c ->
+                    val courseTitle = c.optString("courseTitle").ifBlank { "培训课程" }
+                    val score = c.optInt("score", 0)
+                    val certNo = c.optString("certNo").ifBlank { "—" }
+                    val issuedAt = formatDateTime(c.optString("issuedAt"))
+                    androidx.compose.material3.Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFFDF9EE),
+                        border = androidx.compose.foundation.BorderStroke(1.2.dp, Color(0xFFD4B46A)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { previewCert = c },
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("结 业 证 书", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8A6A1D))
+                                Text("成绩 $score 分", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF8A1F1F))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text("《$courseTitle》", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2D2018))
+                            Spacer(Modifier.height(6.dp))
+                            Text("编号：$certNo  ·  颁发：$issuedAt", fontSize = 11.5.sp, color = Color(0xFF6B5A38))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    previewCert?.let { c ->
+        val courseTitle = c.optString("courseTitle").ifBlank { "培训课程" }
+        val score = c.optInt("score", 0)
+        val certNo = c.optString("certNo").ifBlank { "—" }
+        val issuedAt = formatDateTime(c.optString("issuedAt"))
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { previewCert = null },
+            title = { Text("结业证书详情", fontWeight = FontWeight.Bold) },
+            text = {
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFFDF9EE),
+                    border = androidx.compose.foundation.BorderStroke(1.6.dp, Color(0xFFB08D3E)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    SelectionContainer {
+                        Column(
+                            Modifier.padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("结 业 证 书", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFF8A6A1D))
+                            Text("兹 证 明", fontSize = 12.sp, color = Color(0xFF6B5A38))
+                            Text(learnerName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2D2018))
+                            Text(
+                                "已完成课程《$courseTitle》全部章节学习，并通过结业考试（成绩 $score 分，合格），特发此证。",
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = Color(0xFF4A3A24),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Column(Modifier.fillMaxWidth()) {
+                                Text("证书编号：$certNo", fontSize = 11.5.sp, color = Color(0xFF6B5A38))
+                                Text("颁发日期：$issuedAt", fontSize = 11.5.sp, color = Color(0xFF6B5A38))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { previewCert = null }) { Text("关闭") }
+            },
+        )
+    }
+}
 
 @Composable
 fun WrongBookScreen(onBack: () -> Unit) {

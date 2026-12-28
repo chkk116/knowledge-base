@@ -2773,7 +2773,7 @@ private fun DocsPanel(
     }
     var subLoading by remember { mutableStateOf(false) }
     var subErr by remember { mutableStateOf<String?>(null) }
-    // 作者视角：我的帖子（草稿提交审核 / 待审撤回 / 删除）
+    // 作者视角：我的帖子（草稿提交审核 / 待审撤回 / 删除）与个人回收站（恢复 / 彻底删除）
     var mineItems by remember(session.server, session.token) {
         mutableStateOf(SwrCache.get<List<AdminDocItem>>(session, "docs-mine") ?: emptyList())
     }
@@ -2781,7 +2781,34 @@ private fun DocsPanel(
     var mineErr by remember { mutableStateOf<String?>(null) }
     var mineActionErr by remember { mutableStateOf<String?>(null) }
 
+    var recycleItems by remember(session.server, session.token) { mutableStateOf<List<AdminDocItem>>(emptyList()) }
+    var recycleLoading by remember { mutableStateOf(false) }
+    var recycleErr by remember { mutableStateOf<String?>(null) }
+    var purgeTarget by remember { mutableStateOf<AdminDocItem?>(null) }
+
+    // 网页剪藏弹窗状态
+    var clipDlgOpen by remember { mutableStateOf(false) }
+    var clipUrl by remember { mutableStateOf("") }
+    var clipFetching by remember { mutableStateOf(false) }
+    var clipSaving by remember { mutableStateOf(false) }
+    var clipPreview by remember { mutableStateOf<ApiClient.WebClipPreview?>(null) }
+    var clipTitleDraft by remember { mutableStateOf("") }
+    var clipErr by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(session.server, session.token, mode, refresh) {
+        if (mode == "recycle") {
+            recycleLoading = recycleItems.isEmpty()
+            recycleErr = null
+            try {
+                recycleItems = api.myRecycleDocs(session.token)
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                if (!e.canceled() && recycleItems.isEmpty()) recycleErr = e.message ?: "回收站加载失败"
+            } finally {
+                recycleLoading = false
+            }
+            return@LaunchedEffect
+        }
         if (mode == "sub") {
             val cached = SwrCache.get<List<SubscriptionItem>>(session, "docs-subs")
             if (cached != null && subs.isEmpty()) subs = cached
@@ -3056,10 +3083,11 @@ private fun DocsPanel(
             val count = when {
                 mode == "sub" -> subs.size.toLong()
                 mode == "mine" -> mineItems.size.toLong()
+                mode == "recycle" -> recycleItems.size.toLong()
                 q.trim().isNotEmpty() -> results.size.toLong()
                 else -> total
             }
-            // 单行主工具栏：模式切换 + 自适应搜索 + 排序 + 刷新 + 新建（窄窗口搜索框先收缩，不裁切「+ 新建」）
+            // 单行主工具栏：模式切换 + 自适应搜索 + 排序 + 刷新 + 网页剪藏 + 新建
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -3077,6 +3105,9 @@ private fun DocsPanel(
                 }
                 DocsUnderlineTab("我的帖子", mode == "mine", badge = if (mode == "mine" && count > 0) count else null) {
                     mode = "mine"; q = ""
+                }
+                DocsUnderlineTab("回收站", mode == "recycle", badge = if (mode == "recycle" && count > 0) count else null) {
+                    mode = "recycle"; q = ""
                 }
                 Spacer(Modifier.weight(1f))
                 if (mode == "all") {
@@ -3098,7 +3129,7 @@ private fun DocsPanel(
                         SortChip("最新", sort == "latest") { sort = "latest" }
                         SortChip("最热", sort == "hot") { sort = "hot" }
                     }
-                } else if (mode == "mine") {
+                } else if (mode == "mine" || mode == "recycle") {
                     SearchBox(
                         q, { q = it },
                         Modifier.widthIn(min = 120.dp, max = 200.dp).weight(1f, fill = false),
@@ -3107,6 +3138,13 @@ private fun DocsPanel(
                 }
                 TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                     Text("刷新", fontSize = 11.5.sp, color = KbTextSub, maxLines = 1, softWrap = false)
+                }
+                KbGhostAction("网页剪藏") {
+                    clipUrl = ""
+                    clipPreview = null
+                    clipTitleDraft = ""
+                    clipErr = null
+                    clipDlgOpen = true
                 }
                 KbPrimaryAction("+ 新建") { editing = true; editTarget = null }
             }
@@ -3131,7 +3169,7 @@ private fun DocsPanel(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder.copy(alpha = 0.7f)))
             }
 
-            if (mode == "mine" && mineActionErr != null) {
+            if ((mode == "mine" || mode == "recycle") && mineActionErr != null) {
                 Text(
                     mineActionErr ?: "",
                     fontSize = 11.5.sp,
@@ -3143,8 +3181,11 @@ private fun DocsPanel(
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val inSub = mode == "sub"
                 val inMine = mode == "mine"
+                val inRecycle = mode == "recycle"
                 val mineShown = if (q.trim().isEmpty()) mineItems
                 else mineItems.filter { it.title.contains(q.trim(), ignoreCase = true) }
+                val recycleShown = if (q.trim().isEmpty()) recycleItems
+                else recycleItems.filter { it.title.contains(q.trim(), ignoreCase = true) }
                 val shown = if (q.trim().isNotEmpty()) results else docs
                 val cols = when {
                     maxWidth >= 1120.dp -> 3
@@ -3153,6 +3194,91 @@ private fun DocsPanel(
                 }
 
                 when {
+                    inRecycle && recycleLoading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 5) }
+                    inRecycle && recycleErr != null -> Column(
+                        Modifier.fillMaxSize().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(recycleErr ?: "", fontSize = 12.sp, color = KbTextSub, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { refresh++ }) { Text("重试", fontSize = 12.sp) }
+                    }
+                    inRecycle && recycleItems.isEmpty() -> PanelHint("个人回收站为空\n已删除的文章会在此保留，支持恢复或彻底清除")
+                    inRecycle && recycleShown.isEmpty() -> PanelHint("没有匹配「${q.trim()}」的已删文章")
+                    inRecycle -> {
+                        val recListState = rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                Modifier.fillMaxSize(),
+                                state = recListState,
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(recycleShown, key = { it.id }) { item ->
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                        KbSurface(Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
+                                            Row(
+                                                Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        Text(
+                                                            item.title.ifBlank { "未命名文章" },
+                                                            fontSize = 14.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = KbTextMain,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                        KbTag("已移入回收站", KbTone.Neutral)
+                                                    }
+                                                    Spacer(Modifier.height(4.dp))
+                                                    Text(
+                                                        listOfNotNull(
+                                                            item.category?.takeIf { it.isNotBlank() },
+                                                            fmtTime(item.updatedAt).takeIf { it.isNotBlank() }?.let { "删除前更新 $it" },
+                                                        ).joinToString(" · ").ifBlank { "—" },
+                                                        fontSize = 11.5.sp,
+                                                        color = KbTextSub,
+                                                    )
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    KbGhostAction("恢复文章") {
+                                                        mineActionErr = null
+                                                        scope.launch {
+                                                            try {
+                                                                api.restoreMyDoc(session.token, item.id)
+                                                                recycleItems = recycleItems.filterNot { it.id == item.id }
+                                                                refresh++
+                                                            } catch (e: Exception) {
+                                                                e.rethrowCancel()
+                                                                if (!e.canceled()) mineActionErr = e.message ?: "恢复失败"
+                                                            }
+                                                        }
+                                                    }
+                                                    TextButton(onClick = { purgeTarget = item }) {
+                                                        Text("彻底删除", fontSize = 12.sp, color = Color(0xFFDC2626))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            VerticalScrollbar(
+                                adapter = rememberScrollbarAdapter(recListState),
+                                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 3.dp, top = 6.dp, bottom = 6.dp),
+                                style = defaultScrollbarStyle().copy(
+                                    thickness = 6.dp,
+                                    unhoverColor = Color(0xFF94A3B8).copy(alpha = 0.30f),
+                                    hoverColor = Color(0xFF475569).copy(alpha = 0.60f),
+                                ),
+                            )
+                        }
+                    }
+
                     inMine && mineLoading -> Box(Modifier.padding(20.dp)) { KbSkeletonList(rows = 5) }
                     inMine && mineErr != null -> Column(
                         Modifier.fillMaxSize().padding(16.dp),
@@ -3352,6 +3478,167 @@ private fun DocsPanel(
                 }
             }
         }
+    }
+
+    // 个人回收站彻底删除二次确认
+    purgeTarget?.let { target ->
+        KbDialog(
+            onDismissRequest = { purgeTarget = null },
+            title = { Text("彻底删除文章", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = {
+                Text(
+                    "确定将「${target.title.ifBlank { "未命名文章" }}」从回收站彻底永久删除吗？该操作不可恢复。",
+                    fontSize = 13.sp,
+                    color = KbTextSub,
+                    lineHeight = 20.sp,
+                )
+            },
+            confirmButton = {
+                KbPrimaryAction("永久删除") {
+                    val id = target.id
+                    purgeTarget = null
+                    mineActionErr = null
+                    scope.launch {
+                        try {
+                            api.purgeMyDoc(session.token, id)
+                            recycleItems = recycleItems.filterNot { it.id == id }
+                        } catch (e: Exception) {
+                            e.rethrowCancel()
+                            if (!e.canceled()) mineActionErr = e.message ?: "彻底删除失败"
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { purgeTarget = null }) { Text("取消", fontSize = 12.sp) }
+            },
+        )
+    }
+
+    // 网页剪藏弹窗：输入 URL → 服务端抓取净化正文预览 → 一键存为草稿或进编辑器继续完善
+    if (clipDlgOpen) {
+        KbDialog(
+            onDismissRequest = { if (!clipFetching && !clipSaving) clipDlgOpen = false },
+            title = { Text("网页剪藏", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            text = {
+                Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("粘贴文章或网页链接，服务端将自动提取标题与正文供你预览后存入知识库：", fontSize = 12.sp, color = KbTextSub)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = clipUrl,
+                            onValueChange = { clipUrl = it; clipErr = null },
+                            singleLine = true,
+                            placeholder = { Text("https://…", fontSize = 12.sp, color = KbTextSub) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(9.dp),
+                        )
+                        KbPrimaryAction(if (clipFetching) "抓取中…" else "抓取预览", enabled = clipUrl.isNotBlank() && !clipFetching && !clipSaving) {
+                            clipFetching = true
+                            clipErr = null
+                            scope.launch {
+                                try {
+                                    val p = api.previewWebClip(session.token, clipUrl.trim())
+                                    clipPreview = p
+                                    clipTitleDraft = p.title.ifBlank { p.site.ifBlank { "网页剪藏" } }
+                                } catch (e: Exception) {
+                                    e.rethrowCancel()
+                                    if (!e.canceled()) clipErr = e.message ?: "网页抓取失败"
+                                } finally {
+                                    clipFetching = false
+                                }
+                            }
+                        }
+                    }
+                    clipErr?.let {
+                        Text(it, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                    }
+                    clipPreview?.let { p ->
+                        OutlinedTextField(
+                            value = clipTitleDraft,
+                            onValueChange = { if (it.length <= 120) clipTitleDraft = it },
+                            singleLine = true,
+                            label = { Text("保存标题", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(9.dp),
+                        )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 180.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFFF8FAFC))
+                                .border(1.dp, KbBorder, RoundedCornerShape(9.dp))
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (p.site.isNotBlank()) {
+                                Text("来源：${p.site}", fontSize = 11.sp, color = KbPrimary, fontWeight = FontWeight.Medium)
+                            }
+                            Text(
+                                p.excerpt.ifBlank { p.content.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").take(360) },
+                                fontSize = 12.sp,
+                                color = KbTextSub,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                val p = clipPreview
+                if (p != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        KbGhostAction(if (clipSaving) "保存中…" else "存为草稿并编辑", enabled = !clipSaving && clipTitleDraft.isNotBlank()) {
+                            clipSaving = true
+                            clipErr = null
+                            scope.launch {
+                                try {
+                                    val newId = api.createOwnArticleDraft(session.token, clipTitleDraft, p.content, p.url)
+                                    clipDlgOpen = false
+                                    refresh++
+                                    if (newId > 0L) {
+                                        editTarget = newId
+                                        editing = true
+                                    } else {
+                                        mode = "mine"
+                                    }
+                                } catch (e: Exception) {
+                                    e.rethrowCancel()
+                                    if (!e.canceled()) clipErr = e.message ?: "保存失败"
+                                } finally {
+                                    clipSaving = false
+                                }
+                            }
+                        }
+                        KbPrimaryAction(if (clipSaving) "保存中…" else "存入我的帖子草稿", enabled = !clipSaving && clipTitleDraft.isNotBlank()) {
+                            clipSaving = true
+                            clipErr = null
+                            scope.launch {
+                                try {
+                                    api.createOwnArticleDraft(session.token, clipTitleDraft, p.content, p.url)
+                                    clipDlgOpen = false
+                                    mode = "mine"
+                                    refresh++
+                                } catch (e: Exception) {
+                                    e.rethrowCancel()
+                                    if (!e.canceled()) clipErr = e.message ?: "保存失败"
+                                } finally {
+                                    clipSaving = false
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!clipFetching && !clipSaving) clipDlgOpen = false }) { Text("关闭", fontSize = 12.sp) }
+            },
+        )
     }
 }
 

@@ -408,6 +408,7 @@ fun ProfileScreen(
         val growthBento = listOf(
             BentoEntry(Icons.Filled.Insights, "我的数据", "阅读与创作统计", KbToneKind.Blue) { openRoute("stats") },
             BentoEntry(Icons.Filled.WorkspacePremium, "徽章成就", "个人成长记录", KbToneKind.Orange) { openRoute("badges") },
+            BentoEntry(Icons.Filled.WorkspacePremium, "结业证书", "课程考核认证", KbToneKind.Cyan) { openRoute("certificates") },
             BentoEntry(Icons.Filled.Star, "积分明细", "获得与消耗记录", KbToneKind.Purple) { openRoute("points") },
             BentoEntry(Icons.AutoMirrored.Filled.List, "排行榜", "站内积分前 20", KbToneKind.Green) { openRoute("ranking") },
         )

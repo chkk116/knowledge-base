@@ -3728,6 +3728,29 @@ private fun SpaceSettingsDialog(
     val canEdit = space.myPermission.uppercase().let { it == "OWNER" || it == "ADMIN" }
     val canDelete = space.myPermission.uppercase() == "OWNER"
 
+    val isArchived = space.status.uppercase() == "ARCHIVED"
+    val canArchive = canEdit && space.type.uppercase() != "PERSONAL"
+
+    fun toggleArchive() {
+        if (!canArchive || busy) return
+        val nextStatus = if (isArchived) "ACTIVE" else "ARCHIVED"
+        busy = true
+        scope.launch {
+            try {
+                api.updateShareSpace(session.token, space.id, name.trim().ifBlank { space.name }, desc.trim(), status = nextStatus)
+                note = if (nextStatus == "ARCHIVED") "空间已设为归档（只读封存，随时可在此恢复）" else "空间已恢复为正常活跃状态"
+                noteIsError = false
+                onSaved()
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                note = e.message ?: "操作失败"
+                noteIsError = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     fun save() {
         if (name.trim().isEmpty()) {
             note = "空间名称不能为空"
@@ -3786,6 +3809,32 @@ private fun SpaceSettingsDialog(
                     Spacer(Modifier.height(6.dp))
                     Text("只有空间所有者或「可管理」成员能改名/改描述", fontSize = 11.sp, color = KbTextSub)
                 }
+                if (canArchive) {
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = KbBorder)
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("空间归档", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                                KbTag(if (isArchived) "已归档" else "活跃中", if (isArchived) KbTone.Warning else KbTone.Success)
+                            }
+                            Text(
+                                if (isArchived) "归档期间空间只读封存，恢复活跃后可继续协作编辑"
+                                else "暂时停用但保留全部文档与成员关系，可随时恢复",
+                                fontSize = 11.sp,
+                                color = KbTextSub,
+                            )
+                        }
+                        KbGhostAction(if (isArchived) "恢复活跃" else "设为归档", enabled = !busy) {
+                            toggleArchive()
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 HorizontalDivider(color = KbBorder)
                 Spacer(Modifier.height(8.dp))
@@ -3823,8 +3872,8 @@ private fun SpaceSettingsDialog(
             title = { Text("确定删除「${space.name.ifBlank { "空间 " + space.id }}」？") },
             text = {
                 Text(
-                    "该空间的全部文档、历史版本、成员与文档级权限都会被删除，无法恢复。" +
-                        "如果只是想暂时停止使用，可以在 Web 端把空间设为归档。",
+                    "该空间的全部文档、历史版本、成员与文档级权限都会被删除。" +
+                        "如果只是想暂时停止使用，可在空间设置中直接将其「设为归档」。",
                     fontSize = 12.sp,
                 )
             },
