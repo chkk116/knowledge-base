@@ -239,7 +239,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
         val u = username.trim()
         when {
             u.length < 2 -> { error = "用户名至少 2 个字符"; return }
-            password.length < 6 -> { error = "密码长度至少 6 位"; return }
+            password.length < 8 -> { error = "密码长度至少 8 位"; return }
             password != regConfirmPwd -> { error = "两次输入的密码不一致"; return }
         }
         error = ""
@@ -733,7 +733,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                             KbPrimaryAction(if (resetBusy) "提交中…" else "确认重置", enabled = !resetBusy) {
                                 when {
                                     resetTokenInput.isBlank() -> { resetMsg = "请粘贴重置链接或令牌"; return@KbPrimaryAction }
-                                    resetNewPwd.length < 6 -> { resetMsg = "新密码长度至少 6 位"; return@KbPrimaryAction }
+                                    resetNewPwd.length < 8 -> { resetMsg = "新密码长度至少 8 位"; return@KbPrimaryAction }
                                     resetNewPwd != resetConfirmPwd -> { resetMsg = "两次输入的新密码不一致"; return@KbPrimaryAction }
                                 }
                                 resetBusy = true

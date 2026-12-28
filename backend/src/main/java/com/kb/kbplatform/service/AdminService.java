@@ -266,6 +266,12 @@ public class AdminService {
 
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long id) {
+        deleteUser(id, null);
+    }
+
+    /** 管理员删除用户（带执行管理员 id）：被删者名下团队空间所有者转给执行删除的管理员 */
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteUser(Long id, Long actorAdminId) {
         User u = userRepo.findById(id).orElseThrow(() -> new IllegalArgumentException("用户不存在"));
         // 演示账号是公共演示入口，管理员误删会让演示功能整体失效（外部复审 2026-10-09）；
         // 如确需删除，先在用户管理中移除其 DEMO_MODE 权限标记
@@ -274,7 +280,7 @@ public class AdminService {
         }
         // 走统一注销链路：软删除 + 个人数据清理 + 授权失效（直接 deleteById 会残留角色/权限，
         // 且让唯一管理员计数虚高——外部复审 2026-10-09）
-        deletionService.deleteByAdmin(u);
+        deletionService.deleteByAdmin(u, actorAdminId);
     }
 
     /** 管理员重置密码：生成 10 位随机密码并写回（原密码失效），返回明文供管理员转交用户（无 SMTP 故不发邮件） */

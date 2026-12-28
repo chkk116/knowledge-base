@@ -62,6 +62,7 @@ public class AccountDeletionService {
     private final DocSharePermissionRepository docSharePermissionRepo;
     private final SharedDocPermissionRepository sharedDocPermissionRepo;
     private final com.kb.kbplatform.repository.DocShareRepository docShareRepo;
+    private final DepartmentRepository departmentRepo;
     private final FileService fileService;
     private final TransactionTemplate tx;
 
@@ -86,6 +87,7 @@ public class AccountDeletionService {
                                   DocSharePermissionRepository docSharePermissionRepo,
                                   SharedDocPermissionRepository sharedDocPermissionRepo,
                                   com.kb.kbplatform.repository.DocShareRepository docShareRepo,
+                                  DepartmentRepository departmentRepo,
                                   FileService fileService,
                                   TransactionTemplate tx) {
         this.userRepo = userRepo;
@@ -106,6 +108,7 @@ public class AccountDeletionService {
         this.docSharePermissionRepo = docSharePermissionRepo;
         this.sharedDocPermissionRepo = sharedDocPermissionRepo;
         this.docShareRepo = docShareRepo;
+        this.departmentRepo = departmentRepo;
         this.commentRepo = commentRepo;
         this.fileService = fileService;
         this.tx = tx;
@@ -127,19 +130,31 @@ public class AccountDeletionService {
      * 无需被删者密码（管理员操作），演示账号保护仍然生效。
      */
     public void deleteByAdmin(User u) {
+        deleteByAdmin(u, null);
+    }
+
+    /**
+     * 管理端删除用户（带执行管理员）：被删者名下的团队共享空间（非 PERSONAL、未删除）所有者
+     * 转给执行删除的管理员，避免空间悬空指向已注销账号后无人能管（部门负责人引用也会一并清空）。
+     */
+    public void deleteByAdmin(User u, Long actorAdminId) {
         deleteLock.lock();
         try {
-            tx.executeWithoutResult(status -> doDelete(u, null, true));
+            tx.executeWithoutResult(status -> doDelete(u, null, true, actorAdminId));
         } finally {
             deleteLock.unlock();
         }
     }
 
     private void doDelete(User u, String password) {
-        doDelete(u, password, false);
+        doDelete(u, password, false, null);
     }
 
     private void doDelete(User u, String password, boolean byAdmin) {
+        doDelete(u, password, byAdmin, null);
+    }
+
+    private void doDelete(User u, String password, boolean byAdmin, Long actorAdminId) {
         if (!byAdmin) {
             // 密码二次确认：不可逆删号仅凭 24h 令牌不够（管理员路径跳过）
             if (password == null || password.isBlank() || !PasswordUtil.matches(password, u.getPassword())) {
@@ -160,6 +175,31 @@ public class AccountDeletionService {
         // 唯一管理员：只统计「启用中」的管理员（已注销/已停用不再计入，外部复审 2026-10-08）
         if ("ADMIN".equals(u.getRole()) && userRepo.countByRoleAndEnabled("ADMIN", true) <= 1) {
             throw new IllegalArgumentException("当前是唯一的管理员账号，无法注销；请先创建其他管理员后再操作");
+        }
+
+        // 员工（组织架构成员 / 部门负责人 / 团队空间所有者）不允许自助注销：
+        // 账号由企业管理员统一管理，自助注销会让部门负责人、团队空间所有者悬空（无人能管）。
+        // 管理员在后台删除（byAdmin=true）不受此限，且下方会清理引用 / 转移团队空间所有者。
+        if (!byAdmin) {
+            boolean isLeader = false;
+            try {
+                for (com.kb.kbplatform.domain.Department d : departmentRepo.findAllByOrderBySortOrderAsc()) {
+                    if (uid.equals(d.getLeaderId())) { isLeader = true; break; }
+                }
+            } catch (Exception e) {
+                log.warn("[注销] 部门负责人检查失败（按非负责人继续）: {}", e.getMessage());
+            }
+            if (isLeader) {
+                throw new IllegalArgumentException("你是部门负责人，账号不能自助注销；请联系管理员先更换部门负责人后再处理");
+            }
+            if (u.getDepartmentId() != null) {
+                throw new IllegalArgumentException("你属于企业组织架构成员，账号由管理员统一管理，如需注销请联系管理员处理");
+            }
+            for (com.kb.kbplatform.domain.DocShare s : docShareRepo.findByOwnerIdOrderByUpdatedAtDesc(uid)) {
+                if (s.getDeletedAt() == null && !"PERSONAL".equalsIgnoreCase(s.getType())) {
+                    throw new IllegalArgumentException("你名下还有团队共享空间「" + s.getName() + "」，不能自助注销；请联系管理员处理空间归属后再注销");
+                }
+            }
         }
 
         // ---- 个人数据硬删 ----
@@ -221,6 +261,39 @@ public class AccountDeletionService {
             }
         } catch (Exception e) {
             log.warn("[注销] 个人空间清理失败（继续注销流程）", e);
+        }
+        // 部门负责人引用清理：kb_department.leader_id 不能悬空指向已注销账号
+        // （否则部门管理里负责人显示为「已注销用户」且该部门无人可管，直到管理员手动改负责人）
+        try {
+            for (com.kb.kbplatform.domain.Department d : departmentRepo.findAllByOrderBySortOrderAsc()) {
+                if (uid.equals(d.getLeaderId())) {
+                    d.setLeaderId(null);
+                    d.setLeaderName(null);
+                    d.setLeaderUsername(null);
+                    departmentRepo.save(d);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[注销] 部门负责人引用清理失败（继续注销流程）", e);
+        }
+        // 管理员删除：被删者名下的团队共享空间所有者转给执行删除的管理员（自助注销已在上面拦掉）
+        if (byAdmin && actorAdminId != null && !actorAdminId.equals(uid)) {
+            try {
+                User actor = userRepo.findById(actorAdminId).orElse(null);
+                if (actor != null) {
+                    String actorName = actor.getDisplayName() != null && !actor.getDisplayName().isBlank()
+                            ? actor.getDisplayName() : actor.getUsername();
+                    for (com.kb.kbplatform.domain.DocShare s : docShareRepo.findByOwnerIdOrderByUpdatedAtDesc(uid)) {
+                        if (s.getDeletedAt() == null && !"PERSONAL".equalsIgnoreCase(s.getType())) {
+                            s.setOwnerId(actorAdminId);
+                            s.setOwnerName(actorName);
+                            docShareRepo.save(s);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[注销] 团队空间所有者转移失败（继续注销流程）", e);
+            }
         }
 
         // ---- 账号软删除：role 重置 + PII 清除 + 不可登录 + 令牌全失效 ----

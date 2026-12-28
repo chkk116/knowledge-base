@@ -414,7 +414,7 @@ fun LoginScreen() {
                         if (registerMode) {
                             when {
                                 username.trim().length < 2 -> errorMsg = "用户名至少 2 个字符"
-                                password.length < 6 -> errorMsg = "密码长度至少 6 位"
+                                password.length < 8 -> errorMsg = "密码长度至少 8 位"
                                 password != regConfirmPwd -> errorMsg = "两次输入的密码不一致"
                                 else -> {
                                     errorMsg = ""
@@ -510,7 +510,7 @@ fun LoginScreen() {
                     onClick = {
                         when {
                             resetTokenInput.isBlank() -> { resetErr = "请输入重置链接或令牌"; return@TextButton }
-                            resetNewPwd.length < 6 -> { resetErr = "新密码长度至少 6 位"; return@TextButton }
+                            resetNewPwd.length < 8 -> { resetErr = "新密码长度至少 8 位"; return@TextButton }
                             resetNewPwd != resetConfirmPwd -> { resetErr = "两次输入的新密码不一致"; return@TextButton }
                         }
                         resetBusy = true

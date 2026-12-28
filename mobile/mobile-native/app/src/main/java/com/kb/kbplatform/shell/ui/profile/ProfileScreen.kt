@@ -5,6 +5,9 @@
 package com.kb.kbplatform.shell.ui.profile
 
 import android.graphics.Bitmap
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +43,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
@@ -65,6 +70,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
@@ -497,6 +503,10 @@ fun SettingsScreen(
     var showNotifyDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
+    // 登录设备（N181）/ API 密钥 / 注销账号（N180）
+    var showDevicesDialog by remember { mutableStateOf(false) }
+    var showApiKeysDialog by remember { mutableStateOf(false) }
+    var showDeleteAccount by remember { mutableStateOf(false) }
     var lockEnabled by remember { mutableStateOf(AppLock.enabled()) }
     val offlineCount = remember { OfflineCache.listDocContents(ctx).size }
     val hasPendingAvatar = info?.str("avatarPending").orEmpty().isNotBlank()
@@ -550,6 +560,20 @@ fun SettingsScreen(
             title = "扫一扫登录网页 / 桌面端",
             subtitle = "扫描电脑端登录页二维码快速授权登录",
             onClick = { openRoute("qr-login") }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.Devices,
+            tone = KbToneKind.Cyan,
+            title = "登录设备",
+            subtitle = "查看当前账号在哪些设备登录，可下线其他设备",
+            onClick = { showDevicesDialog = true }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.VpnKey,
+            tone = KbToneKind.Purple,
+            title = "API 密钥",
+            subtitle = "给脚本或外部系统调用；密钥只显示一次",
+            onClick = { showApiKeysDialog = true }
         ),
     )
 
@@ -743,7 +767,8 @@ fun SettingsScreen(
                 }
 
                 val logoutMatches = q.isEmpty() || "退出登录".contains(q, ignoreCase = true)
-                if (secFiltered.isEmpty() && prefFiltered.isEmpty() && aboutFiltered.isEmpty() && !logoutMatches) {
+                val deleteMatches = q.isEmpty() || "注销账号".contains(q, ignoreCase = true)
+                if (secFiltered.isEmpty() && prefFiltered.isEmpty() && aboutFiltered.isEmpty() && !logoutMatches && !deleteMatches) {
                     Text(
                         "没有找到与「$q」匹配的设置项",
                         fontSize = 13.sp, color = KbTextDim,
@@ -773,6 +798,33 @@ fun SettingsScreen(
                             Spacer(Modifier.size(8.dp))
                             Text(
                                 "退出当前账号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+
+                // ── 注销账号（N180）：Google Play 应用内账户删除要求，密码二次确认后永久删除 ──
+                if (deleteMatches) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 10.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .kbPress(scaleDown = 0.99f) { showDeleteAccount = true }
+                            .padding(vertical = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.DeleteForever, null,
+                                tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.size(8.dp))
+                            Text(
+                                "注销账号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
@@ -810,6 +862,18 @@ fun SettingsScreen(
 
     if (showPasswordDialog) {
         ChangePasswordDialog(onDismiss = { showPasswordDialog = false })
+    }
+
+    if (showDevicesDialog) {
+        LoginDevicesDialog(onDismiss = { showDevicesDialog = false })
+    }
+
+    if (showApiKeysDialog) {
+        ApiKeysDialog(onDismiss = { showApiKeysDialog = false })
+    }
+
+    if (showDeleteAccount) {
+        DeleteAccountDialog(onDismiss = { showDeleteAccount = false })
     }
 
     if (showNotifyDialog) {
@@ -2040,7 +2104,7 @@ private fun ChangePasswordDialog(
                 onClick = {
                     when {
                         oldPwd.isBlank() -> { err = "请输入当前密码"; return@TextButton }
-                        newPwd.length < 6 -> { err = "新密码长度至少 6 位"; return@TextButton }
+                        newPwd.length < 8 -> { err = "新密码长度至少 8 位"; return@TextButton }
                         newPwd != confirmPwd -> { err = "两次输入的新密码不一致"; return@TextButton }
                     }
                     busy = true
@@ -2059,6 +2123,338 @@ private fun ChangePasswordDialog(
                     }
                 },
             ) { Text(if (busy) "提交中…" else "确认修改", fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+/** 把后端时间串（2026-12-28T11:05:12.123）截成「12-28 11:05」 */
+private fun shortTime(t: String): String {
+    val m = Regex("""^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})""").find(t) ?: return t.take(16)
+    return "${m.groupValues[2]}-${m.groupValues[3]} ${m.groupValues[4]}:${m.groupValues[5]}"
+}
+
+/** 登录设备管理（N181）：查看当前账号在哪些设备登录，可下线单台设备或下线其他设备 */
+@Composable
+private fun LoginDevicesDialog(onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun load() {
+        scope.launch {
+            loading = true
+            err = ""
+            try {
+                rows = KbApi.loginSessions().objects()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e.message ?: "加载失败"
+            } finally {
+                loading = false
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("登录设备") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("下线后该设备需重新登录；改密码会让全部设备重新登录。", fontSize = 12.sp, color = KbTextDim)
+                if (loading && rows.isEmpty()) Text("正在加载…", fontSize = 13.sp, color = KbTextDim)
+                if (err.isNotBlank()) Text(err, fontSize = 12.sp, color = KbRed)
+                if (!loading && rows.isEmpty() && err.isBlank()) {
+                    Text("暂无登录设备记录（旧版本登录的会话在下次登录后才会出现在这里）。", fontSize = 12.5.sp, color = KbTextDim)
+                }
+                rows.forEach { o ->
+                    val id = o.optLong("id")
+                    val device = o.str("device").ifBlank { "未知设备" }
+                    val ip = o.str("ip")
+                    val current = o.optBoolean("current", false)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    device, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (current) {
+                                    Spacer(Modifier.width(6.dp))
+                                    val tone = kbTone(KbToneKind.Green)
+                                    Text(
+                                        "当前设备", fontSize = 10.sp, color = tone.fg,
+                                        modifier = Modifier
+                                            .background(tone.bg, RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                            val meta = listOfNotNull(
+                                ip.takeIf { it.isNotBlank() }?.let { "IP $it" },
+                                o.str("createdAt").takeIf { it.isNotBlank() }?.let { "登录 ${shortTime(it)}" },
+                            ).joinToString(" · ")
+                            if (meta.isNotBlank()) Text(meta, fontSize = 11.sp, color = KbTextDim)
+                        }
+                        if (!current) {
+                            TextButton(enabled = !busy, onClick = {
+                                busy = true
+                                scope.launch {
+                                    try {
+                                        KbApi.revokeLoginSession(id)
+                                        load()
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        err = e.message ?: "下线失败"
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }) { Text("下线", color = KbRed, fontSize = 12.5.sp) }
+                        }
+                    }
+                }
+                if (rows.any { !it.optBoolean("current", false) }) {
+                    TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            try {
+                                KbApi.revokeOtherSessions()
+                                load()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                err = e.message ?: "下线失败"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }) { Text("下线其他设备", color = KbRed, fontSize = 12.5.sp) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+/** 个人 API 密钥管理（N180）：列表 / 新建（明文只显示一次）/ 吊销 */
+@Composable
+private fun ApiKeysDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var err by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var creating by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var days by remember { mutableStateOf("90") }
+    var scopes by remember { mutableStateOf("") }
+    var ips by remember { mutableStateOf("") }
+    var newKey by remember { mutableStateOf("") }
+
+    fun load() {
+        scope.launch {
+            loading = true
+            err = ""
+            try {
+                rows = KbApi.myApiKeys().objects()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e.message ?: "加载失败"
+            } finally {
+                loading = false
+            }
+        }
+    }
+    LaunchedEffect(Unit) { load() }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (creating) "新建 API 密钥" else "API 密钥") },
+        text = {
+            Column(
+                Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (creating) {
+                    if (newKey.isBlank()) {
+                        Text("调用时带请求头 X-API-Key: <密钥>；密钥只显示一次，丢了只能重建。", fontSize = 12.sp, color = KbTextDim)
+                        OutlinedTextField(
+                            value = name, onValueChange = { name = it }, singleLine = true,
+                            label = { Text("名称（用于区分用途）", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = days, onValueChange = { days = it.filter { ch -> ch.isDigit() }.take(4) }, singleLine = true,
+                            label = { Text("有效期（天，留空 = 永久）", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = scopes, onValueChange = { scopes = it }, singleLine = true,
+                            label = { Text("作用域（权限码逗号分隔，留空 = 与账号同权）", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = ips, onValueChange = { ips = it }, singleLine = true,
+                            label = { Text("来源 IP 白名单（逗号分隔，留空 = 不限）", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Text("这串密钥只显示这一次，关掉就找不回来了：", fontSize = 12.sp, color = KbRed)
+                        Text(newKey, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        TextButton(onClick = {
+                            runCatching {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("api-key", newKey))
+                            }
+                        }) { Text("复制密钥", fontSize = 12.5.sp) }
+                    }
+                    if (err.isNotBlank()) Text(err, fontSize = 12.sp, color = KbRed)
+                } else {
+                    if (loading && rows.isEmpty()) Text("正在加载…", fontSize = 13.sp, color = KbTextDim)
+                    if (err.isNotBlank()) Text(err, fontSize = 12.sp, color = KbRed)
+                    if (!loading && rows.isEmpty() && err.isBlank()) {
+                        Text("还没有密钥。需要脚本定时拉数据时再建，平时不用开。", fontSize = 12.5.sp, color = KbTextDim)
+                    }
+                    rows.forEach { o ->
+                        val id = o.optLong("id")
+                        val nm = o.str("name").ifBlank { "未命名密钥" }
+                        val revoked = o.optBoolean("revoked", false)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    nm + if (revoked) "（已吊销）" else "",
+                                    fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${o.str("prefix")}… · " +
+                                        (if (o.str("scopes").isBlank()) "与账号同权" else o.str("scopes")) +
+                                        (if (o.str("expiresAt").isNotBlank()) " · 到期 ${shortTime(o.str("expiresAt"))}" else " · 永久有效"),
+                                    fontSize = 11.sp, color = KbTextDim,
+                                )
+                            }
+                            if (!revoked) {
+                                TextButton(enabled = !busy, onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            KbApi.revokeMyApiKey(id)
+                                            load()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            err = e.message ?: "吊销失败"
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                }) { Text("吊销", color = KbRed, fontSize = 12.5.sp) }
+                            }
+                        }
+                    }
+                    TextButton(onClick = {
+                        creating = true; name = ""; days = "90"; scopes = ""; ips = ""; err = ""; newKey = ""
+                    }) { Text("新建密钥", fontSize = 13.sp) }
+                }
+            }
+        },
+        confirmButton = {
+            if (creating) {
+                if (newKey.isBlank()) {
+                    TextButton(enabled = !busy, onClick = {
+                        val nm = name.trim()
+                        if (nm.isEmpty()) { err = "给密钥起个名字，方便日后分辨用途"; return@TextButton }
+                        busy = true
+                        err = ""
+                        scope.launch {
+                            try {
+                                val sc = scopes.split(',', '，', ' ', ';').map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+                                val ip = ips.split(',', '，', ' ', ';').map { it.trim() }.filter { it.isNotEmpty() }
+                                newKey = KbApi.createMyApiKey(nm, sc, ip, days.trim().toIntOrNull())
+                                rows = KbApi.myApiKeys().objects()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                err = e.message ?: "创建失败"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }) { Text("创建", fontWeight = FontWeight.SemiBold) }
+                } else {
+                    TextButton(onClick = { creating = false; newKey = "" }) { Text("完成") }
+                }
+            } else {
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        },
+        dismissButton = {
+            if (creating && newKey.isBlank()) {
+                TextButton(enabled = !busy, onClick = { creating = false }) { Text("返回") }
+            }
+        },
+    )
+}
+
+/** 注销账号（N180）：密码二次确认 → DELETE /api/auth/me → 清离线缓存并退出到登录页 */
+@Composable
+private fun DeleteAccountDialog(onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pwd by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("注销账号", color = KbRed) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "注销后你的账号与关联的个人数据将被永久删除，且无法恢复。请输入登录密码确认。\n企业组织架构成员、部门负责人或团队空间所有者不能自助注销，请联系管理员处理。",
+                    fontSize = 13.sp, color = KbTextDim, lineHeight = 20.sp,
+                )
+                OutlinedTextField(
+                    value = pwd, onValueChange = { pwd = it }, singleLine = true,
+                    label = { Text("登录密码", fontSize = 12.sp) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (err.isNotBlank()) Text(err, fontSize = 12.sp, color = KbRed)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                if (pwd.isBlank()) { err = "请输入登录密码"; return@TextButton }
+                busy = true
+                err = ""
+                scope.launch {
+                    try {
+                        KbApi.deleteAccount(pwd)
+                        runCatching { OfflineCache.clearDocContents(ctx) }
+                        TokenStore.set(null)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        err = e.message ?: "注销失败"
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(if (busy) "注销中…" else "确认注销", color = KbRed, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") }

@@ -1142,16 +1142,127 @@ class ApiClient(private val base: String) {
         parseUserProfile(o)
     }
 
-    /** POST /api/auth/change-password {oldPassword, newPassword} → 修改当前登录密码 */
+    /** POST /api/auth/change-password {oldPassword, newPassword} → 修改当前登录密码
+     *  业务失败是 HTTP 200 + {ok:false, error}（原密码错误、密码太弱等），必须判 ok 否则误报成功（N183） */
     suspend fun changePassword(token: String, oldPassword: String, newPassword: String) {
         withContext(Dispatchers.IO) {
-            authReq(
+            val body = authReq(
                 "POST",
                 "/api/auth/change-password",
                 token,
                 """{"oldPassword":${jsonStr(oldPassword)},"newPassword":${jsonStr(newPassword)}}""",
             )
+            val o = parse(body)
+            if (o?.bool("ok") == false) throw ApiError(o.str("error") ?: "修改密码失败")
         }
+    }
+
+    // ---------- 登录设备 / 会话管理（N181）----------
+
+    data class LoginDevice(
+        val id: Long,
+        val device: String = "",
+        val ip: String = "",
+        val userAgent: String = "",
+        val createdAt: String = "",
+        val lastActiveAt: String = "",
+        val current: Boolean = false,
+    )
+
+    /** GET /api/auth/sessions → 当前账号仍在登录的设备列表 */
+    suspend fun loginSessions(token: String): List<LoginDevice> = withContext(Dispatchers.IO) {
+        val body = authReq("GET", "/api/auth/sessions", token)
+        val arr = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonArray
+            ?: throw ApiError("登录设备响应异常")
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            LoginDevice(
+                id = j.long("id") ?: return@mapNotNull null,
+                device = j.str("device").orEmpty(),
+                ip = j.str("ip").orEmpty(),
+                userAgent = j.str("userAgent").orEmpty(),
+                createdAt = j.str("createdAt").orEmpty(),
+                lastActiveAt = j.str("lastActiveAt").orEmpty(),
+                current = j.bool("current") ?: false,
+            )
+        }
+    }
+
+    /** DELETE /api/auth/sessions/{id} → 下线指定设备 */
+    suspend fun revokeLoginSession(token: String, id: Long) = withContext(Dispatchers.IO) {
+        val o = parse(authReq("DELETE", "/api/auth/sessions/$id", token))
+        if (o?.bool("ok") == false) throw ApiError(o.str("error") ?: "下线失败")
+    }
+
+    /** DELETE /api/auth/sessions/others → 下线除当前设备外的全部设备，返回撤销条数 */
+    suspend fun revokeOtherSessions(token: String): Int = withContext(Dispatchers.IO) {
+        val o = parse(authReq("DELETE", "/api/auth/sessions/others", token))
+        if (o?.bool("ok") == false) throw ApiError(o.str("error") ?: "下线失败")
+        o?.int("revoked") ?: 0
+    }
+
+    // ---------- 注销账号（N179）：DELETE /api/auth/me（密码二次确认）----------
+    suspend fun deleteAccount(token: String, password: String) = withContext(Dispatchers.IO) {
+        val body = """{"password":${jsonStr(password)}}"""
+        val o = parse(authReq("DELETE", "/api/auth/me", token, body))
+        if (o?.bool("ok") == false) throw ApiError(o.str("error") ?: "注销失败")
+    }
+
+    // ---------- 个人 API 密钥（/api/me/api-keys）----------
+
+    data class MyApiKey(
+        val id: Long,
+        val name: String = "",
+        val prefix: String = "",
+        val scopes: String = "",
+        val allowedIps: String = "",
+        val expiresAt: String = "",
+        val lastUsedAt: String = "",
+        val revoked: Boolean = false,
+    )
+
+    suspend fun myApiKeys(token: String): List<MyApiKey> = withContext(Dispatchers.IO) {
+        val body = authReq("GET", "/api/me/api-keys", token)
+        val arr = runCatching { Json.parseToJsonElement(body) }.getOrNull() as? JsonArray
+            ?: throw ApiError("密钥列表响应异常")
+        arr.mapNotNull { e ->
+            val j = e as? JsonObject ?: return@mapNotNull null
+            MyApiKey(
+                id = j.long("id") ?: return@mapNotNull null,
+                name = j.str("name").orEmpty(),
+                prefix = j.str("prefix").orEmpty(),
+                scopes = j.str("scopes").orEmpty(),
+                allowedIps = j.str("allowedIps").orEmpty(),
+                expiresAt = j.str("expiresAt").orEmpty(),
+                lastUsedAt = j.str("lastUsedAt").orEmpty(),
+                revoked = j.bool("revoked") ?: false,
+            )
+        }
+    }
+
+    /** POST /api/me/api-keys → 返回明文密钥（只此一次） */
+    suspend fun createMyApiKey(
+        token: String,
+        name: String,
+        scopes: List<String> = emptyList(),
+        allowedIps: List<String> = emptyList(),
+        expiresInDays: Int? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val sb = StringBuilder()
+        sb.append("{\"name\":").append(jsonStr(name))
+        sb.append(",\"scopes\":[").append(scopes.joinToString(",") { jsonStr(it) }).append("]")
+        sb.append(",\"allowedIps\":[").append(allowedIps.joinToString(",") { jsonStr(it) }).append("]")
+        if (expiresInDays != null) sb.append(",\"expiresInDays\":").append(expiresInDays)
+        sb.append("}")
+        val o = parse(authReq("POST", "/api/me/api-keys", token, sb.toString()))
+        if (o?.bool("ok") == false) throw ApiError(o.str("error") ?: "创建失败")
+        o?.str("key")?.takeIf { it.isNotBlank() } ?: throw ApiError("创建响应异常")
+    }
+
+    /** DELETE /api/me/api-keys/{id} → 吊销密钥 */
+    suspend fun revokeMyApiKey(token: String, id: Long) = withContext(Dispatchers.IO) {
+        val o = parse(authReq("DELETE", "/api/me/api-keys/$id", token))
+        if (o?.bool("ok") == false) throw ApiError(o.str("error") ?: "吊销失败")
     }
 
     data class EmailBindStatus(

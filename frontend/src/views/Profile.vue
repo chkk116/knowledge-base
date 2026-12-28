@@ -385,11 +385,14 @@ const newPwd = ref('')
 const newPwd2 = ref('')
 const changing = ref(false)
 async function changePwd() {
-  if (newPwd.value.length < 6) { ElMessage.warning('新密码至少 6 位'); return }
+  if (newPwd.value.length < 8) { ElMessage.warning('新密码至少 8 位'); return }
   if (newPwd.value !== newPwd2.value) { ElMessage.warning('两次新密码不一致'); return }
   changing.value = true
   try {
-    await changePassword(oldPwd.value, newPwd.value)
+    // 后端业务失败统一是 HTTP 200 + { ok:false, error }（如原密码错误、密码太弱），
+    // 不判 ok 就会误报「密码已修改」——用户以为改好了，下次用新密码反而登不上（N183）
+    const r = await changePassword(oldPwd.value, newPwd.value)
+    if (r && r.data && r.data.ok === false) throw new Error(r.data.error || '修改失败')
     ElMessage.success('密码已修改，下次登录请使用新密码')
     pwdDialog.value = false
     oldPwd.value = ''; newPwd.value = ''; newPwd2.value = ''

@@ -55,3 +55,8 @@ export const resetPwd = (token, password) => api.post('/auth/reset-password', { 
 export const listApiKeys = () => api.get('/me/api-keys')
 export const createApiKey = (data) => api.post('/me/api-keys', data)
 export const revokeApiKey = (id) => api.delete(`/me/api-keys/${id}`)
+
+// ---- 登录设备 / 会话管理（N181）----
+export const listSessions = () => api.get('/auth/sessions')
+export const revokeSession = (id) => api.delete(`/auth/sessions/${id}`)
+export const revokeOtherSessions = () => api.delete('/auth/sessions/others')

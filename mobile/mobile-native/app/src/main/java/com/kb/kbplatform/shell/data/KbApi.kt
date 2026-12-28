@@ -163,12 +163,70 @@ object KbApi {
         ApiClient.put("/api/auth/profile", body)
     }
 
-    /** POST /api/auth/change-password {oldPassword, newPassword} → 修改登录密码 */
+    /** POST /api/auth/change-password {oldPassword, newPassword} → 修改登录密码
+     *  业务失败是 HTTP 200 + {ok:false, error}（原密码错误等），必须判 ok 否则误报成功（N183） */
     suspend fun changePassword(oldPassword: String, newPassword: String): JSONObject = withContext(Dispatchers.IO) {
-        ApiClient.post(
+        val j = ApiClient.post(
             "/api/auth/change-password",
             JSONObject().put("oldPassword", oldPassword).put("newPassword", newPassword),
         )
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "修改密码失败"))
+        j
+    }
+
+    // ---------- 登录设备 / 会话管理（N181） ----------
+
+    /** GET /api/auth/sessions → 当前账号仍在登录的设备列表 */
+    suspend fun loginSessions(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/auth/sessions") }
+
+    /** DELETE /api/auth/sessions/{id} → 下线指定设备 */
+    suspend fun revokeLoginSession(id: Long): JSONObject = withContext(Dispatchers.IO) {
+        val j = ApiClient.delete("/api/auth/sessions/$id")
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "下线失败"))
+        j
+    }
+
+    /** DELETE /api/auth/sessions/others → 下线除当前设备外的全部设备 */
+    suspend fun revokeOtherSessions(): JSONObject = withContext(Dispatchers.IO) {
+        val j = ApiClient.delete("/api/auth/sessions/others")
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "下线失败"))
+        j
+    }
+
+    // ---------- 注销账号（N180）：DELETE /api/auth/me（密码二次确认） ----------
+    suspend fun deleteAccount(password: String): JSONObject = withContext(Dispatchers.IO) {
+        val j = ApiClient.delete("/api/auth/me", JSONObject().put("password", password))
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "注销失败"))
+        j
+    }
+
+    // ---------- 个人 API 密钥（/api/me/api-keys） ----------
+
+    suspend fun myApiKeys(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/me/api-keys") }
+
+    /** POST /api/me/api-keys → 返回明文密钥（只此一次） */
+    suspend fun createMyApiKey(
+        name: String,
+        scopes: List<String> = emptyList(),
+        allowedIps: List<String> = emptyList(),
+        expiresInDays: Int? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("name", name)
+        body.put("scopes", JSONArray().also { a -> scopes.forEach { a.put(it) } })
+        body.put("allowedIps", JSONArray().also { a -> allowedIps.forEach { a.put(it) } })
+        if (expiresInDays != null) body.put("expiresInDays", expiresInDays)
+        val j = ApiClient.post("/api/me/api-keys", body)
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "创建失败"))
+        val key = j.optString("key", "")
+        if (key.isBlank()) throw ApiError(200, "创建响应异常")
+        key
+    }
+
+    /** DELETE /api/me/api-keys/{id} → 吊销密钥 */
+    suspend fun revokeMyApiKey(id: Long): JSONObject = withContext(Dispatchers.IO) {
+        val j = ApiClient.delete("/api/me/api-keys/$id")
+        if (!j.optBoolean("ok", true)) throw ApiError(200, j.optString("error", "吊销失败"))
+        j
     }
 
     // ---------- 邮箱绑定与邮件通知（/api/account/email/*）----------

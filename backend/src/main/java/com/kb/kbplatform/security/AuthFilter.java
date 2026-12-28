@@ -32,13 +32,16 @@ public class AuthFilter implements Filter {
     private final UserRepository userRepo;
     private final ApiKeyService apiKeyService;
     private final com.kb.kbplatform.service.OrgService orgService;
+    private final com.kb.kbplatform.service.LoginSessionService loginSessionService;
 
     public AuthFilter(String secret, UserRepository userRepo, ApiKeyService apiKeyService,
-                      com.kb.kbplatform.service.OrgService orgService) {
+                      com.kb.kbplatform.service.OrgService orgService,
+                      com.kb.kbplatform.service.LoginSessionService loginSessionService) {
         this.secret = secret;
         this.userRepo = userRepo;
         this.apiKeyService = apiKeyService;
         this.orgService = orgService;
+        this.loginSessionService = loginSessionService;
     }
 
     @Override
@@ -96,7 +99,7 @@ public class AuthFilter implements Filter {
                 // 靠角色授权的账号用密钥调接口会全部 403，与它网页端能做的事不一致
                 String effPerms = orgService.effectivePermissionsString(ku);
                 TokenClaims account = new TokenClaims(ku.getId(), ku.getUsername(), ku.getRole(),
-                        effPerms, Long.MAX_VALUE, ku.getTokenVersion());
+                        effPerms, Long.MAX_VALUE, ku.getTokenVersion(), "");
                 // 作用域取交集；有作用域时不再继承管理员身份（否则「只读」密钥等于没限制）
                 claims = ApiKeyService.narrow(account, k.getScopes());
                 req.setAttribute("kbApiKey", "key:" + k.getKeyPrefix() + "…");
@@ -131,6 +134,15 @@ public class AuthFilter implements Filter {
             // 公开与受保护接口使用相同的实时吊销校验；数据库故障必须原样传播。
             User u = userRepo.findById(claims.userId()).orElse(null);
             if (u == null || !u.isEnabled() || u.getTokenVersion() != claims.tokenVersion()) {
+                if (!publicRequest) {
+                    send401(res);
+                    return;
+                }
+                claims = null;
+            } else if (claims.hasSession()
+                    && !loginSessionService.isActive(claims.sessionId(), claims.userId(), claims.tokenVersion())) {
+                // N181：令牌携带登录会话 id 时，会话被用户下线（或已清理）即 401；
+                // 旧版 6 段令牌无会话段，仍走上面的 tokenVersion 校验兜底
                 if (!publicRequest) {
                     send401(res);
                     return;

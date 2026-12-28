@@ -253,11 +253,13 @@ async function save() {
 async function submitPwd() {
   pwdErr.value = ''
   if (!oldPwd.value) { pwdErr.value = '请输入当前密码'; return }
-  if (newPwd.value.length < 6) { pwdErr.value = '新密码长度至少 6 位'; return }
+  if (newPwd.value.length < 8) { pwdErr.value = '新密码长度至少 8 位'; return }
   if (newPwd.value !== confirmPwd.value) { pwdErr.value = '两次输入的新密码不一致'; return }
   pwdBusy.value = true
   try {
-    await changePassword(oldPwd.value, newPwd.value)
+    // 业务失败是 HTTP 200 + { ok:false, error }（原密码错误等），不判 ok 会误报成功（N183）
+    const r = await changePassword(oldPwd.value, newPwd.value)
+    if (r && r.data && r.data.ok === false) throw new Error(r.data.error || '修改密码失败')
     showPwd.value = false
     oldPwd.value = ''
     newPwd.value = ''

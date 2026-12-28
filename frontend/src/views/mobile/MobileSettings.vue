@@ -324,7 +324,7 @@ onUnmounted(() => {
         </button>
       </div>
       <p v-if="auth.isDemo" class="note">演示账号为公共账号，不支持注销</p>
-      <p v-else class="note">注销后账号与个人数据将永久删除，无法恢复；唯一的管理员账号不允许注销</p>
+      <p v-else class="note">注销后账号与个人数据将永久删除，无法恢复；唯一的管理员账号不允许注销；企业组织架构成员、部门负责人或团队空间所有者请联系管理员处理</p>
     </section>
 
     <section class="grp">

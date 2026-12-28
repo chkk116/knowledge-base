@@ -157,6 +157,15 @@
             <el-button size="small" plain @click="resetAll">恢复默认</el-button>
           </div>
         </section>
+        <!-- 注销账号（N182）：此前只有移动 H5 设置里有入口，桌面 Web 用户找不到 -->
+        <section class="pf-sec">
+          <div class="sec-title">注销账号</div>
+          <div class="switch-row">
+            <div class="sw-txt"><b>永久注销当前账号</b><span>账号与关联的个人数据将被永久删除且无法恢复；唯一管理员账号不允许注销，企业组织架构成员、部门负责人或团队空间所有者请联系管理员处理</span></div>
+            <el-button size="small" type="danger" plain :disabled="auth.isDemo" @click="deleteAccount">注销账号</el-button>
+          </div>
+          <p v-if="auth.isDemo" class="sec-tip">演示账号为公共账号，不支持注销</p>
+        </section>
       </el-tab-pane>
 
       <!-- ============ 接入指南 ============ -->
@@ -204,6 +213,39 @@
           </ul>
           <p v-else-if="keyLoadFailed" class="key-empty">密钥列表加载失败，请稍后重试。</p>
           <p v-else-if="!keyLoading" class="key-empty">还没有密钥。需要脚本定时拉数据时再建，平时不用开。</p>
+        </section>
+      </el-tab-pane>
+
+      <!-- ============ 登录设备（N181） ============ -->
+      <el-tab-pane label="登录设备" name="devices">
+        <section class="pf-sec">
+          <div class="sec-title-row">
+            <div class="sec-title">登录设备（{{ sessions.length }}）</div>
+            <div class="sec-actions">
+              <el-button size="small" plain :loading="sessLoading" @click="loadSessions">刷新</el-button>
+              <el-button size="small" type="danger" plain
+                         :disabled="!sessions.some(s => !s.current)" @click="revokeOthers">下线其他设备</el-button>
+            </div>
+          </div>
+          <p class="sec-tip">
+            以下是你当前账号仍在登录的设备。下线后该设备会立刻退出登录；改密码会让全部设备重新登录。
+          </p>
+          <ul v-if="sessions.length" class="key-list">
+            <li v-for="s in sessions" :key="s.id">
+              <div class="key-name">
+                {{ s.device }}
+                <el-tag v-if="s.current" size="small" type="success">当前设备</el-tag>
+              </div>
+              <div class="key-meta">
+                <span v-if="s.ip">IP：{{ s.ip }}</span>
+                <span>登录时间：{{ fmtTime(s.createdAt) }}</span>
+                <span>最近活跃：{{ fmtTime(s.lastActiveAt) }}</span>
+              </div>
+              <el-button v-if="!s.current" link type="danger" size="small" @click="revokeOne(s)">下线</el-button>
+            </li>
+          </ul>
+          <p v-else-if="sessLoadFailed" class="key-empty">登录设备加载失败，请稍后重试。</p>
+          <p v-else-if="!sessLoading" class="key-empty">暂无登录设备记录（旧版本登录的会话在下次登录后才会出现在这里）。</p>
         </section>
       </el-tab-pane>
     </el-tabs>
@@ -264,21 +306,23 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePrefsStore, ACCENTS, DEFAULTS } from '../store/prefs'
 import { useAuthStore, permLabel } from '../store/auth'
-import { listApiKeys, createApiKey, revokeApiKey } from '../api/auth'
+import { listApiKeys, createApiKey, revokeApiKey, listSessions, revokeSession, revokeOtherSessions } from '../api/auth'
 import { PERM_OPTIONS } from '../utils/permCodes'
 import { errMsg } from '../utils/errMsg'
 import ApiDoc from '../components/ApiDoc.vue'
+import request from '../api/request'
+import { clearCache, purgeAllOffline } from '../utils/offlineStore'
 
 const prefs = usePrefsStore()
 const p = computed(() => prefs.state)
 const route = useRoute()
 // 支持 /preferences?tab=api 直达「开放接口」（个人资料页的「去管理」链接用）
 // tab 支持 ?tab=api / ?tab=guide 直达（密钥与指南是开发相关的两个入口，常被外部链接引用）
-const tab = ref(['api', 'guide'].includes(String(route.query.tab)) ? String(route.query.tab) : 'layout')
+const tab = ref(['api', 'guide', 'devices'].includes(String(route.query.tab)) ? String(route.query.tab) : 'layout')
 // 同一路由下只改 query 时组件会被复用，不监听的话 /preferences?tab=guide 这类跳转不会切过去
 watch(() => route.query.tab, (v) => {
   const t = String(v || '')
-  if (['api', 'guide'].includes(t)) tab.value = t
+  if (['api', 'guide', 'devices'].includes(t)) tab.value = t
 })
 const router = useRouter()
 const auth = useAuthStore()
@@ -388,6 +432,81 @@ async function doRevokeKey(k) {
 }
 
 onMounted(loadKeys)
+
+// ---- 登录设备 / 会话管理（N181）----
+const sessions = ref([])
+const sessLoading = ref(false)
+const sessLoadFailed = ref(false)
+const fmtTime = (t) => {
+  if (!t) return '—'
+  const m = String(t).match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/)
+  return m ? `${m[1]} ${m[2]}` : String(t).slice(0, 16)
+}
+async function loadSessions() {
+  sessLoading.value = true
+  sessLoadFailed.value = false
+  try {
+    const { data } = await listSessions()
+    sessions.value = Array.isArray(data) ? data : []
+  } catch (e) {
+    sessLoadFailed.value = true
+    if (!sessions.value.length) ElMessage.warning(errMsg(e, '登录设备加载失败'))
+  } finally { sessLoading.value = false }
+}
+async function revokeOne(s) {
+  try {
+    await ElMessageBox.confirm(`下线「${s.device}」后，该设备需要重新登录才能继续使用。`, '下线设备',
+      { type: 'warning', confirmButtonText: '下线', cancelButtonText: '取消' })
+  } catch { return }
+  try {
+    const r = await revokeSession(s.id)
+    if (r && r.data && r.data.ok === false) throw new Error(r.data.error || '下线失败')
+    ElMessage.success('已下线该设备')
+    await loadSessions()
+  } catch (e) { ElMessage.error(errMsg(e, '下线失败')) }
+}
+async function revokeOthers() {
+  try {
+    await ElMessageBox.confirm('下线除当前设备外的全部设备？这些设备需要重新登录才能继续使用。', '下线其他设备',
+      { type: 'warning', confirmButtonText: '全部下线', cancelButtonText: '取消' })
+  } catch { return }
+  try {
+    const r = await revokeOtherSessions()
+    if (r && r.data && r.data.ok === false) throw new Error(r.data.error || '下线失败')
+    ElMessage.success(`已下线 ${(r && r.data && r.data.revoked) || 0} 台设备`)
+    await loadSessions()
+  } catch (e) { ElMessage.error(errMsg(e, '下线失败')) }
+}
+watch(tab, (v) => { if (v === 'devices') loadSessions() })
+onMounted(() => { if (tab.value === 'devices') loadSessions() })
+
+// ---- 注销账号（N182）：与移动端设置页同口径，密码二次确认后调 DELETE /api/auth/me ----
+async function deleteAccount() {
+  if (auth.isDemo) { ElMessage.warning('演示账号为公共账号，不支持注销'); return }
+  try {
+    await ElMessageBox.confirm('注销后你的账号与关联的个人数据将被永久删除，且无法恢复。确定继续吗？', '注销账号',
+      { type: 'warning', confirmButtonText: '下一步', cancelButtonText: '取消' })
+  } catch { return }
+  let password = ''
+  try {
+    const r = await ElMessageBox.prompt('请输入登录密码，确认后账号将立即注销且无法恢复', '身份确认',
+      { type: 'warning', inputType: 'password', inputPlaceholder: '登录密码', confirmButtonText: '确认注销', cancelButtonText: '取消' })
+    password = String(r.value || '')
+    if (!password) { ElMessage.warning('需要密码确认'); return }
+  } catch { return }
+  try {
+    const r = await request({ url: '/api/auth/me', method: 'delete', data: { password } })
+    if (r && r.data && r.data.ok === false) throw new Error(r.data.error || '注销失败')
+    try { localStorage.removeItem('kb_token') } catch {}
+    await clearCache().catch(() => {})
+    purgeAllOffline().catch(() => {})
+    auth.logout()
+    ElMessage.success('账号已注销')
+    router.replace('/login')
+  } catch (e) {
+    ElMessage.error(errMsg(e, '注销失败，请稍后再试'))
+  }
+}
 
 const THEMES = [
   { key: 'auto', name: '跟随系统' },

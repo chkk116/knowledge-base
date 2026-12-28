@@ -5,8 +5,13 @@
 
 package com.kb.kbplatform.security;
 
-/** 令牌解析后的声明 */
-public record TokenClaims(long userId, String username, String role, String permissions, long exp, long tokenVersion) {
+/** 令牌解析后的声明。sessionId 为登录会话 id（kb_login_session.id，N181）；旧令牌 / API Key 通道为空串 */
+public record TokenClaims(long userId, String username, String role, String permissions, long exp, long tokenVersion, String sessionId) {
+
+    /** 是否携带登录会话 id */
+    public boolean hasSession() {
+        return sessionId != null && !sessionId.isEmpty();
+    }
 
     /** 是否拥有指定权限码。
      *  ADMIN 角色隐式拥有全部；权限串为空则无任何细粒度权限；

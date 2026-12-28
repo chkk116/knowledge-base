@@ -21,9 +21,10 @@ public class FilterConfig {
 
     @Bean
     public FilterRegistrationBean<AuthFilter> authFilter(UserRepository userRepo, TokenSecretProvider tokenSecretProvider,
-                                                         ApiKeyService apiKeyService, OrgService orgService) {
+                                                         ApiKeyService apiKeyService, OrgService orgService,
+                                                         com.kb.kbplatform.service.LoginSessionService loginSessionService) {
         FilterRegistrationBean<AuthFilter> bean =
-                new FilterRegistrationBean<>(new AuthFilter(tokenSecretProvider.get(), userRepo, apiKeyService, orgService));
+                new FilterRegistrationBean<>(new AuthFilter(tokenSecretProvider.get(), userRepo, apiKeyService, orgService, loginSessionService));
         bean.setOrder(-100);   // 尽量靠前执行
         return bean;
     }

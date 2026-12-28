@@ -129,7 +129,7 @@ public class ApiKeyService {
         }
         String role = "ADMIN".equals(account.role()) ? "USER" : account.role();
         return new TokenClaims(account.userId(), account.username(), role,
-                String.join(",", kept), account.exp(), account.tokenVersion());
+                String.join(",", kept), account.exp(), account.tokenVersion(), "");
     }
 
     private static boolean containsPerm(String perms, String code) {

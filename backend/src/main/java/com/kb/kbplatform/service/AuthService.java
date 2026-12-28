@@ -43,6 +43,7 @@ public class AuthService {
 
     private final com.kb.kbplatform.security.TokenSecretProvider secretProvider;
     private final NotificationService notificationService;
+    private final LoginSessionService loginSessionService;
 
     @Value("${kb.security.token-ttl:86400000}")
     private long ttl;
@@ -51,7 +52,8 @@ public class AuthService {
                         com.kb.kbplatform.security.TokenSecretProvider secretProvider,
                         NotificationService notificationService,
                         com.kb.kbplatform.repository.DocShareRepository docShareRepo,
-                        AuditService audit, SpaceAccessService spaceAccess) {
+                        AuditService audit, SpaceAccessService spaceAccess,
+                        LoginSessionService loginSessionService) {
         this.userRepo = userRepo;
         this.docShareRepo = docShareRepo;
         this.audit = audit;
@@ -60,6 +62,7 @@ public class AuthService {
         this.orgService = orgService;
         this.secretProvider = secretProvider;
         this.notificationService = notificationService;
+        this.loginSessionService = loginSessionService;
     }
 
     /**
@@ -292,7 +295,10 @@ public class AuthService {
         // 最终有效权限 = 直接权限 ∪ 所有角色权限；ADMIN 角色在 TokenClaims 中隐式全权，无需展开。
         // 展开进 token 的 permissions 快照，使 AuthFilter 无需回查数据库即可按角色鉴权。
         String effectivePerms = orgService.effectivePermissionsString(u);
-        String token = TokenUtil.generate(secretProvider.get(), u.getId(), u.getUsername(), u.getRole(), effectivePerms, ttl, u.getTokenVersion());
+        // N181：每次签发令牌记一条登录会话（登录设备），会话 id 写进令牌第 7 段；
+        // 记录失败返回空串，令牌退化为旧 6 段格式，不影响登录
+        String sid = loginSessionService.create(u);
+        String token = TokenUtil.generate(secretProvider.get(), u.getId(), u.getUsername(), u.getRole(), effectivePerms, ttl, u.getTokenVersion(), sid);
         String displayName = u.getDisplayName() == null || u.getDisplayName().isBlank()
                 ? u.getUsername() : u.getDisplayName();
         // 注意：Map.of 最多支持 10 个键值对，此处字段超过 10 个（含 id），改用 LinkedHashMap 保持顺序且可扩展

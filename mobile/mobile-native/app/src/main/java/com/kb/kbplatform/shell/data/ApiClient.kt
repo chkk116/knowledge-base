@@ -106,6 +106,15 @@ object ApiClient {
         return call(b)
     }
 
+    /** DELETE 带 JSON 请求体（注销账号 DELETE /api/auth/me 需提交密码确认） */
+    fun delete(path: String, body: JSONObject): JSONObject {
+        val url = AppConfig.effectiveBaseUrl + path
+        val b = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+        TokenStore.token.value?.let { b.header("Authorization", "Bearer $it") }
+        b.delete(body.toString().toRequestBody(JSON_TYPE))
+        return call(b)
+    }
+
     /** POST 自定义请求体（multipart 等），解析 JSON 对象响应 */
     fun postBody(path: String, body: okhttp3.RequestBody): JSONObject {
         val url = AppConfig.effectiveBaseUrl + path

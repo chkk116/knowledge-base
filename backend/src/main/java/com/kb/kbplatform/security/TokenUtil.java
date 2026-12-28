@@ -21,9 +21,19 @@ public final class TokenUtil {
     private TokenUtil() {}
 
     public static String generate(String secret, long userId, String username, String role, String permissions, long ttlMillis, long tokenVersion) {
+        return generate(secret, userId, username, role, permissions, ttlMillis, tokenVersion, "");
+    }
+
+    /**
+     * 签发令牌（带登录会话 id，第 7 段）：
+     *   payload = username|role|exp|userId|permissions|tokenVersion|sessionId
+     * sessionId 对应 kb_login_session.id，AuthFilter 据此校验会话是否被用户主动下线（N181）。
+     * 兼容旧 6 段令牌：无第 7 段时按空串处理，仍走 tokenVersion 校验。
+     */
+    public static String generate(String secret, long userId, String username, String role, String permissions, long ttlMillis, long tokenVersion, String sessionId) {
         long exp = System.currentTimeMillis() + ttlMillis;
-        // payload = username|role|exp|userId|permissions|tokenVersion；末尾两段做了兼容回退
-        String payload = b64url(username + "|" + role + "|" + exp + "|" + userId + "|" + (permissions == null ? "" : permissions) + "|" + tokenVersion);
+        // payload = username|role|exp|userId|permissions|tokenVersion|sessionId；末尾段做了兼容回退
+        String payload = b64url(username + "|" + role + "|" + exp + "|" + userId + "|" + (permissions == null ? "" : permissions) + "|" + tokenVersion + "|" + (sessionId == null ? "" : sessionId));
         return payload + "." + hmac(secret, payload);
     }
 
@@ -48,7 +58,9 @@ public final class TokenUtil {
         String permissions = f.length > 4 ? f[4] : "";
         // 第 6 段 tokenVersion：旧版 5 段 token（无版本）回退为 0
         long tokenVersion = f.length > 5 && !f[5].isEmpty() ? Long.parseLong(f[5]) : 0;
-        return new TokenClaims(userId, f[0], f[1], permissions, exp, tokenVersion);
+        // 第 7 段 sessionId：登录会话 id（N181）；旧版 6 段 token 无此段，回退为空串
+        String sessionId = f.length > 6 ? f[6] : "";
+        return new TokenClaims(userId, f[0], f[1], permissions, exp, tokenVersion, sessionId);
     }
 
     private static String hmac(String secret, String data) {

@@ -200,7 +200,7 @@ public class AdminUserController {
             throw new ResponseStatusException(FORBIDDEN, "无权限删除管理员账号");
         }
         String tname = svc.usernameOf(id);
-        svc.deleteUser(id);
+        svc.deleteUser(id, c.userId());
         audit.log(c.userId(), c.username(), "DELETE_USER", "USER", id, tname, "删除用户 " + (tname != null ? tname : "id=" + id));
         return Map.of("ok", true);
     }
