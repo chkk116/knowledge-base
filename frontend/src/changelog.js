@@ -10,6 +10,14 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.3.147',
+    date: '2026-12-28',
+    title: '修复旧版 Android WebView 无法打开协同编辑页的兼容问题',
+    items: [
+      '修复 Android 12 等旧系统 WebView（Chrome 内核 < 122）下共享文档 WebView 编辑器卡在「加载中…」的问题：部分依赖在模块初始化时直接访问 ES2025 全局 Iterator.prototype，旧 WebView 缺少该对象导致 SPA 启动即抛 ReferenceError；入口新增同源 Iterator helpers 兼容垫片，在全部 module 脚本前加载（遵循 CSP script-src \'self\'，不使用内联脚本），并纳入 Service Worker 预缓存清单保证断网冷启动可用',
+    ],
+  },
+  {
     version: '1.3.112-native',
     date: '2026-12-28',
     title: '空间与文档安全属性叠加生效、移动 Web 防绕过与个人数据导出修复',

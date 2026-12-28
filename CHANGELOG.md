@@ -2,6 +2,10 @@
 
 > 本文件由前端版本清单 [frontend/src/changelog.js](frontend/src/changelog.js) 同步整理，覆盖 Web、Windows 原生桌面端与 Android 原生端的主要迭代记录。
 
+## 1.3.147 (2026-12-28) — 修复旧版 Android WebView 无法打开协同编辑页的兼容问题
+
+- 修复 Android 12 等旧系统 WebView（Chrome 内核 < 122）下共享文档 WebView 编辑器卡在「加载中…」的问题：部分依赖在模块初始化时直接访问 ES2025 全局 Iterator.prototype，旧 WebView 缺少该对象导致 SPA 启动即抛 ReferenceError；入口新增同源 Iterator helpers 兼容垫片，在全部 module 脚本前加载（遵循 CSP script-src 'self'，不使用内联脚本），并纳入 Service Worker 预缓存清单保证断网冷启动可用
+
 ## 1.3.112-native (2026-12-28) — 空间与文档安全属性叠加生效、移动 Web 防绕过与个人数据导出修复
 
 - 空间与文档四项安全属性联动：空间开启防复制/防截屏/水印/禁导出后立即对空间内全部现有与新建文档生效，与单篇文档安全属性按逻辑或叠加，App 阅读器同步展示空间保护状态并拦截导出

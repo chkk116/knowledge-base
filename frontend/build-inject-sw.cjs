@@ -86,10 +86,11 @@ const entryMatch = mobileHtml.match(/assets\/mobile-[A-Za-z0-9_-]+\.js/)
 if (!entryMatch) { console.error('未找到移动端入口 JS'); process.exit(1) }
 const entryJs = entryMatch[0]
 
-// 2) 从 mobile.html 直接引用的资源
+// 2) 从 mobile.html 直接引用的资源（含 public/ 根目录下的兼容垫片与兜底脚本，
+//    否则断网冷启动 SW 返回缓存 HTML 后这些同源脚本会 404，旧 WebView 仍无法挂载 SPA）
 const fromHtml = new Set()
 {
-  const re = /(?:src|href)="(\/assets\/[^"]+|\/icons\/[^"]+|\/[^"]+\.png)"/g
+  const re = /(?:src|href)="(\/assets\/[^"]+|\/icons\/[^"]+|\/[^"]+\.(?:png|js|css))"/g
   let m
   while ((m = re.exec(mobileHtml))) fromHtml.add(m[1])
 }
