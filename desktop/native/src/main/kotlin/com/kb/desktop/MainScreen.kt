@@ -128,6 +128,8 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var update by remember { mutableStateOf<AppVersionInfo?>(null) }
     // AI 问答里点「引用来源」→ 跳到文章面板并打开对应文章（DocsPanel 读一次后消费掉）
     var jumpDocId by remember { mutableStateOf<Long?>(null) }
+    // 浏览历史里点「协作文档」→ 跳到共享空间并打开指定文档（SharesPanel 读一次后消费掉）
+    var jumpShareTarget by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     // 通知未读：60s 轮询（后端另有 SSE，桌面端用简单轮询即可，零额外依赖）
     var notiUnread by remember { mutableStateOf(0) }
     // Ctrl+K 快速跳转面板：即使折叠了低频分组，也可一键直达任意模块
@@ -290,6 +292,9 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             ) { jumpDocId = null }
                             MenuKind.SHARES -> SharesPanel(
                                 session = session,
+                                isSysAdmin = adminAccess.isAdmin,
+                                jumpTarget = jumpShareTarget,
+                                onJumpConsumed = { jumpShareTarget = null },
                                 onEditorModeChange = { editing ->
                                     nativeWebViewActive = editing
                                     focusRail = editing
@@ -297,10 +302,17 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             )
                             MenuKind.COURSES -> CoursesPanel(session)
                             MenuKind.EXAMS -> ExamsPanel(session)
-                            MenuKind.FAVORITES -> FavoritesPanel(session) { id ->
-                                jumpDocId = id
-                                selected = MenuKind.DOCS
-                            }
+                            MenuKind.FAVORITES -> FavoritesPanel(
+                                session = session,
+                                onOpenDoc = { id ->
+                                    jumpDocId = id
+                                    selected = MenuKind.DOCS
+                                },
+                                onOpenSharedDoc = { sid, did ->
+                                    jumpShareTarget = sid to did
+                                    selected = MenuKind.SHARES
+                                },
+                            )
                             MenuKind.RANKING -> RankingPanel(session)
                             MenuKind.BADGES -> BadgesPanel(session)
                             MenuKind.POINTS -> PointsPanel(session)
@@ -3492,7 +3504,9 @@ private fun DocsPanel(
         detailError = null
         detailLoading = true
         try {
-            detail = api.doc(session.token, s.id)
+            val loaded = api.doc(session.token, s.id)
+            detail = loaded
+            DesktopHistoryStore.recordArticle(session, loaded.id, loaded.title, loaded.category.orEmpty())
         } catch (e: Exception) {
             if (!e.canceled()) detailError = e.message ?: "加载失败"
         } finally {
@@ -5455,9 +5469,13 @@ private data class FavSnap(
     val groupMap: Map<Long, String>,
 )
 
-/** 我的收藏 & 我的摘录：收藏（GET /api/favorites/mine）+ 文档摘录批注（GET /api/doc-shares/annotations/mine） */
+/** 我的收藏 & 我的摘录 & 浏览历史：收藏（GET /api/favorites/mine）+ 文档摘录（GET /api/doc-shares/annotations/mine）+ 本机浏览历史 */
 @Composable
-private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
+private fun FavoritesPanel(
+    session: Session,
+    onOpenDoc: (Long) -> Unit,
+    onOpenSharedDoc: (Long, Long) -> Unit = { _, _ -> },
+) {
     val api = remember(session) { ApiClient(session.server) }
     val studyClient = remember(session) { StudySelfClient(session.server) }
     val scope = rememberCoroutineScope()
@@ -5530,6 +5548,7 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         ) {
             SortChip("我的收藏", favSubTab == "favs") { favSubTab = "favs" }
             SortChip("我的摘录", favSubTab == "notes") { favSubTab = "notes" }
+            SortChip("浏览历史", favSubTab == "history") { favSubTab = "history" }
             if (favSubTab == "favs") {
                 Spacer(Modifier.width(6.dp))
                 Text("共 ${shown.size} 篇", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
@@ -5546,6 +5565,16 @@ private fun FavoritesPanel(session: Session, onOpenDoc: (Long) -> Unit) {
         if (favSubTab == "notes") {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 DesktopMyAnnotationsBody(session = session, client = studyClient)
+            }
+            return
+        }
+        if (favSubTab == "history") {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                DesktopHistoryBody(
+                    session = session,
+                    onOpenArticle = onOpenDoc,
+                    onOpenSharedDoc = onOpenSharedDoc,
+                )
             }
             return
         }

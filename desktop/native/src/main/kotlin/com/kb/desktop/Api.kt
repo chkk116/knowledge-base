@@ -4530,6 +4530,26 @@ class ApiClient(private val base: String) {
         }
     }
 
+    /** POST /api/doc-templates → 管理员将当前文档保存为团队复用模板。 */
+    suspend fun createDocTemplate(
+        token: String,
+        name: String,
+        category: String,
+        description: String,
+        content: String,
+    ): DocTemplateItem = withContext(Dispatchers.IO) {
+        val body = """{"name":${jsonStr(name.trim())},"category":${jsonStr(category.trim())},"description":${jsonStr(description.trim())},"content":${jsonStr(content)}}"""
+        val o = parse(authReq("POST", "/api/doc-templates", token, body))
+            ?: throw ApiError("保存模板响应异常")
+        DocTemplateItem(
+            id = o.long("id") ?: 0L,
+            name = o.str("name").orEmpty().ifBlank { name.trim() },
+            category = o.str("category").orEmpty(),
+            description = o.str("description").orEmpty(),
+            content = o.str("content").orEmpty(),
+        )
+    }
+
     /** PUT /api/doc-shares/{sid}/docs/{docId} → 覆盖正文（在已有文档追加流程图）。 */
     suspend fun updateShareDoc(token: String, shareId: Long, docId: Long, content: String) = withContext(Dispatchers.IO) {
         authReq(

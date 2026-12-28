@@ -14,9 +14,10 @@ import { ElMessageBox } from 'element-plus'
 import { enhanceVideos, bindImgLightbox, absolutizeMedia, absolutizeMediaHtml } from '../../utils/mediaEnhance'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  getShareDoc,
+  getShareDoc, updateShareDocSecurity,
   listDocAnnotations, createDocAnnotation, updateDocAnnotation, deleteDocAnnotation,
 } from '../../api/docShare'
+import { useAuthStore } from '../../store/auth'
 import {
   getUserCard, followUser, unfollowUser,
   toggleLikeGeneric, likeCountGeneric, myLikeIdsGeneric,
@@ -57,6 +58,122 @@ const doc = ref(null)
 const loading = ref(true)
 const fromCache = ref(false)
 const scrolled = ref(false)
+const auth = useAuthStore()
+
+// ---- 文档 / 空间安全属性强制执行（封堵移动 Web 复制/导出/截屏/水印绕过）----
+const dvWrapRef = ref(null)
+const wmRef = ref(null)
+const blurredForCapture = ref(false)
+let wmObserver = null
+
+const canAdminDoc = computed(() => {
+  const perm = String(doc.value?.myPerm || '').toUpperCase()
+  return perm === 'OWNER' || perm === 'ADMIN' || !!auth.isAdmin
+})
+const secNoCopy = computed(() => !!doc.value?.noCopy)
+const secNoCapture = computed(() => !!doc.value?.noCapture)
+const secWatermark = computed(() => !!(doc.value?.watermark || doc.value?.noCapture))
+const secNoExport = computed(() => !!doc.value?.noExport)
+const secFromSpace = computed(() => !!(
+  doc.value?.spaceNoCopy || doc.value?.spaceNoCapture || doc.value?.spaceWatermark || doc.value?.spaceNoExport
+))
+const secAnyEnabled = computed(() => !!(secNoCopy.value || secNoCapture.value || secWatermark.value || secNoExport.value))
+const canExportDoc = computed(() => !secNoExport.value || canAdminDoc.value)
+const secBadges = computed(() => {
+  const list = []
+  if (secNoCopy.value) list.push('禁止复制')
+  if (secNoCapture.value) list.push('防截屏/录屏')
+  if (secWatermark.value) list.push('个人水印')
+  if (secNoExport.value) list.push('禁止导出')
+  return list
+})
+const viewerLabel = computed(() => auth.user?.displayName || auth.user?.username || '内部成员')
+const wmBgStyle = computed(() => {
+  if (!secWatermark.value) return {}
+  const now = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  const stamp = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`
+  const text = `${viewerLabel.value} · ${stamp}`.replace(/[&<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160"><text x="160" y="88" text-anchor="middle" fill="rgba(80,86,110,0.11)" font-size="12.5" font-family="sans-serif" transform="rotate(-22 160 88)">${text}</text></svg>`
+  return { backgroundImage: `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")` }
+})
+
+function onSecCopyBlock(e) {
+  if (!secNoCopy.value) return
+  e.preventDefault()
+  window.__kbMsg?.warning('该文档已启用禁止复制保护')
+}
+function onSecContextMenu(e) {
+  if (!secNoCopy.value) return
+  e.preventDefault()
+}
+function onSecBlur() {
+  if (secNoCapture.value) blurredForCapture.value = true
+}
+function onSecVisibility() {
+  if (!secNoCapture.value) return
+  if (document.visibilityState === 'hidden') blurredForCapture.value = true
+}
+function onSecFocus() {
+  if (blurredForCapture.value && document.visibilityState === 'visible') {
+    setTimeout(() => { blurredForCapture.value = false }, 180)
+  }
+}
+function setupWmGuard() {
+  if (wmObserver) { wmObserver.disconnect(); wmObserver = null }
+  if (!secWatermark.value || !dvWrapRef.value) return
+  wmObserver = new MutationObserver(() => {
+    const el = wmRef.value
+    if (!secWatermark.value || !el) return
+    if (el.style.display === 'none' || el.style.visibility === 'hidden' || Number(el.style.opacity || 1) < 0.5) {
+      el.style.display = 'block'
+      el.style.visibility = 'visible'
+      el.style.opacity = '1'
+    }
+  })
+  wmObserver.observe(dvWrapRef.value, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] })
+}
+watch([secWatermark, doc], () => nextTick(setupWmGuard))
+watch(secNoCapture, (on) => { if (!on) blurredForCapture.value = false })
+
+// 管理员安全属性弹层（区分所属空间继承项与单文档自身开关）
+const secSheet = ref(false)
+const secSaving = ref(false)
+const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const secSpaceInh = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+function openSecSheet() {
+  showMore.value = false
+  if (!doc.value) return
+  const d = doc.value
+  const sp = {
+    noCopy: !!d.spaceNoCopy,
+    noCapture: !!d.spaceNoCapture,
+    watermark: !!d.spaceWatermark,
+    noExport: !!d.spaceNoExport,
+  }
+  secSpaceInh.value = sp
+  secForm.value = {
+    noCopy: 'docNoCopy' in d ? !!d.docNoCopy : (!!d.noCopy && !sp.noCopy),
+    noCapture: 'docNoCapture' in d ? !!d.docNoCapture : (!!d.noCapture && !sp.noCapture),
+    watermark: 'docWatermark' in d ? !!d.docWatermark : (!!d.watermark && !sp.watermark),
+    noExport: 'docNoExport' in d ? !!d.docNoExport : (!!d.noExport && !sp.noExport),
+  }
+  secSheet.value = true
+}
+async function saveDocSecSheet() {
+  if (!doc.value || secSaving.value) return
+  secSaving.value = true
+  try {
+    const { data } = await updateShareDocSecurity(spaceId, docId, { ...secForm.value })
+    doc.value = { ...doc.value, ...data }
+    secSheet.value = false
+    window.__kbMsg?.success('文档安全属性已更新')
+  } catch (e) {
+    window.__kbMsg?.error('保存失败：' + (e?.response?.data?.error || e?.message || '请稍后重试'))
+  } finally {
+    secSaving.value = false
+  }
+}
 
 const html = computed(() => doc.value?.content || '')
 // 画布文档正文可能只是空段落（<p></p> / <p><br></p>）：无图块/媒体且纯文本为空时也按画布提示处理
@@ -96,6 +213,12 @@ const editor = useEditor({
 onBeforeUnmount(() => {
   try { editor.value?.destroy() } catch { /* ignore */ }
   document.removeEventListener('selectionchange', onSelectionChange)
+  document.removeEventListener('touchend', onTouchEnd)
+  document.removeEventListener('mouseup', onTouchEnd)
+  window.removeEventListener('blur', onSecBlur)
+  window.removeEventListener('focus', onSecFocus)
+  document.removeEventListener('visibilitychange', onSecVisibility)
+  if (wmObserver) { wmObserver.disconnect(); wmObserver = null }
 })
 // 移动端选中文字后 WebKit 不会派发 selectionchange，补一次延迟探测
 function onTouchEnd() { setTimeout(onSelectionChange, 120) }
@@ -104,6 +227,9 @@ onMounted(() => {
   document.addEventListener('selectionchange', onSelectionChange)
   document.addEventListener('touchend', onTouchEnd)
   document.addEventListener('mouseup', onTouchEnd)
+  window.addEventListener('blur', onSecBlur)
+  window.addEventListener('focus', onSecFocus)
+  document.addEventListener('visibilitychange', onSecVisibility)
 })
 
 // 正文里的图块类型——本页 v-html 渲染不了（它们是 Vue 组件节点），需要去编辑器看
@@ -143,7 +269,7 @@ async function loadAnnos(sid, did) {
 
 /** 选中正文文字 → 浮出「摘录」按钮；只在编辑器正文内生效，避免误抓页面其他文字 */
 function onSelectionChange() {
-  if (annoDraft.value) return
+  if (secNoCopy.value || annoDraft.value) { selTip.value.show = false; return }
   const root = editor.value?.view?.dom
   const sel = window.getSelection()
   if (!root || !sel || sel.isCollapsed || !sel.rangeCount) { selTip.value.show = false; return }
@@ -481,9 +607,13 @@ function doFav() {
   window.__kbMsg?.success(on ? '已加入收藏' : '已取消收藏')
 }
 
-/** 导出文件：原生走「写缓存 + 系统分享」，Web 走下载 */
+/** 导出文件：原生走「写缓存 + 系统分享」，Web 走下载；遵守禁止导出安全属性（管理员除外） */
 async function exportAs(kind) {
   showMore.value = false
+  if (!canExportDoc.value) {
+    window.__kbMsg?.warning('该文档已由管理员设为禁止导出')
+    return
+  }
   const title = doc.value?.title || 'document'
   const body = doc.value?.content || ''
   if (!body) { window.__kbMsg?.warning('文档内容为空'); return }
@@ -533,7 +663,7 @@ function fmtDate(s) {
 </script>
 
 <template>
-  <div class="dv">
+  <div ref="dvWrapRef" class="dv" :class="{ 'dv-nocopy': secNoCopy, 'dv-nocapture': secNoCapture, 'dv-blurred': blurredForCapture }">
     <header class="dv-head" :class="{ solid: scrolled }">
       <button class="m-header-act" @click="router.back()"><el-icon :size="20"><ArrowLeft /></el-icon></button>
       <div class="dv-title" :class="{ show: scrolled }">{{ doc?.title || '' }}</div>
@@ -585,8 +715,12 @@ function fmtDate(s) {
             <span v-if="canvasKindName" class="m-chip blue">{{ canvasKindName }}</span>
             <span v-if="fromCache" class="m-chip orange">离线缓存</span>
           </div>
+          <div v-if="secAnyEnabled" class="dv-sec-bar">
+            <span class="dv-sec-txt">🛡 {{ secFromSpace ? '空间安全保护' : '文档安全保护' }}：{{ secBadges.join(' · ') }}</span>
+            <button v-if="canAdminDoc" type="button" class="dv-sec-edit" @click="openSecSheet">调整</button>
+          </div>
         </div>
-        <div class="body">
+        <div class="body dv-body-stage" @copy="onSecCopyBlock" @cut="onSecCopyBlock" @contextmenu="onSecContextMenu">
           <!-- 走 Tiptap 只读实例渲染：这样流程图 / 脑图 / 电子表格这类组件节点才能画出来 -->
           <EditorContent :editor="editor" />
           <div v-if="showCanvasHint" class="canvas-hint">
@@ -642,8 +776,9 @@ function fmtDate(s) {
             <span class="mi"><el-icon><component :is="bookmarked ? 'StarFilled' : 'Star'" /></el-icon></span>
             {{ bookmarked ? '取消收藏' : '收藏（稍后读）' }}
           </button>
-          <button class="m-sheet-item" @click="exportAs('word')"><span class="mi"><el-icon><Download /></el-icon></span>导出为 Word</button>
-          <button class="m-sheet-item" @click="exportAs('md')"><span class="mi"><el-icon><Notebook /></el-icon></span>导出为 Markdown</button>
+          <button v-if="canAdminDoc" class="m-sheet-item" @click="openSecSheet"><span class="mi"><el-icon><Lock /></el-icon></span>{{ secAnyEnabled ? '安全属性（保护中）' : '安全属性' }}</button>
+          <button v-if="canExportDoc" class="m-sheet-item" @click="exportAs('word')"><span class="mi"><el-icon><Download /></el-icon></span>导出为 Word</button>
+          <button v-if="canExportDoc" class="m-sheet-item" @click="exportAs('md')"><span class="mi"><el-icon><Notebook /></el-icon></span>导出为 Markdown</button>
           <button class="m-sheet-item" @click="doShare"><span class="mi"><el-icon><Share /></el-icon></span>分享 / 发送给…</button>
           <button class="m-sheet-item" @click="doCopyLink"><span class="mi"><el-icon><Link /></el-icon></span>复制链接</button>
           <button class="m-sheet-item" @click="doQr"><span class="mi"><el-icon><Picture /></el-icon></span>分享二维码</button>
@@ -710,6 +845,50 @@ function fmtDate(s) {
             {{ cardSaving ? '保存中…' : '生成卡片' }}
           </button>
           <button class="m-sheet-item cancel" type="button" @click="cardOpen = false">取消</button>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 个人防删水印层 & 防截屏失焦遮罩 -->
+    <div v-if="doc && secWatermark" ref="wmRef" class="dv-wm-layer" :style="wmBgStyle" aria-hidden="true" />
+    <div v-if="doc && blurredForCapture" class="dv-blur-mask" @click="blurredForCapture = false">
+      <div class="dv-blur-card">
+        <div class="dbc-t">🛡 防截屏保护已触发</div>
+        <div class="dbc-d">页面离开前台时自动遮罩正文，点击继续阅读</div>
+      </div>
+    </div>
+
+    <!-- 管理员文档安全属性弹层 -->
+    <transition name="sheet-up">
+      <div v-if="secSheet" class="m-sheet-mask" @click.self="secSheet = false">
+        <div class="m-sheet" @click.stop>
+          <div class="m-sheet-grip"></div>
+          <div class="m-sheet-title">文档安全属性</div>
+          <div v-if="secSpaceInh.noCopy || secSpaceInh.noCapture || secSpaceInh.watermark || secSpaceInh.noExport" class="dv-sec-tip">
+            标有「空间已启用」的项目由所属空间统一生效，关闭请前往空间设置调整
+          </div>
+          <label class="dv-sec-sw" :class="{ inh: secSpaceInh.noCopy }">
+            <span>禁止复制正文<em v-if="secSpaceInh.noCopy" class="inh-tag">空间已启用</em></span>
+            <input type="checkbox" :checked="secForm.noCopy || secSpaceInh.noCopy" :disabled="secSpaceInh.noCopy"
+                   @change="(e) => (secForm.noCopy = e.target.checked)" />
+          </label>
+          <label class="dv-sec-sw" :class="{ inh: secSpaceInh.noCapture }">
+            <span>防截屏 / 防录屏<em v-if="secSpaceInh.noCapture" class="inh-tag">空间已启用</em></span>
+            <input type="checkbox" :checked="secForm.noCapture || secSpaceInh.noCapture" :disabled="secSpaceInh.noCapture"
+                   @change="(e) => (secForm.noCapture = e.target.checked)" />
+          </label>
+          <label class="dv-sec-sw" :class="{ inh: secSpaceInh.watermark }">
+            <span>强制个人水印<em v-if="secSpaceInh.watermark" class="inh-tag">空间已启用</em></span>
+            <input type="checkbox" :checked="secForm.watermark || secSpaceInh.watermark" :disabled="secSpaceInh.watermark"
+                   @change="(e) => (secForm.watermark = e.target.checked)" />
+          </label>
+          <label class="dv-sec-sw" :class="{ inh: secSpaceInh.noExport }">
+            <span>禁止导出与外部打开<em v-if="secSpaceInh.noExport" class="inh-tag">空间已启用</em></span>
+            <input type="checkbox" :checked="secForm.noExport || secSpaceInh.noExport" :disabled="secSpaceInh.noExport"
+                   @change="(e) => (secForm.noExport = e.target.checked)" />
+          </label>
+          <button class="m-sheet-item primary" :disabled="secSaving" @click="saveDocSecSheet">{{ secSaving ? '保存中…' : '保存设置' }}</button>
+          <button class="m-sheet-item cancel" @click="secSheet = false">取消</button>
         </div>
       </div>
     </transition>
@@ -890,4 +1069,39 @@ html.dark .m-prose mark.kb-anno { background: rgba(255, 177, 64, .22); }
   display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
 }
 .canvas-hint .ch-txt { font-size: 13.5px; line-height: 1.6; color: var(--m-text-sub); }
+/* ---- 移动 Web 安全属性防护样式 ---- */
+.dv-nocopy .dv-body-stage, .dv-nocopy .dv-body-stage :deep(*) {
+  user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important;
+}
+.dv-blurred .dv-scroll { filter: blur(14px); pointer-events: none; }
+.dv-sec-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; margin: -6px 0 14px; border-radius: 10px;
+  background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 12px; font-weight: 500;
+}
+.dv-sec-txt { flex: 1; min-width: 0; }
+.dv-sec-edit { border: none; background: transparent; color: var(--m-primary); font-size: 12px; font-weight: 600; cursor: pointer; flex: none; }
+.dv-wm-layer {
+  position: fixed; inset: 0; z-index: 1500; pointer-events: none; background-repeat: repeat;
+}
+.dv-blur-mask {
+  position: fixed; inset: 0; z-index: 2600; background: rgba(15, 23, 42, .68);
+  backdrop-filter: blur(12px); display: grid; place-items: center; padding: 24px;
+}
+.dv-blur-card {
+  background: var(--m-card); border-radius: 14px; padding: 20px 22px; text-align: center; max-width: 300px;
+}
+.dbc-t { font-size: 15px; font-weight: 600; color: var(--m-text); }
+.dbc-d { font-size: 12.5px; color: var(--m-text-dim); margin-top: 6px; line-height: 1.5; }
+.dv-sec-tip { font-size: 11.5px; color: #92400e; background: #fffbeb; padding: 8px 14px; margin: 0 16px 6px; border-radius: 8px; line-height: 1.5; }
+.dv-sec-sw {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 16px; font-size: 14px; border-bottom: 1px solid var(--m-border);
+}
+.dv-sec-sw.inh { background: rgba(254, 243, 199, .35); }
+.inh-tag {
+  font-style: normal; font-size: 10.5px; font-weight: 600; color: #92400e;
+  background: #fef3c7; padding: 1px 6px; border-radius: 999px; margin-left: 6px;
+}
+@media print { .dv-nocapture { display: none !important; } }
 </style>

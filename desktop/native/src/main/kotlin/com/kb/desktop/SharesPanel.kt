@@ -112,6 +112,9 @@ private const val ALL_SPACES = -1L
 @Composable
 fun SharesPanel(
     session: Session,
+    isSysAdmin: Boolean = false,
+    jumpTarget: Pair<Long, Long>? = null,
+    onJumpConsumed: () -> Unit = {},
     onEditorModeChange: (Boolean) -> Unit = {},
 ) {
     val api = remember(session) { ApiClient(session.server) }
@@ -155,6 +158,22 @@ fun SharesPanel(
     DisposableEffect(Unit) {
         onDispose { onEditorModeChange(false) }
     }
+    // 管理员将当前文档存为团队模板
+    var showSaveTemplate by remember { mutableStateOf(false) }
+
+    // 浏览历史跳转直达指定协作空间与文档
+    LaunchedEffect(jumpTarget) {
+        val target = jumpTarget ?: return@LaunchedEffect
+        val (sid, did) = target
+        if (sid > 0L && did > 0L) {
+            showEditor = false
+            spaceId = sid
+            docShareId = sid
+            docId = did
+        }
+        onJumpConsumed()
+    }
+
     // 历史版本：既用于手动回滚，也作为「拿不到 /yjs 又没快照」时的兜底正文来源
     var versions by remember { mutableStateOf<List<ApiClient.ShareVersionItem>>(emptyList()) }
     var versionsLoading by remember { mutableStateOf(false) }
@@ -425,7 +444,12 @@ fun SharesPanel(
         docSecurity = DocSecurityAttrs()
         links = null
         try {
-            detail = api.shareDocDetail(session.token, sid, did)
+            val loaded = api.shareDocDetail(session.token, sid, did)
+            detail = loaded
+            if (loaded != null) {
+                val spName = spaces.firstOrNull { it.id == sid }?.name.orEmpty()
+                DesktopHistoryStore.recordSharedDoc(session, sid, did, loaded.title, spName)
+            }
             docSecurity = runCatching { officeApi.getDocSecurity(session.token, sid, did) }
                 .getOrDefault(DocSecurityAttrs())
             // 双链：本文 [[标题]] 引用了谁 / 谁引用了本文（可选信息，失败不打断阅读）
@@ -1253,6 +1277,7 @@ fun SharesPanel(
                     onOpenShare = { showShareLink = true },
                     onOpenPerm = { showDocPerm = true },
                     onOpenSecurity = if (isAdminPerm(d.myPerm)) { { showDocSecurity = true } } else null,
+                    onSaveAsTemplate = if (isSysAdmin) { { showSaveTemplate = true } } else null,
                     onOpenOrganize = { showOrganize = true },
                     onOpenExternalOffice = { app -> openDocInExternalOffice(app) },
                     onImportOverwrite = { importOverwriteCurrentDoc() },
@@ -1278,6 +1303,20 @@ fun SharesPanel(
                 )
             }
         }
+    }
+
+    if (showSaveTemplate && detail != null) {
+        SaveAsTemplateDialog(
+            session = session,
+            api = api,
+            defaultName = detail?.title.orEmpty(),
+            contentHtml = yjsHtml ?: detail?.content.orEmpty(),
+            onClose = { showSaveTemplate = false },
+            onSaved = { tplName ->
+                showSaveTemplate = false
+                officeNotice = false to "已存为文档模板「$tplName」"
+            },
+        )
     }
 
     if (showTemplateDialog && writableSpaces.isNotEmpty()) {
@@ -2007,6 +2046,7 @@ private fun ShareReader(
     onOpenShare: () -> Unit = {},
     onOpenPerm: () -> Unit = {},
     onOpenSecurity: (() -> Unit)? = null,
+    onSaveAsTemplate: (() -> Unit)? = null,
     onOpenOrganize: () -> Unit = {},
     onOpenExternalOffice: (LocalOfficeApp) -> Unit = {},
     onImportOverwrite: () -> Unit = {},
@@ -2100,6 +2140,12 @@ private fun ShareReader(
                                         text = { Text("历史版本", fontSize = 12.sp) },
                                         onClick = { moreMenuOpen = false; onOpenVersions() },
                                     )
+                                    if (onSaveAsTemplate != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("存为文档模板", fontSize = 12.sp) },
+                                            onClick = { moreMenuOpen = false; onSaveAsTemplate() },
+                                        )
+                                    }
                                     HorizontalDivider(color = KbBorder)
                                     DropdownMenuItem(
                                         text = { Text("在浏览器 Web 端打开 ↗", fontSize = 12.sp, color = KbPrimary) },
@@ -3276,7 +3322,7 @@ private fun DocTemplatePickerDialog(
                     loading -> Text("加载模板中…", fontSize = 12.5.sp, color = KbTextSub)
                     err != null -> Text(err ?: "", fontSize = 12.5.sp, color = ShareErrRed)
                     shown.isEmpty() -> Text(
-                        if (list.isEmpty()) "暂无可用模板，管理员可在 Web 端创建文档模板" else "没有匹配的模板",
+                        if (list.isEmpty()) "暂无可用模板，管理员可在任意共享文档右上角「更多 → 存为文档模板」创建" else "没有匹配的模板",
                         fontSize = 12.5.sp,
                         color = KbTextSub,
                     )
@@ -3322,6 +3368,85 @@ private fun DocTemplatePickerDialog(
         },
         confirmButton = {
             TextButton(onClick = onClose) { Text("关闭") }
+        },
+    )
+}
+
+/** 管理员将当前共享文档保存为团队文档模板对话框（POST /api/doc-templates）。 */
+@Composable
+private fun SaveAsTemplateDialog(
+    session: Session,
+    api: ApiClient,
+    defaultName: String,
+    contentHtml: String,
+    onClose: () -> Unit,
+    onSaved: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var name by remember(defaultName) { mutableStateOf(defaultName.ifBlank { "未命名模板" }) }
+    var category by remember { mutableStateOf("通用") }
+    var desc by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    KbDialog(
+        onDismissRequest = onClose,
+        title = { Text("存为文档模板", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(Modifier.width(440.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("保存后，团队成员新建共享文档时可在「从模板新建…」中一键套用。", fontSize = 11.5.sp, color = KbTextSub)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("模板名称", fontSize = 11.sp) },
+                    singleLine = true,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = category,
+                    onValueChange = { category = it },
+                    label = { Text("分类（如：会议纪要 / 需求方案 / 周报）", fontSize = 11.sp) },
+                    singleLine = true,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = desc,
+                    onValueChange = { desc = it },
+                    label = { Text("模板说明（选填）", fontSize = 11.sp) },
+                    minLines = 2,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (err != null) {
+                    Text(err.orEmpty(), fontSize = 11.5.sp, color = ShareErrRed)
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onClose, enabled = !saving) { Text("取消", fontSize = 12.sp) }
+                TextButton(
+                    enabled = !saving && name.trim().isNotEmpty(),
+                    onClick = {
+                        saving = true
+                        err = null
+                        scope.launch {
+                            try {
+                                val saved = api.createDocTemplate(session.token, name, category, desc, contentHtml)
+                                onSaved(saved.name)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                err = e.message ?: "保存模板失败"
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                ) { Text(if (saving) "保存中…" else "保存模板", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
         },
     )
 }

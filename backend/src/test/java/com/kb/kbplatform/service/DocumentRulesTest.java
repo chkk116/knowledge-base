@@ -159,11 +159,22 @@ class DocumentRulesTest {
     @DisplayName("F01：创建接口传入非法状态值 → 回退为安全默认")
     void createAs_rejectsIllegalStatus() {
         Document patch = new Document();
+        patch.setTitle("测试合法标题");
         patch.setStatus("BLOCKED");             // 客户端伪造封禁态
         when(repo.save(any(Document.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Document saved = svc.createAs(patch, 2L);
         assertEquals("PENDING_REVIEW", saved.getStatus(), "非法状态回退为待审核（不可越权置为 BLOCKED/PUBLISHED）");
+    }
+
+    @Test
+    @DisplayName("N33：创建接口标题为空或纯空白 → 400 拒绝")
+    void createAs_rejectsBlankTitle() {
+        Document patch = new Document();
+        patch.setTitle("   ");
+        patch.setStatus("DRAFT");
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> svc.createAs(patch, 2L));
+        assertEquals(400, ex.getStatusCode().value());
     }
 
     // ==================== 相关推荐排序（F13 回归） ====================

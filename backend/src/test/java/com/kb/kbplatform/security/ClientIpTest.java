@@ -30,10 +30,13 @@ class ClientIpTest {
     }
 
     @Test
-    @DisplayName("本机反代来源仍接受 X-Real-IP，其次 XFF 首段")
+    @DisplayName("本机反代来源优先接受 X-Real-IP，回退 XFF 时取最末段受信代理追加 IP（防首段伪造）")
     void trustsLoopbackProxyHeaders() {
         assertEquals("1.2.3.4", ClientIp.resolve(req("127.0.0.1", "1.2.3.4", "9.9.9.9")));
-        assertEquals("9.9.9.9", ClientIp.resolve(req("0:0:0:0:0:0:0:1", null, "9.9.9.9, 10.0.0.1")));
+        assertEquals("10.0.0.1", ClientIp.resolve(req("0:0:0:0:0:0:0:1", null, "9.9.9.9, 10.0.0.1")));
+        // resolveStrict 绝不回退 XFF（密钥 IP 白名单场景防绕过）
+        assertEquals("0:0:0:0:0:0:0:1", ClientIp.resolveStrict(req("0:0:0:0:0:0:0:1", null, "9.9.9.9, 10.0.0.1")));
+        assertEquals("1.2.3.4", ClientIp.resolveStrict(req("127.0.0.1", "1.2.3.4", "9.9.9.9")));
     }
 
     @Test
