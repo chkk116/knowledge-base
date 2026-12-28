@@ -20,14 +20,28 @@ import java.nio.file.Files
 import java.time.Duration
 import java.util.UUID
 
-/** 共享文档安全属性（与后端 SharedDocument 4 个布尔列一一对应）。 */
+/**
+ * 共享文档/空间安全属性（与后端 4 个布尔列一一对应）。
+ * - `noCopy/noCapture/watermark/noExport`：当前生效值（文档自身 || 所属空间）
+ * - `docNo*`：单文档自身开关（单文档弹窗绑定，避免把空间继承项误固化到文档行）
+ * - `spaceNo*`：所属空间继承开关（单文档弹窗展示「空间已启用」来源标识）
+ */
 data class DocSecurityAttrs(
     val noCopy: Boolean = false,
     val noCapture: Boolean = false,
     val watermark: Boolean = false,
     val noExport: Boolean = false,
+    val docNoCopy: Boolean = noCopy,
+    val docNoCapture: Boolean = noCapture,
+    val docWatermark: Boolean = watermark,
+    val docNoExport: Boolean = noExport,
+    val spaceNoCopy: Boolean = false,
+    val spaceNoCapture: Boolean = false,
+    val spaceWatermark: Boolean = false,
+    val spaceNoExport: Boolean = false,
 ) {
     val anyEnabled: Boolean get() = noCopy || noCapture || watermark || noExport
+    val anyFromSpace: Boolean get() = spaceNoCopy || spaceNoCapture || spaceWatermark || spaceNoExport
 }
 
 /** 导入或覆盖同步后返回的文档定位结果。 */
@@ -72,12 +86,28 @@ class ShareOfficeClient(private val base: String) {
 
     private fun parseSecurity(obj: JsonObject?): DocSecurityAttrs {
         if (obj == null) return DocSecurityAttrs()
-        fun b(k: String) = (obj[k] as? JsonPrimitive)?.booleanOrNull ?: false
+        fun b(k: String): Boolean? = (obj[k] as? JsonPrimitive)?.booleanOrNull
+        val effCopy = b("noCopy") ?: false
+        val effCapture = b("noCapture") ?: false
+        val effWatermark = b("watermark") ?: false
+        val effExport = b("noExport") ?: false
+        val spCopy = b("spaceNoCopy") ?: false
+        val spCapture = b("spaceNoCapture") ?: false
+        val spWatermark = b("spaceWatermark") ?: false
+        val spExport = b("spaceNoExport") ?: false
         return DocSecurityAttrs(
-            noCopy = b("noCopy"),
-            noCapture = b("noCapture"),
-            watermark = b("watermark"),
-            noExport = b("noExport"),
+            noCopy = effCopy,
+            noCapture = effCapture,
+            watermark = effWatermark,
+            noExport = effExport,
+            docNoCopy = b("docNoCopy") ?: (effCopy && !spCopy),
+            docNoCapture = b("docNoCapture") ?: (effCapture && !spCapture),
+            docWatermark = b("docWatermark") ?: (effWatermark && !spWatermark),
+            docNoExport = b("docNoExport") ?: (effExport && !spExport),
+            spaceNoCopy = spCopy,
+            spaceNoCapture = spCapture,
+            spaceWatermark = spWatermark,
+            spaceNoExport = spExport,
         )
     }
 
@@ -104,8 +134,42 @@ class ShareOfficeClient(private val base: String) {
         docId: Long,
         attrs: DocSecurityAttrs,
     ): DocSecurityAttrs = withContext(Dispatchers.IO) {
-        val payload = """{"noCopy":${attrs.noCopy},"noCapture":${attrs.noCapture},"watermark":${attrs.watermark},"noExport":${attrs.noExport}}"""
+        val payload = """{"noCopy":${attrs.docNoCopy},"noCapture":${attrs.docNoCapture},"watermark":${attrs.docWatermark},"noExport":${attrs.docNoExport}}"""
         val req = HttpRequest.newBuilder(uri("/api/doc-shares/$shareId/docs/$docId/security"))
+            .header("User-Agent", USER_AGENT)
+            .header("Authorization", "Bearer $token")
+            .header("Content-Type", "application/json")
+            .timeout(Duration.ofSeconds(15))
+            .PUT(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+            .build()
+        val resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+        if (resp.statusCode() !in 200..299) {
+            throw ApiError(extractError(resp.body(), resp.statusCode()))
+        }
+        parseSecurity(parseObj(resp.body()))
+    }
+
+    /** 空间管理员更新空间安全属性（PUT /api/doc-shares/{id}/security），对空间内全部现有与新建文档生效。 */
+    suspend fun updateSpaceSecurity(
+        token: String,
+        shareId: Long,
+        attrs: DocSecurityAttrs,
+    ): DocSecurityAttrs = putSpaceSecurity("/api/doc-shares/$shareId/security", token, attrs)
+
+    /** 系统管理员更新任意空间安全属性（PUT /api/admin/doc-shares/{id}/security）。 */
+    suspend fun adminUpdateSpaceSecurity(
+        token: String,
+        shareId: Long,
+        attrs: DocSecurityAttrs,
+    ): DocSecurityAttrs = putSpaceSecurity("/api/admin/doc-shares/$shareId/security", token, attrs)
+
+    private suspend fun putSpaceSecurity(
+        path: String,
+        token: String,
+        attrs: DocSecurityAttrs,
+    ): DocSecurityAttrs = withContext(Dispatchers.IO) {
+        val payload = """{"noCopy":${attrs.noCopy},"noCapture":${attrs.noCapture},"watermark":${attrs.watermark},"noExport":${attrs.noExport}}"""
+        val req = HttpRequest.newBuilder(uri(path))
             .header("User-Agent", USER_AGENT)
             .header("Authorization", "Bearer $token")
             .header("Content-Type", "application/json")

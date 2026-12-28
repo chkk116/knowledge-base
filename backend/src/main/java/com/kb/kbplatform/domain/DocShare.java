@@ -44,6 +44,23 @@ public class DocShare {
     @Column(length = 20)
     private String color;
 
+    // ---- 空间安全属性（空间管理员可配置，对空间内全部现有与新建文档统一生效，并与单文档属性叠加）----
+    /** 空间级禁止复制：禁止空间内所有文档的正文选中、Ctrl+C 与右键复制 */
+    @Column(name = "no_copy", nullable = false, columnDefinition = "boolean default false")
+    private boolean noCopy = false;
+
+    /** 空间级防截屏/防录屏：Android FLAG_SECURE、Windows SetWindowDisplayAffinity、Web 失焦遮罩与水印 */
+    @Column(name = "no_capture", nullable = false, columnDefinition = "boolean default false")
+    private boolean noCapture = false;
+
+    /** 空间级强制个人水印：在空间内所有文档阅读/编辑区域叠加访问者姓名与时间水印 */
+    @Column(name = "watermark", nullable = false, columnDefinition = "boolean default false")
+    private boolean watermark = false;
+
+    /** 空间级禁止导出与外部编辑器打开：服务端拦截 Office/ZIP 导出，客户端隐藏导出与外部打开入口 */
+    @Column(name = "no_export", nullable = false, columnDefinition = "boolean default false")
+    private boolean noExport = false;
+
     @Transient
     private String ownerName;
 
@@ -95,6 +112,18 @@ public class DocShare {
 
     public String getColor() { return color; }
     public void setColor(String color) { this.color = color; }
+
+    public boolean isNoCopy() { return noCopy; }
+    public void setNoCopy(boolean noCopy) { this.noCopy = noCopy; }
+
+    public boolean isNoCapture() { return noCapture; }
+    public void setNoCapture(boolean noCapture) { this.noCapture = noCapture; }
+
+    public boolean isWatermark() { return watermark; }
+    public void setWatermark(boolean watermark) { this.watermark = watermark; }
+
+    public boolean isNoExport() { return noExport; }
+    public void setNoExport(boolean noExport) { this.noExport = noExport; }
 
     public String getOwnerName() { return ownerName; }
     public void setOwnerName(String ownerName) { this.ownerName = ownerName; }

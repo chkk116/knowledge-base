@@ -891,9 +891,9 @@ defineExpose({ insertMention })
       </div>
     </div>
 
-    <!-- 文档安全保护横幅 -->
+    <!-- 文档 / 空间安全保护横幅 -->
     <div v-if="secAnyEnabled" class="sec-strip">
-      <span class="sec-strip-title">🛡 文档安全保护：</span>
+      <span class="sec-strip-title">🛡 {{ security?.fromSpace ? '空间安全保护：' : '文档安全保护：' }}</span>
       <span v-if="security?.noCopy" class="sec-chip warn">禁止复制</span>
       <span v-if="security?.noCapture" class="sec-chip danger">防截屏 / 防录屏</span>
       <span v-if="security?.watermark" class="sec-chip info">个人水印</span>

@@ -7,7 +7,7 @@ import {
   getShare, updateShare, listShareDocs, createShareDoc,
   getShareDoc, updateShareDoc, deleteShareDoc, moveShareDoc,
   importShareDoc, getShareStorage,
-  updateShareDocSecurity,
+  updateShareSecurity, updateShareDocSecurity,
   listMyShares, listMembers, addMember, updateMember, removeMember,
   listDocMembers, setDocMember, clearDocMember,
   submitCapacityRequest, listCapacityRequests,
@@ -779,32 +779,133 @@ async function copyPubUrl() {
   }
 }
 
-// ---- 文档安全属性（禁止复制 / 防截屏录屏 / 强制个人水印 / 禁止导出与外部打开）----
+// ---- 空间 & 文档安全属性（禁止复制 / 防截屏录屏 / 强制个人水印 / 禁止导出与外部打开）----
 const secDlg = ref(false)
 const secSaving = ref(false)
 const secTarget = ref(null)
 const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const secSpaceInherited = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+
+const spaceSecDlg = ref(false)
+const spaceSecSaving = ref(false)
+const spaceSecForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
 
 const docHasSecurity = (d) => !!(d && (d.noCopy || d.noCapture || d.watermark || d.noExport))
+const spaceHasSecurity = computed(() => !!(share.value && (
+  share.value.noCopy || share.value.noCapture || share.value.watermark || share.value.noExport
+)))
+const spaceSecuritySummary = computed(() => {
+  const s = share.value
+  if (!s) return ''
+  const tags = []
+  if (s.noCopy) tags.push('禁止复制')
+  if (s.noCapture) tags.push('防截屏/录屏')
+  if (s.watermark) tags.push('个人水印')
+  if (s.noExport) tags.push('禁止导出')
+  return tags.join(' · ')
+})
 const activeDocSecurity = computed(() => ({
   noCopy: !!activeDoc.value?.noCopy,
   noCapture: !!activeDoc.value?.noCapture,
   watermark: !!activeDoc.value?.watermark,
   noExport: !!activeDoc.value?.noExport,
+  fromSpace: !!(
+    activeDoc.value?.spaceNoCopy ||
+    activeDoc.value?.spaceNoCapture ||
+    activeDoc.value?.spaceWatermark ||
+    activeDoc.value?.spaceNoExport ||
+    spaceHasSecurity.value
+  ),
 }))
+
+function applyDocSecuritySnapshot(obj, data) {
+  if (!obj || !data) return
+  obj.noCopy = !!data.noCopy
+  obj.noCapture = !!data.noCapture
+  obj.watermark = !!data.watermark
+  obj.noExport = !!data.noExport
+  if ('docNoCopy' in data) obj.docNoCopy = !!data.docNoCopy
+  if ('docNoCapture' in data) obj.docNoCapture = !!data.docNoCapture
+  if ('docWatermark' in data) obj.docWatermark = !!data.docWatermark
+  if ('docNoExport' in data) obj.docNoExport = !!data.docNoExport
+  if ('spaceNoCopy' in data) obj.spaceNoCopy = !!data.spaceNoCopy
+  if ('spaceNoCapture' in data) obj.spaceNoCapture = !!data.spaceNoCapture
+  if ('spaceWatermark' in data) obj.spaceWatermark = !!data.spaceWatermark
+  if ('spaceNoExport' in data) obj.spaceNoExport = !!data.spaceNoExport
+}
+
+function openSpaceSecurity() {
+  if (!share.value) return
+  spaceSecForm.value = {
+    noCopy: !!share.value.noCopy,
+    noCapture: !!share.value.noCapture,
+    watermark: !!share.value.watermark,
+    noExport: !!share.value.noExport,
+  }
+  spaceSecDlg.value = true
+}
+
+async function saveSpaceSecurity() {
+  if (!share.value) return
+  spaceSecSaving.value = true
+  try {
+    const { data } = await updateShareSecurity(shareId.value, { ...spaceSecForm.value })
+    share.value = {
+      ...share.value,
+      noCopy: !!data.noCopy,
+      noCapture: !!data.noCapture,
+      watermark: !!data.watermark,
+      noExport: !!data.noExport,
+    }
+    // 空间策略变更后立即同步文档列表与当前打开的文档，无需刷新页面或重建协同连接
+    const syncSpaceOnDoc = (d) => {
+      if (!d) return
+      const ownCopy = 'docNoCopy' in d ? !!d.docNoCopy : !!d.noCopy
+      const ownCap = 'docNoCapture' in d ? !!d.docNoCapture : !!d.noCapture
+      const ownWm = 'docWatermark' in d ? !!d.docWatermark : !!d.watermark
+      const ownExp = 'docNoExport' in d ? !!d.docNoExport : !!d.noExport
+      d.spaceNoCopy = !!data.noCopy
+      d.spaceNoCapture = !!data.noCapture
+      d.spaceWatermark = !!data.watermark
+      d.spaceNoExport = !!data.noExport
+      d.noCopy = ownCopy || d.spaceNoCopy
+      d.noCapture = ownCap || d.spaceNoCapture
+      d.watermark = ownWm || d.spaceWatermark
+      d.noExport = ownExp || d.spaceNoExport
+    }
+    docs.value.forEach(syncSpaceOnDoc)
+    if (activeDoc.value) syncSpaceOnDoc(activeDoc.value)
+    spaceSecDlg.value = false
+    ElMessage.success('空间安全属性已更新，已对本空间全部文档生效')
+  } catch (e) {
+    ElMessage.error(errMsg(e, '保存空间安全属性失败'))
+  } finally {
+    spaceSecSaving.value = false
+  }
+}
 
 async function openDocSecurity(d) {
   if (!d) return
   secTarget.value = d
-  // 列表条目已带 4 个布尔字段；若刚好打开的是当前文档优先用详情最新值
   const src = activeDoc.value?.id === d.id ? activeDoc.value : d
+  const sCopy = 'spaceNoCopy' in src ? !!src.spaceNoCopy : !!share.value?.noCopy
+  const sCap = 'spaceNoCapture' in src ? !!src.spaceNoCapture : !!share.value?.noCapture
+  const sWm = 'spaceWatermark' in src ? !!src.spaceWatermark : !!share.value?.watermark
+  const sExp = 'spaceNoExport' in src ? !!src.spaceNoExport : !!share.value?.noExport
+  secSpaceInherited.value = { noCopy: sCopy, noCapture: sCap, watermark: sWm, noExport: sExp }
+  // 表单绑定文档自身开关（docNo*），避免把空间继承项误写死进单篇文档
   secForm.value = {
-    noCopy: !!src.noCopy,
-    noCapture: !!src.noCapture,
-    watermark: !!src.watermark,
-    noExport: !!src.noExport,
+    noCopy: 'docNoCopy' in src ? !!src.docNoCopy : (!!src.noCopy && !sCopy),
+    noCapture: 'docNoCapture' in src ? !!src.docNoCapture : (!!src.noCapture && !sCap),
+    watermark: 'docWatermark' in src ? !!src.docWatermark : (!!src.watermark && !sWm),
+    noExport: 'docNoExport' in src ? !!src.docNoExport : (!!src.noExport && !sExp),
   }
   secDlg.value = true
+}
+
+function toggleDocSecField(key) {
+  if (secSpaceInherited.value[key]) return
+  secForm.value[key] = !secForm.value[key]
 }
 
 async function saveDocSecurity() {
@@ -812,16 +913,8 @@ async function saveDocSecurity() {
   secSaving.value = true
   try {
     const { data } = await updateShareDocSecurity(shareId.value, secTarget.value.id, { ...secForm.value })
-    // 同步更新列表项与当前激活文档，无需重建协同编辑器
-    const apply = (obj) => {
-      if (!obj) return
-      obj.noCopy = !!data.noCopy
-      obj.noCapture = !!data.noCapture
-      obj.watermark = !!data.watermark
-      obj.noExport = !!data.noExport
-    }
-    apply(docs.value.find(x => x.id === secTarget.value.id))
-    if (activeDoc.value?.id === secTarget.value.id) apply(activeDoc.value)
+    applyDocSecuritySnapshot(docs.value.find(x => x.id === secTarget.value.id), data)
+    if (activeDoc.value?.id === secTarget.value.id) applyDocSecuritySnapshot(activeDoc.value, data)
     secDlg.value = false
     ElMessage.success('文档安全属性已更新')
   } catch (e) {
@@ -848,6 +941,15 @@ async function saveDocSecurity() {
                        :color="spaceCapPercent > 90 ? '#ef4444' : (spaceCapPercent < 0 ? '#cbd5e1' : '#6366f1')" />
           <span class="cap-text">{{ spaceCapText }}</span>
         </div>
+        <el-tooltip v-if="spaceHasSecurity" :content="'空间安全保护已开启：' + spaceSecuritySummary" placement="bottom">
+          <span class="space-sec-pill" :class="{ clickable: canAdmin }" @click="canAdmin && openSpaceSecurity()">
+            <el-icon :size="13"><Lock /></el-icon>
+            <span>空间保护中</span>
+          </span>
+        </el-tooltip>
+        <el-button v-if="canAdmin" text :type="spaceHasSecurity ? 'warning' : undefined" @click="openSpaceSecurity">
+          <el-icon style="margin-right:3px"><Lock /></el-icon>空间安全
+        </el-button>
         <el-button v-if="canAdmin && shareType !== 'PERSONAL'" text @click="openMembers">成员管理</el-button>
         <el-button v-if="canAdmin && shareType !== 'PERSONAL'" text type="primary" @click="openCapReq">申请扩容</el-button>
         <el-tag size="small" :type="isOwner ? 'warning' : canAdmin ? 'success' : canWrite ? '' : 'info'">
@@ -1293,36 +1395,112 @@ async function saveDocSecurity() {
       </template>
     </el-dialog>
 
-    <!-- 文档安全属性（管理员配置：禁止复制 / 防截屏录屏 / 水印 / 禁止导出） -->
-    <el-dialog v-model="secDlg" :title="'文档安全属性 · ' + (secTarget?.title || '')" width="520px">
+    <!-- 空间安全属性（空间管理员配置，对本空间全部现有与新建文档统一生效） -->
+    <el-dialog v-model="spaceSecDlg" :title="'空间安全属性 · ' + (share?.name || '')" width="540px">
+      <div class="sec-scope-tip">
+        开启后立即对本空间内<strong>全部现有与新建文档</strong>统一生效；单篇文档仍可在此基础上叠加更严格的限制。
+      </div>
       <div class="sec-grid">
-        <div class="sec-card" :class="{ on: secForm.noCopy }" @click="secForm.noCopy = !secForm.noCopy">
+        <div class="sec-card" :class="{ on: spaceSecForm.noCopy }" @click="spaceSecForm.noCopy = !spaceSecForm.noCopy">
           <div class="sec-meta">
-            <div class="sec-title">禁止复制正文</div>
-            <div class="sec-desc">禁用普通成员阅读/浏览时的选中、Ctrl+C 与右键复制</div>
+            <div class="sec-title">空间禁止复制正文</div>
+            <div class="sec-desc">本空间内所有文档均禁用普通成员阅读时的选中、Ctrl+C 与右键复制</div>
           </div>
-          <el-switch v-model="secForm.noCopy" @click.stop />
+          <el-switch v-model="spaceSecForm.noCopy" @click.stop />
         </div>
-        <div class="sec-card" :class="{ on: secForm.noCapture }" @click="secForm.noCapture = !secForm.noCapture">
+        <div class="sec-card" :class="{ on: spaceSecForm.noCapture }" @click="spaceSecForm.noCapture = !spaceSecForm.noCapture">
           <div class="sec-meta">
-            <div class="sec-title">防截屏 / 防录屏</div>
-            <div class="sec-desc">桌面端与 App 启用系统级防截屏黑屏/隐身；Web 端自动叠加防删水印、切窗失焦遮罩并禁止打印</div>
+            <div class="sec-title">空间防截屏 / 防录屏</div>
+            <div class="sec-desc">桌面端与 App 启用系统级防截屏黑屏/隐身；Web 端自动叠加防删水印、失焦遮罩并禁止打印</div>
           </div>
-          <el-switch v-model="secForm.noCapture" @click.stop />
+          <el-switch v-model="spaceSecForm.noCapture" @click.stop />
         </div>
-        <div class="sec-card" :class="{ on: secForm.watermark }" @click="secForm.watermark = !secForm.watermark">
+        <div class="sec-card" :class="{ on: spaceSecForm.watermark }" @click="spaceSecForm.watermark = !spaceSecForm.watermark">
           <div class="sec-meta">
-            <div class="sec-title">强制个人水印</div>
-            <div class="sec-desc">在文档画布平铺当前查看者的姓名与访问时间水印（开启防截屏时自动附加）</div>
+            <div class="sec-title">空间强制个人水印</div>
+            <div class="sec-desc">本空间内所有文档画布均平铺当前查看者的姓名与访问时间水印</div>
           </div>
-          <el-switch v-model="secForm.watermark" @click.stop />
+          <el-switch v-model="spaceSecForm.watermark" @click.stop />
         </div>
-        <div class="sec-card" :class="{ on: secForm.noExport }" @click="secForm.noExport = !secForm.noExport">
+        <div class="sec-card" :class="{ on: spaceSecForm.noExport }" @click="spaceSecForm.noExport = !spaceSecForm.noExport">
           <div class="sec-meta">
-            <div class="sec-title">禁止导出与外部编辑器打开</div>
-            <div class="sec-desc">对普通成员屏蔽 Word/Excel/WPS 一键打开与文档导出接口（管理员仍可使用）</div>
+            <div class="sec-title">空间禁止导出与外部编辑器打开</div>
+            <div class="sec-desc">对普通成员统一关闭本空间文档的 Word/Excel/WPS 一键打开、单篇导出与整库 ZIP 导出（管理员除外）</div>
           </div>
-          <el-switch v-model="secForm.noExport" @click.stop />
+          <el-switch v-model="spaceSecForm.noExport" @click.stop />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="spaceSecDlg = false">取消</el-button>
+        <el-button type="primary" :loading="spaceSecSaving" @click="saveSpaceSecurity">保存空间设置</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 文档安全属性（管理员配置：禁止复制 / 防截屏录屏 / 水印 / 禁止导出；自动显示所属空间继承项） -->
+    <el-dialog v-model="secDlg" :title="'文档安全属性 · ' + (secTarget?.title || '')" width="540px">
+      <div v-if="secSpaceInherited.noCopy || secSpaceInherited.noCapture || secSpaceInherited.watermark || secSpaceInherited.noExport" class="sec-scope-tip">
+        标有<strong>「空间已启用」</strong>的项目由当前空间统一生效；如需关闭请点右上角「空间安全」调整，其余项目仍可对本篇文档单独开启。
+      </div>
+      <div class="sec-grid">
+        <div class="sec-card" :class="{ on: secForm.noCopy || secSpaceInherited.noCopy, inherited: secSpaceInherited.noCopy }"
+             @click="toggleDocSecField('noCopy')">
+          <div class="sec-meta">
+            <div class="sec-title">
+              禁止复制正文
+              <span v-if="secSpaceInherited.noCopy" class="sec-inh-tag">空间已启用</span>
+            </div>
+            <div class="sec-desc">
+              {{ secSpaceInherited.noCopy ? '由所属空间统一启用并生效；关闭需在「空间安全」中调整' : '禁用普通成员阅读/浏览时的选中、Ctrl+C 与右键复制' }}
+            </div>
+          </div>
+          <el-switch :model-value="secForm.noCopy || secSpaceInherited.noCopy"
+                     :disabled="secSpaceInherited.noCopy"
+                     @update:model-value="(v) => (secForm.noCopy = v)" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.noCapture || secSpaceInherited.noCapture, inherited: secSpaceInherited.noCapture }"
+             @click="toggleDocSecField('noCapture')">
+          <div class="sec-meta">
+            <div class="sec-title">
+              防截屏 / 防录屏
+              <span v-if="secSpaceInherited.noCapture" class="sec-inh-tag">空间已启用</span>
+            </div>
+            <div class="sec-desc">
+              {{ secSpaceInherited.noCapture ? '由所属空间统一启用并生效；关闭需在「空间安全」中调整' : '桌面端与 App 启用系统级防截屏黑屏/隐身；Web 端自动叠加防删水印、切窗失焦遮罩并禁止打印' }}
+            </div>
+          </div>
+          <el-switch :model-value="secForm.noCapture || secSpaceInherited.noCapture"
+                     :disabled="secSpaceInherited.noCapture"
+                     @update:model-value="(v) => (secForm.noCapture = v)" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.watermark || secSpaceInherited.watermark, inherited: secSpaceInherited.watermark }"
+             @click="toggleDocSecField('watermark')">
+          <div class="sec-meta">
+            <div class="sec-title">
+              强制个人水印
+              <span v-if="secSpaceInherited.watermark" class="sec-inh-tag">空间已启用</span>
+            </div>
+            <div class="sec-desc">
+              {{ secSpaceInherited.watermark ? '由所属空间统一启用并生效；关闭需在「空间安全」中调整' : '在文档画布平铺当前查看者的姓名与访问时间水印（开启防截屏时自动附加）' }}
+            </div>
+          </div>
+          <el-switch :model-value="secForm.watermark || secSpaceInherited.watermark"
+                     :disabled="secSpaceInherited.watermark"
+                     @update:model-value="(v) => (secForm.watermark = v)" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.noExport || secSpaceInherited.noExport, inherited: secSpaceInherited.noExport }"
+             @click="toggleDocSecField('noExport')">
+          <div class="sec-meta">
+            <div class="sec-title">
+              禁止导出与外部编辑器打开
+              <span v-if="secSpaceInherited.noExport" class="sec-inh-tag">空间已启用</span>
+            </div>
+            <div class="sec-desc">
+              {{ secSpaceInherited.noExport ? '由所属空间统一启用并生效；关闭需在「空间安全」中调整' : '对普通成员屏蔽 Word/Excel/WPS 一键打开与文档导出接口（管理员仍可使用）' }}
+            </div>
+          </div>
+          <el-switch :model-value="secForm.noExport || secSpaceInherited.noExport"
+                     :disabled="secSpaceInherited.noExport"
+                     @update:model-value="(v) => (secForm.noExport = v)" @click.stop />
         </div>
       </div>
       <template #footer>
@@ -1661,11 +1839,32 @@ html.dark .sec-btn.active { border-color: #b45309; background: rgba(245, 158, 11
 }
 .sec-card:hover { border-color: var(--el-color-primary-light-5); }
 .sec-card.on { background: #f5f8ff; border-color: var(--el-color-primary-light-5); }
+.sec-card.inherited { cursor: default; background: #fffbeb; border-color: #fde68a; }
+.sec-scope-tip {
+  font-size: 12.5px; color: #475569; line-height: 1.55;
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+  padding: 9px 12px; margin-bottom: 12px;
+}
+.sec-inh-tag {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; background: #fef3c7; color: #b45309; vertical-align: middle;
+}
+.space-sec-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  background: #fffbeb; color: #b45309; border: 1px solid #fde68a;
+}
+.space-sec-pill.clickable { cursor: pointer; }
+.space-sec-pill.clickable:hover { background: #fef3c7; }
 .sec-meta { flex: 1; min-width: 0; }
 .sec-title { font-size: 13.5px; font-weight: 600; color: #0f172a; }
 .sec-desc { font-size: 12px; color: #64748b; line-height: 1.5; margin-top: 2px; }
 html.dark .sec-card { background: #1e1e2a; border-color: #2f2f40; }
 html.dark .sec-card.on { background: rgba(99, 102, 241, .14); border-color: var(--el-color-primary); }
+html.dark .sec-card.inherited { background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .4); }
+html.dark .sec-scope-tip { background: #1e1e2a; border-color: #2f2f40; color: #cbd5e1; }
+html.dark .sec-inh-tag { background: rgba(245, 158, 11, .2); color: #fbbf24; }
+html.dark .space-sec-pill { background: rgba(245, 158, 11, .16); color: #fbbf24; border-color: rgba(245, 158, 11, .35); }
 html.dark .sec-title { color: #e5e7f3; }
 html.dark .sec-desc { color: #9aa0ad; }
 @media (max-width: 1024px) { .title-tools { padding: 0 28px; } }

@@ -122,6 +122,14 @@ fun DocReaderScreen(
     var secNoCapture by remember { mutableStateOf(false) }
     var secWatermark by remember { mutableStateOf(false) }
     var secNoExport by remember { mutableStateOf(false) }
+    var docNoCopy by remember { mutableStateOf(false) }
+    var docNoCapture by remember { mutableStateOf(false) }
+    var docWatermark by remember { mutableStateOf(false) }
+    var docNoExport by remember { mutableStateOf(false) }
+    var spaceNoCopy by remember { mutableStateOf(false) }
+    var spaceNoCapture by remember { mutableStateOf(false) }
+    var spaceWatermark by remember { mutableStateOf(false) }
+    var spaceNoExport by remember { mutableStateOf(false) }
     var offline by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -145,6 +153,7 @@ fun DocReaderScreen(
 
     val isAdminDoc = myPerm.uppercase() == "OWNER" || myPerm.uppercase() == "ADMIN"
     val anySec = secNoCopy || secNoCapture || secWatermark || secNoExport
+    val anyFromSpace = spaceNoCopy || spaceNoCapture || spaceWatermark || spaceNoExport
     val canExport = !secNoExport || isAdminDoc
     val viewerName = remember {
         TokenStore.info.value?.optString("displayName").orEmpty()
@@ -231,6 +240,14 @@ fun DocReaderScreen(
             secNoCapture = d.optBoolean("noCapture", false)
             secWatermark = d.optBoolean("watermark", false)
             secNoExport = d.optBoolean("noExport", false)
+            spaceNoCopy = d.optBoolean("spaceNoCopy", false)
+            spaceNoCapture = d.optBoolean("spaceNoCapture", false)
+            spaceWatermark = d.optBoolean("spaceWatermark", false)
+            spaceNoExport = d.optBoolean("spaceNoExport", false)
+            docNoCopy = if (d.has("docNoCopy")) d.optBoolean("docNoCopy", false) else (secNoCopy && !spaceNoCopy)
+            docNoCapture = if (d.has("docNoCapture")) d.optBoolean("docNoCapture", false) else (secNoCapture && !spaceNoCapture)
+            docWatermark = if (d.has("docWatermark")) d.optBoolean("docWatermark", false) else (secWatermark && !spaceWatermark)
+            docNoExport = if (d.has("docNoExport")) d.optBoolean("docNoExport", false) else (secNoExport && !spaceNoExport)
             updatedAt = d.str("updatedAt")
             offline = false
             withContext(Dispatchers.IO) {
@@ -376,7 +393,7 @@ fun DocReaderScreen(
             ) {
                 Text(
                     buildString {
-                        append("🛡 ")
+                        append(if (anyFromSpace) "🛡 空间保护 · " else "🛡 ")
                         val tags = mutableListOf<String>()
                         if (secNoCapture) tags += "系统级防截屏/录屏"
                         if (secNoCopy) tags += "禁止复制"
@@ -526,16 +543,28 @@ fun DocReaderScreen(
             shareId = shareId,
             docId = docId,
             docTitle = title,
-            initNoCopy = secNoCopy,
-            initNoCapture = secNoCapture,
-            initWatermark = secWatermark,
-            initNoExport = secNoExport,
+            initNoCopy = docNoCopy,
+            initNoCapture = docNoCapture,
+            initWatermark = docWatermark,
+            initNoExport = docNoExport,
+            spaceNoCopy = spaceNoCopy,
+            spaceNoCapture = spaceNoCapture,
+            spaceWatermark = spaceWatermark,
+            spaceNoExport = spaceNoExport,
             onClose = { showSecurity = false },
-            onSaved = { nc, ncap, wm, ne ->
-                secNoCopy = nc
-                secNoCapture = ncap
-                secWatermark = wm
-                secNoExport = ne
+            onSaved = { res ->
+                secNoCopy = res.optBoolean("noCopy", false)
+                secNoCapture = res.optBoolean("noCapture", false)
+                secWatermark = res.optBoolean("watermark", false)
+                secNoExport = res.optBoolean("noExport", false)
+                spaceNoCopy = res.optBoolean("spaceNoCopy", spaceNoCopy)
+                spaceNoCapture = res.optBoolean("spaceNoCapture", spaceNoCapture)
+                spaceWatermark = res.optBoolean("spaceWatermark", spaceWatermark)
+                spaceNoExport = res.optBoolean("spaceNoExport", spaceNoExport)
+                docNoCopy = if (res.has("docNoCopy")) res.optBoolean("docNoCopy", false) else (secNoCopy && !spaceNoCopy)
+                docNoCapture = if (res.has("docNoCapture")) res.optBoolean("docNoCapture", false) else (secNoCapture && !spaceNoCapture)
+                docWatermark = if (res.has("docWatermark")) res.optBoolean("docWatermark", false) else (secWatermark && !spaceWatermark)
+                docNoExport = if (res.has("docNoExport")) res.optBoolean("docNoExport", false) else (secNoExport && !spaceNoExport)
                 showSecurity = false
                 Toast.makeText(ctx, "安全属性已更新", Toast.LENGTH_SHORT).show()
             }
@@ -1344,7 +1373,7 @@ private fun AndroidWatermarkOverlay(viewerName: String) {
     }
 }
 
-/** 管理员文档安全属性配置弹窗（4 项防护开关）。 */
+/** 管理员文档安全属性配置弹窗（4 项防护开关，自动展示所属空间继承项且不误固化到文档）。 */
 @Composable
 private fun DocSecurityDialog(
     shareId: Long,
@@ -1354,8 +1383,12 @@ private fun DocSecurityDialog(
     initNoCapture: Boolean,
     initWatermark: Boolean,
     initNoExport: Boolean,
+    spaceNoCopy: Boolean = false,
+    spaceNoCapture: Boolean = false,
+    spaceWatermark: Boolean = false,
+    spaceNoExport: Boolean = false,
     onClose: () -> Unit,
-    onSaved: (Boolean, Boolean, Boolean, Boolean) -> Unit,
+    onSaved: (JSONObject) -> Unit,
 ) {
     val cs = rememberCoroutineScope()
     var noCopy by remember { mutableStateOf(initNoCopy) }
@@ -1364,6 +1397,7 @@ private fun DocSecurityDialog(
     var noExport by remember { mutableStateOf(initNoExport) }
     var saving by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
+    val anySpaceInherited = spaceNoCopy || spaceNoCapture || spaceWatermark || spaceNoExport
 
     AlertDialog(
         onDismissRequest = onClose,
@@ -1384,28 +1418,54 @@ private fun DocSecurityDialog(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (anySpaceInherited) {
+                    Text(
+                        "标有「空间已启用」的项目由所属空间统一生效，如需关闭请在「空间设置」中调整；其余项目仍可对本篇文档单独开启。",
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFFBEB))
+                            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
                 AndroidSecuritySwitchRow(
                     title = "禁止复制正文",
-                    desc = "禁用长按选字与复制菜单",
-                    checked = noCopy,
+                    desc = if (spaceNoCopy) "由所属空间统一启用并生效；关闭请在「空间设置」调整"
+                    else "禁用长按选字与复制菜单",
+                    checked = noCopy || spaceNoCopy,
+                    enabled = !spaceNoCopy && !saving,
+                    inheritedTag = if (spaceNoCopy) "空间已启用" else null,
                     onCheckedChange = { noCopy = it },
                 )
                 AndroidSecuritySwitchRow(
                     title = "防截屏 / 防录屏",
-                    desc = "App 端启用 Android 系统级 FLAG_SECURE，桌面端启用 Windows 防截屏保护",
-                    checked = noCapture,
+                    desc = if (spaceNoCapture) "由所属空间统一启用并生效；关闭请在「空间设置」调整"
+                    else "App 端启用 Android 系统级 FLAG_SECURE，桌面端启用 Windows 防截屏保护",
+                    checked = noCapture || spaceNoCapture,
+                    enabled = !spaceNoCapture && !saving,
+                    inheritedTag = if (spaceNoCapture) "空间已启用" else null,
                     onCheckedChange = { noCapture = it },
                 )
                 AndroidSecuritySwitchRow(
                     title = "强制个人水印",
-                    desc = "在正文区域平铺查看者姓名与访问时间",
-                    checked = watermark,
+                    desc = if (spaceWatermark) "由所属空间统一启用并生效；关闭请在「空间设置」调整"
+                    else "在正文区域平铺查看者姓名与访问时间",
+                    checked = watermark || spaceWatermark,
+                    enabled = !spaceWatermark && !saving,
+                    inheritedTag = if (spaceWatermark) "空间已启用" else null,
                     onCheckedChange = { watermark = it },
                 )
                 AndroidSecuritySwitchRow(
                     title = "禁止导出与外部打开",
-                    desc = "屏蔽普通成员的 Word/Excel/WPS 导出权限（管理员仍可操作）",
-                    checked = noExport,
+                    desc = if (spaceNoExport) "由所属空间统一启用并生效；关闭请在「空间设置」调整"
+                    else "屏蔽普通成员的 Word/Excel/WPS 导出权限（管理员仍可操作）",
+                    checked = noExport || spaceNoExport,
+                    enabled = !spaceNoExport && !saving,
+                    inheritedTag = if (spaceNoExport) "空间已启用" else null,
                     onCheckedChange = { noExport = it },
                 )
                 if (err.isNotBlank()) {
@@ -1422,12 +1482,7 @@ private fun DocSecurityDialog(
                     cs.launch {
                         try {
                             val res = KbApi.updateDocSecurity(shareId, docId, noCopy, noCapture, watermark, noExport)
-                            onSaved(
-                                res.optBoolean("noCopy", noCopy),
-                                res.optBoolean("noCapture", noCapture),
-                                res.optBoolean("watermark", watermark),
-                                res.optBoolean("noExport", noExport),
-                            )
+                            onSaved(res)
                         } catch (e: java.util.concurrent.CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -1450,30 +1505,56 @@ private fun AndroidSecuritySwitchRow(
     title: String,
     desc: String,
     checked: Boolean,
+    enabled: Boolean = true,
+    inheritedTag: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val inherited = inheritedTag != null
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(
-                if (checked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                when {
+                    inherited -> Color(0xFFFFFBEB)
+                    checked -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                }
             )
             .border(
                 1.dp,
-                if (checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-                else MaterialTheme.colorScheme.outlineVariant,
+                when {
+                    inherited -> Color(0xFFFDE68A)
+                    checked -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    else -> MaterialTheme.colorScheme.outlineVariant
+                },
                 RoundedCornerShape(10.dp)
             )
-            .clickable { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                if (inheritedTag != null) {
+                    Text(
+                        inheritedTag,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFFFEF3C7))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
             Text(desc, fontSize = 11.sp, lineHeight = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }

@@ -349,6 +349,14 @@ public class DocShareService {
     @Transactional(rollbackFor = Exception.class)
     public DocShare create(String name, String description, Long ownerId, String type, Long capacity, String color,
                            List<Long> memberIds, String memberPermission) {
+        return create(name, description, ownerId, type, capacity, color, memberIds, memberPermission,
+                null, null, null, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public DocShare create(String name, String description, Long ownerId, String type, Long capacity, String color,
+                           List<Long> memberIds, String memberPermission,
+                           Boolean noCopy, Boolean noCapture, Boolean watermark, Boolean noExport) {
         if (name == null || name.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "空间名称不能为空");
         DocShare s = new DocShare();
         s.setName(name.trim());
@@ -360,6 +368,10 @@ public class DocShareService {
         // 此前客户端可直接传 capacity 落库（0=无上限），配额审批流程被完全绕过（2026-10-13 审查 C1）
         s.setCapacity(DEFAULT_SPACE_CAPACITY_BYTES);
         s.setColor(color == null || color.isBlank() ? null : color.trim().toLowerCase());
+        if (noCopy != null) s.setNoCopy(noCopy);
+        if (noCapture != null) s.setNoCapture(noCapture);
+        if (watermark != null) s.setWatermark(watermark);
+        if (noExport != null) s.setNoExport(noExport);
         s.setUpdatedAt(LocalDateTime.now());
         DocShare saved = shareRepo.save(s);
         fillOwnerName(saved);
@@ -547,6 +559,13 @@ public class DocShareService {
 
     @Transactional(rollbackFor = Exception.class)
     public DocShare update(Long shareId, String name, String description, String status, Long capacity, Long userId, boolean sysAdmin) {
+        return update(shareId, name, description, status, capacity, null, null, null, null, userId, sysAdmin);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public DocShare update(Long shareId, String name, String description, String status, Long capacity,
+                           Boolean noCopy, Boolean noCapture, Boolean watermark, Boolean noExport,
+                           Long userId, boolean sysAdmin) {
         DocShare s = get(shareId, userId, sysAdmin);
         if (!canAdmin(s.getMyPermission())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间管理员权限");
         if (name != null && !name.isBlank()) s.setName(name.trim());
@@ -554,8 +573,38 @@ public class DocShareService {
         if (status != null && ("ACTIVE".equals(status) || "ARCHIVED".equals(status))) s.setStatus(status);
         // 容量变更仅限系统管理员（普通空间管理员走扩容审批流程）；此前空间管理员可直接改容量（0=无上限）绕过配额（2026-10-13 审查 C1）
         if (capacity != null && sysAdmin) s.setCapacity(capacity == 0L ? null : capacity);  // 0 表示取消空间上限
+        if (noCopy != null) s.setNoCopy(noCopy);
+        if (noCapture != null) s.setNoCapture(noCapture);
+        if (watermark != null) s.setWatermark(watermark);
+        if (noExport != null) s.setNoExport(noExport);
         s.setUpdatedAt(LocalDateTime.now());
-        return shareRepo.save(s);
+        DocShare saved = shareRepo.save(s);
+        fillOwnerName(saved);
+        saved.setMyPermission(s.getMyPermission());
+        return saved;
+    }
+
+    /**
+     * 更新空间安全属性（禁止复制 / 防截屏录屏 / 强制水印 / 禁止导出）。
+     * 仅空间管理员（OWNER/ADMIN）或系统管理员可配置；开启后立即对该空间内全部现有与新建文档生效（与单文档安全属性叠加）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public DocShare updateSpaceSecurity(Long shareId,
+                                        Boolean noCopy, Boolean noCapture, Boolean watermark, Boolean noExport,
+                                        Long userId, boolean sysAdmin) {
+        DocShare s = get(shareId, userId, sysAdmin);
+        if (!canAdmin(s.getMyPermission())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间管理员权限");
+        }
+        if (noCopy != null) s.setNoCopy(noCopy);
+        if (noCapture != null) s.setNoCapture(noCapture);
+        if (watermark != null) s.setWatermark(watermark);
+        if (noExport != null) s.setNoExport(noExport);
+        DocShare saved = shareRepo.save(s);
+        fillOwnerName(saved);
+        saved.setMyPermission(s.getMyPermission());
+        fillMemberSnapshot(saved);
+        return saved;
     }
 
     /**
@@ -772,12 +821,13 @@ public class DocShareService {
      *  事务结束时脏检查会把 NULL 刷回数据库——正文就这么被列表接口悄悄清掉（线上文档 32）。 */
     @Transactional(readOnly = true)
     public List<SharedDocument> listDocs(Long shareId, Long userId, boolean sysAdmin) {
-        get(shareId, userId, sysAdmin); // 校验可读（空间级）
+        DocShare space = get(shareId, userId, sysAdmin); // 校验可读（空间级）
         List<SharedDocument> list = docRepo.findByShareIdOrderByUpdatedAtDesc(shareId);
         // 待整理箱的文档先不进空间列表，归档（补标题/选空间）后才出现
         list.removeIf(SharedDocument::isInbox);
         for (SharedDocument d : list) {
             fillDocOwnerName(d);
+            d.applySpaceSecurity(space);
             String html = d.getContent();
             d.setContentType(classifyContentType(html));
             d.setDocType(detectDocType(html, d.getYjsState()));
@@ -844,6 +894,7 @@ public class DocShareService {
             doc.setNoCapture(Boolean.TRUE.equals(row.getNoCapture()));
             doc.setWatermark(Boolean.TRUE.equals(row.getWatermark()));
             doc.setNoExport(Boolean.TRUE.equals(row.getNoExport()));
+            doc.applySpaceSecurity(space);
             // 列表路径 row.content 是 200 字前缀，足够判断 JSON/HTML/文本类型
             doc.setContentType(classifyContentType(row.getContent()));
             doc.setDocType(detectDocType(row.getContent(), null));
@@ -989,7 +1040,7 @@ public class DocShareService {
     /** 仅可写入者可更新标签；标签是元数据，不生成正文版本快照。 */
     @Transactional(rollbackFor = Exception.class)
     public SharedDocument updateDocTags(Long shareId, Long docId, List<String> tags, Long userId, boolean sysAdmin) {
-        get(shareId, userId, sysAdmin);
+        DocShare space = get(shareId, userId, sysAdmin);
         if (!canWriteDoc(shareId, docId, userId, sysAdmin))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "对该文档无写入权限");
         SharedDocument doc = docRepo.findByIdAndShareId(docId, shareId)
@@ -997,6 +1048,7 @@ public class DocShareService {
         doc.setTags(normalizeDocTags(tags));
         doc.setUpdatedAt(LocalDateTime.now());
         SharedDocument saved = docRepo.save(doc);
+        saved.applySpaceSecurity(space);
         saved.setMyPerm(docPermission(shareId, docId, userId, sysAdmin));
         return saved;
     }
@@ -1261,6 +1313,8 @@ public class DocShareService {
     /** 免登录读取元信息：标题 / 是否需要密码 / 是否禁止复制（不返回正文） */
     public Map<String, Object> publicMeta(String token) {
         SharedDocument d = requirePublicDoc(token);
+        DocShare space = d.getShareId() == null ? null : shareRepo.findById(d.getShareId()).orElse(null);
+        d.applySpaceSecurity(space);
         Map<String, Object> ret = new LinkedHashMap<>();
         ret.put("title", d.getTitle());
         ret.put("needPassword", d.getSharePassHash() != null);
@@ -1268,7 +1322,7 @@ public class DocShareService {
         ret.put("noCapture", d.isNoCapture());
         ret.put("watermark", d.isWatermark() || d.isNoCapture());
         ret.put("updatedAt", d.getUpdatedAt());
-        ret.put("spaceName", d.getSpaceName());
+        ret.put("spaceName", space != null ? space.getName() : d.getSpaceName());
         return ret;
     }
 
@@ -1281,6 +1335,8 @@ public class DocShareService {
         }
         d.setShareViews(d.getShareViews() + 1);
         docRepo.save(d);
+        DocShare space = d.getShareId() == null ? null : shareRepo.findById(d.getShareId()).orElse(null);
+        d.applySpaceSecurity(space);
         Map<String, Object> ret = new LinkedHashMap<>();
         ret.put("title", d.getTitle());
         ret.put("content", com.kb.kbplatform.security.HtmlSanitizer.sanitize(readableContent(d)));
@@ -1288,7 +1344,7 @@ public class DocShareService {
         ret.put("noCapture", d.isNoCapture());
         ret.put("watermark", d.isWatermark() || d.isNoCapture());
         ret.put("updatedAt", d.getUpdatedAt());
-        ret.put("spaceName", d.getSpaceName());
+        ret.put("spaceName", space != null ? space.getName() : d.getSpaceName());
         return ret;
     }
 
@@ -1484,12 +1540,13 @@ public class DocShareService {
 
     public SharedDocument getDoc(Long shareId, Long docId, Long userId, boolean sysAdmin) {
         // 用文档级裁决：空间可读 且 文档可读
-        get(shareId, userId, sysAdmin);
+        DocShare space = get(shareId, userId, sysAdmin);
         if (!canReadDoc(shareId, docId, userId, sysAdmin))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "无权访问该文档");
         SharedDocument d = docRepo.findByIdAndShareId(docId, shareId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
         fillDocOwnerName(d);
+        d.applySpaceSecurity(space);
         d.setMyPerm(docPermission(shareId, docId, userId, sysAdmin));
         d.setContentType(classifyContentType(d.getContent()));
         d.setDocType(detectDocType(d.getContent(), d.getYjsState()));
@@ -1504,7 +1561,7 @@ public class DocShareService {
     public SharedDocument updateDocSecurity(Long shareId, Long docId,
                                             Boolean noCopy, Boolean noCapture, Boolean watermark, Boolean noExport,
                                             Long userId, boolean sysAdmin) {
-        get(shareId, userId, sysAdmin);
+        DocShare space = get(shareId, userId, sysAdmin);
         if (!canAdminDoc(shareId, docId, userId, sysAdmin)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间或文档管理员权限");
         }
@@ -1516,6 +1573,7 @@ public class DocShareService {
         if (noExport != null) d.setNoExport(noExport);
         SharedDocument saved = docRepo.save(d);
         fillDocOwnerName(saved);
+        saved.applySpaceSecurity(space);
         saved.setMyPerm(docPermission(shareId, docId, userId, sysAdmin));
         saved.setContentType(classifyContentType(saved.getContent()));
         saved.setDocType(detectDocType(saved.getContent(), saved.getYjsState()));
@@ -1592,6 +1650,7 @@ public class DocShareService {
         s.setUpdatedAt(LocalDateTime.now());
         shareRepo.save(s);
         fillDocOwnerName(saved);
+        saved.applySpaceSecurity(s);
         saved.setMyPerm(docPermission(shareId, docId, editorId, sysAdmin));
         saved.setContentType(classifyContentType(saved.getContent()));
         saved.setDocType(detectDocType(saved.getContent(), saved.getYjsState()));
@@ -1631,6 +1690,7 @@ public class DocShareService {
         if (inbox) d.setInbox(true);
         SharedDocument saved = docRepo.save(d);
         fillDocOwnerName(saved);
+        saved.applySpaceSecurity(s);
         s.setUpdatedAt(LocalDateTime.now());
         shareRepo.save(s);
         return saved;
@@ -1675,6 +1735,9 @@ public class DocShareService {
         saved.setUpdatedAt(LocalDateTime.now());
         SharedDocument out = docRepo.save(saved);
         fillDocOwnerName(out);
+        if (out.getShareId() != null) {
+            shareRepo.findById(out.getShareId()).ifPresent(out::applySpaceSecurity);
+        }
         return out;
     }
 
@@ -1793,6 +1856,7 @@ public class DocShareService {
         d.setUpdatedAt(LocalDateTime.now());
         SharedDocument saved = docRepo.save(d);
         fillDocOwnerName(saved);
+        saved.applySpaceSecurity(s);
         s.setUpdatedAt(LocalDateTime.now());
         shareRepo.save(s);
         return saved;
@@ -1832,6 +1896,7 @@ public class DocShareService {
         d.setUpdatedAt(LocalDateTime.now());
         SharedDocument saved = docRepo.save(d);
         fillDocOwnerName(saved);
+        saved.applySpaceSecurity(target);
         // 移动后文档级权限失效（归属空间变化），清理之
         docPermRepo.deleteAllByDocId(docId);
         src.setUpdatedAt(LocalDateTime.now());
@@ -1927,6 +1992,7 @@ public class DocShareService {
         DocShare s = shareRepo.findById(shareId).orElse(null);
         if (s != null) { s.setUpdatedAt(LocalDateTime.now()); shareRepo.save(s); }
         fillDocOwnerName(saved);
+        saved.applySpaceSecurity(s);
         return saved;
     }
 

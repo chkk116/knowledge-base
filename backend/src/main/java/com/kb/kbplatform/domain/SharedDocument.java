@@ -110,6 +110,19 @@ public class SharedDocument {
     @Column(name = "no_export", nullable = false, columnDefinition = "boolean default false")
     private boolean noExport = false;
 
+    // ---- 所属空间继承的安全属性（仅 @Transient 内存合并，绝不回写文档持久列，避免事务脏检查污染单篇文档）----
+    @Transient
+    private boolean spaceNoCopy = false;
+
+    @Transient
+    private boolean spaceNoCapture = false;
+
+    @Transient
+    private boolean spaceWatermark = false;
+
+    @Transient
+    private boolean spaceNoExport = false;
+
     @Transient
     private String spaceName;
 
@@ -192,17 +205,45 @@ public class SharedDocument {
     public long getShareViews() { return shareViews; }
     public void setShareViews(long shareViews) { this.shareViews = shareViews; }
 
-    public boolean isNoCopy() { return noCopy; }
+    /** 注入所属空间的安全属性（仅写入 @Transient 字段，不影响数据库中的文档自身开关）。 */
+    public void applySpaceSecurity(DocShare space) {
+        if (space == null) {
+            this.spaceNoCopy = false;
+            this.spaceNoCapture = false;
+            this.spaceWatermark = false;
+            this.spaceNoExport = false;
+            return;
+        }
+        this.spaceNoCopy = space.isNoCopy();
+        this.spaceNoCapture = space.isNoCapture();
+        this.spaceWatermark = space.isWatermark();
+        this.spaceNoExport = space.isNoExport();
+    }
+
+    // 生效安全属性（文档自身 || 所属空间）：JSON 序列化为 noCopy/noCapture/watermark/noExport，新老客户端与导出校验全自动生效
+    public boolean isNoCopy() { return noCopy || spaceNoCopy; }
     public void setNoCopy(boolean noCopy) { this.noCopy = noCopy; }
 
-    public boolean isNoCapture() { return noCapture; }
+    public boolean isNoCapture() { return noCapture || spaceNoCapture; }
     public void setNoCapture(boolean noCapture) { this.noCapture = noCapture; }
 
-    public boolean isWatermark() { return watermark; }
+    public boolean isWatermark() { return watermark || spaceWatermark; }
     public void setWatermark(boolean watermark) { this.watermark = watermark; }
 
-    public boolean isNoExport() { return noExport; }
+    public boolean isNoExport() { return noExport || spaceNoExport; }
     public void setNoExport(boolean noExport) { this.noExport = noExport; }
+
+    // 文档自身持久化的安全开关（供前端单文档安全弹窗绑定，避免把空间继承项误写死到文档行）
+    public boolean isDocNoCopy() { return noCopy; }
+    public boolean isDocNoCapture() { return noCapture; }
+    public boolean isDocWatermark() { return watermark; }
+    public boolean isDocNoExport() { return noExport; }
+
+    // 所属空间继承的安全开关（供前端单文档安全弹窗展示「空间已启用」来源标识）
+    public boolean isSpaceNoCopy() { return spaceNoCopy; }
+    public boolean isSpaceNoCapture() { return spaceNoCapture; }
+    public boolean isSpaceWatermark() { return spaceWatermark; }
+    public boolean isSpaceNoExport() { return spaceNoExport; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

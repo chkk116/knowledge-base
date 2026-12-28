@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -828,6 +829,7 @@ fun SharesPanel(
                     KbMiniIconButton("«", "收起文档目录") { navCollapsed = true }
                 }
             // 空间用量（团队空间常有上限，超出前给个直观数字）
+            val curSpaceInfo = spaces.firstOrNull { it.id == spaceId }
             val st = spaceStorage
             if (spaceId != null && spaceId != ALL_SPACES && st != null) {
                 val cap = st.capacity
@@ -840,12 +842,50 @@ fun SharesPanel(
                         color = if (over) ShareErrRed else KbTextSub,
                         modifier = Modifier.padding(horizontal = 10.dp),
                     )
-                    val mySpace = spaces.firstOrNull { it.id == spaceId }
-                    if (mySpace != null && mySpace.myPermission.uppercase().let { it == "OWNER" || it == "ADMIN" }) {
+                    if (curSpaceInfo != null && curSpaceInfo.myPermission.uppercase().let { it == "OWNER" || it == "ADMIN" }) {
                         TextButton(
                             onClick = { showCapacity = true },
                             contentPadding = PaddingValues(horizontal = 4.dp),
                         ) { Text("扩容", fontSize = 10.5.sp) }
+                    }
+                }
+            }
+            // 空间安全保护状态条（开启后立即对空间内全部文档生效；管理员点击直达空间设置）
+            if (spaceId != null && spaceId != ALL_SPACES && curSpaceInfo != null && curSpaceInfo.hasSecurity) {
+                val secTags = buildList {
+                    if (curSpaceInfo.noCopy) add("禁复制")
+                    if (curSpaceInfo.noCapture) add("防截屏")
+                    if (curSpaceInfo.watermark) add("水印")
+                    if (curSpaceInfo.noExport) add("禁导出")
+                }
+                val canAdminCur = curSpaceInfo.myPermission.uppercase().let { it == "OWNER" || it == "ADMIN" }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFFFFFBEB))
+                        .border(0.8.dp, Color(0xFFFDE68A), RoundedCornerShape(7.dp))
+                        .then(
+                            if (canAdminCur) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { showSpaceSettings = true }
+                            else Modifier
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text("🛡", fontSize = 11.sp)
+                    Text(
+                        "空间安全：" + secTags.joinToString("·"),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF92400E),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (canAdminCur) {
+                        Text("设置", fontSize = 10.5.sp, color = KbPrimary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1446,15 +1486,23 @@ fun SharesPanel(
         )
     }
 
-    // 空间设置：改名/描述/删除（删除仅所有者或系统管理员，后端会连带清文档与版本）
+    // 空间设置：改名 / 描述 / 安全属性 / 归档 / 删除（删除仅所有者或系统管理员，后端会连带清文档与版本）
     val settingsSpace = spaces.firstOrNull { it.id == spaceId }
     if (showSpaceSettings && settingsSpace != null) {
         SpaceSettingsDialog(
             session = session,
             api = api,
+            officeApi = officeApi,
             space = settingsSpace,
             onClose = { showSpaceSettings = false },
-            onSaved = { spacesTick++ },
+            onSaved = {
+                spacesTick++
+                docsTick++
+                if (docShareId == settingsSpace.id && docId != null) {
+                    detailTick++
+                    if (showEditor) webReloadTick++
+                }
+            },
             onDeleted = {
                 showSpaceSettings = false
                 spacesTick++
@@ -1796,14 +1844,20 @@ private fun SpaceRow(s: AgentSpace, sel: Boolean, onClick: () -> Unit) {
             SpaceIconBadge(iconKind, selected = sel)
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    s.name.ifBlank { "未命名空间" },
-                    fontSize = 12.5.sp,
-                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                    color = KbTextMain,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        s.name.ifBlank { "未命名空间" },
+                        fontSize = 12.5.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
+                        color = KbTextMain,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (s.hasSecurity) {
+                        Text("🛡", fontSize = 10.5.sp)
+                    }
+                }
                 val sub = listOfNotNull(
                     spaceTypeLabel(s.type).takeIf { s.type.isNotBlank() },
                     if (s.memberCount > 0) s.memberCount.toString() + " 人" else null,
@@ -3728,15 +3782,16 @@ private fun BatchTagsDialog(
 }
 
 /**
- * 空间设置：改名 / 改描述 / 删除。
+ * 空间设置：改名 / 改描述 / 空间安全属性 / 归档 / 删除。
  *
- * 后端：`PUT /api/doc-shares/{id} {name, description}`（需空间管理员 OWNER/ADMIN；容量不在这里改）；
+ * 后端：`PUT /api/doc-shares/{id} {name, description}`、`PUT /api/doc-shares/{id}/security`（需空间管理员 OWNER/ADMIN）；
  * `DELETE /api/doc-shares/{id}`（**仅所有者或系统管理员**），会连带删除该空间全部文档、版本、成员与文档级权限。
  */
 @Composable
 private fun SpaceSettingsDialog(
     session: Session,
     api: ApiClient,
+    officeApi: ShareOfficeClient,
     space: AgentSpace,
     onClose: () -> Unit,
     onSaved: () -> Unit,
@@ -3745,6 +3800,10 @@ private fun SpaceSettingsDialog(
     val scope = rememberCoroutineScope()
     var name by remember(space.id) { mutableStateOf(space.name) }
     var desc by remember(space.id) { mutableStateOf(space.description) }
+    var spNoCopy by remember(space.id, space.noCopy) { mutableStateOf(space.noCopy) }
+    var spNoCapture by remember(space.id, space.noCapture) { mutableStateOf(space.noCapture) }
+    var spWatermark by remember(space.id, space.watermark) { mutableStateOf(space.watermark) }
+    var spNoExport by remember(space.id, space.noExport) { mutableStateOf(space.noExport) }
     var note by remember { mutableStateOf("") }
     var noteIsError by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -3785,7 +3844,17 @@ private fun SpaceSettingsDialog(
         scope.launch {
             try {
                 api.updateShareSpace(session.token, space.id, name.trim(), desc.trim())
-                note = "已保存"
+                officeApi.updateSpaceSecurity(
+                    session.token,
+                    space.id,
+                    DocSecurityAttrs(
+                        noCopy = spNoCopy,
+                        noCapture = spNoCapture,
+                        watermark = spWatermark,
+                        noExport = spNoExport,
+                    ),
+                )
+                note = "已保存（空间安全属性已立即对本空间全部文档生效）"
                 noteIsError = false
                 onSaved()
             } catch (e: Exception) {
@@ -3802,7 +3871,7 @@ private fun SpaceSettingsDialog(
         onDismissRequest = onClose,
         title = { Text("空间设置 · ${space.name.ifBlank { "空间 " + space.id }}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
         text = {
-            Column(Modifier.width(460.dp)) {
+            Column(Modifier.width(480.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                 Text(
                     "我的权限：${permLabel(space.myPermission.ifBlank { "READ" })} · 类型：${spaceTypeLabel(space.type)}",
                     fontSize = 11.5.sp,
@@ -3831,7 +3900,52 @@ private fun SpaceSettingsDialog(
                 )
                 if (!canEdit) {
                     Spacer(Modifier.height(6.dp))
-                    Text("只有空间所有者或「可管理」成员能改名/改描述", fontSize = 11.sp, color = KbTextSub)
+                    Text("只有空间所有者或「可管理」成员能修改空间设置与安全属性", fontSize = 11.sp, color = KbTextSub)
+                }
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = KbBorder)
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("🛡 空间安全属性", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    if (spNoCopy || spNoCapture || spWatermark || spNoExport) {
+                        KbTag("保护已启用", KbTone.Warning)
+                    }
+                }
+                Text(
+                    "开启后立即对本空间内全部现有与新建文档生效；单篇文档仍可在此基础上单独叠加更严格限制。",
+                    fontSize = 11.sp,
+                    color = KbTextSub,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SecurityToggleRow(
+                        title = "空间禁止复制正文",
+                        desc = "本空间所有文档均禁用选中、Ctrl+C 与右键复制",
+                        checked = spNoCopy,
+                        enabled = canEdit && !busy,
+                        onCheckedChange = { spNoCopy = it },
+                    )
+                    SecurityToggleRow(
+                        title = "空间防截屏 / 防录屏",
+                        desc = "桌面端启用 Windows 系统级防截屏黑屏，App 启用 FLAG_SECURE，Web 开启失焦遮罩与水印",
+                        checked = spNoCapture,
+                        enabled = canEdit && !busy,
+                        onCheckedChange = { spNoCapture = it },
+                    )
+                    SecurityToggleRow(
+                        title = "空间强制个人水印",
+                        desc = "本空间所有文档正文区域均平铺查看者姓名与时间戳水印",
+                        checked = spWatermark,
+                        enabled = canEdit && !busy,
+                        onCheckedChange = { spWatermark = it },
+                    )
+                    SecurityToggleRow(
+                        title = "空间禁止导出与外部编辑器打开",
+                        desc = "对普通成员屏蔽本空间文档的 Word/Excel/WPS 一键打开与单篇/整库导出（管理员除外）",
+                        checked = spNoExport,
+                        enabled = canEdit && !busy,
+                        onCheckedChange = { spNoExport = it },
+                    )
                 }
                 if (canArchive) {
                     Spacer(Modifier.height(8.dp))
@@ -4555,7 +4669,12 @@ private fun SecurityStatusStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("🛡", fontSize = 13.sp)
-        Text("文档安全保护：", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF92400E))
+        Text(
+            if (security.anyFromSpace) "空间安全保护：" else "文档安全保护：",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF92400E),
+        )
         if (security.noCopy) {
             ShareChip("禁止复制", Color(0xFFFEF3C7), Color(0xFF92400E))
         }
@@ -4809,7 +4928,7 @@ private fun ShareWatermarkOverlay(viewerName: String) {
     }
 }
 
-/** 管理员配置文档安全属性对话框（4 项开关卡片 + 全平台防护说明）。 */
+/** 管理员配置文档安全属性对话框（4 项开关卡片 + 所属空间继承标识 + 全平台防护说明）。 */
 @Composable
 private fun DocSecurityDialog(
     session: Session,
@@ -4822,10 +4941,11 @@ private fun DocSecurityDialog(
     onSaved: (DocSecurityAttrs) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var noCopy by remember(initial) { mutableStateOf(initial.noCopy) }
-    var noCapture by remember(initial) { mutableStateOf(initial.noCapture) }
-    var watermark by remember(initial) { mutableStateOf(initial.watermark) }
-    var noExport by remember(initial) { mutableStateOf(initial.noExport) }
+    // 仅绑定文档自身开关（docNo*），避免把空间继承项误固化到单篇文档
+    var noCopy by remember(initial) { mutableStateOf(initial.docNoCopy) }
+    var noCapture by remember(initial) { mutableStateOf(initial.docNoCapture) }
+    var watermark by remember(initial) { mutableStateOf(initial.docWatermark) }
+    var noExport by remember(initial) { mutableStateOf(initial.docNoExport) }
     var saving by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
@@ -4844,29 +4964,55 @@ private fun DocSecurityDialog(
             }
         },
         text = {
-            Column(Modifier.width(470.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.width(480.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (initial.anyFromSpace) {
+                    Text(
+                        "标有「空间已启用」的项目由当前空间统一生效，如需关闭请前往「⚙ 空间设置」调整；其余项目仍可对本篇文档单独开启。",
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFFFFBEB))
+                            .border(1.dp, Color(0xFFFDE68A), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
                 SecurityToggleRow(
                     title = "禁止复制正文",
-                    desc = "禁用文档阅读时的鼠标拖选、Ctrl+C 与右键复制，降低内容直接外泄风险",
-                    checked = noCopy,
+                    desc = if (initial.spaceNoCopy) "由所属空间统一启用并生效；关闭需在「空间设置」中调整"
+                    else "禁用文档阅读时的鼠标拖选、Ctrl+C 与右键复制，降低内容直接外泄风险",
+                    checked = noCopy || initial.spaceNoCopy,
+                    enabled = !initial.spaceNoCopy && !saving,
+                    inheritedTag = if (initial.spaceNoCopy) "空间已启用" else null,
                     onCheckedChange = { noCopy = it },
                 )
                 SecurityToggleRow(
                     title = "防截屏 / 防录屏",
-                    desc = "桌面端启用 Windows 系统级窗口防截屏（截屏/录屏隐身黑屏），App 端启用 Android FLAG_SECURE，Web 端自动开启失焦遮罩、防打印与水印",
-                    checked = noCapture,
+                    desc = if (initial.spaceNoCapture) "由所属空间统一启用并生效；关闭需在「空间设置」中调整"
+                    else "桌面端启用 Windows 系统级窗口防截屏（截屏/录屏隐身黑屏），App 端启用 Android FLAG_SECURE，Web 端自动开启失焦遮罩、防打印与水印",
+                    checked = noCapture || initial.spaceNoCapture,
+                    enabled = !initial.spaceNoCapture && !saving,
+                    inheritedTag = if (initial.spaceNoCapture) "空间已启用" else null,
                     onCheckedChange = { noCapture = it },
                 )
                 SecurityToggleRow(
                     title = "强制个人水印",
-                    desc = "在正文区域平铺当前查看者的账号名与时间戳水印（开启防截屏时也会自动附加）",
-                    checked = watermark,
+                    desc = if (initial.spaceWatermark) "由所属空间统一启用并生效；关闭需在「空间设置」中调整"
+                    else "在正文区域平铺当前查看者的账号名与时间戳水印（开启防截屏时也会自动附加）",
+                    checked = watermark || initial.spaceWatermark,
+                    enabled = !initial.spaceWatermark && !saving,
+                    inheritedTag = if (initial.spaceWatermark) "空间已启用" else null,
                     onCheckedChange = { watermark = it },
                 )
                 SecurityToggleRow(
                     title = "禁止导出与外部编辑器打开",
-                    desc = "对普通成员关闭 Word/Excel/WPS 一键打开与整库/单篇导出权限（管理员仍可操作）",
-                    checked = noExport,
+                    desc = if (initial.spaceNoExport) "由所属空间统一启用并生效；关闭需在「空间设置」中调整"
+                    else "对普通成员关闭 Word/Excel/WPS 一键打开与整库/单篇导出权限（管理员仍可操作）",
+                    checked = noExport || initial.spaceNoExport,
+                    enabled = !initial.spaceNoExport && !saving,
+                    inheritedTag = if (initial.spaceNoExport) "空间已启用" else null,
                     onCheckedChange = { noExport = it },
                 )
                 if (err != null) {
@@ -4888,7 +5034,16 @@ private fun DocSecurityDialog(
                                     session.token,
                                     shareId,
                                     docId,
-                                    DocSecurityAttrs(noCopy, noCapture, watermark, noExport),
+                                    DocSecurityAttrs(
+                                        noCopy = noCopy,
+                                        noCapture = noCapture,
+                                        watermark = watermark,
+                                        noExport = noExport,
+                                        docNoCopy = noCopy,
+                                        docNoCapture = noCapture,
+                                        docWatermark = watermark,
+                                        docNoExport = noExport,
+                                    ),
                                 )
                                 onSaved(updated)
                             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -4909,28 +5064,52 @@ private fun DocSecurityDialog(
 }
 
 @Composable
-private fun SecurityToggleRow(
+internal fun SecurityToggleRow(
     title: String,
     desc: String,
     checked: Boolean,
+    enabled: Boolean = true,
+    inheritedTag: String? = null,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val inherited = inheritedTag != null
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(if (checked) Color(0xFFF5F8FF) else Color(0xFFF8FAFC))
-            .border(1.dp, if (checked) KbPrimary.copy(alpha = 0.28f) else KbBorder, RoundedCornerShape(10.dp))
-            .pointerHoverIcon(PointerIcon.Hand)
-            .clickable { onCheckedChange(!checked) }
+            .background(
+                when {
+                    inherited -> Color(0xFFFFFBEB)
+                    checked -> Color(0xFFF5F8FF)
+                    else -> Color(0xFFF8FAFC)
+                },
+            )
+            .border(
+                1.dp,
+                when {
+                    inherited -> Color(0xFFFDE68A)
+                    checked -> KbPrimary.copy(alpha = 0.28f)
+                    else -> KbBorder
+                },
+                RoundedCornerShape(10.dp),
+            )
+            .then(
+                if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onCheckedChange(!checked) }
+                else Modifier
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                if (inheritedTag != null) {
+                    ShareChip(inheritedTag, Color(0xFFFEF3C7), Color(0xFF92400E))
+                }
+            }
             Spacer(Modifier.height(2.dp))
             Text(desc, fontSize = 11.sp, lineHeight = 16.sp, color = KbTextSub)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }

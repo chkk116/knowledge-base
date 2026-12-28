@@ -2,8 +2,8 @@
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Collection } from '@element-plus/icons-vue'
-import { listMyShares, createShare, deleteShare, getStorage, searchShareUsers,
+import { Upload, Collection, Lock } from '@element-plus/icons-vue'
+import { listMyShares, createShare, deleteShare, updateShareSecurity, getStorage, searchShareUsers,
   getMyShareQuota, submitCreateRequest, listMyCreateRequests } from '../api/docShare'
 import { useAuthStore } from '../store/auth'
 import { errMsg } from '../utils/errMsg'
@@ -14,7 +14,57 @@ const shares = ref([])
 const loading = ref(true)   // 挂载即请求：初值 true，避免首帧闪「共 0 条」
 const dialog = ref(false)
 const saving = ref(false)
-const form = ref({ name: '', description: '', color: 'indigo', members: [], memberPermission: 'WRITE' })
+const form = ref({
+  name: '', description: '', color: 'indigo', members: [], memberPermission: 'WRITE',
+  noCopy: false, noCapture: false, watermark: false, noExport: false,
+})
+
+// ---- 空间安全属性快捷配置 ----
+const secDlg = ref(false)
+const secSaving = ref(false)
+const secTarget = ref(null)
+const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const spaceHasSecurity = (s) => !!(s && (s.noCopy || s.noCapture || s.watermark || s.noExport))
+const spaceSecTip = (s) => {
+  if (!s) return ''
+  const tags = []
+  if (s.noCopy) tags.push('禁止复制')
+  if (s.noCapture) tags.push('防截屏/录屏')
+  if (s.watermark) tags.push('强制个人水印')
+  if (s.noExport) tags.push('禁止导出')
+  return tags.length ? '空间安全保护：' + tags.join('、') : ''
+}
+const canManageSpace = (s) => !!(s && (s.myPermission === 'OWNER' || s.myPermission === 'ADMIN' || auth.isAdmin))
+const openSpaceSec = (s) => {
+  secTarget.value = s
+  secForm.value = {
+    noCopy: !!s.noCopy,
+    noCapture: !!s.noCapture,
+    watermark: !!s.watermark,
+    noExport: !!s.noExport,
+  }
+  secDlg.value = true
+}
+const saveSpaceSec = async () => {
+  if (!secTarget.value) return
+  secSaving.value = true
+  try {
+    const { data } = await updateShareSecurity(secTarget.value.id, { ...secForm.value })
+    const item = shares.value.find(x => x.id === secTarget.value.id)
+    if (item && data) {
+      item.noCopy = !!data.noCopy
+      item.noCapture = !!data.noCapture
+      item.watermark = !!data.watermark
+      item.noExport = !!data.noExport
+    }
+    secDlg.value = false
+    ElMessage.success('空间安全属性已更新，已对本空间全部文档生效')
+  } catch (e) {
+    ElMessage.error(errMsg(e, '保存空间安全属性失败'))
+  } finally {
+    secSaving.value = false
+  }
+}
 
 // ---- 主题色板（创建时可选；未选/旧数据按 id 兜底） ----
 const PALETTE = [
@@ -118,7 +168,10 @@ const openCreate = () => {
     openApply()
     return
   }
-  form.value = { name: '', description: '', color: 'indigo', members: [], memberPermission: 'WRITE' }
+  form.value = {
+    name: '', description: '', color: 'indigo', members: [], memberPermission: 'WRITE',
+    noCopy: false, noCapture: false, watermark: false, noExport: false,
+  }
   userOptions.value = []
   searchUsers('')
   dialog.value = true
@@ -196,6 +249,10 @@ const save = async () => {
       members: form.value.members,
       memberPermission: form.value.memberPermission,
       capacity,
+      noCopy: form.value.noCopy,
+      noCapture: form.value.noCapture,
+      watermark: form.value.watermark,
+      noExport: form.value.noExport,
     })
     ElMessage.success('已创建')
     dialog.value = false
@@ -264,6 +321,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
             <div class="card-head">
               <div class="space-icon" :style="{ background: colorOf(s).grad }"><el-icon size="18" color="#fff"><User /></el-icon></div>
               <span class="name">{{ s.name }}</span>
+              <span v-if="spaceHasSecurity(s)" class="sec-badge" :title="spaceSecTip(s)"><el-icon :size="13"><Lock /></el-icon></span>
             </div>
             <div class="desc">{{ s.description || '暂无描述' }}</div>
             <div class="cap-row" @click.stop>
@@ -273,6 +331,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
             </div>
             <div class="ops" @click.stop>
               <el-button link type="primary" @click="enter(s.id)">进入</el-button>
+              <el-button v-if="canManageSpace(s)" link :type="spaceHasSecurity(s) ? 'warning' : undefined" @click="openSpaceSec(s)">安全</el-button>
             </div>
           </el-card>
         </el-col>
@@ -300,6 +359,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
               <div class="card-head">
                 <div class="space-icon" :style="{ background: colorOf(s).grad }"><el-icon size="18" color="#fff"><Folder /></el-icon></div>
                 <span class="name">{{ s.name }}</span>
+                <span v-if="spaceHasSecurity(s)" class="sec-badge" :title="spaceSecTip(s)"><el-icon :size="13"><Lock /></el-icon></span>
               </div>
               <div class="desc">{{ s.description || '暂无描述' }}</div>
               <div class="cap-row" @click.stop>
@@ -323,6 +383,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
                 </div>
                 <div class="ops" @click.stop>
                   <el-button link type="primary" @click="enter(s.id)">进入</el-button>
+                  <el-button v-if="canManageSpace(s)" link :type="spaceHasSecurity(s) ? 'warning' : undefined" @click="openSpaceSec(s)">安全</el-button>
                   <el-button link type="danger" @click="remove(s)">删除</el-button>
                 </div>
               </div>
@@ -344,6 +405,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
               <div class="card-head">
                 <div class="space-icon" :style="{ background: colorOf(s).grad }"><el-icon size="18" color="#fff"><Folder /></el-icon></div>
                 <span class="name">{{ s.name }}</span>
+                <span v-if="spaceHasSecurity(s)" class="sec-badge" :title="spaceSecTip(s)"><el-icon :size="13"><Lock /></el-icon></span>
               </div>
               <div class="desc">{{ s.description || '暂无描述' }}</div>
               <div class="cap-row" @click.stop>
@@ -366,6 +428,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
                   </span>
                 </div>
                 <div class="ops" @click.stop>
+                  <el-button v-if="canManageSpace(s)" link :type="spaceHasSecurity(s) ? 'warning' : undefined" @click="openSpaceSec(s)">安全</el-button>
                   <el-button v-if="s.myPermission === 'ADMIN' || s.myPermission === 'WRITE'" link type="primary" @click="enter(s.id)">进入</el-button>
                   <el-button v-if="!(s.myPermission === 'ADMIN' || s.myPermission === 'WRITE')" link type="primary" @click="enter(s.id)">查看</el-button>
                 </div>
@@ -431,6 +494,14 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
           </el-radio-group>
           <span class="perm-hint">对所有新成员统一生效，创建后可在成员管理中单独调整</span>
         </el-form-item>
+        <el-form-item label="空间安全属性（选填，对空间内全部文档生效）">
+          <div class="create-sec-checks">
+            <el-checkbox v-model="form.noCopy" border size="small">禁止复制正文</el-checkbox>
+            <el-checkbox v-model="form.noCapture" border size="small">防截屏 / 防录屏</el-checkbox>
+            <el-checkbox v-model="form.watermark" border size="small">强制个人水印</el-checkbox>
+            <el-checkbox v-model="form.noExport" border size="small">禁止导出与外部打开</el-checkbox>
+          </div>
+        </el-form-item>
         <div class="quota-hint">
           <el-icon size="13" color="#94a3b8"><InfoFilled /></el-icon>
           团队空间默认容量 2GB，空间不足时如需扩容，请联系系统管理员
@@ -440,6 +511,47 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="save">创建空间</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 空间安全属性配置 -->
+    <el-dialog v-model="secDlg" :title="'空间安全属性 · ' + (secTarget?.name || '')" width="520px">
+      <div class="sec-scope-tip">
+        开启后立即对本空间内<strong>全部现有与新建文档</strong>统一生效；单篇文档仍可在此基础上单独叠加更严格的限制。
+      </div>
+      <div class="sec-grid">
+        <div class="sec-card" :class="{ on: secForm.noCopy }" @click="secForm.noCopy = !secForm.noCopy">
+          <div class="sec-meta">
+            <div class="sec-title">空间禁止复制正文</div>
+            <div class="sec-desc">本空间内所有文档均禁用普通成员阅读时的选中、Ctrl+C 与右键复制</div>
+          </div>
+          <el-switch v-model="secForm.noCopy" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.noCapture }" @click="secForm.noCapture = !secForm.noCapture">
+          <div class="sec-meta">
+            <div class="sec-title">空间防截屏 / 防录屏</div>
+            <div class="sec-desc">桌面端与 App 启用系统级防截屏保护；Web 端自动开启失焦遮罩、防打印与水印</div>
+          </div>
+          <el-switch v-model="secForm.noCapture" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.watermark }" @click="secForm.watermark = !secForm.watermark">
+          <div class="sec-meta">
+            <div class="sec-title">空间强制个人水印</div>
+            <div class="sec-desc">在本空间所有文档画布平铺当前查看者的姓名与访问时间水印</div>
+          </div>
+          <el-switch v-model="secForm.watermark" @click.stop />
+        </div>
+        <div class="sec-card" :class="{ on: secForm.noExport }" @click="secForm.noExport = !secForm.noExport">
+          <div class="sec-meta">
+            <div class="sec-title">空间禁止导出与外部编辑器打开</div>
+            <div class="sec-desc">对普通成员屏蔽本空间文档的 Word/Excel/WPS 一键打开与单篇/整库导出（管理员除外）</div>
+          </div>
+          <el-switch v-model="secForm.noExport" @click.stop />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="secDlg = false">取消</el-button>
+        <el-button type="primary" :loading="secSaving" @click="saveSpaceSec">保存设置</el-button>
       </template>
     </el-dialog>
 
@@ -554,6 +666,35 @@ html.dark .cap-chip.active { background: var(--el-color-primary-light-8); color:
 .ah-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .ah-name { font-size: 13px; color: #475569; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ah-go { flex: none; font-size: 12px; }
+.sec-badge {
+  margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 7px; flex-shrink: 0;
+  background: #fffbeb; color: #d97706; border: 1px solid #fde68a;
+}
+html.dark .sec-badge { background: rgba(245, 158, 11, .16); color: #fbbf24; border-color: rgba(245, 158, 11, .35); }
+.create-sec-checks { display: flex; flex-wrap: wrap; gap: 8px; }
+.create-sec-checks :deep(.el-checkbox) { margin-right: 0; }
+.sec-scope-tip {
+  font-size: 12.5px; color: #475569; line-height: 1.55;
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;
+  padding: 9px 12px; margin-bottom: 12px;
+}
+.sec-grid { display: flex; flex-direction: column; gap: 10px; }
+.sec-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 12px 14px; border-radius: 10px; border: 1px solid #e5e7eb; background: #f8fafc;
+  cursor: pointer; transition: all .15s;
+}
+.sec-card:hover { border-color: var(--el-color-primary-light-5); }
+.sec-card.on { background: #f5f8ff; border-color: var(--el-color-primary-light-5); }
+.sec-meta { flex: 1; min-width: 0; }
+.sec-title { font-size: 13.5px; font-weight: 600; color: #0f172a; }
+.sec-desc { font-size: 12px; color: #64748b; line-height: 1.5; margin-top: 2px; }
+html.dark .sec-scope-tip { background: #1e1e2a; border-color: #2f2f40; color: #cbd5e1; }
+html.dark .sec-card { background: #1e1e2a; border-color: #2f2f40; }
+html.dark .sec-card.on { background: rgba(99, 102, 241, .14); border-color: var(--el-color-primary); }
+html.dark .sec-title { color: #e5e7f3; }
+html.dark .sec-desc { color: #9aa0ad; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 @media (max-width: 1024px) {

@@ -53,6 +53,7 @@ private const val GB = 1024L * 1024L * 1024L
 @Composable
 internal fun DocShareTab(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
+    val officeApi = remember(session) { ShareOfficeClient(session.server) }
     val scope = rememberCoroutineScope()
 
     var subtab by remember { mutableStateOf("spaces") }
@@ -73,6 +74,13 @@ internal fun DocShareTab(session: Session) {
     var capGb by remember { mutableStateOf("0") }
     var capUsed by remember { mutableStateOf<Long?>(null) }
     var capSaving by remember { mutableStateOf(false) }
+    // 空间安全属性弹窗
+    var secTarget by remember { mutableStateOf<ApiClient.AdminShareItem?>(null) }
+    var secNoCopy by remember { mutableStateOf(false) }
+    var secNoCapture by remember { mutableStateOf(false) }
+    var secWatermark by remember { mutableStateOf(false) }
+    var secNoExport by remember { mutableStateOf(false) }
+    var secSaving by remember { mutableStateOf(false) }
     // 删除确认
     var delTarget by remember { mutableStateOf<ApiClient.AdminShareItem?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -88,6 +96,7 @@ internal fun DocShareTab(session: Session) {
         capReq = emptyList()
         createReq = emptyList()
         capTarget = null
+        secTarget = null
         delTarget = null
         rejectCapId = null
         rejectCreateId = null
@@ -132,6 +141,37 @@ internal fun DocShareTab(session: Session) {
         }
     }
     LaunchedEffect(session.server, session.token, subtab) { if (subtab != "spaces") loadReqs() }
+
+    fun openSec(row: ApiClient.AdminShareItem) {
+        secTarget = row
+        secNoCopy = row.noCopy
+        secNoCapture = row.noCapture
+        secWatermark = row.watermark
+        secNoExport = row.noExport
+    }
+
+    fun saveSec() {
+        val t = secTarget ?: return
+        if (secSaving) return
+        secSaving = true
+        scope.launch {
+            try {
+                officeApi.adminUpdateSpaceSecurity(
+                    session.token,
+                    t.id,
+                    DocSecurityAttrs(secNoCopy, secNoCapture, secWatermark, secNoExport),
+                )
+                note = "已更新「${t.name}」安全属性"
+                secTarget = null
+                reload++
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                note = "保存安全属性失败：" + (e.message ?: "")
+            } finally {
+                secSaving = false
+            }
+        }
+    }
 
     fun openCap(row: ApiClient.AdminShareItem) {
         capTarget = row
@@ -293,7 +333,7 @@ internal fun DocShareTab(session: Session) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             HCell("ID", 56); HCell("空间名称", 0, weight = 2f); HCell("所有者", 110)
-                            HCell("状态", 70); HCell("类型", 66); HCell("容量上限", 94); HCell("操作", 148)
+                            HCell("状态", 70); HCell("类型", 66); HCell("容量上限", 94); HCell("操作", 204)
                         }
                         HorizontalDivider(color = KbBorder)
                         shownShares.forEachIndexed { idx, row ->
@@ -309,6 +349,17 @@ internal fun DocShareTab(session: Session) {
                                         fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain,
                                     )
                                     if (row.description.isNotBlank()) Text(row.description, fontSize = 10.5.sp, color = KbTextSub)
+                                    if (row.hasSecurity) {
+                                        Row(
+                                            Modifier.padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (row.noCopy) KbTag("禁复制", KbTone.Warning)
+                                            if (row.noCapture) KbTag("防截屏", KbTone.Danger)
+                                            if (row.watermark) KbTag("水印", KbTone.Primary)
+                                            if (row.noExport) KbTag("禁导出", KbTone.Warning)
+                                        }
+                                    }
                                 }
                                 Text(row.ownerName.ifBlank { "-" }, fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(110.dp))
                                 Box(Modifier.width(70.dp)) { KbTag(if (row.status == "ACTIVE") "正常" else "归档", if (row.status == "ACTIVE") KbTone.Success else KbTone.Neutral) }
@@ -317,7 +368,8 @@ internal fun DocShareTab(session: Session) {
                                     if (row.capacity > 0) String.format(java.util.Locale.ROOT, "%.1f GB", row.capacity.toDouble() / GB) else "不限",
                                     fontSize = 11.5.sp, color = KbTextMain, modifier = Modifier.width(94.dp),
                                 )
-                                Row(Modifier.width(148.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.width(204.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AdminButton("安全") { openSec(row) }
                                     AdminButton("设容量") { openCap(row) }
                                     AdminButton("删除", danger = true) { delTarget = row }
                                 }
@@ -373,6 +425,30 @@ internal fun DocShareTab(session: Session) {
                 }
             }
         }
+    }
+
+    // ---- 空间安全属性弹窗 ----
+    val st = secTarget
+    if (st != null) {
+        KbDialog(
+            onDismissRequest = { secTarget = null },
+            title = { Text("空间安全属性 · ${st.name}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.width(460.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "开启后立即对本空间内全部现有与新建文档生效，并与单文档安全属性叠加。",
+                        fontSize = 11.5.sp,
+                        color = KbTextSub,
+                    )
+                    SecurityToggleRow("空间禁止复制正文", "禁止本空间文档的选中与复制", secNoCopy, !secSaving) { secNoCopy = it }
+                    SecurityToggleRow("空间防截屏 / 防录屏", "桌面与 App 启用系统级防截屏，Web 开启失焦遮罩与水印", secNoCapture, !secSaving) { secNoCapture = it }
+                    SecurityToggleRow("空间强制个人水印", "所有文档画布平铺查看者姓名与时间戳水印", secWatermark, !secSaving) { secWatermark = it }
+                    SecurityToggleRow("空间禁止导出与外部打开", "屏蔽普通成员的 Word/Excel/WPS 打开与单篇/整库导出", secNoExport, !secSaving) { secNoExport = it }
+                }
+            },
+            confirmButton = { TextButton(onClick = { saveSec() }, enabled = !secSaving) { Text(if (secSaving) "保存中…" else "保存", fontSize = 12.sp) } },
+            dismissButton = { TextButton(onClick = { secTarget = null }, enabled = !secSaving) { Text("取消", fontSize = 12.sp) } },
+        )
     }
 
     // ---- 容量弹窗 ----

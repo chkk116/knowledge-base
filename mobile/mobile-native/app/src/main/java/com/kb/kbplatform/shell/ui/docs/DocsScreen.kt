@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -348,6 +349,9 @@ fun DocsScreen(
                             openRoute("space-members/$sid?name=$nm")
                         }
                     ) { Icon(Icons.Filled.Group, contentDescription = "成员") }
+                    IconButton(onClick = { settingsSpace = space }) {
+                        Icon(Icons.Filled.Settings, contentDescription = "空间设置")
+                    }
                 }
             )
         }
@@ -430,11 +434,28 @@ fun DocsScreen(
                                             "TEAM" -> "团队空间"
                                             else -> s.optString("type").ifBlank { "团队空间" }
                                         }
-                                        Text(
-                                            "$typeCn · ${s.optLong("memberCount", 0)} 位成员",
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        val spProtected = s.optBoolean("noCopy", false) ||
+                                            s.optBoolean("noCapture", false) ||
+                                            s.optBoolean("watermark", false) ||
+                                            s.optBoolean("noExport", false)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(
+                                                "$typeCn · ${s.optLong("memberCount", 0)} 位成员",
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (spProtected) {
+                                                Icon(
+                                                    Icons.Filled.Lock,
+                                                    contentDescription = "已启用空间安全保护",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                     IconButton(onClick = { settingsSpace = s }) {
                                         Icon(
@@ -485,6 +506,46 @@ fun DocsScreen(
                     if (perm == "OWNER" || perm == "ADMIN") {
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { showCapacity = true }) { Text("扩容", fontSize = 11.sp) }
+                    }
+                }
+            }
+            // 空间安全保护状态提示条（开启后对本空间全部文档统一生效）
+            val spSecTags = buildList {
+                if (space.optBoolean("noCopy", false)) add("禁复制")
+                if (space.optBoolean("noCapture", false)) add("防截屏")
+                if (space.optBoolean("watermark", false)) add("个人水印")
+                if (space.optBoolean("noExport", false)) add("禁导出")
+            }
+            if (spSecTags.isNotEmpty()) {
+                val perm = space.optString("myPermission").uppercase()
+                val canAdminHere = perm == "OWNER" || perm == "ADMIN"
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xFFFFFBEB))
+                        .clickable(enabled = canAdminHere) { settingsSpace = space }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "🛡 空间安全保护：" + spSecTags.joinToString(" · "),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = androidx.compose.ui.graphics.Color(0xFF92400E),
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (canAdminHere) {
+                        Text(
+                            "设置",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
@@ -920,7 +981,7 @@ fun DocsScreen(
         )
     }
 
-    // 空间设置：改名 / 描述 / 删除（删除仅所有者，后端连带清文档与版本）
+    // 空间设置：改名 / 描述 / 安全属性 / 删除（删除仅所有者，后端连带清文档与版本）
     settingsSpace?.let { s ->
         val sid = s.optLong("id", 0)
         if (sid > 0) {
@@ -930,8 +991,19 @@ fun DocsScreen(
                 description = s.str("description"),
                 myPermission = s.optString("myPermission"),
                 type = s.optString("type"),
+                initNoCopy = s.optBoolean("noCopy", false),
+                initNoCapture = s.optBoolean("noCapture", false),
+                initWatermark = s.optBoolean("watermark", false),
+                initNoExport = s.optBoolean("noExport", false),
                 onClose = { settingsSpace = null },
-                onSaved = { refreshKey++ },
+                onSaved = { updated ->
+                    if (updated != null) {
+                        spaces = spaces.map { if (it.optLong("id", 0) == sid) updated else it }
+                        if (selectedSpace?.optLong("id", 0) == sid) selectedSpace = updated
+                        settingsSpace = updated
+                    }
+                    refreshKey++
+                },
                 onDeleted = {
                     settingsSpace = null
                     selectedSpace = null

@@ -1,0 +1,6 @@
+-- 共享空间安全属性：空间级统一生效（对空间内全部现有与新建文档生效，并与单文档安全属性叠加）
+-- KB_DDL_AUTO=validate 的生产库需先执行本脚本，否则启动会报缺列
+ALTER TABLE kb_doc_share ADD COLUMN IF NOT EXISTS no_copy BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE kb_doc_share ADD COLUMN IF NOT EXISTS no_capture BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE kb_doc_share ADD COLUMN IF NOT EXISTS watermark BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE kb_doc_share ADD COLUMN IF NOT EXISTS no_export BOOLEAN NOT NULL DEFAULT FALSE;

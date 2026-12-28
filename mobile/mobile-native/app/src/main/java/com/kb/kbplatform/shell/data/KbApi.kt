@@ -690,6 +690,24 @@ object KbApi {
             )
         }
 
+    /** PUT /api/doc-shares/{id}/security → 空间管理员配置空间安全属性（对空间内全部现有与新建文档生效） */
+    suspend fun updateSpaceSecurity(
+        shareId: Long,
+        noCopy: Boolean,
+        noCapture: Boolean,
+        watermark: Boolean,
+        noExport: Boolean,
+    ): JSONObject = withContext(Dispatchers.IO) {
+        ApiClient.put(
+            "/api/doc-shares/$shareId/security",
+            JSONObject()
+                .put("noCopy", noCopy)
+                .put("noCapture", noCapture)
+                .put("watermark", watermark)
+                .put("noExport", noExport)
+        )
+    }
+
     /** PUT …/docs/{docId}/security → 管理员配置文档安全属性（禁止复制/防截屏/水印/禁止导出） */
     suspend fun updateDocSecurity(
         shareId: Long,

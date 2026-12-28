@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listAllShares, adminDeleteShare, adminSetCapacity, getShareStorage,
+import { listAllShares, adminDeleteShare, adminSetCapacity, adminUpdateShareSecurity, getShareStorage,
   listPendingCapacityRequests, approveCapacityRequest, rejectCapacityRequest,
   listPendingCreateRequests, approveCreateRequest, rejectCreateRequest,
   listShareTrash, restoreShare } from '../../api/docShare'
@@ -81,6 +81,50 @@ const capTarget = ref(null)
 const capGb = ref(null)
 const capInfo = ref(null)
 const capSaving = ref(false)
+
+// 空间安全属性弹窗（完全管理员）
+const secDialog = ref(false)
+const secTarget = ref(null)
+const secSaving = ref(false)
+const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const spaceSecTags = (row) => {
+  const tags = []
+  if (row?.noCopy) tags.push('禁复制')
+  if (row?.noCapture) tags.push('防截屏')
+  if (row?.watermark) tags.push('水印')
+  if (row?.noExport) tags.push('禁导出')
+  return tags
+}
+const openSec = (row) => {
+  secTarget.value = row
+  secForm.value = {
+    noCopy: !!row.noCopy,
+    noCapture: !!row.noCapture,
+    watermark: !!row.watermark,
+    noExport: !!row.noExport,
+  }
+  secDialog.value = true
+}
+const saveSec = async () => {
+  if (!secTarget.value) return
+  secSaving.value = true
+  try {
+    const { data } = await adminUpdateShareSecurity(secTarget.value.id, { ...secForm.value })
+    const item = shares.value.find(x => x.id === secTarget.value.id)
+    if (item && data) {
+      item.noCopy = !!data.noCopy
+      item.noCapture = !!data.noCapture
+      item.watermark = !!data.watermark
+      item.noExport = !!data.noExport
+    }
+    ElMessage.success('空间安全属性已更新')
+    secDialog.value = false
+  } catch (e) {
+    ElMessage.error(errMsg(e, '保存空间安全属性失败'))
+  } finally {
+    secSaving.value = false
+  }
+}
 
 const load = async () => {
   loading.value = true
@@ -279,12 +323,21 @@ const doRestore = async (row) => {
               <span>{{ row.capacity ? formatGb(row.capacity) : '不限' }}</span>
             </template>
           </el-table-column>
+          <el-table-column label="安全属性" min-width="150" class-name="stack-hide">
+            <template #default="{ row }">
+              <div v-if="spaceSecTags(row).length" class="sec-tags">
+                <el-tag v-for="t in spaceSecTags(row)" :key="t" size="small" type="warning" effect="plain">{{ t }}</el-tag>
+              </div>
+              <span v-else class="hint" style="margin-left:0">未启用</span>
+            </template>
+          </el-table-column>
           <el-table-column label="创建时间" width="170">
             <!-- 直接 prop 绑定会把后端 ISO 串原样打出来（2026-12-04T09:03:53.123），走 fmtTime 统一格式（N130） -->
             <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="240" fixed="right">
+          <el-table-column label="操作" width="290" fixed="right">
             <template #default="{ row }">
+              <el-button v-if="auth.isAdmin" link type="primary" @click="openSec(row)">安全属性</el-button>
               <el-button v-if="auth.isAdmin" link type="primary" @click="openCap(row)">设容量</el-button>
               <el-button v-if="auth.isAdmin" link type="warning" @click="activeTab = 'approval'">扩容审批</el-button>
               <el-button v-if="auth.hasPerm('SHARE_DELETE')" link type="danger" @click="remove(row)">删除</el-button>
@@ -365,6 +418,32 @@ const doRestore = async (row) => {
       </el-tab-pane>
     </el-tabs>
 
+    <el-dialog v-model="secDialog" :title="'空间安全属性 · ' + (secTarget?.name || '')" width="500px">
+      <p class="hint" style="margin:0 0 12px">开启后立即对本空间全部现有与新建文档生效，并与单文档安全属性叠加。</p>
+      <div class="sec-grid">
+        <div class="sec-row" @click="secForm.noCopy = !secForm.noCopy">
+          <div><div class="sec-t">空间禁止复制正文</div><div class="sec-d">禁用普通成员阅读时的选中与复制</div></div>
+          <el-switch v-model="secForm.noCopy" @click.stop />
+        </div>
+        <div class="sec-row" @click="secForm.noCapture = !secForm.noCapture">
+          <div><div class="sec-t">空间防截屏 / 防录屏</div><div class="sec-d">桌面端与 App 启用系统级防截屏，Web 端开启失焦遮罩与水印</div></div>
+          <el-switch v-model="secForm.noCapture" @click.stop />
+        </div>
+        <div class="sec-row" @click="secForm.watermark = !secForm.watermark">
+          <div><div class="sec-t">空间强制个人水印</div><div class="sec-d">所有文档阅读与编辑区平铺当前查看者姓名与时间水印</div></div>
+          <el-switch v-model="secForm.watermark" @click.stop />
+        </div>
+        <div class="sec-row" @click="secForm.noExport = !secForm.noExport">
+          <div><div class="sec-t">空间禁止导出与外部打开</div><div class="sec-d">屏蔽普通成员的 Word/Excel/WPS 一键打开及单篇/整库导出</div></div>
+          <el-switch v-model="secForm.noExport" @click.stop />
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="secDialog = false">取消</el-button>
+        <el-button type="primary" :loading="secSaving" @click="saveSec">保存</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="capDialog" :title="'空间容量 · ' + (capTarget?.name || '')" width="420px">
       <el-form label-width="80px">
         <el-form-item label="当前已用">
@@ -423,6 +502,14 @@ html.dark .cr-line { color: #c2c6d2; }
 .doc-tabs { margin-bottom: 4px; }
 .cap-req-wrap { min-height: 120px; padding: 4px 2px; }
 .tab-badge { margin-left: 6px; }
+.sec-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.sec-grid { display: flex; flex-direction: column; gap: 10px; }
+.sec-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 8px; cursor: pointer; background: #f8fafc; }
+.sec-t { font-size: 13.5px; font-weight: 600; color: #0f172a; }
+.sec-d { font-size: 12px; color: #64748b; margin-top: 2px; }
+html.dark .sec-row { background: #1e1e2a; border-color: #2f2f40; }
+html.dark .sec-t { color: #e7e7ee; }
+html.dark .sec-d { color: #9aa0ad; }
 
 /* ===== 响应式（统一断点 1024 / 640，只写布局与尺寸） ===== */
 @media (max-width: 1024px) {

@@ -75,6 +75,23 @@ public class AdminDocShareController {
         return updated;
     }
 
+    /** 完全管理员配置任意空间的安全属性（对空间内全部现有与新建文档生效） */
+    @PutMapping("/{id}/security")
+    public DocShare setSecurity(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id,
+                                @RequestBody Map<String, Object> body) {
+        requireAdmin(c);
+        DocShare updated = svc.updateSpaceSecurity(id,
+                boolOpt(body, "noCopy"), boolOpt(body, "noCapture"),
+                boolOpt(body, "watermark"), boolOpt(body, "noExport"),
+                resolveUserId(c), true);
+        audit.log(c.userId(), c.username(), "UPDATE_SHARE_SPACE_SECURITY", "SHARE_SPACE", id, updated.getName(),
+                "后台更新空间「" + updated.getName() + "」安全属性（禁止复制=" + updated.isNoCopy()
+                        + "，防截屏=" + updated.isNoCapture()
+                        + "，水印=" + updated.isWatermark()
+                        + "，禁止导出=" + updated.isNoExport() + "）");
+        return updated;
+    }
+
     // ---- 空间扩容申请审批（仅完全管理员） ----
     /** 待审批列表 */
     @GetMapping("/capacity-requests")
@@ -136,4 +153,11 @@ public class AdminDocShareController {
     private Long lng(Object o) { return o == null ? null : Long.valueOf(String.valueOf(o)); }
 
     private String str(Object o) { return o == null ? null : String.valueOf(o); }
+
+    private static Boolean boolOpt(Map<String, Object> body, String key) {
+        if (body == null || !body.containsKey(key) || body.get(key) == null) return null;
+        Object v = body.get(key);
+        if (v instanceof Boolean b) return b;
+        return Boolean.parseBoolean(String.valueOf(v));
+    }
 }

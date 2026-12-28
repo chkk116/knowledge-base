@@ -255,6 +255,8 @@ class AuthFilterTest {
                 Arguments.of("PUT", "/api/admin/doc-shares/3", Actor.perm("SHARE_VIEW"), 403),
                 Arguments.of("PUT", "/api/admin/doc-shares/3", Actor.perm("SHARE_CAPACITY"), 403),
                 Arguments.of("PUT", "/api/admin/doc-shares/3", Actor.ADMIN, 200),
+                Arguments.of("PUT", "/api/admin/doc-shares/3/security", Actor.perm("SHARE_VIEW"), 403),
+                Arguments.of("PUT", "/api/admin/doc-shares/3/security", Actor.ADMIN, 200),
                 Arguments.of("GET", "/api/admin/doc-shares/capacity-requests", Actor.perm("SHARE_VIEW"), 403),
                 Arguments.of("GET", "/api/admin/doc-shares/capacity-requests", Actor.ADMIN, 200),
                 Arguments.of("POST", "/api/admin/doc-shares/create-requests/1/approve", Actor.perm("SHARE_VIEW"), 403),

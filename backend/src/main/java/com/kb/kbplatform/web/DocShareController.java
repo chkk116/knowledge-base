@@ -99,7 +99,9 @@ public class DocShareController {
         }
         DocShare saved = svc.create(str(body.get("name")), str(body.get("description")), uid,
                 type, lng(body.get("capacity")), str(body.get("color")),
-                members, str(body.get("memberPermission")));
+                members, str(body.get("memberPermission")),
+                boolOpt(body, "noCopy"), boolOpt(body, "noCapture"),
+                boolOpt(body, "watermark"), boolOpt(body, "noExport"));
         if (!"PERSONAL".equals(saved.getType())) {
             audit.log(c.userId(), c.username(), "CREATE_SHARE_SPACE", "SHARE_SPACE", saved.getId(), saved.getName(),
                     "创建团队空间「" + saved.getName() + "」，初始容量 " + (saved.getCapacity() != null ? DocShareService.formatSize(saved.getCapacity()) : "不限"));
@@ -124,9 +126,34 @@ public class DocShareController {
                            @RequestBody Map<String, Object> body) {
         DocShare before = svc.get(id, resolveUserId(c), isSysAdmin(c));
         DocShare updated = svc.update(id, str(body.get("name")), str(body.get("description")), str(body.get("status")),
-                lng(body.get("capacity")), resolveUserId(c), isSysAdmin(c));
+                lng(body.get("capacity")),
+                boolOpt(body, "noCopy"), boolOpt(body, "noCapture"),
+                boolOpt(body, "watermark"), boolOpt(body, "noExport"),
+                resolveUserId(c), isSysAdmin(c));
         audit.log(c.userId(), c.username(), "UPDATE_SHARE_SPACE", "SHARE_SPACE", id, updated.getName(),
                 "更新团队空间「" + before.getName() + "」信息");
+        return updated;
+    }
+
+    /**
+     * 管理员配置空间安全属性：禁止复制 / 防截屏录屏 / 强制水印 / 禁止导出与外部打开。
+     * 开启后立即对空间内全部现有与新建文档统一生效（与单文档安全属性叠加）。
+     * body 可部分传参：{ noCopy?, noCapture?, watermark?, noExport? }
+     */
+    @PutMapping("/{id}/security")
+    public DocShare updateSpaceSecurity(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long id,
+                                        @RequestBody Map<String, Object> body) {
+        Boolean noCopy = boolOpt(body, "noCopy");
+        Boolean noCapture = boolOpt(body, "noCapture");
+        Boolean watermark = boolOpt(body, "watermark");
+        Boolean noExport = boolOpt(body, "noExport");
+        DocShare updated = svc.updateSpaceSecurity(id, noCopy, noCapture, watermark, noExport,
+                resolveUserId(c), isSysAdmin(c));
+        audit.log(c.userId(), c.username(), "UPDATE_SHARE_SPACE_SECURITY", "SHARE_SPACE", id, updated.getName(),
+                "更新空间安全属性（禁止复制=" + updated.isNoCopy()
+                        + "，防截屏=" + updated.isNoCapture()
+                        + "，水印=" + updated.isWatermark()
+                        + "，禁止导出=" + updated.isNoExport() + "）");
         return updated;
     }
 
@@ -472,10 +499,10 @@ public class DocShareController {
         SharedDocument doc = svc.updateDocSecurity(id, docId, noCopy, noCapture, watermark, noExport,
                 resolveUserId(c), isSysAdmin(c));
         audit.log(c.userId(), c.username(), "UPDATE_SHARE_DOC_SECURITY", "SHARE_DOC", docId, doc.getTitle(),
-                "更新文档安全属性（禁止复制=" + doc.isNoCopy()
-                        + "，防截屏=" + doc.isNoCapture()
-                        + "，水印=" + doc.isWatermark()
-                        + "，禁止导出=" + doc.isNoExport() + "）");
+                "更新文档安全属性（禁止复制=" + doc.isDocNoCopy()
+                        + "，防截屏=" + doc.isDocNoCapture()
+                        + "，水印=" + doc.isDocWatermark()
+                        + "，禁止导出=" + doc.isDocNoExport() + "）");
         return doc;
     }
 

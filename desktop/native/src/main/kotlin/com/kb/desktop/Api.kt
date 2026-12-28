@@ -229,7 +229,13 @@ data class AgentSpace(
     val used: Long = 0L,
     val capacity: Long = 0L,
     val status: String = "ACTIVE",
-)
+    val noCopy: Boolean = false,
+    val noCapture: Boolean = false,
+    val watermark: Boolean = false,
+    val noExport: Boolean = false,
+) {
+    val hasSecurity: Boolean get() = noCopy || noCapture || watermark || noExport
+}
 
 /**
  * 空间扩容申请（`GET|POST /api/doc-shares/{sid}/capacity-requests`）。
@@ -3571,6 +3577,10 @@ class ApiClient(private val base: String) {
                 used = o.long("used") ?: 0L,
                 capacity = o.long("capacity") ?: 0L,
                 status = o.str("status").orEmpty().ifBlank { "ACTIVE" },
+                noCopy = o.bool("noCopy") == true,
+                noCapture = o.bool("noCapture") == true,
+                watermark = o.bool("watermark") == true,
+                noExport = o.bool("noExport") == true,
             )
         }
     }
@@ -3746,7 +3756,13 @@ class ApiClient(private val base: String) {
         val capacity: Long,
         val color: String,
         val createdAt: String,
-    )
+        val noCopy: Boolean = false,
+        val noCapture: Boolean = false,
+        val watermark: Boolean = false,
+        val noExport: Boolean = false,
+    ) {
+        val hasSecurity: Boolean get() = noCopy || noCapture || watermark || noExport
+    }
 
     suspend fun adminListShares(token: String, type: String): List<AdminShareItem> = withContext(Dispatchers.IO) {
         val q = if (type.isBlank()) "" else "?type=" + java.net.URLEncoder.encode(type, "UTF-8")
@@ -3765,6 +3781,10 @@ class ApiClient(private val base: String) {
                 capacity = o.long("capacity") ?: 0L,
                 color = o.str("color").orEmpty(),
                 createdAt = o.str("createdAt").orEmpty(),
+                noCopy = o.bool("noCopy") == true,
+                noCapture = o.bool("noCapture") == true,
+                watermark = o.bool("watermark") == true,
+                noExport = o.bool("noExport") == true,
             )
         }
     }
@@ -3907,6 +3927,10 @@ class ApiClient(private val base: String) {
                 used = o.long("used") ?: 0L,
                 capacity = o.long("capacity") ?: 0L,
                 status = o.str("status").orEmpty().ifBlank { "ACTIVE" },
+                noCopy = o.bool("noCopy") == true,
+                noCapture = o.bool("noCapture") == true,
+                watermark = o.bool("watermark") == true,
+                noExport = o.bool("noExport") == true,
             )
         }
 

@@ -151,6 +151,10 @@ export const importShareDoc = (id, file) => {
   })
 }
 
+// 管理员更新空间安全属性：{ noCopy?, noCapture?, watermark?, noExport? }（对空间内全部现有与新建文档生效）
+export const updateShareSecurity = (id, body) =>
+  api.put('/doc-shares/' + pid(id) + '/security', body)
+
 // 管理员更新单篇文档安全属性：{ noCopy?, noCapture?, watermark?, noExport? }
 export const updateShareDocSecurity = (id, docId, body) =>
   api.put('/doc-shares/' + pid(id) + '/docs/' + pid(docId, 'docId') + '/security', body)
@@ -211,6 +215,9 @@ export const listAllShares = (type) => api.get('/admin/doc-shares', { params: { 
 export const adminDeleteShare = (id) => api.delete('/admin/doc-shares/' + pid(id))
 // 管理员设置空间容量上限（字节），capacity=0 取消上限
 export const adminSetCapacity = (id, capacity) => api.put('/admin/doc-shares/' + pid(id) + '/capacity', { capacity })
+// 管理员配置任意空间安全属性
+export const adminUpdateShareSecurity = (id, body) =>
+  api.put('/admin/doc-shares/' + pid(id) + '/security', body)
 
 // ---- 共享文档版本历史 ----
 // 手动保存当前文档状态为一份版本快照

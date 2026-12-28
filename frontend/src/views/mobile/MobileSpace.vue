@@ -10,7 +10,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import {
-  getShare, listShareDocs, createShareDoc, deleteShareDoc, listMyShares
+  getShare, listShareDocs, createShareDoc, deleteShareDoc, listMyShares, updateShareSecurity
 } from '../../api/docShare'
 import { listCachedDocs, cacheDoc, enqueueDoc, listQueuedDocs } from '../../utils/offlineStore'
 
@@ -26,6 +26,53 @@ const searchOpen = ref(false)
 const offline = ref(!navigator.onLine)
 const localDrafts = ref([])
 const sheetDoc = ref(null)
+const secSheet = ref(false)
+const secSaving = ref(false)
+const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const canAdminSpace = computed(() => {
+  const p = String(space.value?.myPermission || '').toUpperCase()
+  return p === 'OWNER' || p === 'ADMIN'
+})
+const spaceSecTags = computed(() => {
+  const s = space.value
+  if (!s) return []
+  const t = []
+  if (s.noCopy) t.push('禁止复制')
+  if (s.noCapture) t.push('防截屏')
+  if (s.watermark) t.push('个人水印')
+  if (s.noExport) t.push('禁止导出')
+  return t
+})
+function openSpaceSec() {
+  if (!space.value) return
+  secForm.value = {
+    noCopy: !!space.value.noCopy,
+    noCapture: !!space.value.noCapture,
+    watermark: !!space.value.watermark,
+    noExport: !!space.value.noExport,
+  }
+  secSheet.value = true
+}
+async function saveSpaceSec() {
+  if (!space.value || secSaving.value) return
+  secSaving.value = true
+  try {
+    const { data } = await updateShareSecurity(spaceId, { ...secForm.value })
+    space.value = {
+      ...space.value,
+      noCopy: !!data.noCopy,
+      noCapture: !!data.noCapture,
+      watermark: !!data.watermark,
+      noExport: !!data.noExport,
+    }
+    secSheet.value = false
+    window.__kbMsg?.success('空间安全属性已更新')
+  } catch (e) {
+    window.__kbMsg?.error('保存失败：' + (e.response?.data?.error || e.message))
+  } finally {
+    secSaving.value = false
+  }
+}
 
 const shown = computed(() => {
   const k = keyword.value.trim().toLowerCase()
@@ -143,8 +190,16 @@ onMounted(load)
           <template v-if="docs.length"> · {{ docs.length }} 篇</template>
         </div>
       </div>
+      <button v-if="canAdminSpace && !offline" class="m-header-act" title="空间安全属性" @click="openSpaceSec"><el-icon><Lock /></el-icon></button>
       <button class="m-header-act" @click="searchOpen = !searchOpen"><el-icon><Search /></el-icon></button>
     </header>
+
+    <div v-if="spaceSecTags.length" class="body" style="margin-bottom:8px">
+      <div class="sec-strip-m" @click="canAdminSpace && !offline && openSpaceSec()">
+        <span>🛡 空间安全保护：{{ spaceSecTags.join(' · ') }}</span>
+        <span v-if="canAdminSpace && !offline" class="sec-edit-link">调整</span>
+      </div>
+    </div>
 
     <div v-if="searchOpen" class="body">
       <div class="searchbox">
@@ -214,6 +269,23 @@ onMounted(load)
 
     <div style="height:20px"></div>
 
+    <!-- 空间安全属性弹层 -->
+    <transition name="sheet-up">
+      <div v-if="secSheet" class="m-sheet-mask" @click.self="secSheet = false">
+        <div class="m-sheet">
+          <div class="m-sheet-grip"></div>
+          <div class="m-sheet-title">空间安全属性</div>
+          <div class="sec-sheet-tip">开启后对本空间全部现有与新建文档生效</div>
+          <label class="sec-sw-row"><span>禁止复制正文</span><input type="checkbox" v-model="secForm.noCopy" /></label>
+          <label class="sec-sw-row"><span>防截屏 / 防录屏</span><input type="checkbox" v-model="secForm.noCapture" /></label>
+          <label class="sec-sw-row"><span>强制个人水印</span><input type="checkbox" v-model="secForm.watermark" /></label>
+          <label class="sec-sw-row"><span>禁止导出与外部打开</span><input type="checkbox" v-model="secForm.noExport" /></label>
+          <button class="m-sheet-item primary" :disabled="secSaving" @click="saveSpaceSec">{{ secSaving ? '保存中…' : '保存空间安全设置' }}</button>
+          <button class="m-sheet-item cancel" @click="secSheet = false">取消</button>
+        </div>
+      </div>
+    </transition>
+
     <!-- 文档操作弹层 -->
     <transition name="sheet-up">
       <div v-if="sheetDoc" class="m-sheet-mask" @click.self="sheetDoc = null">
@@ -248,6 +320,18 @@ onMounted(load)
 }
 .sp-title { flex: 1 1 auto; min-width: 0; text-align: center; }
 .sp-name { font-size: 16.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-strip-m {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 500;
+  background: #fffbeb; color: #92400e; border: 1px solid #fde68a;
+}
+.sec-edit-link { color: #2563eb; font-weight: 600; flex-shrink: 0; }
+.sec-sheet-tip { font-size: 12px; color: #64748b; text-align: center; margin: -4px 0 8px; }
+.sec-sw-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 16px; font-size: 14.5px; border-bottom: 1px solid var(--m-border, #eef0f4);
+}
+.m-sheet-item.primary { color: #2563eb; font-weight: 600; }
 .sp-sub { font-size: 11.5px; color: var(--m-text-dim); }
 
 .searchbox {
