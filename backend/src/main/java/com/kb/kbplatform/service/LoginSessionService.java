@@ -133,6 +133,7 @@ public class LoginSessionService {
     }
 
     /** 每日 03:45 清理超期会话记录（保留期 90 天，与登录日志一致） */
+    @Transactional
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 45 3 * * ?")
     public void purgeExpired() {
         try {

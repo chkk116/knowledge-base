@@ -468,5 +468,7 @@ public class AuthService {
         u.setPassword(PasswordUtil.encode(newPassword));
         u.setTokenVersion(u.getTokenVersion() + 1);   // 用户改密后，旧 token 立即失效
         userRepo.save(u);
+        // 同步把登录设备记录标记为已撤销，避免「登录设备」列表残留改密前的旧会话
+        loginSessionService.revokeAll(u.getId());
     }
 }

@@ -2733,9 +2733,10 @@ private fun SettingsPanel(
                     scope.launch {
                         try {
                             api.changePassword(session.token, oldPwd, newPwd)
+                            // 后端改密后 tokenVersion 递增，当前令牌同步失效：直接回登录页重新登录
                             pwdDialogOpen = false
-                            profileMsg = "登录密码已修改"
-                            profileMsgOk = true
+                            oldPwd = ""; newPwd = ""; confirmPwd = ""
+                            onLogout()
                         } catch (ce: kotlinx.coroutines.CancellationException) {
                             throw ce
                         } catch (e: Exception) {

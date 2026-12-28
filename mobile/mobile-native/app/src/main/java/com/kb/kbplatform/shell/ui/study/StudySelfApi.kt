@@ -133,11 +133,12 @@ object StudySelfApi {
             }
             arr.put(JSONObject().put("question", q).put("options", opts))
         }
-        val resp = ApiClient.postBody(
+        // 后端批量入库直接返回保存后的 List<Question> JSON 数组，不是 {created:N} 对象
+        val resp = ApiClient.postArray(
             "/api/exams/self/questions/batch",
             arr.toString().toRequestBody(JSON_MEDIA),
         )
-        resp.optInt("created", drafts.size)
+        resp.length()
     }
 
     suspend fun selfExamDeleteQuestion(id: Long): JSONObject = withContext(Dispatchers.IO) {

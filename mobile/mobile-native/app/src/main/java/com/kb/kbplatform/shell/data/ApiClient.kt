@@ -69,6 +69,20 @@ object ApiClient {
         }
     }
 
+    /** POST 自定义请求体（如 JSON 数组），解析 JSON 数组响应（后端返回 List 的批量接口不能用 postBody） */
+    fun postArray(path: String, body: okhttp3.RequestBody): org.json.JSONArray {
+        val b = Request.Builder().url(AppConfig.effectiveBaseUrl + path).header("User-Agent", USER_AGENT)
+        TokenStore.token.value?.let { b.header("Authorization", "Bearer $it") }
+        b.post(body)
+        val req = b.build()
+        http.newCall(req).execute().use { r ->
+            val text = r.body?.string() ?: ""
+            if (r.code == 401) onUnauthorized(tokenOf(req))
+            if (!r.isSuccessful) throw ApiError(r.code, parseError(text, r.code))
+            return parseArray(text, r.code)
+        }
+    }
+
     /** GET 二进制响应（私信图片等需要登录鉴权的附件） */
     fun getBytes(path: String): ByteArray {
         val req = newBuilder("GET", path, null).build()

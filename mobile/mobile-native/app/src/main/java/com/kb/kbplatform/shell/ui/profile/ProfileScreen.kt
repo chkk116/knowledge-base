@@ -1821,8 +1821,8 @@ fun EditProfileScreen(onBack: () -> Unit) {
             onDismiss = { showPasswordDialog = false },
             onSuccess = {
                 showPasswordDialog = false
-                tipText = "登录密码已修改"
-                tipIsError = false
+                // 改密后当前令牌已失效（tokenVersion 递增）：立即清令牌回登录页，不等下一次 401
+                TokenStore.set(null)
             },
         )
     }

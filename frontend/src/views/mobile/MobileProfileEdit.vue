@@ -264,9 +264,10 @@ async function submitPwd() {
     oldPwd.value = ''
     newPwd.value = ''
     confirmPwd.value = ''
-    tip.value = '登录密码已修改'
-    tipErr.value = false
-    window.__kbMsg?.success?.('密码已修改')
+    // 改密后旧 token（含当前会话）已被后端作废：立即回登录页，不留死令牌
+    auth.logout()
+    router.replace('/login')
+    window.__kbMsg?.success?.('密码已修改，请使用新密码重新登录')
   } catch (err) {
     pwdErr.value = errMsg(err, '修改密码失败')
   } finally {

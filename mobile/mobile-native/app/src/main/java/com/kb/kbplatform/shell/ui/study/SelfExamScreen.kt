@@ -281,6 +281,7 @@ fun SelfExamScreen(onBack: () -> Unit) {
                         Toast.makeText(ctx, "已添加 $n 道题", Toast.LENGTH_SHORT).show()
                         load(false)
                     }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
                         Toast.makeText(ctx, it.message ?: "添加失败", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -299,6 +300,7 @@ fun SelfExamScreen(onBack: () -> Unit) {
                         Toast.makeText(ctx, "已导入 $n 道题", Toast.LENGTH_SHORT).show()
                         load(false)
                     }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
                         Toast.makeText(ctx, it.message ?: "导入失败", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -320,6 +322,7 @@ fun SelfExamScreen(onBack: () -> Unit) {
                                 deletingQ = null
                                 load(false)
                             }.onFailure {
+                                if (it is kotlinx.coroutines.CancellationException) throw it
                                 Toast.makeText(ctx, it.message ?: "删除失败", Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -518,6 +521,7 @@ private fun SelfPracticeSubScreen(
                                         answered += 1
                                         if (r.optBoolean("correct", false)) correct += 1
                                     }.onFailure {
+                                        if (it is kotlinx.coroutines.CancellationException) throw it
                                         err = it.message ?: "判分失败"
                                     }
                                     checking = false

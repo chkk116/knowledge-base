@@ -393,9 +393,12 @@ async function changePwd() {
     // 不判 ok 就会误报「密码已修改」——用户以为改好了，下次用新密码反而登不上（N183）
     const r = await changePassword(oldPwd.value, newPwd.value)
     if (r && r.data && r.data.ok === false) throw new Error(r.data.error || '修改失败')
-    ElMessage.success('密码已修改，下次登录请使用新密码')
+    // 后端改密会递增 tokenVersion，当前令牌也立即失效：主动退出并回登录页，避免停留在假登录态
     pwdDialog.value = false
     oldPwd.value = ''; newPwd.value = ''; newPwd2.value = ''
+    auth.logout()
+    router.replace('/login')
+    ElMessage.success('密码已修改，所有设备已退出，请使用新密码重新登录')
   } catch (e) {
     ElMessage.error(errMsg(e, '修改失败'))
   } finally {
