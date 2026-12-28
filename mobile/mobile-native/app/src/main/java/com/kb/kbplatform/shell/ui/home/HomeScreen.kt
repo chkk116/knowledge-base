@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Description
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Style
@@ -1259,8 +1261,10 @@ private fun AllToolsSheetContent(onSelect: (String) -> Unit) {
             SheetTool("私信", "团队即时沟通", Icons.AutoMirrored.Filled.Chat, "dm"),
             SheetTool("邮箱", "站内收发邮件", Icons.Filled.Email, "mail"),
             SheetTool("复习卡片", "间隔重复记忆", Icons.Filled.Style, "cards"),
+            SheetTool("学习计划", "每日清单与提醒", Icons.Filled.Checklist, "study-plans"),
             SheetTool("课程中心", "专题学习路径", Icons.AutoMirrored.Filled.MenuBook, "courses"),
             SheetTool("考试测评", "模拟与错题本", Icons.Filled.EmojiEvents, "exams"),
+            SheetTool("自建题库", "个人录题与刷题", Icons.Filled.Quiz, "my-quiz"),
             SheetTool("软件库", "常用工具安装", Icons.Filled.Apps, "software"),
             SheetTool("我的数据", "活跃统计概览", Icons.Filled.Insights, "stats"),
             SheetTool("全局搜索", "跨库检索", Icons.Filled.Search, "search"),

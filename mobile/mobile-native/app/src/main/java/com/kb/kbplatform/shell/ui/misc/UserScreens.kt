@@ -721,58 +721,104 @@ fun PostViewScreen(
     }
 }
 
-/** 帖子正文的一段：HTML 文字段，或一张图 */
+/** 帖子正文的一段：HTML 文字段、图片段或音视频/内嵌媒体卡片 */
 private sealed interface BodyBlock {
     data class Text(val html: String) : BodyBlock
     data class Image(val src: String, val alt: String) : BodyBlock
+    data class Media(val kind: String, val src: String, val label: String) : BodyBlock
 }
 
-private val BODY_IMG_RE = Regex("<img[^>]*>", RegexOption.IGNORE_CASE)
 private val BODY_SRC_RE = Regex("\\ssrc=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 private val BODY_DATA_SRC_RE = Regex("\\sdata-src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 private val BODY_SRCSET_RE = Regex("\\s(?:data-)?srcset=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 private val BODY_ALT_RE = Regex("\\salt=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
-private val BODY_VIDEO_PAIRED_RE = Regex("<video[^>]*>.*?</video>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-private val BODY_VIDEO_SINGLE_RE = Regex("<video[^>]*/?>", RegexOption.IGNORE_CASE)
-private val BODY_IFRAME_PAIRED_RE = Regex("<iframe[^>]*>.*?</iframe>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-private val BODY_IFRAME_SINGLE_RE = Regex("<iframe[^>]*/?>", RegexOption.IGNORE_CASE)
+private val BODY_TITLE_RE = Regex("\\stitle=[\"']([^\"']*)[\"']", RegexOption.IGNORE_CASE)
+private val BODY_TOKEN_RE = Regex(
+    "<video[^>]*>.*?</video>|<video[^>]*/?>|<audio[^>]*>.*?</audio>|<audio[^>]*/?>|<iframe[^>]*>.*?</iframe>|<iframe[^>]*/?>|<img[^>]*>",
+    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+)
+
+private fun resolveBodyMediaUrl(raw: String): String {
+    val s = raw.trim()
+    if (s.isEmpty()) return ""
+    return when {
+        s.startsWith("http://", ignoreCase = true) || s.startsWith("https://", ignoreCase = true) -> s
+        s.startsWith("//") -> "https:$s"
+        s.startsWith("/") -> com.kb.kbplatform.shell.AppConfig.effectiveBaseUrl.trimEnd('/') + s
+        else -> s
+    }
+}
+
+private fun mediaDisplayName(url: String, fallback: String): String {
+    if (url.isBlank()) return fallback
+    val path = runCatching { android.net.Uri.parse(url).lastPathSegment }.getOrNull().orEmpty()
+    val decoded = runCatching { android.net.Uri.decode(path) }.getOrDefault(path).trim()
+    if (decoded.isNotEmpty() && decoded.length <= 48) return decoded
+    val host = runCatching { android.net.Uri.parse(url).host }.getOrNull().orEmpty()
+    return if (host.isNotEmpty()) host else fallback
+}
 
 /**
- * 正文 HTML 拆成「文字段 / 图片」两类块（N137）。
+ * 正文 HTML 拆成「文字段 / 图片 / 音视频与内嵌媒体」三类块（N137 + 媒体原生直开）。
  *
  * 为什么不再交给 `Html.fromHtml(...)` 一次性渲染：`ImageGetter` 在真机上拿不到图时
  * 会静默把整段拍平成纯文本，`<img>` 变成 \uFFFC（界面显示 [OBJ]），失败后没有任何补救。
- * 拆块之后图片由 Compose 的 AsyncImage 自己画，单张失败只影响那一张。
- *
- * 视频 / iframe 在 App 里没法内嵌，统一换成一行可读提示。
+ * 拆块之后图片由 Compose 的 AsyncImage 自己画，单张失败只影响那一张；
+ * 视频 / 音频 / iframe 提取真实 src 渲染为可点击卡片，直接拉起系统播放器或浏览器查看。
  */
 private fun splitPostBody(raw: String): List<BodyBlock> {
     if (raw.isBlank()) return emptyList()
-    val videoNotice = "<p>▶ 视频请在网页端播放</p>"
-    val iframeNotice = "<p>内嵌内容请在网页端查看</p>"
-    val clean = raw
-        .replace(BODY_VIDEO_PAIRED_RE, videoNotice)
-        .replace(BODY_VIDEO_SINGLE_RE, videoNotice)
-        .replace(BODY_IFRAME_PAIRED_RE, iframeNotice)
-        .replace(BODY_IFRAME_SINGLE_RE, iframeNotice)
-
     val out = ArrayList<BodyBlock>()
     var cursor = 0
-    for (m in BODY_IMG_RE.findAll(clean)) {
-        val before = clean.substring(cursor, m.range.first)
+    for (m in BODY_TOKEN_RE.findAll(raw)) {
+        val before = raw.substring(cursor, m.range.first)
         if (before.isNotBlank()) out.add(BodyBlock.Text(before))
         val tag = m.value
-        // 懒加载图常只写 data-src / srcset：按优先级挑一个可用地址，避免「有图没 src」被判成空壳
-        val src = BODY_SRC_RE.find(tag)?.groupValues?.get(1)
-            ?: BODY_DATA_SRC_RE.find(tag)?.groupValues?.get(1)
-            ?: BODY_SRCSET_RE.find(tag)?.groupValues?.get(1)
-                ?.split(',')?.firstOrNull()?.trim()?.split(' ')?.firstOrNull()
-            ?: ""
-        val alt = BODY_ALT_RE.find(tag)?.groupValues?.get(1).orEmpty()
-        out.add(BodyBlock.Image(src.trim(), alt))
+        val lower = tag.lowercase()
+        when {
+            lower.startsWith("<img") -> {
+                val src = BODY_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: BODY_DATA_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: BODY_SRCSET_RE.find(tag)?.groupValues?.get(1)
+                        ?.split(',')?.firstOrNull()?.trim()?.split(' ')?.firstOrNull()
+                    ?: ""
+                val alt = BODY_ALT_RE.find(tag)?.groupValues?.get(1).orEmpty()
+                out.add(BodyBlock.Image(src.trim(), alt))
+            }
+            lower.startsWith("<video") -> {
+                val src = BODY_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: BODY_DATA_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: ""
+                val abs = resolveBodyMediaUrl(src)
+                val title = BODY_TITLE_RE.find(tag)?.groupValues?.get(1).orEmpty().ifBlank {
+                    mediaDisplayName(abs, "视频内容")
+                }
+                out.add(BodyBlock.Media("video", abs, title))
+            }
+            lower.startsWith("<audio") -> {
+                val src = BODY_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: BODY_DATA_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: ""
+                val abs = resolveBodyMediaUrl(src)
+                val title = BODY_TITLE_RE.find(tag)?.groupValues?.get(1).orEmpty().ifBlank {
+                    mediaDisplayName(abs, "音频附件")
+                }
+                out.add(BodyBlock.Media("audio", abs, title))
+            }
+            else -> {
+                val src = BODY_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: BODY_DATA_SRC_RE.find(tag)?.groupValues?.get(1)
+                    ?: ""
+                val abs = resolveBodyMediaUrl(src)
+                val title = BODY_TITLE_RE.find(tag)?.groupValues?.get(1).orEmpty().ifBlank {
+                    mediaDisplayName(abs, "内嵌网页内容")
+                }
+                out.add(BodyBlock.Media("iframe", abs, title))
+            }
+        }
         cursor = m.range.last + 1
     }
-    val tail = clean.substring(cursor)
+    val tail = raw.substring(cursor)
     if (tail.isNotBlank()) out.add(BodyBlock.Text(tail))
     return out
 }
@@ -867,6 +913,93 @@ private fun PostBody(raw: String) {
                                             ),
                                     )
                                 }
+                            }
+                        }
+                    }
+                    is BodyBlock.Media -> DisableSelection {
+                        val hasUrl = block.src.startsWith("http://", ignoreCase = true) ||
+                            block.src.startsWith("https://", ignoreCase = true)
+                        val iconEmoji = when (block.kind) {
+                            "video" -> "▶"
+                            "audio" -> "♪"
+                            else -> "↗"
+                        }
+                        val titlePrefix = when (block.kind) {
+                            "video" -> "视频"
+                            "audio" -> "音频"
+                            else -> "内嵌内容"
+                        }
+                        val subHint = when {
+                            !hasUrl -> "未附带可打开地址，请在网页端查看"
+                            block.kind == "video" -> "点击调用播放器观看"
+                            block.kind == "audio" -> "点击调用播放器收听"
+                            else -> "点击在系统浏览器中查看"
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                .border(
+                                    0.8.dp,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .then(
+                                    if (hasUrl) {
+                                        Modifier.clickable {
+                                            val uri = android.net.Uri.parse(block.src)
+                                            val opened = runCatching {
+                                                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                                    if (block.kind == "video") setDataAndType(uri, "video/*")
+                                                    else if (block.kind == "audio") setDataAndType(uri, "audio/*")
+                                                    else data = uri
+                                                }
+                                                ctx.startActivity(intent)
+                                            }.isSuccess || runCatching {
+                                                ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
+                                            }.isSuccess
+                                            if (!opened) {
+                                                android.widget.Toast.makeText(ctx, "未找到可打开该媒体的应用", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    } else Modifier,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    iconEmoji,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    "$titlePrefix · ${block.label}",
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    subHint,
+                                    fontSize = 11.5.sp,
+                                    color = KbTextDim,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }

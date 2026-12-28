@@ -679,10 +679,10 @@ private fun ReaderWebView(
         // 图片请求根本不会发出 → 页面上只剩 alt 文字和一片空白（23 显示「▲＋alt」、5119/5120 空白区）。
         // 一篇文档的正文图通常个位数，去掉 lazy 让它立即加载，比在 data 文档里跟 IntersectionObserver 较劲可靠。
         val eager = safeHtml.replace(Regex("\\sloading=[\"']lazy[\"']", RegexOption.IGNORE_CASE), "")
-        // 相对路径补绝对前缀：共享文档里的图常写成 src="/uploads/..."，
+        // 相对路径补绝对前缀：共享文档里的图与音视频常写成 src="/uploads/..."，
         // 靠 loadDataWithBaseURL 的 base 解析虽然理论可行，但 WebView 在 data: 文档里
         // 对相对子资源的处理各版本不一致，直接补成绝对地址最稳。
-        val absolutized = Regex("(<img[^>]*\\ssrc=)([\"'])(/(?!/)[^\"']*)\\2", RegexOption.IGNORE_CASE)
+        val absolutized = Regex("(<(?:img|video|audio|source)[^>]*\\ssrc=)([\"'])(/(?!/)[^\"']*)\\2", RegexOption.IGNORE_CASE)
             .replace(eager) { m -> m.groupValues[1] + "\"" + base + m.groupValues[3] + "\"" }
 
         // 没有 src 的 <img>（图块专属文档的空壳就是 <img alt="思维导图" class="kb-diagram-snapshot">）：
@@ -697,15 +697,31 @@ private fun ReaderWebView(
                 "该图块需要在 App 编辑页或网页端查看（静态阅读页不加载绘图组件）</span></div>"
         }
 
+        fun buildAttachmentCardHtml(rawTag: String, fallbackLabel: String): String {
+            val rawUrl = Regex("\\s(?:data|src)=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                .find(rawTag)?.groupValues?.get(1)?.trim().orEmpty()
+            val absUrl = when {
+                rawUrl.startsWith("http://", true) || rawUrl.startsWith("https://", true) -> rawUrl
+                rawUrl.startsWith("//") -> "https:$rawUrl"
+                rawUrl.startsWith("/") -> base.trimEnd('/') + rawUrl
+                else -> ""
+            }
+            if (absUrl.isEmpty()) {
+                return "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
+                    "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 $fallbackLabel</div>"
+            }
+            val seg = runCatching { android.net.Uri.decode(android.net.Uri.parse(absUrl).lastPathSegment.orEmpty()) }
+                .getOrDefault("").ifBlank { "内嵌附件" }
+            val safeName = seg.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            val href = "kbatt://open?u=" + android.net.Uri.encode(absUrl)
+            return "<a href=\"$href\" style=\"display:block;text-decoration:none;margin:10px 0;padding:12px 14px;" +
+                "border:1px solid #d1d5db;border-radius:10px;background:#f8fafc;color:#111827;font-size:14px;line-height:1.6\">" +
+                "📎 <b>$safeName</b><br><span style=\"color:#2563eb;font-size:12.5px\">点击调用系统应用打开或下载查看 →</span></a>"
+        }
+
         val cleaned = noSrcFixed
-            .replace(OBJECT_BLOCK_RE) {
-                "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
-                    "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象（如 PDF/Office 附件）—— 请在网页端查看</div>"
-            }
-            .replace(EMBED_TAG_RE) {
-                "<div style=\"margin:10px 0;padding:12px 14px;border:1px dashed #c7d2fe;border-radius:10px;" +
-                    "background:#f5f7ff;color:#4338ca;font-size:14px\">📎 内嵌对象 —— 请在网页端查看</div>"
-            }
+            .replace(OBJECT_BLOCK_RE) { m -> buildAttachmentCardHtml(m.value, "内嵌对象（PDF / Office 附件）") }
+            .replace(EMBED_TAG_RE) { m -> buildAttachmentCardHtml(m.value, "内嵌附件") }
 
         val (linkedHtml, imgs) = wrapClickableReaderImages(cleaned)
         val noCopyCss = if (!allowCopy) {
@@ -772,6 +788,26 @@ private fun ReaderWebView(
                                 val imgs = latestImages
                                 if (imgs.isNotEmpty()) latestOnPreview(imgs, idx.coerceIn(0, imgs.lastIndex))
                                 return true
+                            }
+                            if (u.scheme == "kbatt") {
+                                val target = u.getQueryParameter("u").orEmpty()
+                                if (target.startsWith("http://", true) || target.startsWith("https://", true)) {
+                                    val opened = runCatching {
+                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target)))
+                                    }.isSuccess
+                                    if (!opened) Toast.makeText(ctx, "未找到可打开该附件的应用", Toast.LENGTH_SHORT).show()
+                                }
+                                return true
+                            }
+                            if (u.scheme == "http" || u.scheme == "https") {
+                                val p = u.path.orEmpty().lowercase()
+                                val isExternalFile = p.contains("/uploads/") ||
+                                    listOf(".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".mp4", ".mp3", ".wav")
+                                        .any { p.endsWith(it) }
+                                if (isExternalFile) {
+                                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u)) }
+                                    return true
+                                }
                             }
                             return false
                         }

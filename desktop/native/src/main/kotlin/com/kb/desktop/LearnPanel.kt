@@ -81,6 +81,7 @@ private data class CourseDetailSnap(val detail: CourseDetail, val progress: List
 @Composable
 fun CoursesPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
+    val studyClient = remember(session) { StudySelfClient(session.server) }
     val scope = rememberCoroutineScope()
 
     val initCats = remember(session.server, session.token) { SwrCache.get<List<String>>(session, "learn-cats") }
@@ -98,6 +99,9 @@ fun CoursesPanel(session: Session) {
     var certDlgOpen by remember { mutableStateOf(false) }
     var certs by remember(session.server, session.token) { mutableStateOf<List<ApiClient.CertificateItem>>(emptyList()) }
     var certsLoading by remember { mutableStateOf(false) }
+    var showPlans by remember(session.server, session.token) { mutableStateOf(false) }
+    var duePlansCount by remember(session.server, session.token) { mutableStateOf(0) }
+    var addCourseToPlanTarget by remember { mutableStateOf<CourseItem?>(null) }
     var listErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var detailErr by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var listTick by remember { mutableStateOf(0) }
@@ -112,6 +116,12 @@ fun CoursesPanel(session: Session) {
         runCatching { api.courseCategories(session.token) }.onSuccess {
             cats = it
             SwrCache.put(session, "learn-cats", it)
+        }
+    }
+
+    LaunchedEffect(session.server, session.token, showPlans) {
+        runCatching { studyClient.studyPlanSummary(session.token) }.onSuccess {
+            duePlansCount = it.due
         }
     }
 
@@ -221,6 +231,20 @@ fun CoursesPanel(session: Session) {
         }
     }
 
+    if (showPlans) {
+        DesktopStudyPlanWorkspace(
+            session = session,
+            client = studyClient,
+            courses = courses,
+            onOpenCourse = { cid ->
+                courseId = cid
+                showPlans = false
+            },
+            onClose = { showPlans = false },
+        )
+        return
+    }
+
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize()) {
             if (!catalogCollapsed) {
@@ -234,28 +258,60 @@ fun CoursesPanel(session: Session) {
                         Spacer(Modifier.width(6.dp))
                         Text("${filteredCourses.size}", fontSize = 11.sp, color = KbTextSub, style = TextStyle(fontFeatureSettings = "tnum"))
                         Spacer(Modifier.weight(1f))
-                        TextButton(
-                            onClick = {
-                                certDlgOpen = true
-                                certsLoading = true
-                                scope.launch {
-                                    try {
-                                        certs = api.myCertificates(session.token)
-                                    } catch (e: Exception) {
-                                        e.rethrowCancel()
-                                    } finally {
-                                        certsLoading = false
-                                    }
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp),
-                        ) {
-                            Text("我的证书", fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
                         TextButton(onClick = { listTick++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                             Text("刷新", fontSize = 11.sp)
                         }
                     }
+                    // 快捷双入口：学习计划 + 我的证书
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { showPlans = true }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                if (duePlansCount > 0) "学习计划 ($duePlansCount)" else "学习计划",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (duePlansCount > 0) Color(0xFFB45309) else KbTextMain,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White)
+                                .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable {
+                                    certDlgOpen = true
+                                    certsLoading = true
+                                    scope.launch {
+                                        try {
+                                            certs = api.myCertificates(session.token)
+                                        } catch (e: Exception) {
+                                            e.rethrowCancel()
+                                        } finally {
+                                            certsLoading = false
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("我的证书", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                     SearchBox(
                         courseQ,
                         { courseQ = it },
@@ -391,6 +447,14 @@ fun CoursesPanel(session: Session) {
                             modifier = Modifier.weight(1f),
                         )
                     } ?: Spacer(Modifier.weight(1f))
+                    detail?.course?.let { curCourse ->
+                        TextButton(
+                            onClick = { addCourseToPlanTarget = curCourse },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text("+ 加入学习计划", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                     if (total > 0 && currentIdx >= 0) {
                         Text(
                             "第 ${currentIdx + 1} / $total 章",
@@ -421,6 +485,8 @@ fun CoursesPanel(session: Session) {
                                 onOpenWeb = { openLearnInBrowser(session.server, "/courses/${courseId}") },
                                 onSave = { html -> api.updateCourseChapter(session.token, targetCh.id, html) },
                                 onSaved = { detailTick++ },
+                                onLoadNote = { studyClient.getChapterNote(session.token, targetCh.id) },
+                                onSaveNote = { txt -> studyClient.saveChapterNote(session.token, targetCh.id, txt) },
                                 prevTitle = prevCh?.title,
                                 nextTitle = nextCh?.title,
                                 onPrev = prevCh?.let { p -> { chapterId = p.id } },
@@ -453,6 +519,19 @@ fun CoursesPanel(session: Session) {
             loading = certsLoading,
             certs = certs,
             onClose = { certDlgOpen = false },
+        )
+    }
+
+    addCourseToPlanTarget?.let { targetCourse ->
+        AddCourseToPlanDialog(
+            session = session,
+            client = studyClient,
+            course = targetCourse,
+            onDone = { msg ->
+                addCourseToPlanTarget = null
+                toast = msg
+            },
+            onDismiss = { addCourseToPlanTarget = null },
         )
     }
 }
@@ -583,6 +662,8 @@ private fun CourseChapterReader(
     onOpenWeb: () -> Unit,
     onSave: suspend (String) -> Unit,
     onSaved: () -> Unit,
+    onLoadNote: (suspend () -> String)? = null,
+    onSaveNote: (suspend (String) -> String)? = null,
     prevTitle: String? = null,
     nextTitle: String? = null,
     onPrev: (() -> Unit)? = null,
@@ -595,6 +676,20 @@ private fun CourseChapterReader(
     // （在途请求写回的是已被丢弃的那份状态，无副作用）
     var saving by remember(chapter.id) { mutableStateOf(false) }
     var editNote by remember(chapter.id) { mutableStateOf("") }
+
+    var noteOpen by remember(chapter.id) { mutableStateOf(false) }
+    var noteDraft by remember(chapter.id) { mutableStateOf("") }
+    var noteSaved by remember(chapter.id) { mutableStateOf("") }
+    var noteSaving by remember(chapter.id) { mutableStateOf(false) }
+    var noteMsg by remember(chapter.id) { mutableStateOf("") }
+
+    LaunchedEffect(chapter.id) {
+        val loader = onLoadNote ?: return@LaunchedEffect
+        runCatching { loader() }.onSuccess { txt ->
+            noteDraft = txt
+            noteSaved = txt
+        }
+    }
 
     if (editing) {
         // 章节正文编辑：管理员直接在桌面改，不必再开 Web（后端 PUT /admin/courses/chapters/{id}）
@@ -700,8 +795,75 @@ private fun CourseChapterReader(
                             if (!busy) onFinish()
                         }
                     }
+                    if (onSaveNote != null) {
+                        val hasNote = noteSaved.isNotBlank()
+                        LearnChip(
+                            label = if (noteOpen) "收起笔记" else if (hasNote) "本章笔记 · 已记录" else "写本章笔记",
+                            sel = noteOpen || hasNote,
+                            onClick = { noteOpen = !noteOpen; noteMsg = "" },
+                        )
+                    }
                     if (chapter.articleId != null) {
                         Text("关联文章 #${chapter.articleId}", fontSize = 10.5.sp, color = KbTextSub)
+                    }
+                }
+                if (noteOpen && onSaveNote != null) {
+                    Spacer(Modifier.height(10.dp))
+                    val dirty = noteDraft != noteSaved
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFFAF9F5))
+                            .border(1.dp, Color(0xFFE7E2D4), RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("我的本章学习笔记", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                            Text("仅自己可见", fontSize = 10.5.sp, color = KbTextSub)
+                            if (dirty) {
+                                Text("· 未保存", fontSize = 10.5.sp, color = Color(0xFFB45309), fontWeight = FontWeight.Medium)
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (noteMsg.isNotEmpty()) {
+                                Text(noteMsg, fontSize = 11.sp, color = if (noteMsg.contains("失败")) LearnErrRed else Color(0xFF059669))
+                            }
+                            LearnButton(if (noteSaving) "保存中…" else "保存笔记", primary = dirty) {
+                                if (noteSaving) return@LearnButton
+                                noteSaving = true
+                                noteMsg = ""
+                                scope.launch {
+                                    try {
+                                        val saved = onSaveNote(noteDraft)
+                                        noteSaved = saved
+                                        noteDraft = saved
+                                        noteMsg = "已保存"
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        noteMsg = e.message ?: "保存失败"
+                                    } finally {
+                                        noteSaving = false
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = noteDraft,
+                            onValueChange = { noteDraft = it; if (noteMsg == "已保存") noteMsg = "" },
+                            placeholder = { Text("记录本章要点、疑问或复盘心得…", fontSize = 12.sp) },
+                            minLines = 3,
+                            maxLines = 8,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(8.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                                focusedBorderColor = KbPrimary,
+                                unfocusedBorderColor = KbBorder,
+                            ),
+                        )
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -784,18 +946,20 @@ private fun CourseChapterReader(
 // ---------------- 考试（原生在线限时答题 + 模拟刷题 + 错题本） ----------------
 
 private enum class ExamListFilter(val label: String) { ALL("全部"), PASSED("已通过"), TODO("待通过") }
-private enum class ExamWorkMode { PAPER, TAKING, PRACTICE, WRONG_BOOK }
+private enum class ExamWorkMode { PAPER, TAKING, PRACTICE, WRONG_BOOK, SELF_BANK, SELF_PRACTICE }
 
 private data class ExamsSnap(val papers: List<ExamPaperItem>, val records: List<ExamRecordItem>)
 
 @Composable
 fun ExamsPanel(session: Session) {
     val api = remember(session) { ApiClient(session.server) }
+    val studyClient = remember(session) { StudySelfClient(session.server) }
     val cachedExams = remember(session.server, session.token) { SwrCache.get<ExamsSnap>(session, "exams") }
     var papers by remember(session.server, session.token) { mutableStateOf(cachedExams?.papers ?: emptyList()) }
     var records by remember(session.server, session.token) { mutableStateOf(cachedExams?.records ?: emptyList()) }
     var paperId by remember(session.server, session.token) { mutableStateOf(cachedExams?.papers?.firstOrNull()?.id) }
     var workMode by remember(session.server, session.token) { mutableStateOf(ExamWorkMode.PAPER) }
+    var selfCategory by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var loading by remember(session.server, session.token) { mutableStateOf(cachedExams == null) }
     var err by remember(session.server, session.token) { mutableStateOf<String?>(null) }
     var tick by remember { mutableStateOf(0) }
@@ -852,12 +1016,13 @@ fun ExamsPanel(session: Session) {
                     Text("刷新", fontSize = 11.sp)
                 }
             }
-            // 原生「刷题练习 / 错题本」快捷双入口
+            // 原生「刷题 / 自建题库 / 错题本」快捷三入口
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 val pracOn = workMode == ExamWorkMode.PRACTICE
+                val selfOn = workMode == ExamWorkMode.SELF_BANK || workMode == ExamWorkMode.SELF_PRACTICE
                 val wrongOn = workMode == ExamWorkMode.WRONG_BOOK
                 Box(
                     Modifier
@@ -870,7 +1035,20 @@ fun ExamsPanel(session: Session) {
                         .padding(vertical = 7.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("模拟刷题", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (pracOn) KbPrimary else KbTextMain)
+                    Text("模拟刷题", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (pracOn) KbPrimary else KbTextMain)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selfOn) KbSidebarSelected else Color.White)
+                        .border(1.dp, if (selfOn) KbPrimary.copy(alpha = 0.5f) else KbBorder, RoundedCornerShape(8.dp))
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { workMode = if (selfOn) ExamWorkMode.PAPER else ExamWorkMode.SELF_BANK }
+                        .padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("自建题库", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (selfOn) KbPrimary else KbTextMain)
                 }
                 Box(
                     Modifier
@@ -883,7 +1061,7 @@ fun ExamsPanel(session: Session) {
                         .padding(vertical = 7.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("错题本", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (wrongOn) KbPrimary else KbTextMain)
+                    Text("错题本", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (wrongOn) KbPrimary else KbTextMain)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -947,6 +1125,23 @@ fun ExamsPanel(session: Session) {
                     api = api,
                     onOpenWrongBook = { workMode = ExamWorkMode.WRONG_BOOK },
                     onBack = { workMode = ExamWorkMode.PAPER },
+                )
+                ExamWorkMode.SELF_BANK -> NativeSelfExamWorkspace(
+                    session = session,
+                    client = studyClient,
+                    onStartSelfPractice = { cat ->
+                        selfCategory = cat
+                        workMode = ExamWorkMode.SELF_PRACTICE
+                    },
+                    onBack = { workMode = ExamWorkMode.PAPER },
+                )
+                ExamWorkMode.SELF_PRACTICE -> NativePracticeWorkspace(
+                    session = session,
+                    api = api,
+                    category = selfCategory,
+                    studyClient = studyClient,
+                    onOpenWrongBook = { workMode = ExamWorkMode.WRONG_BOOK },
+                    onBack = { workMode = ExamWorkMode.SELF_BANK },
                 )
                 ExamWorkMode.WRONG_BOOK -> NativeWrongBookWorkspace(
                     session = session,
@@ -1712,6 +1907,8 @@ private fun NativeExamTakeWorkspace(
 private fun NativePracticeWorkspace(
     session: Session,
     api: ApiClient,
+    category: String? = null,
+    studyClient: StudySelfClient? = null,
     onOpenWrongBook: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1737,7 +1934,11 @@ private fun NativePracticeWorkspace(
         correctCount = 0
         scope.launch {
             try {
-                val s = api.startPractice(session.token, 10)
+                val s = if (!category.isNullOrBlank() && studyClient != null) {
+                    studyClient.startCategoryPractice(session.token, category, 10)
+                } else {
+                    api.startPractice(session.token, 10)
+                }
                 sessionId = s.sessionId
                 questions = s.questions
             } catch (e: Exception) {
@@ -1749,7 +1950,7 @@ private fun NativePracticeWorkspace(
         }
     }
 
-    LaunchedEffect(session.server, session.token) { loadBatch() }
+    LaunchedEffect(session.server, session.token, category) { loadBatch() }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -1769,7 +1970,13 @@ private fun NativePracticeWorkspace(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 KbGhostAction("← 返回") { onBack() }
-                Text("模拟刷题（不计入正式考试成绩）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
+                Text(
+                    if (!category.isNullOrBlank()) "个人自建题库刷题（仅自己可见）" else "模拟刷题（不计入正式考试成绩）",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KbTextMain,
+                    modifier = Modifier.weight(1f),
+                )
                 if (answeredCount > 0) {
                     KbTag("正确 $correctCount / $answeredCount", KbTone.Success)
                 }

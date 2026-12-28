@@ -94,20 +94,30 @@ fun ExamCenterScreen(openExam: (Long, String) -> Unit, openWeb: (String, String)
 
     Column(Modifier.fillMaxSize()) {
         TopBar(title = "考试中心")
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.OutlinedButton(
                 onClick = { openRoute("wrong-book") },
                 shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Text("错题本", fontSize = 13.sp)
+                Text("错题本", fontSize = 12.5.sp, maxLines = 1)
+            }
+            androidx.compose.material3.OutlinedButton(
+                onClick = { openRoute("my-quiz") },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("自建题库", fontSize = 12.5.sp, maxLines = 1)
             }
             androidx.compose.material3.OutlinedButton(
                 onClick = { openRoute("exam-mine") },
                 shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                Text("我的考试", fontSize = 13.sp)
+                Text("我的考试", fontSize = 12.5.sp, maxLines = 1)
             }
         }
 

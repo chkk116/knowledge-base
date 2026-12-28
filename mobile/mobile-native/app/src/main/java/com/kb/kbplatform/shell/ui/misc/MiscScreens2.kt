@@ -104,6 +104,7 @@ fun CoursesScreen(
     onBack: () -> Unit,
     openCourse: (Long, String) -> Unit,
     openCertificates: (() -> Unit)? = null,
+    openStudyPlans: (() -> Unit)? = null,
 ) {
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
@@ -126,9 +127,14 @@ fun CoursesScreen(
             title = "课程中心",
             onBack = onBack,
             actions = {
+                if (openStudyPlans != null) {
+                    TextButton(onClick = openStudyPlans) {
+                        Text("学习计划", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 if (openCertificates != null) {
                     TextButton(onClick = openCertificates) {
-                        Text("我的证书", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("证书", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
@@ -179,6 +185,10 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
     var state by remember { mutableStateOf(L2.Loading) }
     var doneIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var expandedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var openNoteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var noteDrafts by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
+    var noteLoadedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var noteSavingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var msg by remember { mutableStateOf("") }
     var err by remember { mutableStateOf("") }
     var tick by remember { mutableIntStateOf(0) }
@@ -269,19 +279,74 @@ fun CourseDetailScreen(courseId: Long, titleHint: String, onBack: () -> Unit) {
                                     }
                                 }
                             }
-                            if (!done) {
-                                Spacer(Modifier.height(8.dp))
+                            val noteOpen = chId in openNoteIds
+                            val noteSaving = chId in noteSavingIds
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (!done) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            // 只有接口成功才记完成，否则重载后勾选会「凭空消失」
+                                            if (runCatching { KbApi.finishChapter(courseId, chId) }.isSuccess) {
+                                                doneIds = doneIds + chId
+                                                msg = "已完成一节"
+                                            } else {
+                                                msg = "标记失败，请重试"
+                                            }
+                                        }
+                                    }) { Text("标记完成", fontSize = 12.sp) }
+                                }
                                 TextButton(onClick = {
-                                    scope.launch {
-                                        // 只有接口成功才记完成，否则重载后勾选会「凭空消失」
-                                        if (runCatching { KbApi.finishChapter(courseId, chId) }.isSuccess) {
-                                            doneIds = doneIds + chId
-                                            msg = "已完成一节"
-                                        } else {
-                                            msg = "标记失败，请重试"
+                                    if (noteOpen) {
+                                        openNoteIds = openNoteIds - chId
+                                    } else {
+                                        openNoteIds = openNoteIds + chId
+                                        if (chId !in noteLoadedIds) {
+                                            scope.launch {
+                                                val txt = runCatching {
+                                                    com.kb.kbplatform.shell.ui.study.StudySelfApi.getChapterNote(chId)
+                                                }.getOrDefault("")
+                                                noteDrafts = noteDrafts + (chId to txt)
+                                                noteLoadedIds = noteLoadedIds + chId
+                                            }
                                         }
                                     }
-                                }) { Text("标记完成", fontSize = 12.sp) }
+                                }) {
+                                    Text(if (noteOpen) "收起笔记" else "本章笔记", fontSize = 12.sp)
+                                }
+                            }
+                            if (noteOpen) {
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = noteDrafts[chId].orEmpty(),
+                                    onValueChange = { noteDrafts = noteDrafts + (chId to it) },
+                                    placeholder = { Text("记录本章学习要点与心得（仅自己可见）…", fontSize = 12.sp) },
+                                    minLines = 2,
+                                    maxLines = 6,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    OutlinedButton(
+                                        enabled = !noteSaving,
+                                        onClick = {
+                                            noteSavingIds = noteSavingIds + chId
+                                            scope.launch {
+                                                val ok = runCatching {
+                                                    com.kb.kbplatform.shell.ui.study.StudySelfApi.saveChapterNote(
+                                                        chId,
+                                                        noteDrafts[chId].orEmpty(),
+                                                    )
+                                                }.isSuccess
+                                                noteSavingIds = noteSavingIds - chId
+                                                msg = if (ok) "本章笔记已保存" else "保存笔记失败，请重试"
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
+                                        Text(if (noteSaving) "保存中…" else "保存笔记", fontSize = 12.sp)
+                                    }
+                                }
                             }
                         }
                     }

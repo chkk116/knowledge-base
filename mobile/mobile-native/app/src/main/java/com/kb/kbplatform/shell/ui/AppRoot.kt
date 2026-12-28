@@ -512,7 +512,17 @@ fun AppRoot() {
                 onBack = { nav.popBackStack() },
                 openCourse = { id, title -> safeNav("course/$id?title=${Uri.encode(title)}") },
                 openCertificates = { safeNav("certificates") },
+                openStudyPlans = { safeNav("study-plans") },
             ) }
+            composable("study-plans") {
+                com.kb.kbplatform.shell.ui.study.StudyPlansScreen(
+                    onBack = { nav.popBackStack() },
+                    openRoute = { r -> safeNav(r) },
+                )
+            }
+            composable("my-quiz") {
+                com.kb.kbplatform.shell.ui.study.SelfExamScreen(onBack = { nav.popBackStack() })
+            }
             composable("certificates") {
                 com.kb.kbplatform.shell.ui.misc.CertificatesScreen(onBack = { nav.popBackStack() })
             }
