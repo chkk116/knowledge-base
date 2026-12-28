@@ -27,4 +27,7 @@ public interface UploadedFileRepository extends JpaRepository<UploadedFile, Long
 
     /** 同一用户是否已传过同样内容的文件（去重：命中且磁盘文件还在就复用，不再落新盘） */
     java.util.Optional<UploadedFile> findFirstByOwnerIdAndHash(Long ownerId, String hash);
+
+    /** 同一用户同内容哈希的全部登记记录（用于区分内联登记与「我的文件」登记，避免跨场景误命中） */
+    List<UploadedFile> findByOwnerIdAndHash(Long ownerId, String hash);
 }

@@ -85,6 +85,7 @@ public class AdminSettingsController {
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "site_info 不是合法 JSON");
         }
+        if (root == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "site_info 不是合法 JSON 对象");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("enabled", Boolean.parseBoolean(String.valueOf(root.get("enabled"))));
         out.put("icpNo", clip(root.get("icpNo"), 100));
@@ -156,6 +157,7 @@ public class AdminSettingsController {
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "auth_policy 不是合法 JSON");
         }
+        if (root == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "auth_policy 不是合法 JSON 对象");
         boolean allow = Boolean.TRUE.equals(root.get("allowRegister"))
                 || "true".equalsIgnoreCase(String.valueOf(root.get("allowRegister")));
         Map<String, Object> out = new LinkedHashMap<>();

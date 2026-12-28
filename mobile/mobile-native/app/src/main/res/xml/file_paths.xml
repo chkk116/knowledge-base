@@ -2,6 +2,8 @@
 <paths>
     <!-- WebView capture 拍照的临时输出目录 -->
     <cache-path name="web_capture" path="web_capture/" />
+    <!-- 个人数据导出 JSON（cacheDir/exports/） -->
+    <cache-path name="exports" path="exports/" />
     <!-- 应用内更新 APK（filesDir/update.apk）
          ⚠️ path 必须是「目录」：原来写 path="update.apk"（一个文件），FileProvider 会把它当目录根，
          生成的 URI 指向目录本身而不是文件 → 安装器打开失败，表现为「拉不起安装器 / 安装失败」。 -->

@@ -47,7 +47,8 @@ public class LoginLogService {
             LoginLog l = new LoginLog();
             l.setUserId(userId);
             String recorded = (username == null) ? "" : username;
-            if (!success && userId == null) {
+            // "sso:" 开头是后端自写的渠道标签（SsoController 固定记录如 sso:wechat），非访客输入，无需脱敏
+            if (!success && userId == null && !recorded.startsWith("sso:")) {
                 recorded = maskUnknownUsername(recorded);
             }
             l.setUsername(recorded);

@@ -70,12 +70,20 @@ public class FileController {
         try {
             svc.validate(file);
             String hash = svc.sha256(file);
-            UploadedFile dup = fileRepo.findFirstByOwnerIdAndHash(c.userId(), hash).orElse(null);
+            // 内联与文件中心共用同哈希查询：优先复用内联记录，其次复用文件中心已落盘的记录（不新建 [inline] 行）。
+            // 磁盘文件已不存在的旧记录只清理内联记录，绝不顺手删掉用户「我的文件」里的普通登记。
+            java.util.List<UploadedFile> sameHash = fileRepo.findByOwnerIdAndHash(c.userId(), hash);
+            UploadedFile dup = sameHash.stream()
+                    .filter(f -> isInlineRecord(f) && svc.exists(f.getUrl()))
+                    .findFirst()
+                    .orElseGet(() -> sameHash.stream().filter(f -> svc.exists(f.getUrl())).findFirst().orElse(null));
             String url;
-            if (dup != null && svc.exists(dup.getUrl())) {
+            if (dup != null) {
                 url = dup.getUrl();
             } else {
-                if (dup != null) fileRepo.delete(dup);
+                for (UploadedFile oldInline : sameHash) {
+                    if (isInlineRecord(oldInline)) fileRepo.delete(oldInline);
+                }
                 // 落盘前先过个人存储配额闸门，防止单账号反复上传填满磁盘
                 docShare.assertUserStorage(c.userId(), file.getSize());
                 url = svc.upload(file);
@@ -118,9 +126,10 @@ public class FileController {
         // 先校验再算摘要：伪造类型/超大文件不必浪费时间读一遍内容
         svc.validate(file);
         String hash = svc.sha256(file);
-        // 同一用户传过同样内容、且磁盘文件还在 → 直接复用原记录，不再写第二份
-        // （磁盘文件可能已被管理员当孤儿清掉，所以必须确认 exists）
-        UploadedFile dup = fileRepo.findFirstByOwnerIdAndHash(c.userId(), hash).orElse(null);
+        // 去重只在「我的文件」的普通登记记录里找，不能命中隐藏的内联 [inline] 记录（否则上传后列表里看不到也删不掉）
+        UploadedFile dup = fileRepo.findByOwnerIdAndHash(c.userId(), hash).stream()
+                .filter(f -> !isInlineRecord(f))
+                .findFirst().orElse(null);
         if (dup != null) {
             if (svc.exists(dup.getUrl())) {
                 Map<String, Object> res = payload(dup);
@@ -135,9 +144,12 @@ public class FileController {
         // 配额闸门放在落盘前：否则超标文件已经写进磁盘才报错，等于白占空间
         docShare.assertUserStorage(c.userId(), file.getSize());
         String url = svc.upload(file);
+        // 用户原始文件名若以 [inline] 开头会被误判成内联记录而隐藏，落库前转义规避
+        String orig = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        if (orig.startsWith(INLINE_NAME_PREFIX)) orig = "_" + orig;
         UploadedFile f = new UploadedFile(
                 c.userId(), url,
-                file.getOriginalFilename() == null ? "" : file.getOriginalFilename(),
+                orig,
                 file.getSize(),
                 file.getContentType() == null ? "" : file.getContentType(),
                 hash);
@@ -155,6 +167,10 @@ public class FileController {
         res.put("contentType", f.getContentType());
         res.put("createdAt", f.getCreatedAt() == null ? "" : f.getCreatedAt().toString());
         return res;
+    }
+
+    private static boolean isInlineRecord(UploadedFile f) {
+        return f.getName() != null && f.getName().startsWith(INLINE_NAME_PREFIX);
     }
 
     /** 我的文件列表（新的在前；过滤编辑器内联配图登记记录） */

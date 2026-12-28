@@ -180,8 +180,18 @@ async function loadXlsx(arrayBuffer) {
   const MAX_ROWS = 500
   const MAX_COLS = 50
   sheets.value = wb.SheetNames.map((name) => {
-    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false })
-    const truncated = aoa.length > MAX_ROWS || aoa.some((r) => Array.isArray(r) && r.length > MAX_COLS)
+    const ws = wb.Sheets[name] || {}
+    // 先按 !ref 原始范围判断是否超限，并把 range 收缩后再交给 sheet_to_json：
+    // 否则恶意 !ref（如 A1:XFD1048576）会先展开百万行二维数组卡死页面，截断根本来不及生效
+    const dr = ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } }
+    const origRows = Math.max(0, dr.e.r - dr.s.r + 1)
+    const origCols = Math.max(0, dr.e.c - dr.s.c + 1)
+    const truncated = origRows > MAX_ROWS || origCols > MAX_COLS
+    const clampedRange = XLSX.utils.encode_range({
+      s: { r: dr.s.r, c: dr.s.c },
+      e: { r: Math.min(dr.e.r, dr.s.r + MAX_ROWS - 1), c: Math.min(dr.e.c, dr.s.c + MAX_COLS - 1) }
+    })
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false, range: clampedRange })
     const rows = aoa.slice(0, MAX_ROWS).map((r) =>
       (Array.isArray(r) ? r.slice(0, MAX_COLS) : [r]).map((c) => (c == null ? '' : String(c)))
     )
