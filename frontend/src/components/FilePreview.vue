@@ -34,13 +34,25 @@
       <!-- Word：docx-preview 直接渲染成 HTML -->
       <div v-else-if="kind === 'docx'" ref="docxBox" class="fp-docx"></div>
 
-      <!-- Excel：SheetJS 读成表格，按工作表切换 -->
+      <!-- Excel：纯文本表格渲染（禁止 v-html，杜绝恶意表格 XSS，上限 500 行 × 50 列） -->
       <div v-else-if="kind === 'xlsx'" class="fp-xlsx">
         <div class="fp-sheets">
           <button v-for="(s, i) in sheets" :key="i" class="fp-sheet" :class="{ on: sheetIdx === i }"
                   @click="sheetIdx = i">{{ s.name }}</button>
         </div>
-        <div class="fp-sheet-body" v-html="sheetHtml"></div>
+        <div class="fp-sheet-body">
+          <p v-if="activeSheet?.truncated" style="margin:0 0 8px;font-size:12px;color:#b45309">
+            工作表较大，预览已截断至前 500 行 × 50 列；如需查看全部请下载原文件。
+          </p>
+          <table v-if="activeSheet && activeSheet.rows.length" id="fp-sheet">
+            <tbody>
+              <tr v-for="(row, ri) in activeSheet.rows" :key="ri">
+                <td v-for="(cell, ci) in row" :key="ci">{{ cell }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-else style="padding:24px;text-align:center;color:#9ca3af;font-size:13px">工作表为空</div>
+        </div>
       </div>
 
       <!-- 文本 / 其它 -->
@@ -98,7 +110,7 @@ const kindLabel = computed(() => ({
   image: '图片', pdf: 'PDF', docx: 'Word', xlsx: '表格', text: '文本', unsupported: '文件'
 }[kind.value] || '文件'))
 
-const sheetHtml = computed(() => (sheets.value[sheetIdx.value] || {}).html || '')
+const activeSheet = computed(() => sheets.value[sheetIdx.value] || null)
 
 function goto(d) {
   pageIdx.value = Math.min(Math.max(0, pageIdx.value + d), pages.value.length - 1)
@@ -165,11 +177,16 @@ async function loadDocx(arrayBuffer) {
 async function loadXlsx(arrayBuffer) {
   const XLSX = await import('xlsx')
   const wb = XLSX.read(arrayBuffer, { type: 'array' })
-  sheets.value = wb.SheetNames.map((name) => ({
-    name,
-    // 只读渲染：把前 500 行转成 HTML 表格，避免超大表把 DOM 撑爆
-    html: XLSX.utils.sheet_to_html(wb.Sheets[name], { id: 'fp-sheet', editable: false })
-  }))
+  const MAX_ROWS = 500
+  const MAX_COLS = 50
+  sheets.value = wb.SheetNames.map((name) => {
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false })
+    const truncated = aoa.length > MAX_ROWS || aoa.some((r) => Array.isArray(r) && r.length > MAX_COLS)
+    const rows = aoa.slice(0, MAX_ROWS).map((r) =>
+      (Array.isArray(r) ? r.slice(0, MAX_COLS) : [r]).map((c) => (c == null ? '' : String(c)))
+    )
+    return { name, rows, truncated }
+  })
   sheetIdx.value = 0
   pageInfo.value = `${wb.SheetNames.length} 个工作表`
 }

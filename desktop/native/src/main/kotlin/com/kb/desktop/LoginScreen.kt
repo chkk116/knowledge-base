@@ -159,7 +159,8 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     // 直接返回会话，不需要浏览器、也不弹滑块（域控自己会锁号，后端再做 IP/账号限流）。
     var ldapEnabled by remember { mutableStateOf(false) }
     var ldapMode by remember { mutableStateOf(false) }
-    // 原生注册账号 & 令牌重置密码（告别「没账号或忘密码必须开浏览器」）
+    // 原生注册账号 & 令牌重置密码（受服务端 auth_policy.allowRegister 控制，默认关闭）
+    var allowRegister by remember { mutableStateOf(false) }
     var registerMode by remember { mutableStateOf(false) }
     var regDisplayName by remember { mutableStateOf("") }
     var regConfirmPwd by remember { mutableStateOf("") }
@@ -172,8 +173,30 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     var resetMsg by remember { mutableStateOf("") }
 
     LaunchedEffect(server) {
+        allowRegister = false
         if (server.isNotBlank()) {
             runCatching { ApiClient(server).ssoOptions() }.onSuccess { ldapEnabled = it["ldap"] == true }
+            runCatching {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val base = server.trimEnd('/')
+                    val cli = java.net.http.HttpClient.newBuilder()
+                        .connectTimeout(java.time.Duration.ofSeconds(6))
+                        .build()
+                    val req = java.net.http.HttpRequest.newBuilder(java.net.URI.create("$base/api/public/login-config"))
+                        .timeout(java.time.Duration.ofSeconds(6))
+                        .header("User-Agent", "KbDesktop/1.1")
+                        .GET()
+                        .build()
+                    val resp = cli.send(req, java.net.http.HttpResponse.BodyHandlers.ofString())
+                    if (resp.statusCode() in 200..299) {
+                        val obj = kotlinx.serialization.json.Json.parseToJsonElement(resp.body()) as? kotlinx.serialization.json.JsonObject
+                        (obj?.get("allowRegister") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+                    } else false
+                }
+            }.onSuccess { allowed ->
+                allowRegister = allowed
+                if (!allowed && registerMode) registerMode = false
+            }
         }
     }
 
@@ -515,17 +538,21 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        if (registerMode) "← 已有账号？返回登录" else "没有账号？立即注册",
-                        fontSize = 12.sp,
-                        color = LinkColor,
-                        modifier = Modifier.kbClickable {
-                            registerMode = !registerMode
-                            ldapMode = false
-                            error = ""
-                            successTip = ""
-                        },
-                    )
+                    if (allowRegister || registerMode) {
+                        Text(
+                            if (registerMode) "← 已有账号？返回登录" else "没有账号？立即注册",
+                            fontSize = 12.sp,
+                            color = LinkColor,
+                            modifier = Modifier.kbClickable {
+                                registerMode = !registerMode
+                                ldapMode = false
+                                error = ""
+                                successTip = ""
+                            },
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
                     if (!registerMode) {
                         Text(
                             "忘记密码？",

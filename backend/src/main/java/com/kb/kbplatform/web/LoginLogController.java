@@ -39,8 +39,12 @@ public class LoginLogController {
                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
                                @RequestParam(required = false, defaultValue = "0") int page,
                                @RequestParam(required = false, defaultValue = "20") int size) {
+        // 演示账号严禁读取登录日志（防访客 IP / UA / 误填密码的用户名泄露）
+        if (c == null || c.isDemo()) {
+            throw new org.springframework.web.server.ResponseStatusException(FORBIDDEN, "演示账号禁止查看登录日志");
+        }
         // 只读列表：ADMIN 或 LOGIN_LOG_VIEW（登录日志专用只读码，严格判定，不回退 ADMIN_VIEW）
-        if (c == null || (!c.isAdmin() && !c.hasPerm(Perm.LOGIN_LOG_VIEW))) {
+        if (!c.isAdmin() && !c.hasPerm(Perm.LOGIN_LOG_VIEW)) {
             throw new org.springframework.web.server.ResponseStatusException(FORBIDDEN, "需要管理员权限");
         }
         if (page < 0) page = 0;

@@ -38,6 +38,10 @@ public class AuthController {
     private final com.kb.kbplatform.service.AccountDeletionService deletionService;
     private final com.kb.kbplatform.service.PasswordResetService passwordResetService;
     private final com.kb.kbplatform.service.QrLoginService qrLoginService;
+    private final com.kb.kbplatform.repository.SysSettingRepository settingRepo;
+
+    private static final tools.jackson.databind.json.JsonMapper AUTH_POLICY_JSON =
+            tools.jackson.databind.json.JsonMapper.builder().build();
 
     public AuthController(AuthService authService, UserRepository userRepo,
                           CaptchaService captchaService, RateLimitService rateLimit,
@@ -45,7 +49,8 @@ public class AuthController {
                           NotificationService notificationService,
                           com.kb.kbplatform.service.AccountDeletionService deletionService,
                           com.kb.kbplatform.service.PasswordResetService passwordResetService,
-                          com.kb.kbplatform.service.QrLoginService qrLoginService) {
+                          com.kb.kbplatform.service.QrLoginService qrLoginService,
+                          com.kb.kbplatform.repository.SysSettingRepository settingRepo) {
         this.authService = authService;
         this.userRepo = userRepo;
         this.captchaService = captchaService;
@@ -55,6 +60,20 @@ public class AuthController {
         this.deletionService = deletionService;
         this.passwordResetService = passwordResetService;
         this.qrLoginService = qrLoginService;
+        this.settingRepo = settingRepo;
+    }
+
+    /** 是否允许外部自助注册（默认关闭，只有后台 auth_policy.allowRegister 显式为 true 才放行） */
+    private boolean isSelfRegisterAllowed() {
+        com.kb.kbplatform.domain.SysSetting s = settingRepo.findByKey("auth_policy").orElse(null);
+        if (s == null || s.getValue() == null || s.getValue().isBlank()) return false;
+        try {
+            tools.jackson.databind.JsonNode n = AUTH_POLICY_JSON.readTree(s.getValue());
+            tools.jackson.databind.JsonNode v = n == null ? null : n.get("allowRegister");
+            return v != null && v.isBoolean() && v.booleanValue();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ---------- App 扫一扫登录 Web / 桌面（2026-11-29） ----------
@@ -517,6 +536,12 @@ public class AuthController {
     @PostMapping("/register")
     public Map<String, Object> register(@RequestBody RegisterRequest r,
                                         jakarta.servlet.http.HttpServletRequest request) {
+        // 安全闸门：自助注册默认关闭，未在后台显式开启一律拒绝（403），避免公网任意建号耗用 AI/存储资源
+        if (!isSelfRegisterAllowed()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN,
+                    "管理员已关闭自助注册，请联系管理员开通账号");
+        }
         // 抗刷：同一 IP 每小时最多注册 10 次，缓解批量注册与用户名枚举
         String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
         if (!rateLimit.allow("register:" + ip, 10, 60L * 60 * 1000)) {

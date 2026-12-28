@@ -195,13 +195,15 @@ public class AuthFilter implements Filter {
     }
 
     /**
-     * 演示账号禁止的批量读取接口：附件/资产导出、文档导出、检索测试。
-     * 这些都是 GET，写方法拦截覆盖不到；演示凭据公开，等于任何访客都能拉走数据。
-     * 前缀匹配保持宽松（endsWith("/export")），新增导出端点默认即被覆盖。
+     * 演示账号禁止的批量与敏感日志读取接口：附件/资产/文档导出、检索测试、登录日志与操作审计日志。
+     * 这些都是 GET，写方法拦截覆盖不到；演示凭据公开，若放行登录/审计日志会暴露访客 IP/UA 及误填用户名。
      */
     private boolean isDemoBulkReadBlocked(String path) {
         if (path == null) return false;
-        return path.endsWith("/export") || path.startsWith("/api/admin/search/test");
+        return path.endsWith("/export")
+                || path.startsWith("/api/admin/search/test")
+                || path.startsWith("/api/admin/login-logs")
+                || path.startsWith("/api/admin/audit");
     }
 
     /** 是否为会改动数据的写方法（GET/HEAD/OPTIONS 放行） */

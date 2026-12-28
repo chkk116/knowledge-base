@@ -32,6 +32,8 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 public class FileController {
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(FileController.class);
+    /** 编辑器内联上传登记名前缀：计入用户存储配额与账号注销清理，但不在「我的文件」列表刷屏展示 */
+    private static final String INLINE_NAME_PREFIX = "[inline]";
 
     private final FileService svc;
     private final UploadedFileRepository fileRepo;
@@ -52,22 +54,40 @@ public class FileController {
     }
 
     /**
-     * 图片上传（需登录）。返回 wangEditor 兼容格式：
+     * 图片/附件内联上传（需登录）。返回 wangEditor 兼容格式：
      * { "errno": 0, "data": { "url": "...", "alt": "", "href": "" } }
      *
-     * ⚠️ 这条是编辑器内联上传用，**不登记**到「我的文件」（否则正文每张配图都会灌进文件中心）。
+     * 安全加固（2026-12-28）：纳入个人存储配额（assertUserStorage）并按 SHA-256 去重，
+     * 落盘后以 [inline] 前缀写入 UploadedFile 参与配额累计与注销清理，同时在「我的文件」列表过滤不刷屏。
      */
     @PostMapping
     public Map<String, Object> upload(@RequestAttribute("kbUser") com.kb.kbplatform.security.TokenClaims c,
                                       @RequestParam("file") MultipartFile file) {
-        // 编辑器内联上传不登记归属、也不走「我的文件」的配额闸门，任一登录用户可无限传（白盒审计点）。
-        // 这里补一道量级闸：单用户每天 300 次、单次仍限 50MB，正常写文章远够用。
         if (c == null || !rateLimit.allow("upload:inline:" + c.userId(), 300, 24L * 60 * 60 * 1000)) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
                     "上传过于频繁，请稍后再试（单账号每天 300 次）");
         }
         try {
-            String url = svc.upload(file);
+            svc.validate(file);
+            String hash = svc.sha256(file);
+            UploadedFile dup = fileRepo.findFirstByOwnerIdAndHash(c.userId(), hash).orElse(null);
+            String url;
+            if (dup != null && svc.exists(dup.getUrl())) {
+                url = dup.getUrl();
+            } else {
+                if (dup != null) fileRepo.delete(dup);
+                // 落盘前先过个人存储配额闸门，防止单账号反复上传填满磁盘
+                docShare.assertUserStorage(c.userId(), file.getSize());
+                url = svc.upload(file);
+                String orig = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+                String storedName = INLINE_NAME_PREFIX + orig;
+                if (storedName.length() > 255) storedName = storedName.substring(0, 255);
+                UploadedFile rec = new UploadedFile(
+                        c.userId(), url, storedName, file.getSize(),
+                        file.getContentType() == null ? "" : file.getContentType(),
+                        hash);
+                fileRepo.save(rec);
+            }
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("url", url);
             data.put("alt", "");
@@ -75,6 +95,11 @@ public class FileController {
             Map<String, Object> res = new LinkedHashMap<>();
             res.put("errno", 0);
             res.put("data", data);
+            return res;
+        } catch (ResponseStatusException e) {
+            Map<String, Object> res = new LinkedHashMap<>();
+            res.put("errno", 1);
+            res.put("message", e.getReason() == null ? "上传失败" : e.getReason());
             return res;
         } catch (Exception e) {
             Map<String, Object> res = new LinkedHashMap<>();
@@ -132,11 +157,12 @@ public class FileController {
         return res;
     }
 
-    /** 我的文件列表（新的在前） */
+    /** 我的文件列表（新的在前；过滤编辑器内联配图登记记录） */
     @GetMapping("/mine")
     public List<Map<String, Object>> listMine(@RequestAttribute("kbUser") TokenClaims c) {
         List<Map<String, Object>> out = new ArrayList<>();
         for (UploadedFile f : fileRepo.findByOwnerIdOrderByCreatedAtDesc(c.userId())) {
+            if (f.getName() != null && f.getName().startsWith(INLINE_NAME_PREFIX)) continue;
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", f.getId());
             m.put("url", f.getUrl());
@@ -162,6 +188,10 @@ public class FileController {
         if (f == null) throw new ResponseStatusException(NOT_FOUND, "文件不存在");
         if (!Objects.equals(f.getOwnerId(), c.userId())) {
             throw new ResponseStatusException(FORBIDDEN, "只能删除自己的文件");
+        }
+        if (f.getName() != null && f.getName().startsWith(INLINE_NAME_PREFIX)) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "正文内联配图请通过文档编辑或清理未引用资源处理");
         }
         // 定向 LIKE 查询替代 findAllContents 全量载入内存（2026-10-13 审查 M8，同 C4）
         boolean referenced = f.getUrl() != null

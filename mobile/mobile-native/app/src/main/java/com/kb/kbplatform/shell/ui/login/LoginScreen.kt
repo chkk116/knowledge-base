@@ -88,7 +88,8 @@ fun LoginScreen() {
     var loggingIn by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf("") }
     var successMsg by remember { mutableStateOf("") }
-    // 注册模式 & 令牌重置密码弹窗
+    // 注册模式 & 令牌重置密码弹窗（受服务端 auth_policy.allowRegister 控制，默认关闭）
+    var allowRegister by remember { mutableStateOf(false) }
     var registerMode by rememberSaveable { mutableStateOf(false) }
     var regDisplayName by rememberSaveable { mutableStateOf("") }
     var regConfirmPwd by rememberSaveable { mutableStateOf("") }
@@ -104,6 +105,14 @@ fun LoginScreen() {
     LaunchedEffect(Unit) {
         runCatching { KbApi.ssoOptions() }
             .onSuccess { ldapAvailable = it.optBoolean("ldap", false) }
+        runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.kb.kbplatform.shell.data.ApiClient.get("/api/public/login-config").optBoolean("allowRegister", false)
+            }
+        }.onSuccess { allowed ->
+            allowRegister = allowed
+            if (!allowed && registerMode) registerMode = false
+        }
     }
     val pwdFocus = remember { FocusRequester() }
     // 跟随应用内实际生效主题（KbTheme），严禁调 isSystemInDarkTheme()，否则系统深色+应用内浅色会出现白字压白底（N94/N132）
@@ -334,18 +343,22 @@ fun LoginScreen() {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    if (registerMode) "← 已有账号？去登录" else "没有账号？立即注册",
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.clickable {
-                        registerMode = !registerMode
-                        useLdap = false
-                        errorMsg = ""
-                        successMsg = ""
-                    }
-                )
+                if (allowRegister || registerMode) {
+                    Text(
+                        if (registerMode) "← 已有账号？去登录" else "没有账号？立即注册",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable {
+                            registerMode = !registerMode
+                            useLdap = false
+                            errorMsg = ""
+                            successMsg = ""
+                        }
+                    )
+                } else {
+                    Spacer(Modifier.width(1.dp))
+                }
                 if (!registerMode) {
                     Text(
                         "忘记密码？",

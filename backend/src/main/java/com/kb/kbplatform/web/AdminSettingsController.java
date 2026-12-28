@@ -143,6 +143,30 @@ public class AdminSettingsController {
         }
     }
 
+    /** 规范化重写 auth_policy：仅保留允许自助注册开关（默认关闭，防止公网任意建号） */
+    @SuppressWarnings("unchecked")
+    private static String sanitizeAuthPolicy(String value) {
+        if (value == null) return "{\"allowRegister\":false}";
+        if (value.length() > 2000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "auth_policy 过长");
+        }
+        Map<String, Object> root;
+        try {
+            root = SITE_JSON.readValue(value, Map.class);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "auth_policy 不是合法 JSON");
+        }
+        boolean allow = Boolean.TRUE.equals(root.get("allowRegister"))
+                || "true".equalsIgnoreCase(String.valueOf(root.get("allowRegister")));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("allowRegister", allow);
+        try {
+            return SITE_JSON.writeValueAsString(out);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "auth_policy 序列化失败");
+        }
+    }
+
     /** 写入 / 覆盖某个设置项（请求体 { value }） */
     @PutMapping("/{key}")
     public Map<String, Object> put(@RequestAttribute("kbUser") TokenClaims c,
@@ -151,8 +175,9 @@ public class AdminSettingsController {
         requirePerm(c);
         String value = body == null ? null : body.get("value");
         if (value == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "value 不能为空");
-        // site_info 走「校验 + 规范化重写」：写库的是重写后的严格结构，原始入参不落库
+        // site_info / auth_policy 走「校验 + 规范化重写」：写库的是重写后的严格结构，原始入参不落库
         if ("site_info".equals(key)) value = sanitizeSiteInfo(value);
+        if ("auth_policy".equals(key)) value = sanitizeAuthPolicy(value);
         SysSetting s = settingRepo.findByKey(key).orElse(new SysSetting(key, value));
         s.setValue(value);
         s.setUpdatedAt(LocalDateTime.now());

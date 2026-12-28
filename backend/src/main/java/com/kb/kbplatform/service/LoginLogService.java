@@ -27,12 +27,30 @@ public class LoginLogService {
         this.repo = repo;
     }
 
+    /**
+     * 对不存在账号的失败登录名做脱敏：访客常会把密码误填进用户名框，
+     * 若原样落库会导致登录日志暴露明文密码。已存在账号（userId != null）保留原名以便排查爆破。
+     */
+    private static String maskUnknownUsername(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        if (s.isEmpty()) return "";
+        int len = s.length();
+        if (len <= 2) return s.charAt(0) + "***";
+        if (len <= 5) return s.charAt(0) + "***" + s.charAt(len - 1);
+        return s.substring(0, 2) + "***" + s.charAt(len - 1);
+    }
+
     /** 记录一次登录尝试 */
     public void record(Long userId, String username, boolean success, String reason, HttpServletRequest request) {
         try {
             LoginLog l = new LoginLog();
             l.setUserId(userId);
-            l.setUsername(username == null ? "" : username);
+            String recorded = (username == null) ? "" : username;
+            if (!success && userId == null) {
+                recorded = maskUnknownUsername(recorded);
+            }
+            l.setUsername(recorded);
             l.setSuccess(success);
             l.setReason(success ? null : (reason == null ? "" : reason));
             l.setIp(clientIp(request));

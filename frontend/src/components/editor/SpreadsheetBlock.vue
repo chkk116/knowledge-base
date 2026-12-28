@@ -446,6 +446,18 @@ function mountSheet() {
     row: { len: 100, height: 25 },
     col: { len: 26, width: 100, indexWidth: 60, minWidth: 60 },
   })
+  // 安全缓解（x-data-spreadsheet <=1.1.9 XSS）：editor.textlineEl 仅用于测量文本框宽度，
+  // 原实现用 innerHTML 写入单元格内容会在编辑含 HTML 的单元格时执行脚本；强制改走 textContent。
+  const tl = sheet?.sheet?.editor?.textlineEl
+  if (tl && tl.el) {
+    tl.html = (content) => {
+      if (content !== undefined) {
+        tl.el.textContent = content == null ? '' : String(content)
+        return tl
+      }
+      return tl.el.textContent
+    }
+  }
   // 协同环境下以 Y.Map 为准（含他人已填的单元格），否则用节点数据
   sheet.loadData(collab ? collab.buildData(parseData()) : parseData())
   sheet.change(onEngineChange)

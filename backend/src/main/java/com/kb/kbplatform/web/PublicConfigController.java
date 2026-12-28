@@ -106,6 +106,14 @@ public class PublicConfigController {
         }
         r.put("wxUrl", wx);
         r.put("supportUrl", support);
+        // 是否允许外部自助注册（默认关闭 false；由后台 auth_policy 控制）
+        boolean allowRegister = false;
+        SysSetting authPol = settingRepo.findByKey("auth_policy").orElse(null);
+        if (authPol != null && authPol.getValue() != null && !authPol.getValue().isBlank()) {
+            JsonNode an = parse(authPol.getValue());
+            allowRegister = Boolean.TRUE.equals(bool(an, "allowRegister"));
+        }
+        r.put("allowRegister", allowRegister);
         return r;
     }
 

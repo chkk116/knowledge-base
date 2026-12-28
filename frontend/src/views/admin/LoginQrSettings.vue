@@ -18,6 +18,9 @@ import { errMsg } from '../../utils/errMsg'
 import { resolveUrl } from '../../utils/runtimeBase'
 
 const KEY = 'login_qrcodes'
+const AUTH_POLICY_KEY = 'auth_policy'
+const allowRegister = ref(false)
+const savingReg = ref(false)
 const items = ref([])          // [{ id, label, content, image, preview }]
 const loaded = ref(false)
 const saving = ref(false)
@@ -110,6 +113,13 @@ function download(it) {
 
 onMounted(async () => {
   try {
+    const { data: ap } = await api.get(`/admin/settings/${AUTH_POLICY_KEY}`)
+    if (ap?.value) {
+      const parsed = JSON.parse(ap.value)
+      allowRegister.value = parsed?.allowRegister === true
+    }
+  } catch { allowRegister.value = false }
+  try {
     const { data } = await api.get(`/admin/settings/${KEY}`)
     if (data?.value) {
       const cfg = JSON.parse(data.value)
@@ -129,6 +139,22 @@ onMounted(async () => {
   loaded.value = true
   regen()
 })
+
+async function toggleAllowRegister(val) {
+  const prev = !val
+  savingReg.value = true
+  try {
+    await api.put(`/admin/settings/${AUTH_POLICY_KEY}`, {
+      value: JSON.stringify({ allowRegister: !!val })
+    })
+    ElMessage.success(val ? '已开启自助注册（仅建议内网环境开启）' : '已关闭自助注册，外部注册接口即时拦截')
+  } catch (e) {
+    allowRegister.value = prev
+    ElMessage.error(errMsg(e, '保存自助注册开关失败'))
+  } finally {
+    savingReg.value = false
+  }
+}
 
 async function save() {
   for (const [i, it] of items.value.entries()) {
@@ -175,6 +201,24 @@ async function save() {
       <p class="sub">登录页左下角的二维码区完全可个性化：数量不限，每项可自定义下方文字、扫码内容（链接或任意文本），或直接上传现成二维码图片。保存后即时生效，无需重启。</p>
       </div>
     </div>
+
+    <el-card shadow="never" style="margin-bottom: 16px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap">
+        <div>
+          <div style="font-size:14.5px;font-weight:600;color:#111827">允许自助注册（默认关闭）</div>
+          <div style="font-size:12.5px;color:#6b7280;margin-top:4px;line-height:1.5">
+            关闭后 <code>/api/auth/register</code> 将直接拒绝所有外部注册请求，仅管理员可在用户管理中建号；公网演示站与企业内网建议保持关闭，防止陌生人建号消耗 AI 与存储资源。
+          </div>
+        </div>
+        <el-switch
+          v-model="allowRegister"
+          :loading="savingReg"
+          active-text="允许"
+          inactive-text="关闭"
+          @change="toggleAllowRegister"
+        />
+      </div>
+    </el-card>
 
     <div class="lq-grid">
       <el-card shadow="never" class="cfg">

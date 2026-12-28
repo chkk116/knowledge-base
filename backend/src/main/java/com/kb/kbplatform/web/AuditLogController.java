@@ -56,6 +56,10 @@ public class AuditLogController {
                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
                                @RequestParam(required = false, defaultValue = "0") int page,
                                @RequestParam(required = false, defaultValue = "20") int size) {
+        // 演示账号严禁读取审计日志（防访客与内部人员操作轨迹泄露）
+        if (c == null || c.isDemo()) {
+            throw new org.springframework.web.server.ResponseStatusException(FORBIDDEN, "演示账号禁止查看操作审计日志");
+        }
         // 只读列表：ADMIN 或 AUDIT_VIEW（操作审计专用只读码，严格判定，不回退 ADMIN_VIEW）
         if (!c.isAdmin() && !c.hasPerm(Perm.AUDIT_VIEW)) {
             throw new org.springframework.web.server.ResponseStatusException(FORBIDDEN, "需要管理员权限");
