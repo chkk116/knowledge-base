@@ -1960,6 +1960,14 @@ private fun EmailBindSectionCard(onUpdated: (String, Boolean) -> Unit) {
                         color = Color(0xFFB45309),
                     )
                 } else {
+                    val trimmedEmail = email.trim()
+                    val emailValid = remember(trimmedEmail) {
+                        val at = trimmedEmail.indexOf('@')
+                        trimmedEmail.length <= 254 && at in 1..64 &&
+                            Regex("^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}$")
+                                .matches(trimmedEmail)
+                    }
+                    val showEmailErr = trimmedEmail.isNotEmpty() && !emailValid
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1967,21 +1975,32 @@ private fun EmailBindSectionCard(onUpdated: (String, Boolean) -> Unit) {
                     ) {
                         OutlinedTextField(
                             value = email,
-                            onValueChange = { email = it },
+                            onValueChange = { next ->
+                                email = next
+                                if (codeSent) {
+                                    codeSent = false
+                                    code = ""
+                                }
+                            },
                             label = { Text("邮箱地址") },
                             placeholder = { Text("name@example.com") },
+                            isError = showEmailErr,
                             singleLine = true,
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(
-                            enabled = email.isNotBlank() && !sending && cooldown <= 0,
+                            enabled = emailValid && !sending && cooldown <= 0,
                             shape = RoundedCornerShape(10.dp),
                             onClick = {
+                                if (!emailValid) {
+                                    onUpdated("请输入有效的邮箱地址（如 name@example.com）", true)
+                                    return@OutlinedButton
+                                }
                                 sending = true
                                 scope.launch {
                                     try {
-                                        KbApi.sendEmailCode(email.trim())
+                                        KbApi.sendEmailCode(trimmedEmail)
                                         codeSent = true
                                         cooldown = 60
                                         onUpdated("验证码已发送至邮箱（10 分钟内有效）", false)
@@ -2006,6 +2025,13 @@ private fun EmailBindSectionCard(onUpdated: (String, Boolean) -> Unit) {
                             )
                         }
                     }
+                    if (showEmailErr) {
+                        Text(
+                            "请输入有效的邮箱地址（如 name@example.com）",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     if (codeSent) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -2014,20 +2040,24 @@ private fun EmailBindSectionCard(onUpdated: (String, Boolean) -> Unit) {
                         ) {
                             OutlinedTextField(
                                 value = code,
-                                onValueChange = { if (it.length <= 6) code = it },
-                                label = { Text("6 位验证码") },
+                                onValueChange = { next -> code = next.filter(Char::isDigit).take(6) },
+                                label = { Text("6 位数字验证码") },
                                 singleLine = true,
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f),
                             )
                             Button(
-                                enabled = code.trim().length >= 4 && !verifying,
+                                enabled = emailValid && code.length == 6 && !verifying,
                                 shape = RoundedCornerShape(10.dp),
                                 onClick = {
+                                    if (!emailValid || code.length != 6) {
+                                        onUpdated("请输入有效邮箱与 6 位数字验证码", true)
+                                        return@Button
+                                    }
                                     verifying = true
                                     scope.launch {
                                         try {
-                                            KbApi.verifyEmailCode(email.trim(), code.trim())
+                                            KbApi.verifyEmailCode(trimmedEmail, code)
                                             runCatching { TokenStore.setInfo(KbApi.me()) }
                                             verified = true
                                             codeSent = false

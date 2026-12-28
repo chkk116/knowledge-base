@@ -264,11 +264,21 @@ async function loadEmailStatus() {
   } catch (e) { /* 忽略，默认未绑定 */ }
 }
 
+const EMAIL_RE = /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/
+function isValidEmail(raw) {
+  const s = (raw || '').trim()
+  const at = s.indexOf('@')
+  return s.length <= 254 && at > 0 && at <= 64 && EMAIL_RE.test(s)
+}
+const emailValid = computed(() => isValidEmail(email.value))
+const emailInvalidHint = computed(() => !!email.value.trim() && !emailValid.value)
+
 async function sendCode() {
-  if (!email.value.trim()) { ElMessage.warning('请先输入邮箱'); return }
+  const addr = email.value.trim()
+  if (!isValidEmail(addr)) { ElMessage.warning('请输入有效的邮箱地址（例如 name@example.com）'); return }
   sendingCode.value = true
   try {
-    await sendEmailCode(email.value.trim())
+    await sendEmailCode(addr)
     codeSent.value = true
     ElMessage.success('验证码已发送，请查收邮箱')
   } catch (e) {
@@ -279,10 +289,13 @@ async function sendCode() {
 }
 
 async function verifyEmail() {
-  if (!code.value.trim()) { ElMessage.warning('请输入验证码'); return }
+  const addr = email.value.trim()
+  const c = code.value.replace(/\D/g, '').trim()
+  if (!isValidEmail(addr)) { ElMessage.warning('请输入有效的邮箱地址'); return }
+  if (c.length !== 6) { ElMessage.warning('请输入 6 位数字验证码'); return }
   verifying.value = true
   try {
-    const { data } = await verifyEmailCode(email.value.trim(), code.value.trim())
+    const { data } = await verifyEmailCode(addr, c)
     const { data: meData } = await me()
     auth.setProfile(meData)
     emailVerified.value = true
@@ -607,13 +620,26 @@ async function doExport() {
               </template>
               <template v-else>
                 <div>
-                  <div style="display:flex;gap:8px;margin-bottom:8px">
-                    <el-input v-model="email" placeholder="输入邮箱后获取验证码" style="flex:1" :disabled="sendingCode" />
-                    <el-button :loading="sendingCode" :disabled="!email" @click="sendCode">{{ codeSent ? '重新发送' : '获取验证码' }}</el-button>
+                  <div style="display:flex;gap:8px;margin-bottom:6px">
+                    <el-input
+                      v-model="email"
+                      placeholder="输入邮箱（如 name@example.com）"
+                      style="flex:1"
+                      :disabled="sendingCode"
+                      @input="() => { if (codeSent) { codeSent = false; code = '' } }"
+                    />
+                    <el-button :loading="sendingCode" :disabled="!emailValid || !mailConfigured" @click="sendCode">{{ codeSent ? '重新发送' : '获取验证码' }}</el-button>
                   </div>
+                  <p v-if="emailInvalidHint" style="font-size:12px;color:#dc2626;margin:0 0 6px">请输入有效的邮箱地址（例如 name@example.com）</p>
                   <div v-if="codeSent" style="display:flex;gap:8px;margin-bottom:8px">
-                    <el-input v-model="code" placeholder="请输入收到的 6 位验证码" style="flex:1" maxlength="6" />
-                    <el-button type="primary" :loading="verifying" :disabled="!code" @click="verifyEmail">绑定</el-button>
+                    <el-input
+                      v-model="code"
+                      placeholder="请输入收到的 6 位数字验证码"
+                      style="flex:1"
+                      maxlength="6"
+                      @input="(v) => { code = String(v || '').replace(/\D/g, '').slice(0, 6) }"
+                    />
+                    <el-button type="primary" :loading="verifying" :disabled="!emailValid || code.length !== 6" @click="verifyEmail">绑定</el-button>
                   </div>
                   <p v-if="!mailConfigured" style="font-size:12px;color:#e37318;margin:2px 0 0">管理员尚未配置邮件服务，暂无法绑定</p>
                   <p v-else style="font-size:12px;color:#86909c;margin:2px 0 0">绑定后可用于接收密码重置链接与通知邮件</p>

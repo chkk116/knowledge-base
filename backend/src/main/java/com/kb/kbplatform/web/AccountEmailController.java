@@ -40,7 +40,19 @@ import java.util.regex.Pattern;
 public class AccountEmailController {
 
     private static final Logger log = LoggerFactory.getLogger(AccountEmailController.class);
-    private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+$");
+    private static final Pattern EMAIL = Pattern.compile(
+            "^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}$"
+    );
+    private static final Pattern SIX_DIGITS = Pattern.compile("^\\d{6}$");
+
+    private static boolean isValidEmail(String raw) {
+        if (raw == null) return false;
+        String s = raw.trim();
+        if (s.length() > 254) return false;
+        int at = s.indexOf('@');
+        if (at <= 0 || at > 64) return false;
+        return EMAIL.matcher(s).matches();
+    }
 
     private final UserRepository userRepo;
     private final MailService mailService;
@@ -72,8 +84,8 @@ public class AccountEmailController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "邮件服务未配置，无法发送验证码");
         }
         String email = body == null ? null : body.get("email");
-        if (email == null || !EMAIL.matcher(email.trim()).matches()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "邮箱格式不正确");
+        if (!isValidEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请输入有效的邮箱地址");
         }
         email = email.trim();
         // 限流：每 60 秒最多 1 次，每 10 分钟最多 10 次
@@ -107,8 +119,11 @@ public class AccountEmailController {
     public Map<String, Object> verify(@RequestAttribute("kbUser") TokenClaims c, @RequestBody Map<String, String> body) {
         String email = body == null ? null : body.get("email");
         String code = body == null ? null : body.get("code");
-        if (email == null || code == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "邮箱和验证码不能为空");
+        if (!isValidEmail(email)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请输入有效的邮箱地址");
+        }
+        if (code == null || !SIX_DIGITS.matcher(code.trim()).matches()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请输入 6 位数字验证码");
         }
         email = email.trim();
         code = code.trim();

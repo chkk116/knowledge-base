@@ -2948,6 +2948,18 @@ private fun fmtShortTime(t: String): String {
     return "${m.groupValues[2]}-${m.groupValues[3]} ${m.groupValues[4]}:${m.groupValues[5]}"
 }
 
+private val STRICT_EMAIL_RE = Regex(
+    "^[A-Za-z0-9_%+-]+(?:\\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,24}$"
+)
+
+private fun isValidEmailAddress(raw: String): Boolean {
+    val s = raw.trim()
+    if (s.length > 254) return false
+    val at = s.indexOf('@')
+    if (at <= 0 || at > 64) return false
+    return STRICT_EMAIL_RE.matches(s)
+}
+
 @Composable
 private fun DesktopEmailBindBlock(
     session: Session,
@@ -3060,6 +3072,9 @@ private fun DesktopEmailBindBlock(
         } else if (!mailConfigured) {
             Text("管理员尚未配置邮件服务，暂时无法发送绑定验证码。", fontSize = 11.5.sp, color = Color(0xFFB45309))
         } else {
+            val trimmedEmail = email.trim()
+            val emailValid = isValidEmailAddress(trimmedEmail)
+            val showEmailErr = trimmedEmail.isNotEmpty() && !emailValid
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -3067,14 +3082,22 @@ private fun DesktopEmailBindBlock(
             ) {
                 OutlinedTextField(
                     value = email,
-                    onValueChange = { email = it },
+                    onValueChange = { next ->
+                        email = next
+                        if (codeSent) {
+                            codeSent = false
+                            code = ""
+                        }
+                    },
                     singleLine = true,
-                    placeholder = { Text("输入安全邮箱获取 6 位验证码", fontSize = 12.sp, color = KbTextSub) },
+                    isError = showEmailErr,
+                    placeholder = { Text("输入安全邮箱（如 name@example.com）", fontSize = 12.sp, color = KbTextSub) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(9.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = KbPrimary,
-                        unfocusedBorderColor = KbBorder,
+                        focusedBorderColor = if (showEmailErr) Color(0xFFDC2626) else KbPrimary,
+                        unfocusedBorderColor = if (showEmailErr) Color(0xFFDC2626) else KbBorder,
+                        errorBorderColor = Color(0xFFDC2626),
                     ),
                 )
                 KbGhostAction(
@@ -3084,12 +3107,16 @@ private fun DesktopEmailBindBlock(
                         codeSent -> "重新发送"
                         else -> "获取验证码"
                     },
-                    enabled = email.isNotBlank() && !sending && cooldown <= 0,
+                    enabled = emailValid && !sending && cooldown <= 0,
                 ) {
+                    if (!emailValid) {
+                        onFeedback("请输入有效的邮箱地址（例如 name@example.com）", false)
+                        return@KbGhostAction
+                    }
                     sending = true
                     scope.launch {
                         try {
-                            api.sendEmailCode(session.token, email.trim())
+                            api.sendEmailCode(session.token, trimmedEmail)
                             codeSent = true
                             cooldown = 60
                             onFeedback("验证码已发送至邮箱（10 分钟内有效）", true)
@@ -3103,6 +3130,13 @@ private fun DesktopEmailBindBlock(
                     }
                 }
             }
+            if (showEmailErr) {
+                Text(
+                    "请输入有效的邮箱地址（例如 name@example.com）",
+                    fontSize = 11.sp,
+                    color = Color(0xFFDC2626),
+                )
+            }
             if (codeSent) {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -3111,9 +3145,9 @@ private fun DesktopEmailBindBlock(
                 ) {
                     OutlinedTextField(
                         value = code,
-                        onValueChange = { if (it.length <= 6) code = it },
+                        onValueChange = { next -> code = next.filter(Char::isDigit).take(6) },
                         singleLine = true,
-                        placeholder = { Text("输入收到的 6 位验证码", fontSize = 12.sp, color = KbTextSub) },
+                        placeholder = { Text("输入收到的 6 位数字验证码", fontSize = 12.sp, color = KbTextSub) },
                         modifier = Modifier.width(220.dp),
                         shape = RoundedCornerShape(9.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -3121,11 +3155,22 @@ private fun DesktopEmailBindBlock(
                             unfocusedBorderColor = KbBorder,
                         ),
                     )
-                    KbPrimaryAction(if (verifying) "验证中…" else "验证并绑定", enabled = code.trim().length >= 4 && !verifying) {
+                    KbPrimaryAction(
+                        if (verifying) "验证中…" else "验证并绑定",
+                        enabled = emailValid && code.length == 6 && !verifying,
+                    ) {
+                        if (!emailValid) {
+                            onFeedback("请输入有效的邮箱地址", false)
+                            return@KbPrimaryAction
+                        }
+                        if (code.length != 6) {
+                            onFeedback("请输入 6 位数字验证码", false)
+                            return@KbPrimaryAction
+                        }
                         verifying = true
                         scope.launch {
                             try {
-                                api.verifyEmailCode(session.token, email.trim(), code.trim())
+                                api.verifyEmailCode(session.token, trimmedEmail, code)
                                 verified = true
                                 codeSent = false
                                 code = ""

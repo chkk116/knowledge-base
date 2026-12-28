@@ -54,11 +54,26 @@ async function loadEmail() {
   } catch { /* ignore */ }
 }
 
+const EMAIL_RE = /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,24}$/
+function isValidEmail(raw) {
+  const s = (raw || '').trim()
+  const at = s.indexOf('@')
+  return s.length <= 254 && at > 0 && at <= 64 && EMAIL_RE.test(s)
+}
+const emailValid = computed(() => isValidEmail(emailAddr.value))
+const emailInvalidHint = computed(() => !!emailAddr.value.trim() && !emailValid.value)
+
 async function doSendEmailCode() {
-  if (!emailAddr.value.trim() || sendingCode.value) return
+  const addr = emailAddr.value.trim()
+  if (sendingCode.value) return
+  if (!isValidEmail(addr)) {
+    tip.value = '请输入有效的邮箱地址（例如 name@example.com）'
+    tipErr.value = true
+    return
+  }
   sendingCode.value = true
   try {
-    await sendEmailCode(emailAddr.value.trim())
+    await sendEmailCode(addr)
     emailCodeSent.value = true
     tip.value = '验证码已发送，请查收邮箱'
     tipErr.value = false
@@ -71,10 +86,17 @@ async function doSendEmailCode() {
 }
 
 async function doVerifyEmail() {
-  if (!emailCode.value.trim() || verifyingCode.value) return
+  const addr = emailAddr.value.trim()
+  const c = emailCode.value.replace(/\D/g, '').trim()
+  if (verifyingCode.value) return
+  if (!isValidEmail(addr) || c.length !== 6) {
+    tip.value = '请输入有效邮箱与 6 位数字验证码'
+    tipErr.value = true
+    return
+  }
   verifyingCode.value = true
   try {
-    await verifyEmailCode(emailAddr.value.trim(), emailCode.value.trim())
+    await verifyEmailCode(addr, c)
     const { data: meData } = await me()
     auth.setProfile(meData)
     emailVerified.value = true
@@ -404,14 +426,30 @@ const GENDERS = [
         </template>
         <template v-else>
           <div style="display:flex;gap:8px">
-            <input v-model="emailAddr" class="f-inp" style="flex:1" type="email" placeholder="输入邮箱获取验证码" />
-            <button class="av-btn" type="button" :disabled="!emailAddr || sendingCode" @click="doSendEmailCode">
+            <input
+              v-model="emailAddr"
+              class="f-inp"
+              style="flex:1"
+              type="email"
+              placeholder="输入邮箱（如 name@example.com）"
+              @input="() => { if (emailCodeSent) { emailCodeSent = false; emailCode = '' } }"
+            />
+            <button class="av-btn" type="button" :disabled="!emailValid || sendingCode" @click="doSendEmailCode">
               {{ sendingCode ? '发送中' : (emailCodeSent ? '重发' : '发验证码') }}
             </button>
           </div>
+          <span v-if="emailInvalidHint" class="f-cnt" style="color:#dc2626">请输入有效的邮箱地址（例如 name@example.com）</span>
           <div v-if="emailCodeSent" style="display:flex;gap:8px">
-            <input v-model="emailCode" class="f-inp" style="flex:1" maxlength="6" placeholder="输入 6 位验证码" />
-            <button class="av-btn primary" type="button" :disabled="!emailCode || verifyingCode" @click="doVerifyEmail">
+            <input
+              v-model="emailCode"
+              class="f-inp"
+              style="flex:1"
+              maxlength="6"
+              inputmode="numeric"
+              placeholder="输入 6 位数字验证码"
+              @input="emailCode = emailCode.replace(/\D/g, '').slice(0, 6)"
+            />
+            <button class="av-btn primary" type="button" :disabled="!emailValid || emailCode.length !== 6 || verifyingCode" @click="doVerifyEmail">
               {{ verifyingCode ? '验证中' : '绑定' }}
             </button>
           </div>
