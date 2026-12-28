@@ -1,0 +1,80 @@
+# 多端客户端与构建指南
+
+本平台主推 **Web 端 + Kotlin 原生桌面端（Windows）+ Kotlin 原生移动端（Android）**；早期 Electron 与 Capacitor 套壳已进入归档兼容模式，不再同步新功能、不再发新版。
+
+---
+
+## 一、Windows 原生桌面端（`desktop/native` · 主推）
+
+基于 **Kotlin + Compose Multiplatform** 的原生桌面应用（非 WebView 套壳），交付为单个中文向导安装程序 `.exe`。
+
+### 核心能力
+- **原生主界面**：登录（自动感知服务端自助注册开关、风险滑块、域账号 LDAP、App 扫一扫免密登录与令牌重置密码）、可折叠双层侧栏、命令面板（`Ctrl+K`）、单实例锁与系统桌面通知。
+- **阅读与协作**：原生文章阅读页（目录、评论、点赞收藏、作者主页、大图灯箱、个人回收站、网页剪藏）；共享空间三栏协作（建空间、成员与邀请链接、凭链接加入、空间归档、模板建文档、四项文档安全属性与 Windows 系统级防截屏 `SetWindowDisplayAffinity`、内嵌 WebView2 实时协同编辑、一键调起本机 Word / Excel / WPS 编辑并监听回传）。
+- **AI、学习与沟通**：SSE 流式 AI 问答（知识库 / 通用 / 本地 Agent 8 步工具循环 / 看图问答）；课程中心、学习计划、章节笔记、结业证书、在线限时考试、模拟刷题、自建题库（单题/批量粘贴导入）与错题本；私信（头像、图片鉴权查看、引用、撤回、搜索、归档）、站内邮箱、软件库（流式下载不自动运行）、我的收藏与我的摘录。
+- **账号与后台**：个人资料/头像/密码编辑、安全邮箱绑定、登录设备管理与下线、API 密钥、个人数据 JSON 导出、自助注销；内置全量管理台页签。
+- **安全与隐私**：界面不展示服务器域名，配置读取 `%APPDATA%\kb-desktop\config.json` 或 `KB_DESKTOP_SERVER`，令牌仅驻内存不落盘；统一携带 `User-Agent: KbDesktop/1.1`。
+
+### 构建方式
+> 构建目录已重定向至纯 ASCII 路径，需使用 **JDK 21**；桌面端更新通道独立（`channel=desktop`，版本号在 `AppInfo.kt`）。
+
+```bash
+# 使用工程配套 Gradle（或系统已装 Gradle 8.14+）
+gradle -p desktop/native compileKotlin --no-daemon
+gradle -p desktop/native createDistributable   # 开发态自包含目录
+gradle -p desktop/native packageInnoSetup      # 单文件 Windows 安装包（详见 desktop/native/README.md）
+```
+
+---
+
+## 二、Android 原生端（`mobile/mobile-native` · 主推）
+
+独立 Gradle 工程（**Jetpack Compose** 原生页面 + 重型协同编辑器 WebView 混合承载），通过 `window.__KB_NATIVE_TOKEN` 桥接登录态。
+
+### 核心能力
+- **原生全流程体验**：首页极简编辑风排版与全部工具抽屉、统一全局搜索、原生写文章/编辑、文章/文档大图灯箱与长按选词、正文音视频与内嵌附件点击直调系统播放器或应用打开；CameraX + ML Kit 实时扫码（登录授权与资产扫码）、拍照四边形透视矫正与端侧离线 OCR、系统级「随手问」（`ACTION_PROCESS_TEXT` 任意 App 选词直问知识库）。
+- **共享文档三引擎编辑**：纯文本默认原生速编（零 WebView 秒开）、富图文默认移动轻编、导图/流程图/表格默认实时协同，顶栏可互切；支持空间成员管理、邀请链接生成/撤销与凭链接加入、Office/WPS 导入导出，以及系统级 `FLAG_SECURE` 防截屏与个人斜纹水印。
+- **AI、学习与个人自助**：SSE 流式 AI（折叠深度思考、看图问答、原生 12 工具 Agent 工作台）；课程中心、学习计划、章节笔记、结业证书、在线考试、自建题库与个人刷题、错题本、SM-2 复习卡；私信、站内邮箱、软件库下载安装、应用锁（PIN + 生物识别）、离线文档缓存管理、个人资料/安全邮箱/登录设备/API 密钥/个人数据导出与自助注销。
+
+### 构建方式
+```bash
+cd mobile/mobile-native
+
+# Debug 包（默认连接模拟器宿主机 http://10.0.2.2:8080）
+./gradlew :app:assembleDebug --no-daemon
+
+# Release 包（必须注入真实后端地址）
+./gradlew :app:assembleRelease -PKB_BASE_URL=https://your-domain.example --no-daemon
+```
+
+- **中文路径说明**：`gradle.properties` 已配置 `android.overridePathCheck=true`。
+- **签名配置**：Release 签名通过环境变量或用户级 `~/.gradle/gradle.properties` 传入 `KB_KS_PATH` / `KB_KS_PASS`，仓库不留口令。
+- **版本规则**：Android 原生壳版本号形如 `1.3.x-native`，其 `versionCode` 必须严格大于归档 Capacitor 版（`10310`），更新通道固定为 `app_version_native`（前端构建脚本 `frontend/build-inject-sw.cjs` 会自动校验一致性）。
+
+---
+
+## 三、客户端下载中心
+
+站内 `/download`（移动端 `/m/download`）集中展示 Web / 桌面 / Android 客户端入口；管理员可在后台 `/admin/download` 维护各平台开关与下载说明。
+
+---
+
+## 四、归档兼容客户端（不再发新版）
+
+> 以下两个旧套壳工程仅供维护已装老用户过渡，不再同步新 UI 或新特性。
+
+### 1. Electron 桌面壳（`desktop/`）
+```bash
+cd desktop
+npm install
+npm run pack   # 产物在 desktop/dist-electron/；后端地址可用 KB_BACKEND_URL / KB_BACKEND_WS 覆盖
+```
+
+### 2. Capacitor Android 壳（`mobile/android/`）
+```bash
+cd frontend && VITE_NATIVE_ORIGIN=https://your-domain.example npm run build
+cd ../desktop && node build-web.js
+cd ../mobile && npm install && node sync-web.js && npx cap sync android
+cd android && ./gradlew assembleDebug
+```
+- 历史热更包采用 RS256 元数据签名（`frontend/src/utils/bundleSignature.js` 内置公钥 fail-closed 验签）；原生壳不走热更包，升级采用 APK SHA-256 校验。
