@@ -123,9 +123,11 @@ public class MailController {
                 + "<div class=\"card\"><h2>" + (ok ? "绑定成功" : "绑定未完成") + "</h2><p>" + esc(msg) + "</p>"
                 + "<p style=\"margin-top:10px;color:#94a3b8\">本窗口可关闭，回到系统刷新即可</p></div>"
                 + "<script>try{if(window.opener){window.opener.postMessage({type:'kb-mail-oauth',ok:" + ok
-                + "},'*')}}catch(e){}setTimeout(function(){try{window.close()}catch(e){}},1200)</script>"
+                + "},window.location.origin)}}catch(e){}setTimeout(function(){try{window.close()}catch(e){}},1200)</script>"
                 + "</body></html>";
-        return ResponseEntity.ok(html);
+        return ResponseEntity.ok()
+                .header("X-Content-Type-Options", "nosniff")
+                .body(html);
     }
 
     @PostMapping("/accounts/{id}/retest")

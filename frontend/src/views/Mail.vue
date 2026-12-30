@@ -731,7 +731,9 @@ async function doOauth() {
   oauthStarting.value = true
   try {
     const { data } = await startMailOauth(form.value.provider)
-    window.open(data.url, 'kb-mail-oauth', 'width=560,height=680')
+    const u = String(data?.url || '').trim()
+    if (!/^https:\/\//i.test(u)) throw new Error('授权地址无效')
+    window.open(u, 'kb-mail-oauth', 'width=560,height=680')
   } catch (e) {
     bindError.value = e?.response?.data?.error || e.message || '无法发起授权'
   } finally {
@@ -740,6 +742,7 @@ async function doOauth() {
 }
 
 function onOauthMsg(ev) {
+  if (ev.origin !== window.location.origin) return
   const d = ev?.data
   if (!d || d.type !== 'kb-mail-oauth') return
   bindOpen.value = false

@@ -117,6 +117,46 @@ public class MailAccountService {
         return keep + "***" + email.substring(at);
     }
 
+    static int parseMailPort(Object raw, int defaultPort, String label) {
+        if (raw == null || String.valueOf(raw).isBlank()) return defaultPort;
+        int port;
+        try {
+            port = Integer.parseInt(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "必须是数字");
+        }
+        if (port < 1 || port > 65535) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "须在 1~65535 之间");
+        }
+        return port;
+    }
+
+    /** 拒绝内网/回环/链路本地/云元数据地址：防普通用户借自定义 IMAP/SMTP 主机探测内网端口（SSRF） */
+    static void assertExternalMailHost(String host, String label) {
+        String h = host == null ? "" : host.trim();
+        if (h.isEmpty() || h.indexOf(':') >= 0 && !(h.startsWith("[") && h.endsWith("]"))) {
+            // 仅接受纯域名或 IP（方括号 IPv6 允许），拒绝带协议/路径/空白的畸形主机
+            if (!h.isEmpty() && h.chars().filter(ch -> ch == ':').count() <= 1) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "地址格式不正确");
+            }
+        }
+        if (h.isEmpty() || h.contains("/") || h.contains("\\") || h.contains("@") || h.contains(" ")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "地址格式不正确");
+        }
+        String lookup = (h.startsWith("[") && h.endsWith("]")) ? h.substring(1, h.length() - 1) : h;
+        java.net.InetAddress[] addrs;
+        try {
+            addrs = java.net.InetAddress.getAllByName(lookup);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "域名无法解析：" + h);
+        }
+        for (java.net.InetAddress a : addrs) {
+            if (com.kb.kbplatform.security.NetAddressSafety.isInternal(a)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, label + "不支持连接内网或本地地址");
+            }
+        }
+    }
+
     @Transactional
     public void remove(Long userId, Long id) {
         MailAccount a = repo.findByIdAndUserId(id, userId)
@@ -138,11 +178,13 @@ public class MailAccountService {
         if (email.isEmpty() || code.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写邮箱与授权码");
         }
-        String imapHost = str(body.get("imapHost"), p.imapHost());
-        int imapPort = body.get("imapPort") == null ? p.imapPort() : Integer.parseInt(String.valueOf(body.get("imapPort")));
-        String smtpHost = str(body.get("smtpHost"), p.smtpHost());
-        int smtpPort = body.get("smtpPort") == null ? p.smtpPort() : Integer.parseInt(String.valueOf(body.get("smtpPort")));
+        String imapHost = str(body.get("imapHost"), p.imapHost()).trim();
+        int imapPort = parseMailPort(body.get("imapPort"), p.imapPort(), "IMAP 端口");
+        String smtpHost = str(body.get("smtpHost"), p.smtpHost()).trim();
+        int smtpPort = parseMailPort(body.get("smtpPort"), p.smtpPort(), "SMTP 端口");
         if (imapHost.isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请填写 IMAP 服务器");
+        assertExternalMailHost(imapHost, "IMAP 服务器");
+        if (!smtpHost.isBlank()) assertExternalMailHost(smtpHost, "SMTP 服务器");
 
         // 先真连一次，连不上直接拒绝，避免把错误凭据存进库
         try {
