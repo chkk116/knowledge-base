@@ -297,7 +297,7 @@ internal fun DocManageTab(session: Session) {
             onSize = { size = it; page = 0 },
         )
         Text(
-            "删除只移入回收站，可在「回收站」恢复；批量操作与彻底删除请在 Web 端进行",
+            "删除只移入回收站，可在「回收站」页签恢复、批量处理或彻底删除",
             fontSize = 10.sp,
             color = KbTextSub,
             maxLines = 2,

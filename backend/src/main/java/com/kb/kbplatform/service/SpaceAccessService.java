@@ -84,7 +84,7 @@ public class SpaceAccessService {
         if (spaceId == null || userId == null) return;
         try {
             DocShare s = shares.findById(spaceId).orElse(null);
-            if (s == null || !"ACTIVE".equals(s.getStatus()) || !"TEAM".equals(s.getType())) return;
+            if (s == null || s.getDeletedAt() != null || !"ACTIVE".equals(s.getStatus()) || !"TEAM".equals(s.getType())) return;
             if (s.getOwnerId().equals(userId) || perms.findByShareIdAndUserId(spaceId, userId).isPresent()) return;
             addMember(spaceId, userId, "READ");
             audit.log(userId, username, "AUTO_JOIN_SPACE", "SHARE_SPACE", spaceId, s.getName(),
@@ -98,7 +98,7 @@ public class SpaceAccessService {
 
     private DocShare requireSpace(Long spaceId) {
         DocShare s = shares.findById(spaceId).orElse(null);
-        if (s == null || !"ACTIVE".equals(s.getStatus()) || !"TEAM".equals(s.getType())) {
+        if (s == null || s.getDeletedAt() != null || !"ACTIVE".equals(s.getStatus()) || !"TEAM".equals(s.getType())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "空间不存在或不可用");
         }
         return s;

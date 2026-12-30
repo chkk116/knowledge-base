@@ -112,10 +112,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 
 /**
@@ -227,25 +227,38 @@ private fun dmDayLabel(raw: String): String {
     val key = raw.take(10)
     if (key.length < 10) return ""
     return runCatching {
-        val d = LocalDate.parse(key)
-        val today = LocalDate.now()
-        when (d) {
-            today -> "今天"
-            today.minusDays(1) -> "昨天"
-            else -> "${d.monthValue}月${d.dayOfMonth}日"
+        val parts = key.split('-')
+        if (parts.size != 3) return@runCatching key
+        val m = parts[1].toInt()
+        val d = parts[2].toInt()
+        val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val cal = Calendar.getInstance()
+        val todayKey = fmt.format(cal.time)
+        cal.add(Calendar.DAY_OF_YEAR, -1)
+        val yesterdayKey = fmt.format(cal.time)
+        when (key) {
+            todayKey -> "今天"
+            yesterdayKey -> "昨天"
+            else -> "${m}月${d}日"
         }
     }.getOrDefault(key)
 }
 
-/** 判断消息是否仍在 2 分钟可撤回窗口内（与后端校验口径一致） */
+/** 判断消息是否仍在 2 分钟可撤回窗口内（minSdk 24 兼容，禁用 java.time.*） */
 private fun canRecallDm(createdAt: String): Boolean {
     if (createdAt.isBlank()) return false
-    val millis = runCatching { Instant.parse(createdAt).toEpochMilli() }.getOrNull()
-        ?: runCatching {
-            LocalDateTime.parse(createdAt.replace(" ", "T").take(19))
-                .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }.getOrNull()
-        ?: return false
+    val s = createdAt.trim()
+    val millis = runCatching {
+        if (s.endsWith("Z")) {
+            val base = s.removeSuffix("Z").substringBefore('.').replace(' ', 'T').take(19)
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(base)?.time
+        } else {
+            val base = s.replace(' ', 'T').take(19)
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).parse(base)?.time
+        }
+    }.getOrNull() ?: return false
     return System.currentTimeMillis() - millis < 2 * 60 * 1000L
 }
 

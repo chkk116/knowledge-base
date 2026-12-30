@@ -5,6 +5,7 @@
 package com.kb.kbplatform.shell.ui.study
 
 import com.kb.kbplatform.shell.data.ApiClient
+import com.kb.kbplatform.shell.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -97,12 +98,12 @@ object StudySelfApi {
     // ---- 课程章节个人笔记 ----
 
     suspend fun getChapterNote(chapterId: Long): String = withContext(Dispatchers.IO) {
-        ApiClient.get("/api/chapters/$chapterId/note").optString("content", "")
+        ApiClient.get("/api/chapters/$chapterId/note").str("content")
     }
 
     suspend fun saveChapterNote(chapterId: Long, content: String): String = withContext(Dispatchers.IO) {
         val o = ApiClient.put("/api/chapters/$chapterId/note", JSONObject().put("content", content))
-        o.optString("content", content)
+        if (o.has("content") && !o.isNull("content")) o.str("content") else content
     }
 
     // ---- 个人自建题库 & 个人刷题 ----

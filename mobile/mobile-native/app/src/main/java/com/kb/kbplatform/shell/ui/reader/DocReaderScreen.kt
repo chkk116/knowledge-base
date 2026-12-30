@@ -118,6 +118,7 @@ fun DocReaderScreen(
     var html by remember { mutableStateOf<String?>(null) }
     var docType by remember { mutableStateOf("") }
     var myPerm by remember { mutableStateOf("") }
+    var spaceArchived by remember { mutableStateOf(false) }
     var secNoCopy by remember { mutableStateOf(false) }
     var secNoCapture by remember { mutableStateOf(false) }
     var secWatermark by remember { mutableStateOf(false) }
@@ -152,11 +153,12 @@ fun DocReaderScreen(
     var offlineSaved by remember(shareId, docId) { mutableStateOf(false) }
 
     val isAdminDoc = myPerm.uppercase() == "OWNER" || myPerm.uppercase() == "ADMIN"
+    val canEditDoc = !spaceArchived && (myPerm.isBlank() || myPerm.uppercase() in setOf("OWNER", "ADMIN", "WRITE", "EDIT"))
     val anySec = secNoCopy || secNoCapture || secWatermark || secNoExport
     val anyFromSpace = spaceNoCopy || spaceNoCapture || spaceWatermark || spaceNoExport
     val canExport = !secNoExport || isAdminDoc
     val viewerName = remember {
-        TokenStore.info.value?.optString("displayName").orEmpty()
+        TokenStore.info.value?.str("displayName").orEmpty()
             .ifBlank { TokenStore.username.value }
             .ifBlank { "内部文档" }
     }
@@ -227,6 +229,9 @@ fun DocReaderScreen(
         linkBack = emptyList()
         try {
             val d: JSONObject = KbApi.getShareDoc(shareId, docId)
+            spaceArchived = runCatching { KbApi.getShare(shareId).str("status").equals("ARCHIVED", ignoreCase = true) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                .getOrDefault(false)
             // 必须用 str()：Android 的 optString 对 JSON null 返回字面量 "null"，
             // 图块文档（正文只有一个空壳 img，或服务端 content 为空）会因此把整篇正文
             // 渲染成一行 "null"（外部测试 N155）。
@@ -337,9 +342,11 @@ fun DocReaderScreen(
             TextButton(onClick = {
                 Bookmarks.toggle(ctx, shareId, docId, title)
             }) { Text(if (bookmarked) "★" else "☆", fontSize = 15.sp) }
-            TextButton(onClick = {
-                onEdit(docType)
-            }) { Text("编辑", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
+            if (canEditDoc) {
+                TextButton(onClick = {
+                    onEdit(docType)
+                }) { Text("编辑", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
+            }
             Box {
                 IconButton(onClick = { moreMenuOpen = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "更多操作", modifier = Modifier.size(20.dp))
@@ -500,7 +507,7 @@ fun DocReaderScreen(
                         }
                     }
                     // 有图块（含「没有 data 的空壳」）：原生混排渲染，空壳给占位卡而不是空白 WebView
-                    hasDiagram -> NativeDocContent(pieces, allowCopy = !secNoCopy, onEdit = { onEdit(docType) })
+                    hasDiagram -> NativeDocContent(pieces, allowCopy = !secNoCopy, onEdit = { if (canEditDoc) onEdit(docType) })
                     needsRichWebView(html!!) -> ReaderWebView(
                         contentHtml = html!!,
                         allowCopy = !secNoCopy,

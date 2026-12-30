@@ -107,7 +107,7 @@ public class DocShareService {
     public String myPermission(Long shareId, Long userId, boolean sysAdmin) {
         if (sysAdmin) return "OWNER";
         DocShare share = shareRepo.findById(shareId).orElse(null);
-        if (share == null) return null;
+        if (share == null || share.getDeletedAt() != null) return null;
         if (share.getOwnerId().equals(userId)) return "OWNER";
         return permRepo.findByShareIdAndUserId(shareId, userId).map(DocSharePermission::getPermission).orElse(null);
     }

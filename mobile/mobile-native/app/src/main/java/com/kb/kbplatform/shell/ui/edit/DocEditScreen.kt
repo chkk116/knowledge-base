@@ -108,6 +108,7 @@ fun DocEditScreen(
 
     var resolvedDocType by remember(shareId, docId) { mutableStateOf(docType) }
     var myPerm by remember(shareId, docId) { mutableStateOf("") }
+    var spaceArchived by remember(shareId, docId) { mutableStateOf(false) }
     var secNoCapture by remember(shareId, docId) { mutableStateOf(false) }
     var hasRichEmbeds by remember(shareId, docId) { mutableStateOf(false) }
 
@@ -131,6 +132,9 @@ fun DocEditScreen(
         loadError = ""
         try {
             val d = KbApi.getShareDoc(shareId, docId)
+            spaceArchived = runCatching { KbApi.getShare(shareId).str("status").equals("ARCHIVED", ignoreCase = true) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                .getOrDefault(false)
             val t = d.str("title").ifBlank { titleHint }
             val content = d.str("content")
             val dt = d.str("docType").ifBlank { docType }
@@ -192,12 +196,16 @@ fun DocEditScreen(
         }
     }
 
-    val canWrite = myPerm.isBlank() || myPerm.uppercase() in setOf("OWNER", "ADMIN", "WRITE", "EDIT")
+    val canWrite = !spaceArchived && (myPerm.isBlank() || myPerm.uppercase() in setOf("OWNER", "ADMIN", "WRITE", "EDIT"))
 
     fun saveNative(exitAfter: Boolean = false) {
         if (saving) return
         if (!canWrite) {
-            Toast.makeText(ctx, "你对这篇文档仅有只读权限，无法保存", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                ctx,
+                if (spaceArchived) "该空间已归档（只读封存），无法保存" else "你对这篇文档仅有只读权限，无法保存",
+                Toast.LENGTH_SHORT,
+            ).show()
             return
         }
         saving = true
@@ -393,7 +401,8 @@ fun DocEditScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        "你对这篇文档仅有只读权限，无法保存修改",
+                        if (spaceArchived) "该空间已归档（只读封存），无法保存修改"
+                        else "你对这篇文档仅有只读权限，无法保存修改",
                         fontSize = 12.sp,
                         color = Color(0xFFB91C1C),
                         fontWeight = FontWeight.Medium

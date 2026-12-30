@@ -219,4 +219,18 @@ class SpaceAccessServiceTest {
         assertTrue(byId.get(1L).isRevoked(), "重新生成后旧链接必须立刻失效");
         assertThrows(ResponseStatusException.class, () -> svc.preview(TOKEN, GUEST_ID));
     }
+
+    @Test
+    void deletedSpace_blocksInviteAndDefaultJoin() {
+        activeInvite();
+        space.setDeletedAt(LocalDateTime.now());
+
+        // 软删除空间（status 仍为 ACTIVE）不可再被邀请预览或兑换加入
+        assertThrows(ResponseStatusException.class, () -> svc.preview(TOKEN, GUEST_ID));
+        assertThrows(ResponseStatusException.class, () -> svc.redeem(TOKEN, GUEST_ID, "guest"));
+
+        // 新人默认空间若已在回收站，也绝不能静默加入
+        svc.joinDefaultSpace(GUEST_ID, "guest");
+        assertTrue(members.isEmpty());
+    }
 }

@@ -737,7 +737,7 @@ fun SharesPanel(
                     when {
                         spacesLoading -> ShareHint("加载中…", glyph = "⏳")
                         spacesErr != null -> ShareError(spacesErr ?: "", onRetry = { spacesTick++ })
-                        spaces.isEmpty() -> ShareHint("还没有协作空间\n可在 Web 端创建或接受邀请")
+                        spaces.isEmpty() -> ShareHint("还没有协作空间\n点上方「＋」新建团队空间，或点「↗」凭邀请链接加入")
                         else -> LazyColumn(
                             Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),

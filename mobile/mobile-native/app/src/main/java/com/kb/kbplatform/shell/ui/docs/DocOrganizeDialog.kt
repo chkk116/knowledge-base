@@ -71,6 +71,7 @@ fun DocOrganizeDialog(
 
     val targets = spaces.filter { s ->
         s.optLong("id", 0) != shareId &&
+            !s.optString("status").equals("ARCHIVED", ignoreCase = true) &&
             s.optString("myPermission").uppercase().let { it == "WRITE" || it == "ADMIN" || it == "OWNER" }
     }
 

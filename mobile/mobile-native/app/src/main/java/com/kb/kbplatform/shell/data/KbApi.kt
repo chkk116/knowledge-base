@@ -452,6 +452,10 @@ object KbApi {
     suspend fun restoreShareSpace(shareId: Long): JSONObject =
         withContext(Dispatchers.IO) { ApiClient.post("/api/doc-shares/$shareId/restore") }
 
+    /** GET /doc-shares/{id} → 单个空间详情（含 status / myPermission / 安全属性） */
+    suspend fun getShare(shareId: Long): JSONObject =
+        withContext(Dispatchers.IO) { ApiClient.get("/api/doc-shares/$shareId") }
+
     /** GET /courses → 课程列表 */
     suspend fun courses(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/courses") }
 

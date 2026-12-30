@@ -89,8 +89,8 @@ fun FeaturesScreen(onBack: () -> Unit) {
             err.isNotEmpty() -> KbError("功能开关加载失败：$err", onRetry = { tick++ })
             flags.isEmpty() -> KbEmpty("🔧", "暂无功能开关")
             else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(flags, key = { i, f -> f.optString("featureKey").ifBlank { "#$i" } }) { _, f ->
-                    val key = f.optString("featureKey", "")
+                itemsIndexed(flags, key = { i, f -> safeStr(f, "featureKey").ifBlank { "#$i" } }) { _, f ->
+                    val key = safeStr(f, "featureKey")
                     val enabled = f.optBoolean("enabled", true)
                     KbCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
@@ -340,7 +340,7 @@ fun NotifyWebhookScreen(onBack: () -> Unit) {
                     }
                     OutlinedTextField(value = type, onValueChange = { type = it }, singleLine = true,
                         label = { Text("类型（wecom / feishu …）", fontSize = 11.sp) }, modifier = Modifier.fillMaxWidth())
-                    val masked = c?.optString("urlMasked", "") ?: ""
+                    val masked = c?.let { safeStr(it, "urlMasked") }.orEmpty()
                     val hasUrl = c?.optBoolean("hasUrl", false) == true
                     val hasSecret = c?.optBoolean("hasSecret", false) == true
                     OutlinedTextField(value = url, onValueChange = { url = it }, singleLine = true,
