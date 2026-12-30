@@ -18,9 +18,22 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
 import { listAllShareDocs } from '../api/docShare'
 import { listDocs, listDocsBrief } from '../api/kb'
+import { featureMap } from '../api/features'
 
 const router = useRouter()
 const auth = useAuthStore()
+const flags = ref({})
+function flagOpen(k) {
+  if (!k) return true
+  const st = flags.value[k]
+  if (!st) return true
+  return st.enabled !== false || st.closeMode === 'MAINTENANCE'
+}
+async function loadFlags() {
+  try { const { data } = await featureMap(); flags.value = data || {} } catch { /* 静默回落 */ }
+}
+onMounted(() => { loadFlags(); window.addEventListener('kb:feature-flags-changed', loadFlags) })
+onBeforeUnmount(() => window.removeEventListener('kb:feature-flags-changed', loadFlags))
 
 const open = ref(false)
 const query = ref('')
@@ -46,21 +59,21 @@ const PAGES = [
   { label: '我的文章', path: '/my/posts', kw: 'wode wenzhang' },
   { label: 'AI 问答', path: '/ai/chat', kw: 'ai chat wenti agent' },
   { label: '我的 AI 模型', path: '/my-ai-models', kw: 'ai model zidingyi 自定义模型 key' },
-  { label: '培训课程', path: '/study/courses', kw: 'peixun kecheng course' },
+  { label: '培训课程', path: '/study/courses', feature: 'courses', kw: 'peixun kecheng course' },
   { label: '在线考试', path: '/exams', kw: 'kaoshi exam' },
   { label: '模拟练习', path: '/exams/practice', kw: 'lianxi practice shuati' },
   { label: '错题本', path: '/exams/wrong', kw: 'cuoti wrong fuxi' },
   { label: '我的成绩', path: '/exams/mine', kw: 'chengji score record' },
   { label: '我的题库（AI 出题）', path: '/my-quiz', kw: 'wodeceti quiz personal' },
   { label: '私信消息', path: '/messages', kw: 'sixin xiaoxi dm chat' },
-  { label: '我的邮箱', path: '/mail', kw: 'youxiang youjian mail email imap' },
+  { label: '我的邮箱', path: '/mail', feature: 'mail', kw: 'youxiang youjian mail email imap' },
   { label: '我的收藏', path: '/favorites', kw: 'shoucang favorite' },
   { label: '浏览历史', path: '/history', kw: 'liulan history' },
   { label: '我的订阅', path: '/subscriptions', kw: 'dingyue subscribe' },
   { label: '我的文件', path: '/files', kw: 'wenjian file upload' },
   { label: '我的勋章', path: '/badges', kw: 'xunzhang badge' },
-  { label: '积分排行', path: '/ranking', kw: 'paihang rank' },
-  { label: '积分明细', path: '/points/log', kw: 'jifen points log' },
+  { label: '积分排行', path: '/ranking', feature: 'ranking', kw: 'paihang rank' },
+  { label: '积分明细', path: '/points/log', feature: 'points', kw: 'jifen points log' },
   { label: '通知中心', path: '/notifications', kw: 'tongzhi notice' },
   { label: '回收站', path: '/recycle', kw: 'huishouzhan recycle trash' },
   { label: '全文搜索', path: '/search', kw: 'sousuo search' },
@@ -86,7 +99,7 @@ const PAGES = [
   { label: '培训管理', path: '/admin/courses', perm: 'COURSE_MANAGE', kw: 'peixun course' },
   { label: '考试管理', path: '/admin/exams', perm: 'EXAM_MANAGE', kw: 'kaoshi exam' },
   { label: '主观题阅卷', path: '/admin/exam-grading', perm: 'EXAM_MANAGE', kw: 'yuejuan grading pigaifen' },
-  { label: '资产管理', path: '/admin/assets', perm: 'ASSET_MANAGE', kw: 'zichan asset' },
+  { label: '资产管理', path: '/admin/assets', perm: 'ASSET_MANAGE', feature: 'assets', kw: 'zichan asset' },
   { label: '附件管理', path: '/admin/files', adminOnly: true, kw: 'fujian attachment' },
   { label: 'AI 模型管理', path: '/admin/ai-models', perm: 'AI_MANAGE', kw: 'ai moxing model key' },
   { label: 'AI 能力配置', path: '/admin/ai-capabilities', perm: 'AI_MANAGE', kw: 'ai nengli ocr tupian shipin' },
@@ -101,7 +114,7 @@ const PAGES = [
   { label: '外观设置', path: '/admin/appearance', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', kw: 'waiguan appearance theme logo' },
   { label: '水印设置', path: '/admin/watermark', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', kw: 'shuiyin watermark' },
   { label: '通知外发', path: '/admin/notify-webhook', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', kw: 'webhook tongzhi notify 企微 钉钉' },
-  { label: '邮件设置', path: '/admin/mail', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', kw: 'youjian smtp mail template' },
+  { label: '邮件设置', path: '/admin/mail', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', feature: 'mail', kw: 'youjian smtp mail template' },
   { label: '企业登录', path: '/admin/sso-ldap', perm: 'SSO_MANAGE|CORE_MAINTAIN', kw: 'ldap ad sso oidc 域账号 单点登录' },
   { label: '客户端下载配置', path: '/admin/download', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', kw: 'xiazai download client' },
   { label: '场景模板', path: '/admin/scenario', perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', kw: 'changjing scenario 术语 模板' },
@@ -116,6 +129,7 @@ const ACTIONS = [
 
 const visiblePages = computed(() =>
   PAGES.filter((p) => {
+    if (p.feature && !flagOpen(p.feature)) return false
     if (p.fullAdminOnly) return auth.isAdmin
     if (p.adminOnly) {
       const any = p.anyPerm || []

@@ -38,11 +38,14 @@ public class SelfExamController {
     private final AiQuestionService aiQuestions;
     private final ExamService svc;
     private final QuestionRepository qRepo;
+    private final com.kb.kbplatform.service.DocShareService docShare;
 
-    public SelfExamController(AiQuestionService aiQuestions, ExamService svc, QuestionRepository qRepo) {
+    public SelfExamController(AiQuestionService aiQuestions, ExamService svc, QuestionRepository qRepo,
+                              com.kb.kbplatform.service.DocShareService docShare) {
         this.aiQuestions = aiQuestions;
         this.svc = svc;
         this.qRepo = qRepo;
+        this.docShare = docShare;
     }
 
     public static String personalCategory(Long userId) {
@@ -93,6 +96,19 @@ public class SelfExamController {
             req.question.setId(null);
             req.question.setCategory(personalCategory(userId));
             req.question.setCreatorId(userId);
+            if (req.question.getSourceShareId() != null && req.question.getSourceDocId() != null) {
+                var doc = docShare.getDoc(req.question.getSourceShareId(), req.question.getSourceDocId(), userId, false);
+                if (req.question.getSourceDocUpdatedAt() == null) req.question.setSourceDocUpdatedAt(doc.getUpdatedAt());
+                if (req.question.getSourceQuote() != null) {
+                    String qt = req.question.getSourceQuote().trim();
+                    req.question.setSourceQuote(qt.length() > 1000 ? qt.substring(0, 1000) : (qt.isEmpty() ? null : qt));
+                }
+            } else {
+                req.question.setSourceShareId(null);
+                req.question.setSourceDocId(null);
+                req.question.setSourceQuote(null);
+                req.question.setSourceDocUpdatedAt(null);
+            }
             saved.add(svc.adminSaveQuestion(req.question, req.options));
         }
         return saved;
@@ -112,6 +128,10 @@ public class SelfExamController {
             row.put("type", q.getType());
             row.put("content", q.getContent());
             row.put("analysis", q.getAnalysis());
+            row.put("sourceShareId", q.getSourceShareId());
+            row.put("sourceDocId", q.getSourceDocId());
+            row.put("sourceQuote", q.getSourceQuote());
+            row.put("sourceDocUpdatedAt", q.getSourceDocUpdatedAt());
             row.put("createdAt", q.getCreatedAt());
             out.add(row);
         }

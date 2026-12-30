@@ -64,4 +64,14 @@ public class WrongLoopController {
                                           @PathVariable Long shareId, @PathVariable Long docId) {
         return svc.weakPoints(uid(c), c.isAdmin(), shareId, docId);
     }
+
+    /** 跨空间易错条款总表：优先汇总精确绑定了来源文档与原文摘录的题目 */
+    @GetMapping("/api/exams/weak-clauses")
+    public Map<String, Object> weakClauses(@RequestAttribute("kbUser") TokenClaims c,
+                                           @RequestParam(required = false) Long shareId,
+                                           @RequestParam(defaultValue = "0") int minAttempts) {
+        Long userId = uid(c);
+        boolean canManageAll = c.isAdmin() || c.hasPerm("EXAM_MANAGE");
+        return svc.weakClauses(userId, c.isAdmin(), canManageAll, shareId, Math.max(0, minAttempts));
+    }
 }

@@ -49,7 +49,7 @@ const routes = [
   { path: '/developer', redirect: { path: '/preferences', query: { tab: 'guide' } } },
   // 我的文件：文件中心（与移动端 MobileFiles 共用一套接口）
   { path: '/files', component: () => import('../views/FileCenter.vue'), meta: { title: '我的文件', maintenance: 'profile' } },
-  { path: '/ranking', component: () => import('../views/Ranking.vue'), meta: { title: '积分排行榜' } },
+  { path: '/ranking', component: () => import('../views/Ranking.vue'), meta: { title: '积分排行榜', maintenance: 'ranking' } },
   // 徽章 / 勋章墙：基于用户实时统计派生（积分 / 文章 / 获赞 / 粉丝等），无需落库
   { path: '/badges', component: () => import('../views/Badges.vue'), meta: { title: '我的勋章', maintenance: 'profile' } },
   { path: '/ai/chat', component: () => import('../views/AiChat.vue'), meta: { title: 'AI 问答', maintenance: 'ai_chat' } },
@@ -112,19 +112,19 @@ const routes = [
   // 主观题阅卷：填空/简答交卷时不判分，管理员在这里逐题给分
   { path: '/admin/exam-grading', component: () => import('../views/admin/ExamGrading.vue'), meta: { admin: true, perm: 'EXAM_MANAGE', title: '主观题阅卷' } },
   { path: '/admin/doc-shares', component: () => import('../views/admin/DocShareManage.vue'), meta: { admin: true, perm: 'SHARE_VIEW', title: '共享文档管理' } },
-  { path: '/admin/assets', component: () => import('../views/admin/AssetManage.vue'), meta: { admin: true, perm: 'ASSET_MANAGE', title: '资产管理' } },
-  { path: '/admin/software', component: () => import('../views/admin/SoftwareManage.vue'), meta: { admin: true, perm: 'SOFTWARE_MANAGE', title: '软件库管理' } },
+  { path: '/admin/assets', component: () => import('../views/admin/AssetManage.vue'), meta: { admin: true, perm: 'ASSET_MANAGE', title: '资产管理', maintenance: 'assets' } },
+  { path: '/admin/software', component: () => import('../views/admin/SoftwareManage.vue'), meta: { admin: true, perm: 'SOFTWARE_MANAGE', title: '软件库管理', maintenance: 'software' } },
   { path: '/admin/maintain', component: () => import('../views/admin/CoreMaintain.vue'), meta: { admin: true, perm: 'SITE_FEATURE_MANAGE|CORE_MAINTAIN', title: '功能开关' } },
   { path: '/admin/watermark', component: () => import('../views/admin/WatermarkSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '水印设置' } },
   { path: '/admin/notify-webhook', component: () => import('../views/admin/NotifyWebhookSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '通知外发' } },
   { path: '/admin/reports', component: () => import('../views/admin/Reports.vue'), meta: { admin: true, perm: 'CORE_MAINTAIN', title: '举报处理' } },
   { path: '/admin/system', component: () => import('../views/admin/SystemStatus.vue'), meta: { admin: true, perm: 'SYSTEM_STATUS_VIEW|CORE_MAINTAIN', title: '系统状态' } },
-  { path: '/my-quiz', component: () => import('../views/MyQuiz.vue'), meta: { title: '我的题库' } },
+  { path: '/my-quiz', component: () => import('../views/MyQuiz.vue'), meta: { title: '我的题库', maintenance: 'exams' } },
   // 用户端软件库：浏览并下载管理员上架的软件
-  { path: '/software', component: () => import('../views/SoftwareStore.vue'), meta: { title: '软件库' } },
+  { path: '/software', component: () => import('../views/SoftwareStore.vue'), meta: { title: '软件库', maintenance: 'software' } },
   { path: '/messages', component: () => import('../views/Messages.vue'), meta: { title: '私信' } },
-  { path: '/mail', component: () => import('../views/Mail.vue'), meta: { title: '邮件' } },
-  { path: '/my-quiz/run', component: () => import('../views/MyQuizRun.vue'), meta: { title: '刷题' } },
+  { path: '/mail', component: () => import('../views/Mail.vue'), meta: { title: '邮件', maintenance: 'mail' } },
+  { path: '/my-quiz/run', component: () => import('../views/MyQuizRun.vue'), meta: { title: '刷题', maintenance: 'exams' } },
   { path: '/admin/sso-ldap', component: () => import('../views/admin/SsoSettings.vue'), meta: { admin: true, perm: 'SSO_MANAGE|CORE_MAINTAIN', title: '企业登录' } },
   { path: '/admin/login-qr', component: () => import('../views/admin/LoginQrSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '登录页二维码' } },
   { path: '/admin/appearance', component: () => import('../views/admin/AppearanceSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '外观设置' } },
@@ -137,7 +137,7 @@ const routes = [
   { path: '/admin/integrations', component: () => import('../views/admin/Integrations.vue'), meta: { fullAdminOnly: true, title: '集成中心' } },
   // 能力配置：文生图/文生视频/OCR 各用哪个模型（与模型池分开，避免"每条都能设用途"）
   { path: '/admin/ai-capabilities', component: () => import('../views/admin/AiCapability.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: 'AI 能力配置' } },
-  { path: '/admin/mail', component: () => import('../views/admin/MailSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '邮件设置' } },
+  { path: '/admin/mail', component: () => import('../views/admin/MailSettings.vue'), meta: { admin: true, perm: 'SITE_SETTINGS_MANAGE|CORE_MAINTAIN', title: '邮件设置', maintenance: 'mail' } },
   // AI 反馈与知识缺口看板：赞/踩 + 检索未命中（只读，AI_MANAGE 可看）
   { path: '/admin/ai-feedback', component: () => import('../views/admin/AiFeedback.vue'), meta: { admin: true, perm: 'AI_MANAGE', title: 'AI 反馈' } },
   // 检索测试：管理员验证搜索质量（引擎 / 耗时 / 命中明细），纯只读

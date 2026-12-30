@@ -43,6 +43,13 @@
           <el-button size="small" text type="danger" @click="remove(q)">删除</el-button>
         </div>
         <div class="c-q pre">{{ q.content }}</div>
+        <div v-if="q.sourceDocId && q.sourceShareId" class="c-src">
+          <el-link type="primary" :underline="false"
+                   @click="$router.push('/doc-shares/' + q.sourceShareId + '?doc=' + q.sourceDocId)">
+            查看出处原文
+          </el-link>
+          <span v-if="q.sourceQuote" class="c-quote">「{{ q.sourceQuote.slice(0, 90) }}{{ q.sourceQuote.length > 90 ? '…' : '' }}」</span>
+        </div>
         <el-collapse v-if="q.analysis" class="c-an">
           <el-collapse-item title="看解析" :name="q.id">
             <div class="pre">{{ q.analysis }}</div>
@@ -285,6 +292,8 @@ onMounted(load)
 .idx { font-size: 12px; color: #9ca3af; }
 .spacer { flex: 1; }
 .c-q { font-size: 14.5px; line-height: 1.7; color: #1f2937; }
+.c-src { margin-top: 6px; padding: 6px 10px; border-left: 3px solid #cbd5e1; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #475569; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.c-quote { flex: 1; min-width: 160px; }
 .c-an { margin-top: 6px; }
 
 .imp-ta { margin: 10px 0; }
@@ -311,6 +320,7 @@ onMounted(load)
 html.dark .hd h1, html.dark .st b, html.dark .empty-t { color: #e5e7f0; }
 html.dark .card { background: #1b1b2e; border-color: #2c2c44; }
 html.dark .c-q, html.dark .imp-q { color: #e5e7f0; }
+html.dark .c-src { background: #23233a; border-left-color: #4b5563; color: #cbd5e1; }
 html.dark .imp-list { border-top-color: #2c2c44; }
 html.dark .imp-item { border-bottom-color: #2c2c44; }
 html.dark .imp-item.bad { background: rgba(217, 119, 6, .14); }

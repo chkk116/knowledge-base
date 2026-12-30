@@ -69,7 +69,10 @@ public class AiQuestionService {
             5. 题目之间不要重复考点，覆盖主题的不同侧面。
             6. 只输出 JSON 数组，不要 markdown 代码块、不要任何前后解释。每个元素的字段：
                {"type":"SINGLE|MULTI|JUDGE|FILL|ESSAY","content":"题干","analysis":"解析",
-                "difficulty":1到5的整数,"options":[{"label":"A","content":"选项内容","isCorrect":true}]}
+                "difficulty":1到5的整数,"sourceRef":"D1-P1",
+                "options":[{"label":"A","content":"选项内容","isCorrect":true}]}
+            7. 若【参考资料】带有 [D1-P1] 这样的段落编号，每题必须填写对应的 sourceRef（如 "D1-P1"），
+               只能填写资料里实际出现的编号，严禁编造或改写；无编号资料时 sourceRef 留空字符串 ""。
             """;
 
     private final AiModelClient ai;
@@ -108,11 +111,12 @@ public class AiQuestionService {
 
         List<Map<String, Object>> materials = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
+        Map<String, SourceSegment> refMap = new LinkedHashMap<>();
         StringBuilder ctx = new StringBuilder();
 
         switch (sourceType) {
             case "DOC" -> {
-                collectDocs(req, userId, sysAdmin, ctx, materials, warnings);
+                collectDocs(req, userId, sysAdmin, ctx, materials, refMap, warnings);
                 // 一篇材料都没读到就不要再往下走：否则会拿空资料生成一组「凭常识瞎编」的题，
                 // 前端看着成功、materials 却是空的（N1）。明确报错让用户换空间/补正文。
                 if (materials.isEmpty()) {
@@ -134,7 +138,7 @@ public class AiQuestionService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     r.text() + "（若持续失败，请到「AI 模型管理」检查余额或换用其他模型）");
 
-        List<Map<String, Object>> questions = parseQuestions(r.text(), warnings);
+        List<Map<String, Object>> questions = parseQuestions(r.text(), refMap, warnings);
         if (questions.isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "AI 这次没有产出可用的题目，换个主题或补充资料后重试");
@@ -151,7 +155,8 @@ public class AiQuestionService {
     // ===================== 资料收集 =====================
 
     private void collectDocs(GenReq req, Long userId, boolean sysAdmin,
-                             StringBuilder ctx, List<Map<String, Object>> materials, List<String> warnings) {
+                             StringBuilder ctx, List<Map<String, Object>> materials,
+                             Map<String, SourceSegment> refMap, List<String> warnings) {
         if (req.shareId == null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择知识库空间");
 
@@ -175,23 +180,41 @@ public class AiQuestionService {
             }
         }
 
+        int docIdx = 0;
         for (Long docId : ids) {
             if (ctx.length() >= MAX_MATERIAL_CHARS) break;
             try {
                 SharedDocument d = docShare.getDoc(req.shareId, docId, userId, sysAdmin);
-                String text = plain(d.getContent());
+                String text = plainWithBreaks(d.getContent());
                 // 协同文档的正文只在 yjs_state 里（content 要「保存快照」才有），
                 // 直接从二进制里抽文本，否则这一档永远是空的
-                if (text.isEmpty()) text = YjsTextExtractor.extract(d.getYjsState());
+                if (text.isEmpty()) text = normalizeBreaks(YjsTextExtractor.extract(d.getYjsState()));
                 if (text.isEmpty()) {
                     warnings.add("文档《" + safeTitle(d) + "》没有正文，已跳过");
                     continue;
                 }
-                appendMaterial(ctx, "文档《" + safeTitle(d) + "》", text);
+                docIdx++;
+                String title = safeTitle(d);
+                String cut = text.length() > MAX_PER_SOURCE_CHARS ? text.substring(0, MAX_PER_SOURCE_CHARS) : text;
+                List<String> segments = splitParagraphs(cut, 320);
+                if (segments.isEmpty()) continue;
+
+                ctx.append("\n--- D").append(docIdx).append(" 文档《").append(title).append("》 ---\n");
+                for (int i = 0; i < segments.size(); i++) {
+                    String ref = "D" + docIdx + "-P" + (i + 1);
+                    String seg = segments.get(i);
+                    refMap.put(ref, new SourceSegment(d.getShareId(), d.getId(), title, d.getUpdatedAt(), seg));
+                    ctx.append('[').append(ref).append("] ").append(seg).append('\n');
+                }
                 Map<String, Object> m = new LinkedHashMap<>();
-                m.put("title", safeTitle(d));
+                m.put("refPrefix", "D" + docIdx);
+                m.put("shareId", d.getShareId());
+                m.put("docId", d.getId());
+                m.put("title", title);
                 m.put("url", null);
-                m.put("chars", Math.min(text.length(), MAX_PER_SOURCE_CHARS));
+                m.put("updatedAt", d.getUpdatedAt());
+                m.put("paragraphCount", segments.size());
+                m.put("chars", cut.length());
                 materials.add(m);
             } catch (ResponseStatusException e) {
                 warnings.add("文档 " + docId + " 读取失败：" + e.getReason());
@@ -265,7 +288,7 @@ public class AiQuestionService {
     // ===================== 解析与校验 =====================
 
     @SuppressWarnings("unchecked")
-    private List<Map<String, Object>> parseQuestions(String raw, List<String> warnings) {
+    List<Map<String, Object>> parseQuestions(String raw, Map<String, SourceSegment> refMap, List<String> warnings) {
         List<Map<String, Object>> list;
         try {
             list = JSON.readValue(extractJsonArray(raw), List.class);
@@ -275,6 +298,7 @@ public class AiQuestionService {
         }
 
         List<Map<String, Object>> out = new ArrayList<>();
+        int missingSource = 0;
         for (Map<String, Object> q : list) {
             if (q == null) continue;
             String type = str(q.get("type")).toUpperCase(Locale.ROOT);
@@ -315,7 +339,23 @@ public class AiQuestionService {
             item.put("analysis", str(q.get("analysis")));
             item.put("difficulty", Math.max(1, Math.min(5, diff)));
             item.put("options", opts);
+
+            String normRef = normalizeRef(str(q.get("sourceRef")));
+            SourceSegment seg = (refMap == null || normRef.isEmpty()) ? null : refMap.get(normRef);
+            if (seg != null) {
+                item.put("sourceRef", normRef);
+                item.put("sourceShareId", seg.shareId());
+                item.put("sourceDocId", seg.docId());
+                item.put("sourceDocTitle", seg.docTitle());
+                item.put("sourceQuote", seg.quote());
+                item.put("sourceDocUpdatedAt", seg.docUpdatedAt());
+            } else if (refMap != null && !refMap.isEmpty()) {
+                missingSource++;
+            }
             out.add(item);
+        }
+        if (missingSource > 0) {
+            warnings.add("有 " + missingSource + " 道题未返回有效出处编号，入库前建议手动核对来源文档");
         }
         return out;
     }
@@ -386,6 +426,102 @@ public class AiQuestionService {
         if (html == null || html.isEmpty()) return "";
         return Jsoup.parse(html).text().replaceAll("\\s+", " ").trim();
     }
+
+    /** 保留块级换行，便于按条款/段落编号给 AI 引用 */
+    static String plainWithBreaks(String html) {
+        if (html == null || html.isEmpty()) return "";
+        var doc = Jsoup.parse(html);
+        doc.select("br").append("\\n");
+        doc.select("p,div,li,tr,h1,h2,h3,h4,h5,h6,blockquote,pre").prepend("\\n").append("\\n");
+        return normalizeBreaks(doc.text().replace("\\n", "\n"));
+    }
+
+    private static String normalizeBreaks(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String s = raw.replace("\r\n", "\n").replace('\r', '\n');
+        String[] lines = s.split("\n");
+        StringBuilder out = new StringBuilder();
+        for (String line : lines) {
+            String t = line.replaceAll("[ \\t\\f\\u00a0]+", " ").trim();
+            if (t.isEmpty()) continue;
+            if (out.length() > 0) out.append('\n');
+            out.append(t);
+        }
+        return out.toString();
+    }
+
+    /** 将文档切分为可读的编号条款/段落（过长段落按句号切分，过短标题与后文合并） */
+    static List<String> splitParagraphs(String text, int maxChars) {
+        if (text == null || text.isBlank()) return List.of();
+        int cap = Math.max(80, maxChars);
+        List<String> rawChunks = new ArrayList<>();
+        for (String line : text.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            if (t.length() <= cap) {
+                rawChunks.add(t);
+            } else {
+                // 超过单段上限时按中文/英文句末标点切分
+                String[] sents = t.split("(?<=[。！？；;!?])");
+                StringBuilder cur = new StringBuilder();
+                for (String sent : sents) {
+                    String s = sent.trim();
+                    if (s.isEmpty()) continue;
+                    if (cur.length() > 0 && cur.length() + s.length() > cap) {
+                        rawChunks.add(cur.toString());
+                        cur.setLength(0);
+                    }
+                    if (s.length() > cap) {
+                        if (cur.length() > 0) {
+                            rawChunks.add(cur.toString());
+                            cur.setLength(0);
+                        }
+                        for (int i = 0; i < s.length(); i += cap) {
+                            rawChunks.add(s.substring(i, Math.min(s.length(), i + cap)));
+                        }
+                    } else {
+                        cur.append(s);
+                    }
+                }
+                if (cur.length() > 0) rawChunks.add(cur.toString());
+            }
+        }
+        // 把过短行（如小标题）往后合并，减少无意义碎片引用
+        List<String> merged = new ArrayList<>();
+        String pending = "";
+        for (String c : rawChunks) {
+            if (!pending.isEmpty()) {
+                if (pending.length() + 1 + c.length() <= cap) {
+                    pending = pending + " " + c;
+                    if (pending.length() >= 36) {
+                        merged.add(pending);
+                        pending = "";
+                    }
+                } else {
+                    merged.add(pending);
+                    pending = c.length() < 20 ? c : "";
+                    if (pending.isEmpty()) merged.add(c);
+                }
+            } else if (c.length() < 20) {
+                pending = c;
+            } else {
+                merged.add(c);
+            }
+        }
+        if (!pending.isEmpty()) merged.add(pending);
+        return merged;
+    }
+
+    static String normalizeRef(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim().toUpperCase(Locale.ROOT);
+        if (s.startsWith("[") && s.endsWith("]") && s.length() > 2) {
+            s = s.substring(1, s.length() - 1).trim();
+        }
+        return s.matches("D\\d+-P\\d+") ? s : "";
+    }
+
+    record SourceSegment(Long shareId, Long docId, String docTitle, java.time.LocalDateTime docUpdatedAt, String quote) {}
 
     private static String safeTitle(SharedDocument d) {
         String t = d.getTitle();

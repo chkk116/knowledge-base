@@ -5,6 +5,7 @@
       <el-tab-pane label="题库" name="bank">
         <div class="bar">
           <el-button type="primary" @click="openQuestion()">新建题目</el-button>
+          <el-button type="success" plain @click="openAiGen">AI 出题（带出处）</el-button>
           <el-select v-model="qCat" placeholder="全部分类" clearable style="width: 180px"
                      @change="loadQ" class="cat-sel">
             <el-option v-for="c in categories" :key="c" :label="c" :value="c" />
@@ -23,7 +24,16 @@
           <el-table-column label="题型" width="90">
             <template #default="{ row }">{{ typeText(row.type) }}</template>
           </el-table-column>
-          <el-table-column prop="content" label="题干" min-width="280" show-overflow-tooltip />
+          <el-table-column prop="content" label="题干" min-width="260" show-overflow-tooltip />
+          <el-table-column label="出处" width="110">
+            <template #default="{ row }">
+              <el-link v-if="row.sourceShareId && row.sourceDocId" type="primary" :underline="false"
+                       @click="jumpSourceDoc(row.sourceShareId, row.sourceDocId)">
+                查看原文
+              </el-link>
+              <span v-else class="wk-sub">未关联</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="difficulty" label="难度" width="70" />
           <el-table-column prop="category" label="分类" width="110" />
           <el-table-column label="操作" width="140">
@@ -82,6 +92,84 @@
           </el-table-column>
         </el-table>
       </el-tab-pane>
+
+      <!-- ============ 易错条款 ============ -->
+      <el-tab-pane label="易错条款" name="weak">
+        <div class="bar">
+          <el-select v-model="weakShareId" placeholder="全部可读空间" clearable style="width: 200px" @change="loadWeak">
+            <el-option v-for="s in aiSpaces" :key="s.id" :label="s.name" :value="s.id" />
+          </el-select>
+          <el-switch v-model="weakMinFive" active-text="仅看作答≥5次" @change="loadWeak" />
+          <el-button plain :loading="loadingW" @click="loadWeak">刷新</el-button>
+          <el-button type="success" plain style="margin-left:auto" @click="openAiGen">AI 出题补出处</el-button>
+        </div>
+
+        <div class="weak-kpis" v-if="weakData">
+          <div class="wk-it"><b>{{ weakData.totalClauses || 0 }}</b><span>监控条款</span></div>
+          <div class="wk-it"><b>{{ weakData.totalAttempts || 0 }}</b><span>累计作答</span></div>
+          <div class="wk-it"><b>{{ pctText(weakData.overallWrongRate) }}</b><span>综合错误率</span></div>
+          <div class="wk-it" :class="{ warn: (weakData.outdatedDocs || 0) > 0 }">
+            <b>{{ weakData.outdatedDocs || 0 }}</b><span>原文已改版</span>
+          </div>
+          <div class="wk-it" :class="{ warn: (weakData.unlinkedQuestions || 0) > 0 }">
+            <b>{{ weakData.unlinkedQuestions || 0 }}</b><span>未绑定出处题</span>
+          </div>
+        </div>
+
+        <el-alert v-if="weakData && weakData.unlinkedQuestions > 0" type="info" :closable="false" show-icon
+                  style="margin-bottom:10px"
+                  :title="'另有 ' + weakData.unlinkedQuestions + ' 道历史题目未记录来源文档，不计入本表。新题用「AI 出题（带出处）」生成会自动关联原文段落。'" />
+
+        <el-table v-stack-table :data="weakData?.items || []" border stripe v-loading="loadingW"
+                  :empty-text="loadingW ? '加载中…' : '暂无带出处的条款数据：点右上角「AI 出题补出处」即可开始统计'">
+          <el-table-column type="expand">
+            <template #default="{ row }">
+              <div class="weak-exp">
+                <div v-for="q in row.questions" :key="q.questionId" class="we-row">
+                  <el-tag size="small" effect="plain">{{ typeText(q.type) }}</el-tag>
+                  <span class="we-t">{{ q.content }}</span>
+                  <span class="we-s">作答 {{ q.attempts }} · 错误 {{ pctText(q.wrongRate) }}</span>
+                  <span v-if="q.topWrongAnswer" class="we-s">误选 {{ q.topWrongAnswer }}</span>
+                </div>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="来源文档" min-width="150">
+            <template #default="{ row }">
+              <el-link type="primary" :underline="false" @click="jumpSourceDoc(row.shareId, row.docId)">
+                {{ row.docTitle }}
+              </el-link>
+              <div v-if="row.docOutdated" class="wk-warn">原文已改版，建议核对</div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="sourceQuote" label="原文条款摘录" min-width="260" show-overflow-tooltip />
+          <el-table-column label="题 / 作答" width="96" align="center">
+            <template #default="{ row }">{{ row.questionCount }} / {{ row.attempts }}</template>
+          </el-table-column>
+          <el-table-column label="错误率" width="118" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="rateType(row.wrongRate, row.lowSample)" effect="plain">
+                {{ row.attempts ? pctText(row.wrongRate) : '未作答' }}
+              </el-tag>
+              <div v-if="row.lowSample && row.attempts > 0" class="wk-sub">样本不足(&lt;5)</div>
+            </template>
+          </el-table-column>
+          <el-table-column label="高频误选" min-width="150">
+            <template #default="{ row }">
+              <template v-if="row.topWrongAnswer">
+                <b>{{ row.topWrongAnswer }}</b>（{{ row.topWrongCount }}次）
+                <div v-if="row.topWrongText" class="wk-sub">{{ row.topWrongText }}</div>
+              </template>
+              <span v-else class="wk-sub">—</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="100" align="center">
+            <template #default="{ row }">
+              <el-button size="small" link type="primary" @click="jumpSourceDoc(row.shareId, row.docId)">修订原文</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
     </el-tabs>
 
     <!-- 题目弹窗 -->
@@ -96,6 +184,17 @@
         <el-form-item label="解析"><el-input v-model="qForm.analysis" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="难度"><el-input-number v-model="qForm.difficulty" :min="1" :max="5" /></el-form-item>
         <el-form-item label="分类"><el-input v-model="qForm.category" placeholder="如：网络安全" /></el-form-item>
+        <el-form-item v-if="qForm.sourceDocId && qForm.sourceShareId" label="来源文档">
+          <div class="q-src-box">
+            <div class="q-src-top">
+              <el-link type="primary" :underline="false" @click="jumpSourceDoc(qForm.sourceShareId, qForm.sourceDocId)">
+                打开文档 #{{ qForm.sourceDocId }}（空间 #{{ qForm.sourceShareId }}）
+              </el-link>
+              <el-button text type="danger" size="small" @click="clearQuestionSource">解除关联</el-button>
+            </div>
+            <el-input v-model="qForm.sourceQuote" type="textarea" :rows="2" placeholder="原文条款摘录（可按需微调）" />
+          </div>
+        </el-form-item>
 
         <el-form-item v-if="hasOptions" label="选项">
           <div class="opts">
@@ -222,19 +321,105 @@
         <el-button @click="deletedDlg = false">关闭</el-button>
       </template>
     </el-dialog>
+
+    <!-- AI 出题（带段落出处编号校验） -->
+    <el-dialog v-model="aiDlg" title="AI 出题（自动记录原文出处）" width="760px" :close-on-click-modal="false">
+      <el-form label-width="82px" size="default">
+        <div class="ai-grid">
+          <el-form-item label="知识空间">
+            <el-select v-model="aiForm.shareId" filterable placeholder="选择空间" style="width:100%" @change="onAiSpaceChange">
+              <el-option v-for="s in aiSpaces" :key="s.id" :label="s.name" :value="s.id" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="指定文档">
+            <el-select v-model="aiForm.docIds" multiple collapse-tags filterable clearable
+                       placeholder="留空=自动取最近文档" style="width:100%" :loading="aiLoadingDocs">
+              <el-option v-for="d in aiDocs" :key="d.id" :label="d.title" :value="d.id" />
+            </el-select>
+          </el-form-item>
+        </div>
+        <el-form-item label="出题主题">
+          <el-input v-model="aiForm.topic" placeholder="如：手卫生规范与院感防控要点" />
+        </el-form-item>
+        <div class="ai-grid3">
+          <el-form-item label="题量">
+            <el-input-number v-model="aiForm.count" :min="1" :max="20" style="width:110px" />
+          </el-form-item>
+          <el-form-item label="难度">
+            <el-select v-model="aiForm.difficulty" style="width:110px">
+              <el-option :value="0" label="不限" />
+              <el-option v-for="n in 5" :key="n" :value="n" :label="'难度 ' + n" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="分类">
+            <el-input v-model="aiForm.category" placeholder="如：院感规范" />
+          </el-form-item>
+        </div>
+        <el-form-item label="题型">
+          <el-checkbox-group v-model="aiForm.types">
+            <el-checkbox label="SINGLE">单选</el-checkbox>
+            <el-checkbox label="MULTI">多选</el-checkbox>
+            <el-checkbox label="JUDGE">判断</el-checkbox>
+            <el-checkbox label="FILL">填空</el-checkbox>
+            <el-checkbox label="ESSAY">简答</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+      </el-form>
+
+      <div class="ai-act">
+        <el-button type="primary" :loading="aiGenerating" :disabled="!aiForm.shareId || !aiForm.topic.trim()" @click="runAiGen">
+          {{ aiGenerating ? '正在读取段落并出题…' : '生成候选题目' }}
+        </el-button>
+        <span v-if="aiModel" class="wk-sub">模型：{{ aiModel }}</span>
+      </div>
+
+      <el-alert v-for="(w, wi) in aiWarnings" :key="wi" type="warning" :closable="false" show-icon
+                :title="w" style="margin-top:8px" />
+
+      <div v-if="aiCandidates.length" class="ai-cands">
+        <div v-for="(c, i) in aiCandidates" :key="i" class="ai-cand">
+          <div class="ac-hd">
+            <el-checkbox v-model="c._pick" />
+            <el-tag size="small" effect="plain">{{ typeText(c.type) }}</el-tag>
+            <el-tag v-if="c.sourceDocId" size="small" type="success" effect="plain">
+              出处 {{ c.sourceRef }} · {{ c.sourceDocTitle }}
+            </el-tag>
+            <el-tag v-else size="small" type="warning" effect="plain">未匹配出处，请核对</el-tag>
+          </div>
+          <div class="ac-q">{{ c.content }}</div>
+          <div v-if="c.options?.length" class="ac-opts">
+            <span v-for="o in c.options" :key="o.label" :class="{ ok: o.isCorrect }">{{ o.label }}.{{ o.content }}</span>
+          </div>
+          <div v-if="c.sourceQuote" class="ac-quote">「{{ c.sourceQuote }}」</div>
+          <div v-if="c.analysis" class="ac-ana">解析：{{ c.analysis }}</div>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="aiDlg = false">关闭</el-button>
+        <el-button type="primary" :loading="aiSaving" :disabled="!aiPickCount" @click="saveAiCandidates">
+          保存勾选题目到题库（{{ aiPickCount }}）
+        </el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { errMsg } from '../../utils/errMsg'
+import { listMyShares, listShareDocs } from '../../api/docShare'
 import {
   adminQuestions, adminCreateQuestion, adminUpdateQuestion, adminDeleteQuestion, adminGetQuestion,
   adminPapers, adminCreatePaper, adminUpdatePaper, adminDeletePaper, adminAssemble,
   adminBatchDeleteQuestions, adminBatchDeletePapers, adminSetPaperMock,
+  adminAiGenerateQuestions, adminBatchCreateQuestions, examWeakClauses,
   listDeletedPapers, restorePaper, purgePaper,
   importQuestions, downloadQuestionsTemplate
 } from '../../api/training'
+
+const router = useRouter()
 
 const tab = ref('bank')
 const qCat = ref('')
@@ -251,7 +436,10 @@ const loadingP = ref(true)
 const qSel = ref([])
 const pSel = ref([])
 // 切换页签 / 改筛选都清掉勾选：留着已删除的行会带着脏 id 去请求
-watch(tab, () => { qSel.value = []; pSel.value = [] })
+watch(tab, (t) => {
+  qSel.value = []; pSel.value = []
+  if (t === 'weak') { loadSpaces(); loadWeak() }
+})
 watch(qCat, () => { qSel.value = [] })
 
 const typeText = (t) => ({ SINGLE: '单选', MULTI: '多选', JUDGE: '判断', FILL: '填空', ESSAY: '简答' }[t] || t)
@@ -272,7 +460,25 @@ const editingQ = ref(null)
 let qLoadSeq = 0   // 题目详情请求代次（防回填竞态）
 const saving = ref(false)
 const qForm = ref(blankQ())
-function blankQ() { return { type: 'SINGLE', content: '', analysis: '', difficulty: 1, category: '', options: [{ label: 'A', content: '', isCorrect: false }] } }
+function blankQ() {
+  return {
+    type: 'SINGLE', content: '', analysis: '', difficulty: 1, category: '',
+    sourceShareId: null, sourceDocId: null, sourceQuote: '', sourceDocUpdatedAt: null,
+    clearSource: false,
+    options: [{ label: 'A', content: '', isCorrect: false }],
+  }
+}
+function clearQuestionSource() {
+  qForm.value.sourceShareId = null
+  qForm.value.sourceDocId = null
+  qForm.value.sourceQuote = ''
+  qForm.value.sourceDocUpdatedAt = null
+  qForm.value.clearSource = true
+}
+function jumpSourceDoc(shareId, docId) {
+  if (!shareId || !docId) return
+  router.push(`/doc-shares/${shareId}?doc=${docId}`)
+}
 const onTypeChange = () => { if (hasOptions.value && (!qForm.value.options || !qForm.value.options.length)) qForm.value.options = [{ label: 'A', content: '', isCorrect: false }] }
 
 const openQuestion = async (row) => {
@@ -309,7 +515,13 @@ const saveQuestion = () => {
   // 后端不校验，脏数据会直接影响考生（无答案题/0 分题）
   const content = String(f.content || '').trim()
   if (!content) { ElMessage.warning('题干不能为空'); saving.value = false; return }
-  const q = { type: f.type, content, analysis: f.analysis, difficulty: f.difficulty, category: f.category }
+  const q = {
+    type: f.type, content, analysis: f.analysis, difficulty: f.difficulty, category: f.category,
+    sourceShareId: f.clearSource ? null : f.sourceShareId,
+    sourceDocId: f.clearSource ? null : f.sourceDocId,
+    sourceQuote: f.clearSource ? null : f.sourceQuote,
+    sourceDocUpdatedAt: f.clearSource ? null : f.sourceDocUpdatedAt,
+  }
   const opts = hasOptions.value ? f.options.map((o, i) => ({ label: String.fromCharCode(65 + i), content: String(o.content || '').trim(), isCorrect: !!o.isCorrect })) : []
   if (hasOptions.value) {
     if (opts.length < 2) { ElMessage.warning('客观题至少需要 2 个选项'); saving.value = false; return }
@@ -321,8 +533,14 @@ const saveQuestion = () => {
       ElMessage.warning('多选题至少要有 2 个正确项'); saving.value = false; return
     }
   }
-  const req = editingQ.value ? adminUpdateQuestion(editingQ.value.id, q, opts) : adminCreateQuestion(q, opts)
-  req.then(() => { ElMessage.success('已保存'); qDlg.value = false; loadQ() })
+  const req = editingQ.value
+    ? adminUpdateQuestion(editingQ.value.id, q, opts)
+    : adminCreateQuestion(q, opts)
+  // 若编辑时点过「解除关联」，显式透传 clearSource 避免被后端视为「未改动」
+  const saveReq = (editingQ.value && f.clearSource)
+    ? import('../../api/request').then(({ default: api }) => api.put('/admin/exams/questions/' + editingQ.value.id, { question: q, options: opts, clearSource: true }))
+    : req
+  saveReq.then(() => { ElMessage.success('已保存'); qDlg.value = false; loadQ() })
     .catch(e => ElMessage.error(errMsg(e, '保存失败')))
     .finally(() => saving.value = false)
 }
@@ -578,7 +796,132 @@ const loadQ = () => {
 }
 const loadP = () => { loadingP.value = true; adminPapers().then(r => { papers.value = r.data || r || [] }).catch((e) => ElMessage.error(errMsg(e, '加载试卷失败'))).finally(() => loadingP.value = false) }
 
-onMounted(() => { loadQ(); loadP() })
+onMounted(() => { loadQ(); loadP(); loadSpaces() })
+
+// ---- AI 出题（带段落出处编号校验） ----
+const aiSpaces = ref([])
+const aiDocs = ref([])
+const aiLoadingDocs = ref(false)
+const aiDlg = ref(false)
+const aiGenerating = ref(false)
+const aiSaving = ref(false)
+const aiModel = ref('')
+const aiWarnings = ref([])
+const aiCandidates = ref([])
+const aiForm = reactive({ shareId: null, docIds: [], topic: '', count: 5, types: ['SINGLE', 'JUDGE'], difficulty: 0, category: '' })
+const aiPickCount = computed(() => aiCandidates.value.filter((c) => c._pick).length)
+
+async function loadSpaces() {
+  if (aiSpaces.value.length) return
+  try {
+    const { data } = await listMyShares()
+    aiSpaces.value = (data || []).filter((s) => s && s.id)
+  } catch { aiSpaces.value = [] }
+}
+async function openAiGen() {
+  aiDlg.value = true
+  await loadSpaces()
+  if (!aiForm.shareId && aiSpaces.value.length) {
+    aiForm.shareId = aiSpaces.value[0].id
+    onAiSpaceChange(aiForm.shareId)
+  }
+}
+async function onAiSpaceChange(sid) {
+  aiForm.docIds = []
+  aiDocs.value = []
+  if (!sid) return
+  aiLoadingDocs.value = true
+  try {
+    const { data } = await listShareDocs(sid)
+    aiDocs.value = (data || []).filter((d) => d && !d.inbox)
+  } catch { aiDocs.value = [] }
+  finally { aiLoadingDocs.value = false }
+}
+async function runAiGen() {
+  aiGenerating.value = true
+  aiWarnings.value = []
+  aiCandidates.value = []
+  aiModel.value = ''
+  try {
+    const { data } = await adminAiGenerateQuestions({
+      topic: aiForm.topic.trim(),
+      count: aiForm.count,
+      types: aiForm.types,
+      difficulty: aiForm.difficulty,
+      category: aiForm.category.trim(),
+      sourceType: 'DOC',
+      shareId: aiForm.shareId,
+      docIds: aiForm.docIds.length ? aiForm.docIds : undefined,
+    })
+    aiModel.value = data?.model || ''
+    aiWarnings.value = data?.warnings || []
+    aiCandidates.value = (data?.questions || []).map((q) => ({ ...q, _pick: true }))
+    if (!aiCandidates.value.length) ElMessage.warning('没有生成可用题目，请换个主题或检查文档正文')
+  } catch (e) {
+    ElMessage.error(errMsg(e, 'AI 出题失败'))
+  } finally {
+    aiGenerating.value = false
+  }
+}
+async function saveAiCandidates() {
+  const picked = aiCandidates.value.filter((c) => c._pick)
+  if (!picked.length) return
+  aiSaving.value = true
+  try {
+    const items = picked.map((c) => ({
+      question: {
+        type: c.type,
+        content: c.content,
+        analysis: c.analysis,
+        difficulty: c.difficulty || 3,
+        category: aiForm.category.trim(),
+        sourceShareId: c.sourceShareId ?? null,
+        sourceDocId: c.sourceDocId ?? null,
+        sourceQuote: c.sourceQuote ?? null,
+        sourceDocUpdatedAt: c.sourceDocUpdatedAt ?? null,
+      },
+      options: (c.options || []).map((o) => ({ label: o.label, content: o.content, isCorrect: !!o.isCorrect })),
+    }))
+    await adminBatchCreateQuestions(items)
+    ElMessage.success(`已保存 ${items.length} 道题目到题库`)
+    aiDlg.value = false
+    aiCandidates.value = []
+    loadQ()
+    if (tab.value === 'weak') loadWeak()
+  } catch (e) {
+    ElMessage.error(errMsg(e, '批量保存失败'))
+  } finally {
+    aiSaving.value = false
+  }
+}
+
+// ---- 易错条款总表 ----
+const weakShareId = ref(null)
+const weakMinFive = ref(false)
+const loadingW = ref(false)
+const weakData = ref(null)
+const pctText = (r) => `${Math.round((Number(r) || 0) * 100)}%`
+const rateType = (r, lowSample) => {
+  if (lowSample) return 'info'
+  const v = Number(r) || 0
+  if (v >= 0.4) return 'danger'
+  if (v >= 0.2) return 'warning'
+  return 'success'
+}
+async function loadWeak() {
+  loadingW.value = true
+  try {
+    const params = {}
+    if (weakShareId.value) params.shareId = weakShareId.value
+    if (weakMinFive.value) params.minAttempts = 5
+    const { data } = await examWeakClauses(params)
+    weakData.value = data || null
+  } catch (e) {
+    ElMessage.error(errMsg(e, '加载易错条款失败'))
+  } finally {
+    loadingW.value = false
+  }
+}
 
 // ---- 题库 Excel 导入 ----
 const importing = ref(false)
@@ -642,6 +985,30 @@ async function downloadTpl() {
 .sf { max-width: 240px; }
 .count-hint { font-size: 12px; color: var(--el-text-color-secondary); margin-right: auto; }
 .cat-sel { flex: none; }
+.q-src-box { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.q-src-top { display: flex; align-items: center; justify-content: space-between; }
+.weak-kpis { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--el-fill-color-light); border: 1px solid var(--el-border-color-lighter); }
+.wk-it { display: flex; flex-direction: column; gap: 2px; min-width: 78px; }
+.wk-it b { font-size: 20px; color: var(--el-text-color-primary); }
+.wk-it span { font-size: 12px; color: var(--el-text-color-secondary); }
+.wk-it.warn b { color: var(--el-color-warning); }
+.wk-sub { font-size: 11.5px; color: var(--el-text-color-secondary); line-height: 1.4; }
+.wk-warn { font-size: 11.5px; color: var(--el-color-warning); font-weight: 600; margin-top: 2px; }
+.weak-exp { padding: 8px 18px; display: flex; flex-direction: column; gap: 6px; }
+.we-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.we-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.we-s { color: var(--el-text-color-secondary); white-space: nowrap; }
+.ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ai-grid3 { display: grid; grid-template-columns: auto auto 1fr; gap: 12px; }
+.ai-act { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.ai-cands { margin-top: 12px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.ai-cand { border: 1px solid var(--el-border-color-lighter); border-radius: 8px; padding: 10px 12px; }
+.ac-hd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.ac-q { font-size: 13.5px; line-height: 1.6; color: var(--el-text-color-primary); }
+.ac-opts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--el-text-color-secondary); }
+.ac-opts .ok { color: var(--el-color-success); font-weight: 600; }
+.ac-quote { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--el-color-success-light-5); background: var(--el-fill-color-light); border-radius: 4px; font-size: 12px; color: var(--el-text-color-regular); }
+.ac-ana { margin-top: 4px; font-size: 12px; color: var(--el-text-color-secondary); }
 
 /* ===== 响应式（统一断点 1024 / 640，只写布局与尺寸） ===== */
 @media (max-width: 1024px) {

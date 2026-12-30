@@ -30,12 +30,32 @@ public class AdminExamController {
     private final ExamService svc;
     private final AiQuestionService aiQuestions;
     private final com.kb.kbplatform.service.QuestionImportService questionImport;
+    private final com.kb.kbplatform.service.DocShareService docShare;
 
     public AdminExamController(ExamService svc, AiQuestionService aiQuestions,
-                               com.kb.kbplatform.service.QuestionImportService questionImport) {
+                               com.kb.kbplatform.service.QuestionImportService questionImport,
+                               com.kb.kbplatform.service.DocShareService docShare) {
         this.svc = svc;
         this.aiQuestions = aiQuestions;
         this.questionImport = questionImport;
+        this.docShare = docShare;
+    }
+
+    /** 绑定题目来源前验证当前用户对该文档确有读取权限，避免伪造 docId 越权关联其他空间文档 */
+    private void sanitizeSource(Question q, TokenClaims c) {
+        if (q.getSourceShareId() == null || q.getSourceDocId() == null) {
+            q.setSourceShareId(null);
+            q.setSourceDocId(null);
+            q.setSourceQuote(null);
+            q.setSourceDocUpdatedAt(null);
+            return;
+        }
+        var doc = docShare.getDoc(q.getSourceShareId(), q.getSourceDocId(), c.userId(), c.isAdmin());
+        if (q.getSourceDocUpdatedAt() == null) q.setSourceDocUpdatedAt(doc.getUpdatedAt());
+        if (q.getSourceQuote() != null) {
+            String qt = q.getSourceQuote().trim();
+            q.setSourceQuote(qt.length() > 1000 ? qt.substring(0, 1000) : (qt.isEmpty() ? null : qt));
+        }
     }
 
     private void requirePerm(TokenClaims c, String code) {
@@ -85,6 +105,7 @@ public class AdminExamController {
         if (req == null || req.question == null)
             throw new ResponseStatusException(BAD_REQUEST, "缺少题目内容");
         req.question.setId(null);   // 同 H1：POST 强制新建，防 id 指定覆盖已有题目
+        sanitizeSource(req.question, c);
         return svc.adminSaveQuestion(req.question, req.options);
     }
 
@@ -100,6 +121,21 @@ public class AdminExamController {
         if (req.question.getAnalysis() != null) ex.setAnalysis(req.question.getAnalysis());
         if (req.question.getDifficulty() != 0) ex.setDifficulty(req.question.getDifficulty());
         if (req.question.getCategory() != null) ex.setCategory(req.question.getCategory());
+        if (Boolean.TRUE.equals(req.clearSource)) {
+            ex.setSourceShareId(null);
+            ex.setSourceDocId(null);
+            ex.setSourceQuote(null);
+            ex.setSourceDocUpdatedAt(null);
+        } else if (req.question.getSourceShareId() != null && req.question.getSourceDocId() != null) {
+            ex.setSourceShareId(req.question.getSourceShareId());
+            ex.setSourceDocId(req.question.getSourceDocId());
+            ex.setSourceQuote(req.question.getSourceQuote());
+            ex.setSourceDocUpdatedAt(req.question.getSourceDocUpdatedAt());
+            sanitizeSource(ex, c);
+        } else if (req.question.getSourceQuote() != null && ex.getSourceDocId() != null) {
+            String qt = req.question.getSourceQuote().trim();
+            ex.setSourceQuote(qt.length() > 1000 ? qt.substring(0, 1000) : (qt.isEmpty() ? null : qt));
+        }
         return svc.adminSaveQuestion(ex, req.options);
     }
 
@@ -182,6 +218,7 @@ public class AdminExamController {
             if (req == null || req.question == null)
                 throw new ResponseStatusException(BAD_REQUEST, "第 " + (saved.size() + 1) + " 条数据为空，已整批取消保存");
             req.question.setId(null);
+            sanitizeSource(req.question, c);
             saved.add(svc.adminSaveQuestion(req.question, req.options));
         }
         return saved;
@@ -316,6 +353,8 @@ public class AdminExamController {
     public static class QuestionReq {
         public Question question;
         public List<QuestionOption> options;
+        /** 显式解绑来源文档（不传时编辑其他字段不会误清原有关联） */
+        public Boolean clearSource;
     }
 
     public static class AssembleReq {

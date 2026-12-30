@@ -127,6 +127,9 @@ export async function agentCreateQuestions(args = {}, { askUser, isDemo, session
     // 原先按 EXAM_MANAGE 走管理端接口，题目直接落进公共题库，个人题库刷新还是 0 题，
     // 而公共题库练习里会冒出这批个人题（外部测试实测到的「假成功」就是这个根因）。
     const genApi = selfExamGenerate
+    const docIds = Array.isArray(args.docIds) && args.docIds.length
+      ? args.docIds.map((x) => Number(x)).filter(Boolean)
+      : (args.docId ? [Number(args.docId)].filter(Boolean) : undefined)
     const res = await genApi({
       topic,
       count,
@@ -136,6 +139,7 @@ export async function agentCreateQuestions(args = {}, { askUser, isDemo, session
       extra: String(args.extra || '').trim(),
       sourceType,
       shareId: sourceType === 'DOC' ? shareId : null,
+      docIds: sourceType === 'DOC' ? docIds : undefined,
       urls: sourceType === 'WEB' ? urls : null,
     })
     data = res.data || res
@@ -157,9 +161,9 @@ export async function agentCreateQuestions(args = {}, { askUser, isDemo, session
   const basis = materials ? `依据：${materials}` : '依据：AI 通用知识'
   const warn = (data.warnings || []).length ? `\n（${data.warnings.length} 条提示：${data.warnings.slice(0, 2).join('；')}）` : ''
 
-  // 预览只放题干：带上选项/解析会把 agent 上下文撑爆，也让用户读不下去
+  // 预览只放题干 + 来源编号：带上选项/解析会把 agent 上下文撑爆，也让用户读不下去
   const preview = qs
-    .map((q, i) => `${i + 1}. [${TYPE_NAME[q.type] || q.type}] ${q.content}`)
+    .map((q, i) => `${i + 1}. [${TYPE_NAME[q.type] || q.type}] ${q.content}${q.sourceRef ? `（出处 ${q.sourceRef}）` : ''}`)
     .join('\n')
 
   const ans = await askUser(
@@ -179,6 +183,10 @@ export async function agentCreateQuestions(args = {}, { askUser, isDemo, session
         analysis: q.analysis,
         difficulty: q.difficulty,
         category: String(args.category || '').trim(),
+        sourceShareId: q.sourceShareId ?? null,
+        sourceDocId: q.sourceDocId ?? null,
+        sourceQuote: q.sourceQuote ?? null,
+        sourceDocUpdatedAt: q.sourceDocUpdatedAt ?? null,
       },
       options: (q.options || []).map((o) => ({ label: o.label, content: o.content, isCorrect: !!o.isCorrect })),
     }))

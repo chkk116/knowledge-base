@@ -92,13 +92,34 @@ public class WrongLoopService {
                 .toList();
     }
 
-    /** 错题 → 相关文档（只在该用户可读范围内找） */
+    /** 错题 → 相关文档（优先返回题目记录的精确出处，无出处老题再回退关键词匹配） */
     public List<Map<String, Object>> relatedDocs(Long userId, boolean sysAdmin, Long questionId) {
         Question q = qRepo.findById(questionId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "题目不存在"));
         // 只能在「自己做过的题」上查关联文档：否则可以拿题号挨个探测题库
         if (!logRepo.existsByUserIdAndQuestionId(userId, questionId)) return List.of();
-        return matchDocs(userId, sysAdmin, q, docShare.listAllDocs(userId, sysAdmin, true));
+        List<Map<String, Object>> out = new ArrayList<>();
+        if (q.getSourceShareId() != null && q.getSourceDocId() != null) {
+            try {
+                SharedDocument exact = docShare.getDoc(q.getSourceShareId(), q.getSourceDocId(), userId, sysAdmin);
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("shareId", exact.getShareId());
+                row.put("docId", exact.getId());
+                row.put("title", exact.getTitle() == null ? "未命名文档" : exact.getTitle());
+                row.put("score", 1.0);
+                row.put("exact", true);
+                row.put("docOutdated", isDocOutdated(exact, q));
+                String quote = q.getSourceQuote() == null ? "" : q.getSourceQuote().trim();
+                row.put("snippet", quote.isEmpty() ? snippet(exact.getContent() == null ? "" : exact.getContent(), List.of()) : quote);
+                out.add(row);
+                return out;
+            } catch (ResponseStatusException ignore) {
+                // 无权限或来源文档已删除：不泄露出处标题/摘录，回落关键词匹配
+            }
+        }
+        List<Map<String, Object>> guessed = matchDocs(userId, sysAdmin, q, docShare.listAllDocs(userId, sysAdmin, true));
+        for (Map<String, Object> g : guessed) g.put("exact", false);
+        return guessed;
     }
 
     /** 纯匹配：文档列表由调用方一次取好，批量场景（转卡）复用，避免每题重扫全库 */
@@ -178,12 +199,18 @@ public class WrongLoopService {
             }
             if (back.length() == 0) back.append("（本题无解析）");
 
-            // 顺带把关联文档记在卡片上，复习时能一键跳回去看原文
+            // 优先使用题目记录的精确出处；无出处或无权读取再回退关键词匹配
             Long shareId = null, docId = null;
-            List<Map<String, Object>> hit = matchDocs(userId, sysAdmin, q, docs);
-            if (!hit.isEmpty()) {
-                shareId = ((Number) hit.get(0).get("shareId")).longValue();
-                docId = ((Number) hit.get(0).get("docId")).longValue();
+            if (q.getSourceShareId() != null && q.getSourceDocId() != null
+                    && docShare.canReadSpace(q.getSourceShareId(), userId, sysAdmin)) {
+                shareId = q.getSourceShareId();
+                docId = q.getSourceDocId();
+            } else {
+                List<Map<String, Object>> hit = matchDocs(userId, sysAdmin, q, docs);
+                if (!hit.isEmpty()) {
+                    shareId = ((Number) hit.get(0).get("shareId")).longValue();
+                    docId = ((Number) hit.get(0).get("docId")).longValue();
+                }
             }
             Flashcard c = new Flashcard();
             c.setUserId(userId);
@@ -198,21 +225,16 @@ public class WrongLoopService {
         return Map.of("created", created, "skipped", skipped);
     }
 
-    /**
-     * 文档易错点：这篇文档相关的题目，全站答错了多少次。
-     * 给作者看的——「这段是不是没写清楚」。
-     */
-    public Map<String, Object> weakPoints(Long userId, boolean sysAdmin, Long shareId, Long docId) {
-        SharedDocument doc = docShare.getDoc(shareId, docId, userId, sysAdmin);
-        String title = doc.getTitle() == null ? "" : doc.getTitle();
-        String tags = doc.getTags() == null ? "" : doc.getTags();
-        List<String> kws = keywords(title, tags);
-        if (kws.isEmpty()) return Map.of("relatedQuestions", 0, "wrongRate", 0.0, "samples", List.of());
+    private static final int LOW_SAMPLE_THRESHOLD = 5;
 
-        // 文档没有分类字段，用标题/标签抽出的关键词在题库里反查（题目量级小，全量扫可接受）
-        List<Question> pool = qRepo.findAllByOrderByCreatedAtDesc();
+    private record WrongPick(String answer, long count) {}
 
-        // 题目统计一次查完（原来每题两次 count，题库一大就是几百次查询）
+    private static boolean isDocOutdated(SharedDocument doc, Question q) {
+        return doc != null && doc.getUpdatedAt() != null && q.getSourceDocUpdatedAt() != null
+                && doc.getUpdatedAt().isAfter(q.getSourceDocUpdatedAt());
+    }
+
+    private Map<Long, long[]> questionStats() {
         Map<Long, long[]> stats = new HashMap<>();
         for (Object[] row : logRepo.statsByQuestion()) {
             if (row[0] == null) continue;
@@ -220,35 +242,330 @@ public class WrongLoopService {
             long ok0 = row[2] == null ? 0 : ((Number) row[2]).longValue();
             stats.put(((Number) row[0]).longValue(), new long[]{total0, ok0});
         }
-        List<Map<String, Object>> samples = new ArrayList<>();
-        int matched = 0, total = 0, wrong = 0;
+        return stats;
+    }
+
+    private Map<Long, WrongPick> topWrongAnswers() {
+        Map<Long, WrongPick> out = new HashMap<>();
+        for (Object[] row : logRepo.wrongAnswerCountsByQuestion()) {
+            if (row[0] == null || row[1] == null) continue;
+            long qid = ((Number) row[0]).longValue();
+            String ans = String.valueOf(row[1]).trim();
+            long cnt = row[2] == null ? 0 : ((Number) row[2]).longValue();
+            if (ans.isEmpty() || cnt <= 0) continue;
+            WrongPick cur = out.get(qid);
+            if (cur == null || cnt > cur.count()) out.put(qid, new WrongPick(ans, cnt));
+        }
+        return out;
+    }
+
+    /** 把选项标签（如 "B" 或 "A,C"）翻译成可读文本，方便作者一眼看出大家误解了哪句话 */
+    private String resolveOptionText(Long qid, String answer) {
+        if (answer == null || answer.isBlank()) return "";
+        List<QuestionOption> opts = optRepo.findByQuestionIdOrderByLabelAsc(qid);
+        if (opts.isEmpty()) return "";
+        Map<String, String> byLabel = new HashMap<>();
+        for (QuestionOption o : opts) {
+            if (o.getLabel() != null) byLabel.put(o.getLabel().trim().toUpperCase(Locale.ROOT), plain(o.getContent()));
+        }
+        String[] parts = answer.split("[,，\\s]+");
+        List<String> texts = new ArrayList<>();
+        for (String p : parts) {
+            String k = p.trim().toUpperCase(Locale.ROOT);
+            String t = byLabel.get(k);
+            if (t != null && !t.isEmpty()) texts.add(k + ". " + (t.length() > 36 ? t.substring(0, 36) + "…" : t));
+        }
+        return String.join("；", texts);
+    }
+
+    /**
+     * 文档易错点：优先聚合精确绑定到本篇文档的题目与条款摘录；
+     * 对于尚无 sourceDocId 的历史题目，保留关键词启发式结果并明确标记 exact=false。
+     */
+    public Map<String, Object> weakPoints(Long userId, boolean sysAdmin, Long shareId, Long docId) {
+        SharedDocument doc = docShare.getDoc(shareId, docId, userId, sysAdmin);
+        String title = doc.getTitle() == null ? "" : doc.getTitle();
+        String tags = doc.getTags() == null ? "" : doc.getTags();
+        List<String> kws = keywords(title, tags);
+
+        List<Question> pool = qRepo.findAllByOrderByCreatedAtDesc();
+        Map<Long, long[]> stats = questionStats();
+        Map<Long, WrongPick> topWrong = topWrongAnswers();
+
+        List<Map<String, Object>> exactSamples = new ArrayList<>();
+        List<Map<String, Object>> guessedSamples = new ArrayList<>();
+        Map<String, List<Question>> byQuote = new LinkedHashMap<>();
+        int exactMatched = 0, guessedMatched = 0, outdatedCount = 0;
+        long total = 0, wrong = 0, guessedTotal = 0, guessedWrong = 0;
+
         for (Question q : pool) {
-            String text = (q.getContent() == null ? "" : q.getContent());
-            boolean hit = kws.stream().anyMatch(text::contains);
-            if (!hit) continue;
+            boolean isExact = docId.equals(q.getSourceDocId()) && shareId.equals(q.getSourceShareId());
+            // 排除他人个人自测私有题（category 以 "个人-" 开头）
+            String cat = q.getCategory() == null ? "" : q.getCategory();
+            if (cat.startsWith("个人-") && !isExact) continue;
+            if (cat.startsWith("个人-") && (q.getCreatorId() == null || !q.getCreatorId().equals(userId)) && !sysAdmin) continue;
+
             long[] st = stats.get(q.getId());
-            if (st == null || st[0] <= 0) continue;
-            long all = st[0];
-            long ok = st[1];
-            matched++;
-            total += (int) all;
-            wrong += (int) (all - ok);
-            if (samples.size() < 8) {
+            long all = st == null ? 0 : st[0];
+            long ok = st == null ? 0 : st[1];
+
+            if (isExact) {
+                exactMatched++;
+                boolean outdated = isDocOutdated(doc, q);
+                if (outdated) outdatedCount++;
+                total += all;
+                wrong += (all - ok);
+                String quote = (q.getSourceQuote() == null || q.getSourceQuote().isBlank())
+                        ? "（未记录段落摘录）" : q.getSourceQuote().trim();
+                byQuote.computeIfAbsent(quote, k -> new ArrayList<>()).add(q);
+
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("questionId", q.getId());
-                row.put("content", plain(text).length() > 60 ? plain(text).substring(0, 60) + "…" : plain(text));
+                row.put("content", briefText(q.getContent(), 80));
+                row.put("type", q.getType());
+                row.put("sourceQuote", quote);
+                row.put("docOutdated", outdated);
                 row.put("attempts", all);
-                row.put("wrongRate", Math.round((all - ok) * 100.0 / all) / 100.0);
-                samples.add(row);
+                row.put("wrongCount", Math.max(0, all - ok));
+                row.put("wrongRate", all == 0 ? 0.0 : round2((all - ok) * 100.0 / all));
+                row.put("lowSample", all < LOW_SAMPLE_THRESHOLD);
+                row.put("exact", true);
+                WrongPick wp = topWrong.get(q.getId());
+                if (wp != null) {
+                    row.put("topWrongAnswer", wp.answer());
+                    row.put("topWrongCount", wp.count());
+                    row.put("topWrongText", resolveOptionText(q.getId(), wp.answer()));
+                }
+                exactSamples.add(row);
+            } else if (q.getSourceDocId() == null && !kws.isEmpty() && all > 0) {
+                String text = q.getContent() == null ? "" : q.getContent();
+                if (kws.stream().noneMatch(text::contains)) continue;
+                guessedMatched++;
+                guessedTotal += all;
+                guessedWrong += (all - ok);
+                if (guessedSamples.size() < 8) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("questionId", q.getId());
+                    row.put("content", briefText(text, 70));
+                    row.put("attempts", all);
+                    row.put("wrongCount", Math.max(0, all - ok));
+                    row.put("wrongRate", round2((all - ok) * 100.0 / all));
+                    row.put("lowSample", all < LOW_SAMPLE_THRESHOLD);
+                    row.put("exact", false);
+                    WrongPick wp = topWrong.get(q.getId());
+                    if (wp != null) {
+                        row.put("topWrongAnswer", wp.answer());
+                        row.put("topWrongCount", wp.count());
+                    }
+                    guessedSamples.add(row);
+                }
             }
         }
-        double rate = total == 0 ? 0 : Math.round(wrong * 100.0 / total) / 100.0;
+
+        // 按原文条款汇总（给作者一眼看「哪一段最容易误解」）
+        List<Map<String, Object>> clauses = new ArrayList<>();
+        for (var e : byQuote.entrySet()) {
+            long cAtt = 0, cWrong = 0;
+            boolean anyOutdated = false;
+            WrongPick bestWp = null;
+            Long bestWpQid = null;
+            for (Question q : e.getValue()) {
+                long[] st = stats.get(q.getId());
+                if (st != null) { cAtt += st[0]; cWrong += (st[0] - st[1]); }
+                if (isDocOutdated(doc, q)) anyOutdated = true;
+                WrongPick wp = topWrong.get(q.getId());
+                if (wp != null && (bestWp == null || wp.count() > bestWp.count())) {
+                    bestWp = wp;
+                    bestWpQid = q.getId();
+                }
+            }
+            Map<String, Object> cRow = new LinkedHashMap<>();
+            cRow.put("sourceQuote", e.getKey());
+            cRow.put("questionCount", e.getValue().size());
+            cRow.put("attempts", cAtt);
+            cRow.put("wrongCount", cWrong);
+            cRow.put("wrongRate", cAtt == 0 ? 0.0 : round2(cWrong * 100.0 / cAtt));
+            cRow.put("lowSample", cAtt < LOW_SAMPLE_THRESHOLD);
+            cRow.put("docOutdated", anyOutdated);
+            if (bestWp != null && bestWpQid != null) {
+                cRow.put("topWrongAnswer", bestWp.answer());
+                cRow.put("topWrongCount", bestWp.count());
+                cRow.put("topWrongText", resolveOptionText(bestWpQid, bestWp.answer()));
+            }
+            clauses.add(cRow);
+        }
+        clauses.sort((a, b) -> {
+            int cmpSample = Boolean.compare((boolean) a.get("lowSample"), (boolean) b.get("lowSample"));
+            if (cmpSample != 0) return cmpSample;
+            int cmpRate = Double.compare((double) b.get("wrongRate"), (double) a.get("wrongRate"));
+            if (cmpRate != 0) return cmpRate;
+            return Long.compare((long) b.get("attempts"), (long) a.get("attempts"));
+        });
+        exactSamples.sort((a, b) -> Double.compare((double) b.get("wrongRate"), (double) a.get("wrongRate")));
+
+        long effTotal = exactMatched > 0 ? total : guessedTotal;
+        long effWrong = exactMatched > 0 ? wrong : guessedWrong;
         Map<String, Object> ret = new LinkedHashMap<>();
-        ret.put("relatedQuestions", matched);
-        ret.put("attempts", total);
-        ret.put("wrongRate", rate);
-        ret.put("samples", samples);
+        ret.put("shareId", shareId);
+        ret.put("docId", docId);
+        ret.put("docTitle", title);
+        ret.put("exactQuestions", exactMatched);
+        ret.put("guessedQuestions", guessedMatched);
+        ret.put("relatedQuestions", exactMatched + guessedMatched);
+        ret.put("attempts", effTotal);
+        ret.put("wrongRate", effTotal == 0 ? 0.0 : round2(effWrong * 100.0 / effTotal));
+        ret.put("outdatedCount", outdatedCount);
+        ret.put("clauses", clauses);
+        ret.put("samples", exactMatched > 0 ? exactSamples : guessedSamples);
+        ret.put("guessedSamples", exactMatched > 0 ? guessedSamples : List.of());
         return ret;
+    }
+
+    /**
+     * 跨空间「易错条款」总表：面向院感科 / 教务 / 制度维护者回答「哪一条规定最容易被误解」。
+     * 权限：EXAM_MANAGE / 管理员可见全部可读空间；普通成员仅能聚合自己拥有 WRITE/ADMIN/OWNER 权限的空间文档。
+     */
+    public Map<String, Object> weakClauses(Long userId, boolean sysAdmin, boolean canManageAll,
+                                           Long filterShareId, int minAttempts) {
+        if (filterShareId != null && !canManageAll) {
+            String perm = docShare.myPermission(filterShareId, userId, sysAdmin);
+            if (!"OWNER".equals(perm) && !"ADMIN".equals(perm) && !"WRITE".equals(perm)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要该空间的编辑或管理权限才能查看易错条款");
+            }
+        }
+        List<SharedDocument> readable = docShare.listAllDocs(userId, sysAdmin, false);
+        Map<String, SharedDocument> docByKey = new HashMap<>();
+        Map<Long, Boolean> spaceAllowed = new HashMap<>();
+        for (SharedDocument d : readable) {
+            if (filterShareId != null && !filterShareId.equals(d.getShareId())) continue;
+            if (!canManageAll) {
+                boolean ok = spaceAllowed.computeIfAbsent(d.getShareId(), sid -> {
+                    String p = docShare.myPermission(sid, userId, sysAdmin);
+                    return "OWNER".equals(p) || "ADMIN".equals(p) || "WRITE".equals(p);
+                });
+                if (!ok) continue;
+            }
+            docByKey.put(d.getShareId() + ":" + d.getId(), d);
+        }
+
+        List<Question> allQuestions = qRepo.findAllByOrderByCreatedAtDesc();
+        Map<Long, long[]> stats = questionStats();
+        Map<Long, WrongPick> topWrong = topWrongAnswers();
+
+        int unlinkedQuestions = 0;
+        Map<String, List<Question>> groups = new LinkedHashMap<>();
+        Map<String, SharedDocument> groupDoc = new HashMap<>();
+        Map<String, String> groupQuote = new HashMap<>();
+
+        for (Question q : allQuestions) {
+            String cat = q.getCategory() == null ? "" : q.getCategory();
+            if (cat.startsWith("个人-")) continue;   // 个人自测不进组织级易错条款表
+            if (q.getSourceShareId() == null || q.getSourceDocId() == null) {
+                if (canManageAll && filterShareId == null) unlinkedQuestions++;
+                continue;
+            }
+            String dk = q.getSourceShareId() + ":" + q.getSourceDocId();
+            SharedDocument doc = docByKey.get(dk);
+            if (doc == null) continue;
+            String quote = (q.getSourceQuote() == null || q.getSourceQuote().isBlank())
+                    ? "（未记录段落摘录）" : q.getSourceQuote().trim();
+            String gk = dk + "\n" + quote;
+            groups.computeIfAbsent(gk, k -> new ArrayList<>()).add(q);
+            groupDoc.put(gk, doc);
+            groupQuote.put(gk, quote);
+        }
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        long sumAttempts = 0, sumWrong = 0;
+        int outdatedDocs = 0;
+        Set<String> outdatedDocSet = new HashSet<>();
+
+        for (var e : groups.entrySet()) {
+            String gk = e.getKey();
+            SharedDocument doc = groupDoc.get(gk);
+            String quote = groupQuote.get(gk);
+            List<Question> qs = e.getValue();
+
+            long cAtt = 0, cWrong = 0;
+            boolean anyOutdated = false;
+            WrongPick bestWp = null;
+            Long bestWpQid = null;
+            List<Map<String, Object>> qRows = new ArrayList<>();
+            for (Question q : qs) {
+                long[] st = stats.get(q.getId());
+                long all = st == null ? 0 : st[0];
+                long ok = st == null ? 0 : st[1];
+                cAtt += all;
+                cWrong += (all - ok);
+                boolean out = isDocOutdated(doc, q);
+                if (out) anyOutdated = true;
+                WrongPick wp = topWrong.get(q.getId());
+                if (wp != null && (bestWp == null || wp.count() > bestWp.count())) {
+                    bestWp = wp;
+                    bestWpQid = q.getId();
+                }
+                Map<String, Object> qr = new LinkedHashMap<>();
+                qr.put("questionId", q.getId());
+                qr.put("type", q.getType());
+                qr.put("content", briefText(q.getContent(), 90));
+                qr.put("attempts", all);
+                qr.put("wrongRate", all == 0 ? 0.0 : round2((all - ok) * 100.0 / all));
+                if (wp != null) qr.put("topWrongAnswer", wp.answer());
+                qRows.add(qr);
+            }
+            if (minAttempts > 0 && cAtt < minAttempts) continue;
+
+            sumAttempts += cAtt;
+            sumWrong += cWrong;
+            if (anyOutdated) outdatedDocSet.add(doc.getShareId() + ":" + doc.getId());
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("shareId", doc.getShareId());
+            row.put("docId", doc.getId());
+            row.put("docTitle", doc.getTitle() == null ? "未命名文档" : doc.getTitle());
+            row.put("sourceQuote", quote);
+            row.put("questionCount", qs.size());
+            row.put("attempts", cAtt);
+            row.put("wrongCount", cWrong);
+            row.put("wrongRate", cAtt == 0 ? 0.0 : round2(cWrong * 100.0 / cAtt));
+            row.put("lowSample", cAtt < LOW_SAMPLE_THRESHOLD);
+            row.put("docOutdated", anyOutdated);
+            if (bestWp != null && bestWpQid != null) {
+                row.put("topWrongAnswer", bestWp.answer());
+                row.put("topWrongCount", bestWp.count());
+                row.put("topWrongText", resolveOptionText(bestWpQid, bestWp.answer()));
+            }
+            row.put("questions", qRows);
+            rows.add(row);
+        }
+        outdatedDocs = outdatedDocSet.size();
+
+        rows.sort((a, b) -> {
+            int cmpSample = Boolean.compare((boolean) a.get("lowSample"), (boolean) b.get("lowSample"));
+            if (cmpSample != 0) return cmpSample;
+            int cmpRate = Double.compare((double) b.get("wrongRate"), (double) a.get("wrongRate"));
+            if (cmpRate != 0) return cmpRate;
+            return Long.compare((long) b.get("attempts"), (long) a.get("attempts"));
+        });
+
+        Map<String, Object> ret = new LinkedHashMap<>();
+        ret.put("totalClauses", rows.size());
+        ret.put("totalAttempts", sumAttempts);
+        ret.put("overallWrongRate", sumAttempts == 0 ? 0.0 : round2(sumWrong * 100.0 / sumAttempts));
+        ret.put("outdatedDocs", outdatedDocs);
+        ret.put("unlinkedQuestions", unlinkedQuestions);
+        ret.put("lowSampleThreshold", LOW_SAMPLE_THRESHOLD);
+        ret.put("items", rows);
+        return ret;
+    }
+
+    private String briefText(String html, int max) {
+        String t = plain(html);
+        return t.length() > max ? t.substring(0, max) + "…" : t;
+    }
+
+    private static double round2(double pct) {
+        return Math.round(pct) / 100.0;
     }
 
     private String plain(String html) {

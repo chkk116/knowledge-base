@@ -32,6 +32,13 @@ public interface PracticeLogRepository extends JpaRepository<PracticeLog, Long> 
                     + "from PracticeLog l group by l.questionId")
     java.util.List<Object[]> statsByQuestion();
 
+    /** 聚合每题错选答案频次，用于「易错条款」展示高频误选项（返回 [questionId, answer, count]） */
+    @org.springframework.data.jpa.repository.Query(
+            "select l.questionId, l.answer, count(l) from PracticeLog l "
+                    + "where l.correct = false and l.answer is not null and l.answer <> '' "
+                    + "group by l.questionId, l.answer")
+    java.util.List<Object[]> wrongAnswerCountsByQuestion();
+
     /** 用户是否做过这道题：错题转卡只允许「自己做过的题」，防止靠题号批量套答案 */
     boolean existsByUserIdAndQuestionId(Long userId, Long questionId);
 }

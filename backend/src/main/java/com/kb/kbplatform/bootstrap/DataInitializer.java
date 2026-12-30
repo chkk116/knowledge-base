@@ -63,29 +63,33 @@ public class DataInitializer implements ApplicationRunner {
         seedOpsDoc();          // 知识库操作流程说明帖（按分类幂等，不重复写）
         if (commentRepo.count() == 0) seedComments();
         healSeedStatus();      // 自愈：示例帖（历史遗留内容）确保为 PUBLISHED，避免被测试/异常操作改成非发布态后从首页消失
-        seedFeatureFlags();    // 核心维护：功能开关默认全部开启（幂等，不覆盖管理员手动关闭）
+        seedFeatureFlags();    // 核心维护：默认只露出核心闭环功能，其余默认关闭（幂等，不覆盖管理员已存配置）
     }
 
     /**
-     * 核心维护 · 功能开关默认值：首次启动写入全部功能（enabled=true）。
-     * 委托给 FeatureFlagService.ensureDefaults（自带 @Transactional，跨 bean 调用确保事务生效，
-     * 避免 ApplicationRunner 自调用导致的事务代理失效）。
+     * 核心维护 · 功能开关默认值：仅缺失的 feature_key 写入库，绝不覆盖管理员已有配置。
+     * 聚焦核心闭环（文档 / 共享文档 / AI 问答 / 在线考试与复习 / 搜索 / 个人中心）默认开启；
+     * 邮箱、资产、软件库及培训课程/闯关/积分默认关闭，需要时在后台「功能开关」一键启用。
      */
     private void seedFeatureFlags() {
         flagSvc.ensureDefaults(DEFAULT_FEATURES);
     }
 
     private static final java.util.List<FeatureFlag> DEFAULT_FEATURES = java.util.List.of(
-            new FeatureFlag("ai_chat", "AI 问答", "基于知识库的智能问答；未录入训练数据时可暂时关闭", "ai", null),
-            new FeatureFlag("courses", "培训课程", "学员侧培训课程浏览与学习", "learning", "/admin/courses"),
-            new FeatureFlag("exams", "在线考试", "学员侧考试测评与成绩", "learning", "/admin/exams"),
-            new FeatureFlag("quiz", "答题闯关", "轻量答题玩法", "learning", "/admin/exams"),
-            new FeatureFlag("doc_shares", "共享文档", "团队协作空间", "collaboration", "/admin/doc-shares"),
-            new FeatureFlag("docs", "知识文档", "文章浏览 / 检索 / 发布", "core", "/admin/docs"),
-            new FeatureFlag("points", "积分体系", "积分获取 / 排行榜 / 明细", "core", "/admin/stats"),
-            new FeatureFlag("ranking", "积分排行榜", "全站积分排名展示", "core", "/admin/stats"),
-            new FeatureFlag("search", "全局搜索", "知识检索入口", "core", "/admin/docs"),
-            new FeatureFlag("profile", "个人中心", "个人资料 / 收藏 / 历史", "core", "/admin/users")
+            new FeatureFlag("docs", "知识文档", "文章浏览 / 检索 / 发布", "core", "/admin/docs", true),
+            new FeatureFlag("doc_shares", "共享文档", "团队协作空间与文档修订", "collaboration", "/admin/doc-shares", true),
+            new FeatureFlag("ai_chat", "AI 问答", "基于知识库的智能问答；未录入资料时可暂时关闭", "ai", null, true),
+            new FeatureFlag("exams", "在线考试与复习", "考试测评、练习、错题本与易错条款", "learning", "/admin/exams", true),
+            new FeatureFlag("search", "全局搜索", "知识检索入口", "core", "/admin/docs", true),
+            new FeatureFlag("profile", "个人中心", "个人资料 / 收藏 / 历史", "core", "/admin/users", true),
+            // 扩展与周边模块：新部署默认关闭，按需在「功能开关」开启
+            new FeatureFlag("courses", "培训课程", "学员侧培训课程浏览与学习", "learning", "/admin/courses", false),
+            new FeatureFlag("quiz", "答题闯关", "轻量答题玩法", "learning", "/admin/exams", false),
+            new FeatureFlag("points", "积分体系", "积分获取 / 排行榜 / 明细", "core", "/admin/stats", false),
+            new FeatureFlag("ranking", "积分排行榜", "全站积分排名展示", "core", "/admin/stats", false),
+            new FeatureFlag("mail", "我的邮箱", "外部邮箱 IMAP/SMTP 收发（默认收起）", "collaboration", "/admin/mail", false),
+            new FeatureFlag("assets", "资产管理", "固定资产台账与借还（默认收起）", "ops", "/admin/assets", false),
+            new FeatureFlag("software", "软件库", "内部软件分发与下载（默认收起）", "ops", "/admin/software", false)
     );
 
     private void ensureSeededUsers() {

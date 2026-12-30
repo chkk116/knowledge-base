@@ -18,6 +18,7 @@ const GROUP_LABELS = {
   ai: 'AI 能力',
   learning: '培训与考试',
   collaboration: '协作空间',
+  ops: '运维与扩展',
   core: '核心功能',
 }
 const groups = computed(() => {

@@ -38,10 +38,20 @@
         <div v-if="openDocs[q.id]" class="c-docs">
           <div v-if="docsLoading[q.id]" class="tip">查找相关文档…</div>
           <template v-else-if="(docsMap[q.id] || []).length">
-            <div class="c-docs-t">这道题对应的文档（按关键词命中排序）</div>
+            <div class="c-docs-t">
+              {{ docsMap[q.id].some((d) => d.exact) ? '本题对应的原文出处' : '疑似相关文档（历史题未绑定出处，按关键词匹配）' }}
+            </div>
             <div v-for="d in docsMap[q.id]" :key="d.shareId + '-' + d.docId" class="c-doc"
                  @click="openDoc(d)">
-              <div class="c-doc-t">{{ d.title }}</div>
+              <div class="c-doc-t">
+                <span>{{ d.title }}</span>
+                <el-tag size="small" :type="d.exact ? 'success' : 'info'" effect="plain" style="margin-left:6px">
+                  {{ d.exact ? '确切出处' : '关键词猜测' }}
+                </el-tag>
+                <el-tag v-if="d.docOutdated" size="small" type="warning" effect="plain" style="margin-left:6px">
+                  原文已改版
+                </el-tag>
+              </div>
               <div class="c-doc-s">{{ d.snippet }}</div>
             </div>
           </template>

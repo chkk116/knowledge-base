@@ -18,6 +18,7 @@ import {
   getSpaceInvite, createSpaceInvite, revokeSpaceInvite,
 } from '../api/docShare'
 import { useAuthStore } from '../store/auth'
+import { docWeakPoints } from '../api/training'
 import DocShareEditor from './DocShareEditor.vue'
 import { errMsg } from '../utils/errMsg'
 
@@ -946,6 +947,44 @@ async function saveDocSecurity() {
   }
 }
 
+// ---- 文档易错条款（优先按题库真实出处聚合；老题保留关键词疑似关联并明确区分） ----
+const weakDlg = ref(false)
+const weakLoading = ref(false)
+const weakData = ref(null)
+const weakHint = ref(null) // 轻提示徽标（仅存当前文档汇总）
+
+watch(() => activeDoc.value?.id, async (docId) => {
+  weakHint.value = null
+  if (!docId || embedded.value) return
+  try {
+    const { data } = await docWeakPoints(shareId.value, docId)
+    weakHint.value = data || null
+  } catch { weakHint.value = null }
+})
+
+async function openWeakPoints() {
+  if (!activeDoc.value) return
+  weakDlg.value = true
+  weakLoading.value = true
+  try {
+    const { data } = await docWeakPoints(shareId.value, activeDoc.value.id)
+    weakData.value = data || null
+    weakHint.value = data || null
+  } catch (e) {
+    ElMessage.error(errMsg(e, '加载易错条款失败'))
+  } finally {
+    weakLoading.value = false
+  }
+}
+const pctText = (r) => `${Math.round((Number(r) || 0) * 100)}%`
+const rateType = (r, lowSample) => {
+  if (lowSample) return 'info'
+  const v = Number(r) || 0
+  if (v >= 0.4) return 'danger'
+  if (v >= 0.2) return 'warning'
+  return 'success'
+}
+
 </script>
 
 <template>
@@ -1065,6 +1104,14 @@ async function saveDocSecurity() {
             <button class="mention-btn" type="button" title="提及成员（会发通知给对方）" @click="openMention">
               <el-icon><Promotion /></el-icon>
               <span class="mb-txt">提及</span>
+            </button>
+            <button v-if="!embedded" class="mention-btn"
+                    :class="{ 'weak-hot': weakHint && weakHint.attempts > 0 && weakHint.wrongRate >= 0.3 }"
+                    type="button" title="查看这篇文档哪些条款最容易答错"
+                    @click="openWeakPoints">
+              <span class="mb-txt">
+                易错条款{{ weakHint && weakHint.attempts > 0 ? ' · ' + pctText(weakHint.wrongRate) : '' }}
+              </span>
             </button>
             <button v-if="canManageDoc(activeDoc)" class="mention-btn sec-btn"
                     :class="{ active: docHasSecurity(activeDoc) }"
@@ -1535,6 +1582,85 @@ async function saveDocSecurity() {
       </template>
     </el-dialog>
 
+    <!-- 文档易错条款 -->
+    <el-dialog v-model="weakDlg" :title="'易错条款 · ' + (activeDoc?.title || '')" width="720px">
+      <div v-loading="weakLoading" class="weak-box">
+        <template v-if="weakData && (weakData.clauses?.length || weakData.samples?.length)">
+          <div class="weak-kpis">
+            <div class="wk-it"><b>{{ weakData.exactQuestions || 0 }}</b><span>绑定题目</span></div>
+            <div class="wk-it"><b>{{ weakData.attempts || 0 }}</b><span>累计作答</span></div>
+            <div class="wk-it"><b>{{ pctText(weakData.wrongRate) }}</b><span>错误率</span></div>
+            <div class="wk-it" :class="{ warn: weakData.outdatedCount > 0 }">
+              <b>{{ weakData.outdatedCount || 0 }}</b><span>原文已改版</span>
+            </div>
+          </div>
+
+          <el-alert v-if="weakData.outdatedCount > 0" type="warning" :closable="false" show-icon style="margin-bottom:10px"
+                    :title="'有 ' + weakData.outdatedCount + ' 道绑定题在本文修订前生成，建议去「题库与试卷」核对题干与答案'" />
+
+          <template v-if="(weakData.clauses || []).length">
+            <div class="weak-sec-t">按原文条款汇总（确切出处）</div>
+            <el-table :data="weakData.clauses" border size="small" max-height="320">
+              <el-table-column prop="sourceQuote" label="原文条款摘录" min-width="260" show-overflow-tooltip />
+              <el-table-column label="题 / 作答" width="96" align="center">
+                <template #default="{ row }">{{ row.questionCount }} / {{ row.attempts }}</template>
+              </el-table-column>
+              <el-table-column label="错误率" width="120" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="rateType(row.wrongRate, row.lowSample)" effect="plain">
+                    {{ row.attempts ? pctText(row.wrongRate) : '未作答' }}
+                  </el-tag>
+                  <div v-if="row.lowSample && row.attempts > 0" class="wk-sub">样本不足(&lt;5)</div>
+                  <div v-if="row.docOutdated" class="wk-warn">原文已改版</div>
+                </template>
+              </el-table-column>
+              <el-table-column label="高频误选" min-width="140">
+                <template #default="{ row }">
+                  <template v-if="row.topWrongAnswer">
+                    <b>{{ row.topWrongAnswer }}</b>（{{ row.topWrongCount }}次）
+                    <div v-if="row.topWrongText" class="wk-sub">{{ row.topWrongText }}</div>
+                  </template>
+                  <span v-else class="wk-sub">—</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </template>
+
+          <template v-if="(weakData.exactQuestions || 0) === 0 && (weakData.samples || []).length">
+            <div class="weak-sec-t">疑似关联题目（老题未记录出处，按标题/标签关键词匹配）</div>
+            <el-table :data="weakData.samples" border size="small" max-height="260">
+              <el-table-column prop="content" label="题干" min-width="260" show-overflow-tooltip />
+              <el-table-column prop="attempts" label="作答" width="70" align="center" />
+              <el-table-column label="错误率" width="100" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="rateType(row.wrongRate, row.lowSample)" effect="plain">{{ pctText(row.wrongRate) }}</el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="高频误选" width="100">
+                <template #default="{ row }">{{ row.topWrongAnswer ? row.topWrongAnswer + '（' + row.topWrongCount + '）' : '—' }}</template>
+              </el-table-column>
+            </el-table>
+          </template>
+
+          <template v-if="(weakData.exactQuestions || 0) > 0 && (weakData.guessedSamples || []).length">
+            <div class="weak-sec-t" style="margin-top:12px">另有 {{ weakData.guessedQuestions }} 道历史未绑定题疑似相关（关键词猜测）</div>
+            <el-table :data="weakData.guessedSamples" border size="small" max-height="180">
+              <el-table-column prop="content" label="题干" min-width="260" show-overflow-tooltip />
+              <el-table-column prop="attempts" label="作答" width="70" align="center" />
+              <el-table-column label="错误率" width="90" align="center">
+                <template #default="{ row }">{{ pctText(row.wrongRate) }}</template>
+              </el-table-column>
+            </el-table>
+          </template>
+        </template>
+        <el-empty v-else-if="!weakLoading" description="暂无关联考题：可到「题库与试卷 → AI 出题」选本文生成带出处的考题" :image-size="70" />
+      </div>
+      <template #footer>
+        <el-button v-if="auth.hasPerm('EXAM_MANAGE')" plain @click="weakDlg = false; router.push('/admin/exams')">去题库 AI 出题</el-button>
+        <el-button type="primary" @click="weakDlg = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 从模板新建 -->
     <el-dialog v-model="tplDlg" title="从模板新建文档" width="640px">
       <el-input v-model="tplKeyword" placeholder="搜索模板名称 / 分类" clearable size="small" style="margin-bottom: 10px" />
@@ -1856,6 +1982,18 @@ html.dark .il-title { color: #e5e7f3; }
 .sec-btn.active {
   border-color: #f59e0b; background: #fffbeb; color: #b45309;
 }
+.weak-hot { border-color: #f87171; background: #fef2f2; color: #b91c1c; }
+.weak-kpis { display: flex; gap: 16px; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7; }
+.wk-it { display: flex; flex-direction: column; gap: 2px; min-width: 72px; }
+.wk-it b { font-size: 18px; color: #0f172a; }
+.wk-it span { font-size: 12px; color: #64748b; }
+.wk-it.warn b { color: #d97706; }
+.weak-sec-t { font-size: 12.5px; font-weight: 600; color: #475569; margin: 8px 0 6px; }
+.wk-sub { font-size: 11px; color: #94a3b8; line-height: 1.4; }
+.wk-warn { font-size: 11px; color: #d97706; font-weight: 600; }
+html.dark .weak-kpis { background: #23233a; border-color: #32324d; }
+html.dark .wk-it b { color: #e5e7f0; }
+html.dark .weak-hot { border-color: #dc2626; background: rgba(239, 68, 68, .16); color: #fca5a5; }
 html.dark .sec-btn.active { border-color: #b45309; background: rgba(245, 158, 11, .16); color: #fbbf24; }
 .sec-grid { display: flex; flex-direction: column; gap: 10px; }
 .sec-card {

@@ -419,12 +419,12 @@ const menus = computed(() => {
       { index: '/history', title: t('history', '浏览历史'), icon: 'Clock' },
       { index: '/badges', title: t('badges', '我的勋章'), icon: 'Medal' },
       { index: '/files', title: t('files', '我的文件'), icon: 'Upload' },
-      { index: '/software', title: '软件库', icon: 'Box' },
     )
+    if (featureOpen('software')) base.push({ index: '/software', title: '软件库', icon: 'Box' })
     if (featureOpen('ranking')) base.push({ index: '/ranking', title: t('ranking', '积分排行榜'), icon: 'TrendCharts' })
     if (featureOpen('ai_chat')) base.push({ index: '/ai/chat', title: t('aiChat', 'AI 问答'), icon: 'AiSpark' })
     base.push({ index: '/messages', title: t('messages', '消息中心'), icon: 'ChatDotRound' })
-    base.push({ index: '/mail', title: t('mail', '邮件'), icon: 'Message' })
+    if (featureOpen('mail')) base.push({ index: '/mail', title: t('mail', '邮件'), icon: 'Message' })
     if (featureOpen('courses')) base.push({ index: '/study/courses', title: t('courses', '培训'), icon: 'Reading' })
     // 考试与练习：原 7 个入口收敛为「在线考试」「练习」两个主入口（原「答题闯关」/quiz 并入在线考试），
     // 错题本 / 我的成绩 / 我的题库 在页内用 tab 切换（2026-10-29 入口收敛）
@@ -471,8 +471,8 @@ const menus = computed(() => {
   if (auth.hasPerm('EXAM_MANAGE')) contentMgmt.push({ index: '/admin/exams', title: '题库与试卷', icon: 'Trophy' })
   if (auth.hasPerm('EXAM_MANAGE')) contentMgmt.push({ index: '/admin/exam-grading', title: '主观题阅卷', icon: 'EditPen' })
   if (auth.hasPerm('SHARE_VIEW')) contentMgmt.push({ index: '/admin/doc-shares', title: '共享文档管理', icon: 'FolderOpened' })
-  if (auth.hasPerm('ASSET_MANAGE')) contentMgmt.push({ index: '/admin/assets', title: '资产管理', icon: 'Box' })
-  if (auth.hasPerm('SOFTWARE_MANAGE')) contentMgmt.push({ index: '/admin/software', title: '软件库管理', icon: 'Box' })
+  if (featureOpen('assets') && auth.hasPerm('ASSET_MANAGE')) contentMgmt.push({ index: '/admin/assets', title: '资产管理', icon: 'Box' })
+  if (featureOpen('software') && auth.hasPerm('SOFTWARE_MANAGE')) contentMgmt.push({ index: '/admin/software', title: '软件库管理', icon: 'Box' })
   // 检索测试：管理员诊断搜索质量（搜得到 / 搜得准）；演示账号（ADMIN_VIEW）也可只读探测
   if (auth.isAdmin || auth.hasPerm('ADMIN_VIEW')) contentMgmt.push({ index: '/admin/search-test', title: '检索测试', icon: 'Search' })
   // AI 模型管理：细粒度权限 AI_MANAGE（列表对 Key 脱敏，演示号勾上后只读）
@@ -489,7 +489,7 @@ const menus = computed(() => {
   if (auth.hasPerm('SITE_FEATURE_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/maintain', title: '功能开关', icon: 'Setting' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/watermark', title: '水印设置', icon: 'Stamp' })
   if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/notify-webhook', title: '通知外发', icon: 'Promotion' })
-  if (auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/mail', title: '邮件设置', icon: 'Message' })
+  if (featureOpen('mail') && auth.hasPerm('SITE_SETTINGS_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/mail', title: '邮件设置', icon: 'Message' })
   if (auth.hasPerm('SSO_MANAGE|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/sso-ldap', title: '企业登录', icon: 'Connection' })
   // 集成中心：TRTC Chat 离线推送等可选第三方能力，后端 AdminIntegrationController 严格要求 isAdmin
   if (auth.isAdmin) siteConfig.push({ index: '/admin/integrations', title: '集成中心', icon: 'Promotion' })

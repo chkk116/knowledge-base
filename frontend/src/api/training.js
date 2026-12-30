@@ -208,6 +208,10 @@ export const wrongToCards = (ids) => api.post('/exams/wrong/to-cards', { ids })
 export const docWeakPoints = (shareId, docId) =>
   api.get('/doc-shares/' + encodeURIComponent(shareId) + '/docs/' + encodeURIComponent(docId) + '/weak-points')
 
+// 跨空间易错条款总表：按真实来源文档 + 原文摘录聚合错误率与高频误选
+export const examWeakClauses = (params = {}) =>
+  api.get('/exams/weak-clauses', { params })
+
 // ---- 我的测验（个人自测，不依赖 EXAM_MANAGE）----
 // 个人题库与公共题库靠分类隔离：后端强制 category=个人-{userId}
 export const selfExamStats = () => api.get('/exams/self/stats')

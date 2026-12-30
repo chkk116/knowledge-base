@@ -70,11 +70,17 @@ public class FeatureFlag {
     }
 
     public FeatureFlag(String featureKey, String label, String description, String groupKey, String adminPage) {
+        this(featureKey, label, description, groupKey, adminPage, true);
+    }
+
+    public FeatureFlag(String featureKey, String label, String description, String groupKey,
+                       String adminPage, boolean enabled) {
         this.featureKey = featureKey;
         this.label = label;
         this.description = description;
         this.groupKey = groupKey;
         this.adminPage = adminPage;
+        this.enabled = enabled;
     }
 
     public String getFeatureKey() { return featureKey; }
