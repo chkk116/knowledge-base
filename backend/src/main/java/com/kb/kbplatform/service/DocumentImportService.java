@@ -301,12 +301,45 @@ public class DocumentImportService {
     }
 
     // ---------------- Excel / WPS 表格（.xlsx / .xls / .et）----------------
+
+    /**
+     * 单元格显示值：公式单元格优先取公式计算结果（N186：原先 formatCellValue(cell) 不带 evaluator，
+     * 对公式只回公式文本或空串，导致「公式变纯文本、计算值丢失」）；求值异常时回退缓存计算值。
+     */
+    private static String cellDisplayText(Cell cell, DataFormatter formatter,
+                                          org.apache.poi.ss.usermodel.FormulaEvaluator evaluator) {
+        if (cell == null) return "";
+        if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.FORMULA) {
+            try {
+                String v = formatter.formatCellValue(cell, evaluator).trim();
+                if (!v.isEmpty()) return v;
+            } catch (Exception ignored) { /* 回退缓存值 */ }
+            try {
+                org.apache.poi.ss.usermodel.CellType cached = cell.getCachedFormulaResultType();
+                switch (cached) {
+                    case NUMERIC:
+                        return java.math.BigDecimal.valueOf(cell.getNumericCellValue())
+                                .stripTrailingZeros().toPlainString();
+                    case STRING:
+                        return cell.getStringCellValue() == null ? "" : cell.getStringCellValue().trim();
+                    case BOOLEAN:
+                        return String.valueOf(cell.getBooleanCellValue());
+                    default:
+                        return "";
+                }
+            } catch (Exception ignored) { /* 落到公式文本 */ }
+        }
+        return formatter.formatCellValue(cell).trim();
+    }
+
     private String parseSpreadsheet(byte[] bytes) throws IOException {
         StringBuilder sb = new StringBuilder();
         StringBuilder notes = new StringBuilder();
         DataFormatter formatter = new DataFormatter(Locale.CHINA);
         try (InputStream in = new ByteArrayInputStream(bytes);
              Workbook wb = WorkbookFactory.create(in)) {
+            // 公式计算求值器：xlsx 公式单元格导入时取计算结果，避免降级为公式纯文本、计算值丢失（N186）
+            org.apache.poi.ss.usermodel.FormulaEvaluator formulaEvaluator = wb.getCreationHelper().createFormulaEvaluator();
             int sheetCount = wb.getNumberOfSheets();
             for (int si = 0; si < sheetCount; si++) {
                 Sheet sheet = wb.getSheetAt(si);
@@ -337,7 +370,7 @@ public class DocumentImportService {
                     boolean nonEmpty = false;
                     for (int c = 0; c < lastCell; c++) {
                         Cell cell = row.getCell(c);
-                        String val = cell == null ? "" : formatter.formatCellValue(cell).trim();
+                        String val = cellDisplayText(cell, formatter, formulaEvaluator);
                         if (!val.isEmpty()) nonEmpty = true;
                         line.add(val);
                     }

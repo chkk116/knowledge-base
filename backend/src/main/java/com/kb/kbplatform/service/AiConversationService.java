@@ -33,17 +33,21 @@ public class AiConversationService {
     private final UserRepository userRepo;
     private final RagService ragService;
     private final AiFeedbackService feedbackService;
+    /** 自注入代理：askInternal 无事务，内部自调用 create/delete 会绕过 @Transactional（N185） */
+    private final AiConversationService self;
 
     public AiConversationService(AiConversationRepository convRepo,
                                  AiMessageRepository msgRepo,
                                  UserRepository userRepo,
                                  RagService ragService,
-                                 AiFeedbackService feedbackService) {
+                                 AiFeedbackService feedbackService,
+                                 @org.springframework.context.annotation.Lazy AiConversationService self) {
         this.convRepo = convRepo;
         this.msgRepo = msgRepo;
         this.userRepo = userRepo;
         this.ragService = ragService;
         this.feedbackService = feedbackService;
+        this.self = self;
     }
 
     public List<AiConversation> list(Long userId) {
@@ -77,11 +81,12 @@ public class AiConversationService {
     public AiConversation create(Long userId, String title) {
         long count = convRepo.countByUserId(userId);
         if (count >= MAX_CONVERSATIONS) {
-            // 删除最旧的一条
+            // 删除最旧的一条（必须走代理调用：自调用会绕过 delete 的 @Transactional，
+            // 在无事务环境下执行 em.remove / 派生 delete 直接抛事务异常，见 N185）
             List<AiConversation> all = convRepo.findByUserIdOrderByUpdatedAtDesc(userId);
             if (!all.isEmpty()) {
                 AiConversation oldest = all.get(all.size() - 1);
-                delete(userId, oldest.getId());
+                self.delete(userId, oldest.getId());
             }
         }
         AiConversation c = new AiConversation();
@@ -231,7 +236,8 @@ public class AiConversationService {
                                             boolean stream) throws Exception {
         AiConversation c;
         if (conversationId == null) {
-            c = create(userId, autoTitle(question));
+            // 经代理调用：create 上的 @Transactional 才生效（超量清理删旧会话需要事务，N185）
+            c = self.create(userId, autoTitle(question));
         } else {
             c = convRepo.findById(conversationId)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不存在"));

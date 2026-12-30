@@ -398,11 +398,33 @@ public class DocOfficeService {
         for (List<String> r : rows) maxCols = Math.max(maxCols, r.size());
         if (rows.isEmpty() || maxCols == 0) return;
         XWPFTable table = word.createTable(rows.size(), maxCols);
+        // N188：POI createTable 生成的 tblGrid 只有 1 个 gridCol（且不写列宽），
+        // python-docx 等严格解析器按 tblGrid 列数推断会报错；这里补齐 maxCols 个 gridCol 与列宽。
+        org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTbl ctTbl = table.getCTTbl();
+        org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblGrid tblGrid =
+                ctTbl.getTblGrid() != null ? ctTbl.getTblGrid() : ctTbl.addNewTblGrid();
+        while (tblGrid.sizeOfGridColArray() > 0) tblGrid.removeGridCol(0);
+        int colWidth = Math.max(600, 9000 / maxCols);
+        for (int i = 0; i < maxCols; i++) {
+            tblGrid.addNewGridCol().setW(java.math.BigInteger.valueOf(colWidth));
+        }
+        org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblPr tblPr =
+                ctTbl.getTblPr() != null ? ctTbl.getTblPr() : ctTbl.addNewTblPr();
+        org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblWidth tblW =
+                tblPr.getTblW() != null ? tblPr.getTblW() : tblPr.addNewTblW();
+        tblW.setType(org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblWidth.DXA);
+        tblW.setW(java.math.BigInteger.valueOf(colWidth * maxCols));
         for (int r = 0; r < rows.size(); r++) {
             XWPFTableRow row = table.getRow(r);
             List<String> data = rows.get(r);
             for (int c = 0; c < maxCols; c++) {
                 XWPFTableCell cell = row.getCell(c);
+                org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTcPr tcPr =
+                        cell.getCTTc().getTcPr() != null ? cell.getCTTc().getTcPr() : cell.getCTTc().addNewTcPr();
+                org.openxmlformats.schemas.wordprocessingml.x2006.main.CTTblWidth tcW =
+                        tcPr.getTcW() != null ? tcPr.getTcW() : tcPr.addNewTcW();
+                tcW.setType(org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblWidth.DXA);
+                tcW.setW(java.math.BigInteger.valueOf(colWidth));
                 if (r == 0) cell.setColor("F2F3F5");
                 XWPFParagraph cp = cell.getParagraphs().isEmpty() ? cell.addParagraph() : cell.getParagraphs().get(0);
                 cp.setSpacingAfter(40);

@@ -1602,7 +1602,7 @@ private object DesktopPrefs {
     }
 }
 
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsPanel(
     session: Session,
@@ -2359,7 +2359,8 @@ private fun SettingsPanel(
                     lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // N179：卡片列宽有限，Row 不换行会把「注销账号」等按钮裁出界外不可达 → FlowRow 自动换行
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     KbGhostAction(if (exportingData) "导出中…" else "导出个人数据（JSON）", enabled = !exportingData) {
                         val today = java.time.LocalDate.now().toString()
                         val defaultName = "kb-export-$today.json"

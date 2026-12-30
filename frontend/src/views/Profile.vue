@@ -26,7 +26,9 @@ const displayName = ref('')
 const email = ref('')
 const emailVerified = ref(false)
 const emailNotifyEnabled = ref(false)
-const mailConfigured = ref(false)
+// 初始默认 true（与 MobileProfileEdit 一致）：只有后端明确返回 false 才判「未配置」，
+// 避免请求慢/失败时初始 false 直接显示「管理员尚未配置邮件服务」（API 实际 mailConfigured=true）
+const mailConfigured = ref(true)
 const code = ref('')
 const codeSent = ref(false)
 const sendingCode = ref(false)
@@ -257,11 +259,11 @@ async function save() {
 async function loadEmailStatus() {
   try {
     const { data } = await emailStatus()
-    email.value = data.email || ''
-    emailVerified.value = !!data.verified
-    emailNotifyEnabled.value = !!data.notifyEnabled
-    mailConfigured.value = !!data.mailConfigured
-  } catch (e) { /* 忽略，默认未绑定 */ }
+    email.value = (data && data.email) || ''
+    emailVerified.value = !!(data && data.verified)
+    emailNotifyEnabled.value = !!(data && data.notifyEnabled)
+    mailConfigured.value = !data || data.mailConfigured !== false
+  } catch (e) { /* 忽略，保持当前值（默认不误报未配置） */ }
 }
 
 const EMAIL_RE = /^[A-Za-z0-9_%+-]+(?:\.[A-Za-z0-9_%+-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9-]{2,59})$/
