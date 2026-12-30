@@ -49,15 +49,44 @@ public class SoftwareController {
         return view(s);
     }
 
-    /** 下载：先累加下载量，再 302 到文件地址（前端/客户端跟随重定向即得文件，支持浏览器预览/下载） */
+    /** 下载：先校验地址协议并累加下载量，再 302 到文件地址 */
     @GetMapping("/{id}/download")
     @Transactional
     public ResponseEntity<Void> download(@PathVariable Long id) {
         Software s = repo.findById(id).orElseThrow(() -> new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "软件不存在"));
         if (!Boolean.TRUE.equals(s.getEnabled())) throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "软件已下架");
-        if (s.getFileUrl() == null || s.getFileUrl().isBlank()) throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "未配置文件");
+        URI target = parseSafeDownloadUri(s.getFileUrl());
         repo.incrementDownload(id);
-        return ResponseEntity.status(302).location(URI.create(s.getFileUrl())).build();
+        return ResponseEntity.status(302).location(target).build();
+    }
+
+    /** 允许站内 /uploads/... 相对路径或合法 http/https 绝对 URL，拒绝 javascript:/data:/file://// 与穿越 */
+    public static URI parseSafeDownloadUri(String raw) {
+        String u = raw == null ? "" : raw.trim();
+        if (u.isEmpty() || u.indexOf('\\') >= 0 || u.contains("..")) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "安装包地址无效");
+        }
+        if (u.startsWith("/")) {
+            if (u.startsWith("//") || !u.startsWith("/uploads/")) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "站内安装包地址须以 /uploads/ 开头");
+            }
+            try {
+                return URI.create(u);
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "安装包地址格式不正确");
+            }
+        }
+        URI uri;
+        try {
+            uri = URI.create(u);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "安装包地址格式不正确");
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if ((!"http".equals(scheme) && !"https".equals(scheme)) || uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "安装包地址只支持 http/https 或 /uploads/ 路径");
+        }
+        return uri;
     }
 
     private Map<String, Object> view(Software s) {

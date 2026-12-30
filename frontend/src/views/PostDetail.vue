@@ -114,7 +114,8 @@ const clearHighlight = () => {
 const openStandalone = () => {
   if (!doc.value) return
   const url = `${location.origin}/reader/${doc.value.id}`
-  window.open(url, 'kb_reader_' + doc.value.id, 'width=480,height=680')
+  const w = window.open(url, 'kb_reader_' + doc.value.id, 'width=480,height=680')
+  if (w) { try { w.opener = null } catch (e) {} }
 }
 const comments = ref([])
 const loading = ref(false)

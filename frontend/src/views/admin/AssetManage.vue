@@ -850,6 +850,7 @@ async function printLabels() {
     })))
     const w = window.open('', '_blank')
     if (!w) { ElMessage.error('打印窗口被拦截，请允许浏览器弹出窗口'); return }
+    try { w.opener = null } catch (e) {}
     w.document.write(buildLabelHtml(items, labelCols.value, labelPerPage.value))
     w.document.close()
     w.focus()

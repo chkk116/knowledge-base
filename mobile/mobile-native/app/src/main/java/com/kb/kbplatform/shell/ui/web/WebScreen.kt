@@ -119,11 +119,14 @@ fun WebScreen(
         val cleanPath = path.substringBefore('#')
         base + (if (cleanPath.startsWith("/")) cleanPath else "/$cleanPath")
     }
-    // 双通道登录态：HTML 注入为主，#__kb_token= 为备（Service Worker 命中缓存或代理跳过时仍能自动登录）
+    // 双通道登录态：HTML 注入为主，#__kb_token= 为备（严格校验相对站内路径后才附带令牌）
     val initialLoadUrl = remember(base, path, reloadNonce) {
-        val rawUrl = base + (if (path.startsWith("/")) path else "/$path")
+        val normalized = path.trim()
+        val safeRelative = !normalized.startsWith("//") && !normalized.contains('\\') &&
+            !normalized.startsWith("http://", ignoreCase = true) && !normalized.startsWith("https://", ignoreCase = true)
+        val rawUrl = if (safeRelative) base + (if (normalized.startsWith("/")) normalized else "/$normalized") else base + "/m/"
         val tok = TokenStore.token.value
-        if (!tok.isNullOrBlank() && !rawUrl.contains("#")) {
+        if (safeRelative && !tok.isNullOrBlank() && !rawUrl.contains("#")) {
             "$rawUrl#__kb_token=${Uri.encode(tok)}"
         } else {
             rawUrl
@@ -254,8 +257,9 @@ fun WebScreen(
                                             if (holder.released) return
                                             canGoBack = view.canGoBack()
                                             loading = false
-                                            // 兜底同步登录态并清理可能由旧版本注册的 Service Worker（即便被缓存跳过 interceptHtml 也能自愈）
-                                            runCatching {
+                                            // 兜底同步登录态：仅限严格同源页面，严防令牌写入任何第三方站点 localStorage
+                                            val sameOriginNow = runCatching { isSameOrigin(base, Uri.parse(url)) }.getOrDefault(false)
+                                            if (sameOriginNow) runCatching {
                                                 val tok = TokenStore.token.value
                                                 val safeTok = tok?.replace("\\", "\\\\")?.replace("\"", "\\\"")?.replace("</", "<\\/")
                                                 val syncJs = buildString {

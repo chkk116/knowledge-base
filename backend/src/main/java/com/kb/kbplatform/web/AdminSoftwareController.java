@@ -98,6 +98,10 @@ public class AdminSoftwareController {
         requirePerm(c, "SOFTWARE_MANAGE");
         if (body.getName() == null || body.getName().isBlank()) throw new ResponseStatusException(BAD_REQUEST, "名称必填");
         if (body.getFileUrl() == null || body.getFileUrl().isBlank()) throw new ResponseStatusException(BAD_REQUEST, "安装包必填");
+        SoftwareController.parseSafeDownloadUri(body.getFileUrl());
+        if (body.getIconUrl() != null && !body.getIconUrl().isBlank()) {
+            SoftwareController.parseSafeDownloadUri(body.getIconUrl());
+        }
         body.setId(null);
         Software saved = repo.save(body);
         audit.log(c.userId(), c.username(), "SOFTWARE_CREATE", "SOFTWARE", saved.getId(), saved.getName(), "新建软件：" + saved.getName());
@@ -111,6 +115,10 @@ public class AdminSoftwareController {
         // 与新建同口径：传了空串也不能落库成空名称 / 空安装包（否则用户端下载直接 400 未配置文件）
         if (body.getName() != null && body.getName().isBlank()) throw new ResponseStatusException(BAD_REQUEST, "名称不能为空");
         if (body.getFileUrl() != null && body.getFileUrl().isBlank()) throw new ResponseStatusException(BAD_REQUEST, "安装包不能为空");
+        if (body.getFileUrl() != null) SoftwareController.parseSafeDownloadUri(body.getFileUrl());
+        if (body.getIconUrl() != null && !body.getIconUrl().isBlank()) {
+            SoftwareController.parseSafeDownloadUri(body.getIconUrl());
+        }
         if (body.getName() != null) s.setName(body.getName());
         if (body.getSummary() != null) s.setSummary(body.getSummary());
         if (body.getDescription() != null) s.setDescription(body.getDescription());
