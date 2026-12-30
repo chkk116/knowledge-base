@@ -168,6 +168,11 @@ async function save() {
       router.replace('/docs')
     }
   } catch (e) {
+    const st = e?.response?.status
+    if (st === 403 || st === 400 || st === 404 || st === 409) {
+      window.__kbMsg?.error('保存失败：' + (e?.response?.data?.error || e?.message || '无权修改或文档已变更'))
+      return
+    }
     try {
       await enqueueDoc({ spaceId, title: t, content: html })
       window.__kbMsg?.warning(docId > 0 ? '网络异常：已另存为新草稿（离线暂不支持更新原文档）' : '网络异常，已存到本机')

@@ -535,7 +535,9 @@ fun SharesPanel(
     }
 
     val space = spaces.firstOrNull { it.id == (docShareId ?: spaceId) }
-    val writableSpaces = remember(spaces) { spaces.filter { isEditablePerm(it.myPermission) } }
+    val writableSpaces = remember(spaces) {
+        spaces.filter { isEditablePerm(it.myPermission) && !it.status.equals("ARCHIVED", ignoreCase = true) }
+    }
 
     fun openCreateDialog(kind: String) {
         createDialogKind = kind
@@ -837,7 +839,8 @@ fun SharesPanel(
                     }
                     if (spaceId != null && spaceId != ALL_SPACES) {
                         val curSpace = spaces.firstOrNull { it.id == spaceId }
-                        if (isEditablePerm(curSpace?.myPermission)) {
+                        val curArchived = curSpace?.status?.equals("ARCHIVED", ignoreCase = true) == true
+                        if (!curArchived && isEditablePerm(curSpace?.myPermission)) {
                             KbMiniIconButton(
                                 if (importingDoc) "…" else "⤒",
                                 "一键导入 Office / WPS / 文档",
@@ -917,9 +920,42 @@ fun SharesPanel(
                     }
                 }
             }
+            // 空间归档只读状态条（归档空间屏蔽新建/编辑/导入/删除，管理员可点「管理」恢复活跃）
+            if (spaceId != null && spaceId != ALL_SPACES && curSpaceInfo != null && curSpaceInfo.status.equals("ARCHIVED", ignoreCase = true)) {
+                val canAdminCur = curSpaceInfo.myPermission.uppercase().let { it == "OWNER" || it == "ADMIN" }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFFF1F5F9))
+                        .border(0.8.dp, Color(0xFFCBD5E1), RoundedCornerShape(7.dp))
+                        .then(
+                            if (canAdminCur) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { showSpaceSettings = true }
+                            else Modifier
+                        )
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(
+                        "已归档 · 只读封存",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = Color(0xFF475569),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (canAdminCur) {
+                        Text("恢复", fontSize = 10.5.sp, color = KbPrimary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             // 空间内新建文档 / 流程图 / 思维导图 / 电子表格快捷条（对齐 Web 端「新建 ▾」）
             val activeSpaceForCreate = spaces.firstOrNull { it.id == spaceId }
-            val canCreateHere = (activeSpaceForCreate != null && isEditablePerm(activeSpaceForCreate.myPermission)) ||
+            val activeSpaceArchived = activeSpaceForCreate?.status?.equals("ARCHIVED", ignoreCase = true) == true
+            val canCreateHere = (activeSpaceForCreate != null && !activeSpaceArchived && isEditablePerm(activeSpaceForCreate.myPermission)) ||
                 (spaceId == ALL_SPACES && writableSpaces.isNotEmpty())
             if (canCreateHere) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -1171,6 +1207,7 @@ fun SharesPanel(
             }
             if (showEditor && editSid != null && editSid > 0 && editDid != null) {
                 val curPerm = d?.myPerm ?: docs.firstOrNull { it.id == editDid }?.myPerm
+                val curEditorArchived = spaces.firstOrNull { it.id == editSid }?.status?.equals("ARCHIVED", ignoreCase = true) == true
                 ShareWebEditor(
                     session = session,
                     shareId = editSid,
@@ -1180,7 +1217,7 @@ fun SharesPanel(
                     security = docSecurity,
                     screenProtectApplied = screenProtectApplied,
                     canAdminDoc = isAdminPerm(curPerm),
-                    canWriteDoc = isEditablePerm(curPerm),
+                    canWriteDoc = !curEditorArchived && isEditablePerm(curPerm),
                     officeApps = OfficeBridge.appsForDoc(d?.docType),
                     activeOffice = activeOffice?.takeIf { it.docId == editDid && it.shareId == editSid },
                     officeModified = officeModified,
@@ -1217,21 +1254,26 @@ fun SharesPanel(
                             KbGhostAction("» 展开目录") { navCollapsed = false }
                         }
                     }
-                    val targetSid = spaces.firstOrNull { it.id == spaceId && isEditablePerm(it.myPermission) }?.id
-                        ?: writableSpaces.firstOrNull()?.id
+                    val targetSpaceObj = spaces.firstOrNull { it.id == spaceId }
+                    val targetSpaceArchived = targetSpaceObj?.status?.equals("ARCHIVED", ignoreCase = true) == true
+                    val targetSid = if (targetSpaceArchived) null else (
+                        targetSpaceObj?.takeIf { isEditablePerm(it.myPermission) }?.id
+                            ?: writableSpaces.firstOrNull()?.id
+                        )
                     Column(
                         Modifier.align(Alignment.Center).padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            "在左侧选择一篇文档，或直接新建",
+                            if (targetSpaceArchived) "该空间已归档（只读封存）" else "在左侧选择一篇文档，或直接新建",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                             color = KbTextMain,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "支持空白文档、流程图、思维导图、电子表格与 Office / WPS 导入",
+                            if (targetSpaceArchived) "归档期间不可新建或编辑文档，空间管理员可在「空间设置」中恢复活跃"
+                            else "支持空白文档、流程图、思维导图、电子表格与 Office / WPS 导入",
                             fontSize = 12.sp,
                             color = KbTextSub,
                         )
@@ -1251,9 +1293,13 @@ fun SharesPanel(
                 detailLoading -> ShareDocSkeleton()
                 detailErr != null -> ShareError(detailErr ?: "", onRetry = { detailTick++ })
                 d == null -> ShareDocSkeleton()
-                else -> ShareReader(
+                else -> {
+                    val docSpaceArchived = (spaces.firstOrNull { it.id == editSid } ?: space)
+                        ?.status?.equals("ARCHIVED", ignoreCase = true) == true
+                    ShareReader(
                     doc = d,
                     spaceName = space?.name.orEmpty(),
+                    spaceArchived = docSpaceArchived,
                     server = session.server,
                     viewerName = session.username,
                     html = yjsHtml ?: d.content.orEmpty(),
@@ -1288,7 +1334,7 @@ fun SharesPanel(
                     onSyncActiveOffice = { syncActiveOfficeBack() },
                     onDismissActiveOffice = { activeOffice = null; officeModified = false },
                     onDismissNotice = { officeNotice = null },
-                    onOpenEditor = if (isEditablePerm(d.myPerm)) {
+                    onOpenEditor = if (!docSpaceArchived && isEditablePerm(d.myPerm)) {
                         {
                             // 先同步切好瞬切态与目录收起，避免主侧栏 180ms 动画与 WebView2 挂载叠在一起出黑边
                             onEditorModeChange(true)
@@ -1305,6 +1351,7 @@ fun SharesPanel(
                         }
                     },
                 )
+                }
             }
         }
     }
@@ -1911,6 +1958,16 @@ private fun SpaceRow(s: AgentSpace, sel: Boolean, onClick: () -> Unit) {
                     if (s.hasSecurity) {
                         Text("🛡", fontSize = 10.5.sp)
                     }
+                    if (s.status.equals("ARCHIVED", ignoreCase = true)) {
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFFE2E8F0))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Text("归档", fontSize = 9.sp, color = Color(0xFF475569))
+                        }
+                    }
                 }
                 val sub = listOfNotNull(
                     spaceTypeLabel(s.type).takeIf { s.type.isNotBlank() },
@@ -2040,6 +2097,7 @@ private fun AllDocsRow(sel: Boolean, count: Int, onClick: () -> Unit) {
 private fun ShareReader(
     doc: SharedDocItem,
     spaceName: String,
+    spaceArchived: Boolean = false,
     server: String,
     viewerName: String,
     html: String,
@@ -2075,7 +2133,7 @@ private fun ShareReader(
     var lightboxImg by remember(doc.id) { mutableStateOf<Pair<ImageBitmap, String>?>(null) }
     var moreMenuOpen by remember(doc.id) { mutableStateOf(false) }
     val isAdmin = isAdminPerm(doc.myPerm)
-    val canWrite = isEditablePerm(doc.myPerm)
+    val canWrite = !spaceArchived && isEditablePerm(doc.myPerm)
     val canExport = !security.noExport || isAdmin
 
     Box(
@@ -2109,6 +2167,9 @@ private fun ShareReader(
                         val perm = doc.myPerm
                         if (!perm.isNullOrBlank()) {
                             KbTag(permLabel(perm), KbTone.Neutral)
+                        }
+                        if (spaceArchived) {
+                            KbTag("已归档 · 只读", KbTone.Neutral)
                         }
                         Row(
                             Modifier.weight(1f).horizontalScroll(rememberScrollState()),
@@ -2147,10 +2208,12 @@ private fun ShareReader(
                                         text = { Text("文档成员权限", fontSize = 12.sp) },
                                         onClick = { moreMenuOpen = false; onOpenPerm() },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text("整理（标签 / 移动）", fontSize = 12.sp) },
-                                        onClick = { moreMenuOpen = false; onOpenOrganize() },
-                                    )
+                                    if (!spaceArchived) {
+                                        DropdownMenuItem(
+                                            text = { Text("整理（标签 / 移动）", fontSize = 12.sp) },
+                                            onClick = { moreMenuOpen = false; onOpenOrganize() },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("历史版本", fontSize = 12.sp) },
                                         onClick = { moreMenuOpen = false; onOpenVersions() },
@@ -3488,9 +3551,11 @@ private fun DocOrganizeDialog(
     var confirmingTarget by remember { mutableStateOf<AgentSpace?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    // 只有能写的空间才能作为目标（后端也会再校验）
+    // 只有能写且未归档的空间才能作为目标（后端也会再校验）
     val targets = allSpaces.filter { s ->
-        s.id != shareId && s.myPermission.uppercase().let { it == "WRITE" || it == "ADMIN" || it == "OWNER" }
+        s.id != shareId &&
+            !s.status.equals("ARCHIVED", ignoreCase = true) &&
+            s.myPermission.uppercase().let { it == "WRITE" || it == "ADMIN" || it == "OWNER" }
     }
 
     fun saveTitle() {

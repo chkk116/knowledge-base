@@ -14,7 +14,7 @@ import { ElMessageBox } from 'element-plus'
 import { enhanceVideos, bindImgLightbox, absolutizeMedia, absolutizeMediaHtml } from '../../utils/mediaEnhance'
 import { useRoute, useRouter } from 'vue-router'
 import {
-  getShareDoc, updateShareDocSecurity,
+  getShare, getShareDoc, updateShareDocSecurity,
   listDocAnnotations, createDocAnnotation, updateDocAnnotation, deleteDocAnnotation,
 } from '../../api/docShare'
 import { useAuthStore } from '../../store/auth'
@@ -444,8 +444,12 @@ function markQuote(root, quote) {
 async function loadDoc(sid, did) {
   loading.value = true
   try {
-    const { data } = await getShareDoc(sid, did)
+    const [{ data }, spRes] = await Promise.all([
+      getShareDoc(sid, did),
+      getShare(sid).catch(() => null),
+    ])
     doc.value = data
+    spaceArchived.value = String(spRes?.data?.status || '').toUpperCase() === 'ARCHIVED'
     cacheDoc(sid, data).catch(() => {})
     // 本机阅读统计（「我的数据」页与首页概览用）
     try { recordDocOpen(sid, did, data.title, data.content) } catch { /* ignore */ }
@@ -583,7 +587,9 @@ function openMore() {
 // 直接用它即可。原先只比 ownerId，导致空间里被授予「可编辑」的成员在手机上看不到编辑入口。
 // 离线缓存里没有 myPerm（只存了标题和 HTML），此时回退成 ownerId 比对，保守不出错。
 const WRITABLE_PERMS = ['OWNER', 'ADMIN', 'WRITE']
+const spaceArchived = ref(false)
 const canEditDoc = computed(() => {
+  if (spaceArchived.value) return false
   const perm = String(doc.value?.myPerm || '').toUpperCase()
   if (perm) return WRITABLE_PERMS.includes(perm)
   const oid = doc.value?.ownerId

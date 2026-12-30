@@ -2686,7 +2686,7 @@ class ApiClient(private val base: String) {
         }
     }
 
-    /** 部门写操作共用体：只传需要改的字段（后端 OrgService.DeptReq 对 null 跳过） */
+    /** 部门写操作共用体：只传需要改的字段（后端 OrgService.DeptReq 对 null 跳过；clearParent/clearLeader 支持显式置空） */
     private fun deptBody(
         name: String? = null,
         code: String? = null,
@@ -2694,6 +2694,9 @@ class ApiClient(private val base: String) {
         sortOrder: Int? = null,
         description: String? = null,
         status: String? = null,
+        clearParent: Boolean = false,
+        leaderId: Long? = null,
+        clearLeader: Boolean = false,
     ): String {
         val sb = StringBuilder("{")
         fun put(k: String, v: String?) {
@@ -2707,6 +2710,9 @@ class ApiClient(private val base: String) {
         put("sortOrder", sortOrder?.toString())
         put("description", description?.let { jsonStr(it) })
         put("status", status?.let { jsonStr(it) })
+        if (clearParent) put("clearParent", "true")
+        put("leaderId", leaderId?.toString())
+        if (clearLeader) put("clearLeader", "true")
         sb.append('}')
         return sb.toString()
     }
@@ -2719,9 +2725,15 @@ class ApiClient(private val base: String) {
         parentId: Long?,
         sortOrder: Int?,
         description: String?,
+        leaderId: Long? = null,
     ) {
         withContext(Dispatchers.IO) {
-            authReq("POST", "/api/admin/departments", token, deptBody(name, code, parentId, sortOrder, description))
+            authReq(
+                "POST",
+                "/api/admin/departments",
+                token,
+                deptBody(name, code, parentId, sortOrder, description, leaderId = leaderId),
+            )
         }
     }
 
@@ -2735,9 +2747,17 @@ class ApiClient(private val base: String) {
         sortOrder: Int?,
         description: String?,
         status: String?,
+        clearParent: Boolean = false,
+        leaderId: Long? = null,
+        clearLeader: Boolean = false,
     ) {
         withContext(Dispatchers.IO) {
-            authReq("PUT", "/api/admin/departments/$id", token, deptBody(name, code, parentId, sortOrder, description, status))
+            authReq(
+                "PUT",
+                "/api/admin/departments/$id",
+                token,
+                deptBody(name, code, parentId, sortOrder, description, status, clearParent, leaderId, clearLeader),
+            )
         }
     }
 

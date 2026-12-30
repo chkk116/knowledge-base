@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -842,7 +844,7 @@ internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(KbBorder.copy(alpha = 0.7f)))
                         Text(
-                            if (canManageStructure) "提示：层级拖拽调整与指派负责人请在 Web 端「部门管理」操作；此处支持增删改、搜索折叠与成员调配。"
+                            if (canManageStructure) "提示：支持新建/编辑部门（含上级部门与负责人指定）、删除、搜索折叠与成员调配。"
                             else "部门负责人视图：可在所辖部门范围内查看、调入或移出成员。",
                             fontSize = 11.sp,
                             color = KbTextSub,
@@ -857,6 +859,7 @@ internal fun DepartmentsTab(session: Session, canManageStructure: Boolean = true
         DeptEditDialog(
             session = session,
             target = editTarget,
+            allDepts = depts,
             onClose = { editOpen = false },
             onSaved = { msg -> toast = msg; editOpen = false; tick++ },
         )
@@ -907,15 +910,13 @@ private fun DeptKpiCard(label: String, value: String, accent: Color, modifier: M
 }
 
 /**
- * 新建 / 编辑部门。
- *
- * 只做名称、编码、排序：层级调整（挂到哪个上级下）仍走 Web 端拖拽——树形父级选择控件
- * 在这里要下拉 + 防成环校验，收益不抵复杂度；后端 move 接口也要求 parentId+sortOrder 同时给。
+ * 新建 / 编辑部门：支持名称、编码、排序、上级部门（自动排除自身及子孙防成环）与部门负责人指定。
  */
 @Composable
 private fun DeptEditDialog(
     session: Session,
     target: DeptItem?,
+    allDepts: List<DeptItem>,
     onClose: () -> Unit,
     onSaved: (String) -> Unit,
 ) {
@@ -924,24 +925,95 @@ private fun DeptEditDialog(
     var name by remember { mutableStateOf(target?.name.orEmpty()) }
     var code by remember { mutableStateOf(target?.code.orEmpty()) }
     var sort by remember { mutableStateOf((target?.sortOrder ?: 0).toString()) }
+    var pickedParentId by remember { mutableStateOf<Long?>(target?.parentId) }
+    var parentMenuOpen by remember { mutableStateOf(false) }
+
+    var pickedLeaderId by remember { mutableStateOf<Long?>(target?.leaderId) }
+    var pickedLeaderLabel by remember {
+        mutableStateOf(
+            when {
+                target?.leaderId == null -> ""
+                !target.leaderName.isNullOrBlank() -> target.leaderName
+                !target.leaderUsername.isNullOrBlank() -> "@${target.leaderUsername}"
+                else -> "用户 #${target.leaderId}"
+            }
+        )
+    }
+    var leaderQ by remember { mutableStateOf("") }
+    var leaderSearching by remember { mutableStateOf(false) }
+    var leaderCandidates by remember { mutableStateOf<List<AdminUserItem>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     val creating = target == null
+
+    // 计算可选上级部门（排除自身与所有后代部门，避免成环）
+    val validParents = remember(allDepts, target?.id) {
+        val blocked = HashSet<Long>()
+        if (target != null) {
+            blocked.add(target.id)
+            var changed = true
+            while (changed) {
+                changed = false
+                for (d in allDepts) {
+                    if (d.parentId != null && d.parentId in blocked && blocked.add(d.id)) {
+                        changed = true
+                    }
+                }
+            }
+        }
+        val childMap = allDepts.groupBy { it.parentId }
+        val ordered = ArrayList<Pair<DeptItem, Int>>()
+        val seen = HashSet<Long>()
+        fun walk(d: DeptItem, depth: Int) {
+            if (d.id in blocked || !seen.add(d.id) || depth > 20) return
+            ordered.add(d to depth)
+            childMap[d.id].orEmpty().sortedBy { it.sortOrder }.forEach { walk(it, depth + 1) }
+        }
+        allDepts.filter { it.parentId == null || allDepts.none { p -> p.id == it.parentId } }
+            .sortedBy { it.sortOrder }
+            .forEach { walk(it, 0) }
+        ordered
+    }
+    val parentLabel = if (pickedParentId == null) {
+        "顶级（根部门）"
+    } else {
+        validParents.firstOrNull { it.first.id == pickedParentId }?.first?.name
+            ?: allDepts.firstOrNull { it.id == pickedParentId }?.name
+            ?: "部门 #$pickedParentId"
+    }
+
+    LaunchedEffect(leaderQ) {
+        val kw = leaderQ.trim()
+        if (kw.isEmpty()) {
+            leaderCandidates = emptyList()
+            leaderSearching = false
+            return@LaunchedEffect
+        }
+        leaderSearching = true
+        delay(250)
+        try {
+            leaderCandidates = api.adminUsersPage(session.token, kw, 0, 10).items
+        } catch (e: Exception) {
+            e.rethrowCancel()
+            leaderCandidates = emptyList()
+        } finally {
+            leaderSearching = false
+        }
+    }
 
     KbDialog(
         onDismissRequest = onClose,
         title = {
             Text(
-                if (creating) "新建部门（根部门）" else "编辑部门 · ${target.name}",
+                if (creating) "新建部门" else "编辑部门 · ${target.name}",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         },
         text = {
-            Column(Modifier.width(400.dp)) {
+            Column(Modifier.width(420.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    if (creating) "新建出来的是根部门；要挂到某个上级下请在 Web 端拖拽"
-                    else "只改名称 / 编码 / 排序；层级调整请在 Web 端拖拽",
+                    "可设置名称、编码、排序、所属上级部门与负责人（服务端自动校验防成环与层级上限）",
                     fontSize = 11.sp,
                     color = KbTextSub,
                 )
@@ -979,6 +1051,134 @@ private fun DeptEditDialog(
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = KbPrimary, unfocusedBorderColor = KbBorder),
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                Text("上级部门", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = KbTextSub)
+                Spacer(Modifier.height(4.dp))
+                Box {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF8FAFC))
+                            .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { parentMenuOpen = true }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(parentLabel, fontSize = 12.5.sp, color = KbTextMain, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("▾", fontSize = 11.sp, color = KbTextSub)
+                    }
+                    DropdownMenu(
+                        expanded = parentMenuOpen,
+                        onDismissRequest = { parentMenuOpen = false },
+                        modifier = Modifier.heightIn(max = 260.dp),
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    (if (pickedParentId == null) "● " else "") + "顶级（根部门）",
+                                    fontSize = 12.sp,
+                                    color = if (pickedParentId == null) KbPrimary else KbTextMain,
+                                )
+                            },
+                            onClick = { pickedParentId = null; parentMenuOpen = false },
+                        )
+                        validParents.forEach { (pd, depth) ->
+                            val indent = "　".repeat(depth.coerceAtMost(6))
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        (if (pickedParentId == pd.id) "● " else "") + indent + pd.name,
+                                        fontSize = 12.sp,
+                                        color = if (pickedParentId == pd.id) KbPrimary else KbTextMain,
+                                    )
+                                },
+                                onClick = { pickedParentId = pd.id; parentMenuOpen = false },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "部门负责人",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KbTextSub,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (pickedLeaderId != null) {
+                        Text(
+                            "清除",
+                            fontSize = 11.sp,
+                            color = AdminErrRed,
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { pickedLeaderId = null; pickedLeaderLabel = "" },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                if (pickedLeaderId != null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(KbPrimary.copy(alpha = 0.08f))
+                            .border(1.dp, KbPrimary.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("当前负责人：$pickedLeaderLabel", fontSize = 12.sp, color = KbPrimary, fontWeight = FontWeight.Medium)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                OutlinedTextField(
+                    value = leaderQ,
+                    onValueChange = { leaderQ = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("输入用户名或昵称搜索以指派负责人…", fontSize = 11.5.sp, color = KbTextSub) },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = KbPrimary, unfocusedBorderColor = KbBorder),
+                )
+                if (leaderQ.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF8FAFC))
+                            .border(1.dp, KbBorder, RoundedCornerShape(8.dp))
+                            .padding(vertical = 4.dp),
+                    ) {
+                        when {
+                            leaderSearching -> Text("搜索中…", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            leaderCandidates.isEmpty() -> Text("未找到匹配用户", fontSize = 11.5.sp, color = KbTextSub, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            else -> leaderCandidates.forEach { u ->
+                                val uLabel = u.displayName.ifBlank { u.username }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .clickable {
+                                            pickedLeaderId = u.id
+                                            pickedLeaderLabel = "$uLabel（@${u.username}）"
+                                            leaderQ = ""
+                                            leaderCandidates = emptyList()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(uLabel, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("@${u.username}", fontSize = 11.sp, color = KbTextSub)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         dismissButton = { AdminButton("取消", enabled = !busy) { onClose() } },
@@ -991,10 +1191,32 @@ private fun DeptEditDialog(
                         val order = sort.toIntOrNull()
                         val codeOrNull = code.trim().ifBlank { if (target == null) null else "" }
                         if (target == null) {
-                            api.createDepartment(session.token, name.trim(), codeOrNull, null, order, null)
+                            api.createDepartment(
+                                session.token,
+                                name.trim(),
+                                codeOrNull,
+                                pickedParentId,
+                                order,
+                                null,
+                                leaderId = pickedLeaderId,
+                            )
                             onSaved("已新建「${name.trim()}」")
                         } else {
-                            api.updateDepartment(session.token, target.id, name.trim(), codeOrNull, null, order, null, null)
+                            val clearParent = target.parentId != null && pickedParentId == null
+                            val clearLeader = target.leaderId != null && pickedLeaderId == null
+                            api.updateDepartment(
+                                session.token,
+                                target.id,
+                                name.trim(),
+                                codeOrNull,
+                                if (clearParent) null else pickedParentId,
+                                order,
+                                null,
+                                null,
+                                clearParent = clearParent,
+                                leaderId = if (clearLeader) null else pickedLeaderId,
+                                clearLeader = clearLeader,
+                            )
                             onSaved("已保存「${name.trim()}」")
                         }
                     } catch (e: Exception) {

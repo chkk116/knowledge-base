@@ -29,6 +29,12 @@ const sheetDoc = ref(null)
 const secSheet = ref(false)
 const secSaving = ref(false)
 const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const isArchived = computed(() => String(space.value?.status || '').toUpperCase() === 'ARCHIVED')
+const canWriteSpace = computed(() => {
+  if (isArchived.value) return false
+  const p = String(space.value?.myPermission || '').toUpperCase()
+  return !p || p === 'OWNER' || p === 'ADMIN' || p === 'WRITE' || p === 'EDIT'
+})
 const canAdminSpace = computed(() => {
   const p = String(space.value?.myPermission || '').toUpperCase()
   return p === 'OWNER' || p === 'ADMIN'
@@ -187,12 +193,19 @@ onMounted(load)
         <div class="sp-name">{{ space?.name || '协作空间' }}</div>
         <div class="sp-sub">
           {{ space?.type === 'PERSONAL' ? '个人空间' : '团队空间' }}
+          <template v-if="isArchived"> · 已归档（只读）</template>
           <template v-if="docs.length"> · {{ docs.length }} 篇</template>
         </div>
       </div>
       <button v-if="canAdminSpace && !offline" class="m-header-act" title="空间安全属性" @click="openSpaceSec"><el-icon><Lock /></el-icon></button>
       <button class="m-header-act" @click="searchOpen = !searchOpen"><el-icon><Search /></el-icon></button>
     </header>
+
+    <div v-if="isArchived" class="body" style="margin-bottom:8px">
+      <div class="sec-strip-m">
+        <span>已归档 · 只读封存，恢复活跃后可继续新建或编辑文档</span>
+      </div>
+    </div>
 
     <div v-if="spaceSecTags.length" class="body" style="margin-bottom:8px">
       <div class="sec-strip-m" @click="canAdminSpace && !offline && openSpaceSec()">
@@ -234,7 +247,7 @@ onMounted(load)
     <div class="body">
       <div class="m-sec-title">
         全部文档
-        <button class="more" @click="newDoc">+ 新建</button>
+        <button v-if="canWriteSpace" class="more" @click="newDoc">+ 新建</button>
       </div>
 
       <div v-if="loading" class="m-card">
@@ -262,7 +275,7 @@ onMounted(load)
         <div class="m-empty">
           <span class="ico"><el-icon :size="30"><Document /></el-icon></span>
           <div>{{ keyword ? '没有匹配的文档' : '这个文档库还是空的' }}</div>
-          <button v-if="!keyword" class="m-btn sm" style="margin-top:4px" @click="newDoc">新建一篇</button>
+          <button v-if="!keyword && canWriteSpace" class="m-btn sm" style="margin-top:4px" @click="newDoc">新建一篇</button>
         </div>
       </div>
     </div>
@@ -295,10 +308,10 @@ onMounted(load)
           <button class="m-sheet-item" @click="openDoc(sheetDoc); sheetDoc = null">
             <el-icon><View /></el-icon> 阅读
           </button>
-          <button class="m-sheet-item" @click="router.push(`/doc/${spaceId}/${sheetDoc.id}/edit`); sheetDoc = null">
+          <button v-if="canWriteSpace" class="m-sheet-item" @click="router.push(`/doc/${spaceId}/${sheetDoc.id}/edit`); sheetDoc = null">
             <el-icon><EditPen /></el-icon> 编辑
           </button>
-          <button class="m-sheet-item danger" @click="doDelete">
+          <button v-if="canWriteSpace" class="m-sheet-item danger" @click="doDelete">
             <el-icon><Delete /></el-icon> 删除
           </button>
           <button class="m-sheet-item cancel" @click="sheetDoc = null">取消</button>
