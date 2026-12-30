@@ -64,7 +64,7 @@ public class SharedDocRagService {
             // 不复用 listMine（它带 ensurePersonalSpace 的写副作用）；直接查「我创建或参与的空间」再逐条复核
             Map<Long, String> readable = new LinkedHashMap<>();
             for (DocShare s : shareRepo.findByOwnerIdOrMemberUserIdOrderByUpdatedAtDesc(userId)) {
-                if ("ARCHIVED".equals(s.getStatus())) continue;
+                if (s.getDeletedAt() != null || "ARCHIVED".equals(s.getStatus())) continue;
                 if (!docShareService.canReadSpace(s.getId(), userId, false)) continue;
                 readable.put(s.getId(), s.getName() == null ? "" : s.getName());
             }

@@ -487,8 +487,8 @@ private fun MailDetail(
         }
     }
 
-    val body = d.optString("textBody").ifBlank {
-        val h = d.optString("htmlBody")
+    val body = d.str("textBody").ifBlank {
+        val h = d.str("htmlBody")
         if (h.isBlank()) "" else android.text.Html
             .fromHtml(h, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
     }

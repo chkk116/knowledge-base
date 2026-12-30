@@ -196,12 +196,19 @@
             <el-icon><Document /></el-icon>
             <span class="fname">{{ f.name }}</span>
             <span class="fsize">{{ fmtSize(f.size) }}</span>
-            <a v-if="f.url" :href="f.url" target="_blank" class="fopen">查看</a>
+            <a v-if="safeMailHref(f.url)" :href="safeMailHref(f.url)" target="_blank" rel="noopener noreferrer" class="fopen">查看</a>
             <span v-else class="fnosave">未保存</span>
           </div>
         </div>
 
-        <div class="mr-body" v-if="current.htmlBody" v-html="safeHtml" />
+        <iframe
+          v-if="current.htmlBody"
+          class="mr-body mr-frame"
+          sandbox="allow-popups allow-popups-to-escape-sandbox"
+          referrerpolicy="no-referrer"
+          :srcdoc="safeMailSrcdoc"
+          title="邮件正文"
+        />
         <pre class="mr-text" v-else>{{ current.textBody || '（无正文）' }}</pre>
       </template>
     </section>
@@ -313,15 +320,49 @@ const attachments = computed(() => {
   try { return JSON.parse(current.value.attachments) || [] } catch { return [] }
 })
 
-/** 邮件 HTML 一律进 iframe 隔离不现实，这里至少去掉脚本与事件属性 */
-const safeHtml = computed(() => {
+function safeMailHref(raw) {
+  const u = String(raw || '').trim()
+  if (!u || u.includes('\\')) return ''
+  if (/^https?:\/\//i.test(u) || /^mailto:/i.test(u)) return u
+  if (u.startsWith('/') && !u.startsWith('//')) return u
+  return ''
+}
+
+/** 邮件 HTML 采用 DOMParser 白名单净化 + 零权限 sandbox iframe 隔离（杜绝脚本与凭证窃取） */
+const safeMailSrcdoc = computed(() => {
   const raw = String(current.value?.htmlBody || '')
-  return raw
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\son\w+\s*=\s*"[^"]*"/gi, '')
-    .replace(/\son\w+\s*=\s*'[^']*'/gi, '')
-    .replace(/javascript:/gi, '')
+  if (!raw) return ''
+  const doc = new DOMParser().parseFromString(raw, 'text/html')
+  doc.querySelectorAll('script,iframe,frame,object,embed,applet,form,input,button,select,textarea,meta,link,base,svg,math,noscript').forEach(el => el.remove())
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT)
+  let el = walker.nextNode()
+  while (el) {
+    for (const attr of Array.from(el.attributes)) {
+      const k = attr.name.toLowerCase()
+      const v = String(attr.value || '').trim()
+      if (k.startsWith('on') || k === 'srcdoc' || k === 'formaction' || k === 'action' || k === 'xlink:href') {
+        el.removeAttribute(attr.name)
+        continue
+      }
+      if (k === 'href') {
+        const clean = safeMailHref(v)
+        if (!clean) el.removeAttribute(attr.name)
+        else el.setAttribute('href', clean)
+      } else if (k === 'src' || k === 'poster') {
+        const okSrc = /^https?:\/\//i.test(v)
+          || (v.startsWith('/') && !v.startsWith('//') && !v.includes('\\'))
+          || /^data:image\/(png|jpe?g|gif|webp|bmp);base64,/i.test(v)
+        if (!okSrc) el.removeAttribute(attr.name)
+      }
+    }
+    if (el.tagName === 'A' && el.hasAttribute('href')) {
+      el.setAttribute('target', '_blank')
+      el.setAttribute('rel', 'noopener noreferrer')
+    }
+    el = walker.nextNode()
+  }
+  const style = 'body{margin:0;padding:16px 22px 28px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.8;color:#334155;background:#fff;word-break:break-word;}img{max-width:100%;height:auto;}table{border-collapse:collapse;max-width:100%;}td,th{border:1px solid #e5e7eb;padding:4px 8px;}a{color:#2563eb;}'
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><style>${style}</style></head><body>${doc.body.innerHTML}</body></html>`
 })
 
 function fmtTime(t) {
@@ -788,6 +829,7 @@ onBeforeUnmount(() => window.removeEventListener('message', onOauthMsg))
 .fopen { color: var(--el-color-primary); text-decoration: none; }
 .fnosave { color: #cbd5e1; }
 .mr-body { flex: 1; overflow: auto; padding: 16px 22px 28px; font-size: 13.5px; line-height: 1.8; color: #334155; }
+.mr-frame { width: 100%; border: 0; padding: 0; background: #fff; min-height: 240px; }
 .mr-body :deep(img) { max-width: 100%; }
 .mr-body :deep(table) { border-collapse: collapse; }
 .mr-body :deep(td), .mr-body :deep(th) { border: 1px solid #e5e7eb; padding: 4px 8px; }

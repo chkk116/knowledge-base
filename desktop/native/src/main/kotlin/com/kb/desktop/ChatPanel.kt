@@ -1140,10 +1140,10 @@ private fun MsgFooterRow(m: ChatMsg, rateMsg: (ChatMsg, Int) -> Unit) {
 
 private fun fmtElapsedMs(ms: Long): String {
     if (ms <= 0L) return "0.0s"
-    if (ms < 60_000L) return String.format("%.1fs", ms / 1000.0)
+    if (ms < 60_000L) return String.format(java.util.Locale.ROOT, "%.1fs", ms / 1000.0)
     val mins = ms / 60_000L
     val remSec = (ms % 60_000L) / 1000.0
-    return "${mins}m ${String.format("%.1fs", remSec)}"
+    return "${mins}m ${String.format(java.util.Locale.ROOT, "%.1fs", remSec)}"
 }
 
 @Composable

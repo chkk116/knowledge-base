@@ -5,6 +5,7 @@
 package com.kb.kbplatform.service;
 
 import com.kb.kbplatform.domain.MailAccount;
+import com.kb.kbplatform.security.HtmlSanitizer;
 import com.kb.kbplatform.domain.MailMessage;
 import com.kb.kbplatform.repository.MailAccountRepository;
 import com.kb.kbplatform.repository.MailMessageRepository;
@@ -164,7 +165,7 @@ public class MailSendService {
         m.setSentAt(LocalDateTime.now());
         m.setSnippet(cut(text.replaceAll("\\s+", " ").trim(), 200));
         m.setTextBody(text);
-        m.setHtmlBody(html);
+        m.setHtmlBody(html == null || html.isBlank() ? "" : HtmlSanitizer.sanitize(html));
         m.setHasAttach(!attachments.isEmpty());
         if (!attachments.isEmpty()) {
             try {

@@ -8,6 +8,7 @@ import com.kb.kbplatform.domain.MailAccount;
 import com.kb.kbplatform.domain.MailMessage;
 import com.kb.kbplatform.repository.MailAccountRepository;
 import com.kb.kbplatform.repository.MailMessageRepository;
+import com.kb.kbplatform.security.HtmlSanitizer;
 import jakarta.mail.Address;
 import jakarta.mail.BodyPart;
 import jakarta.mail.FetchProfile;
@@ -292,7 +293,7 @@ public class MailSyncService {
         Body body = new Body();
         collect(m, body, 0);
         out.setTextBody(body.text.isBlank() ? htmlToText(body.html) : body.text);
-        out.setHtmlBody(body.html);
+        out.setHtmlBody(body.html == null || body.html.isBlank() ? "" : HtmlSanitizer.sanitize(body.html));
         out.setSnippet(trim(out.getTextBody().replaceAll("\\s+", " ").trim(), 200));
         out.setHasAttach(!body.attachments.isEmpty());
         out.setAttachments(body.attachments.isEmpty() ? null : JSON.writeValueAsString(body.attachments));

@@ -101,6 +101,23 @@ class SharedDocRagServiceTest {
     }
 
     @Test
+    @DisplayName("已软删空间不参与检索，也不再回查空间权限")
+    void deletedSpaceExcluded() {
+        DocShare deleted = space(3L, "ACTIVE");
+        deleted.setDeletedAt(java.time.LocalDateTime.now());
+        when(shares.findByOwnerIdOrMemberUserIdOrderByUpdatedAtDesc(USER))
+                .thenReturn(List.of(space(1, "ACTIVE"), deleted));
+        when(docShareService.canReadSpace(1L, USER, false)).thenReturn(true);
+        when(docs.findRagRowsByShareIdIn(anyCollection(), any(Pageable.class)))
+                .thenReturn(List.of(row(1L, 11L, "报销制度", "<p>差旅报销流程</p>")));
+        when(docShareService.docPermission(1L, 11L, USER, false)).thenReturn("READ");
+
+        List<Map<String, Object>> got = svc.search("报销", USER, List.of("报销"), 2);
+        assertEquals(1, got.size());
+        verify(docShareService, never()).canReadSpace(eq(3L), anyLong(), anyBoolean());
+    }
+
+    @Test
     @DisplayName("文档级权限收窄（docPermission 为 null）时该文档不得进入模型上下文")
     void docLevelDeniedExcluded() {
         when(shares.findByOwnerIdOrMemberUserIdOrderByUpdatedAtDesc(USER))
