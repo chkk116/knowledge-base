@@ -1845,9 +1845,15 @@ public class DocShareService {
                             + "）。请刷新确认最新内容后再修改，本次保存未写入，避免整篇覆盖别人的改动。");
         }
         // 闸 2：正文骤减拦截——客户端本地未同步完整时，内容会「只剩自己刚写的一段」
+        // 度量口径修正（12-30 电子表格一输入就报 409 的根因）：
+        // 电子表格 / 导图 / 流程图快照会把整张 canvas 截图存成 <img src="data:image/png;base64,...">，
+        // 一张截图的 base64 往往有几十万字符（图块真实数据反而只有几百字符）。
+        // 每次输入后 canvas 尺寸变化 / 截图还没画出来 / 截图失败没带 img，都会让整段 HTML 字符串长度骤降九成，
+        // 但表格数据其实一个字没少 → 被误当成「删了一半正文」。这里先剔除内联 base64 图片再比长度，
+        // 真正的文本 / 图块数据被砍掉一半以上仍然会被这道闸拦住。
         if (content != null && d.getContent() != null) {
-            int oldLen = d.getContent().length();
-            int newLen = nextContent.length();
+            int oldLen = bodyTextLength(d.getContent());
+            int newLen = bodyTextLength(nextContent);
             if (oldLen > 200 && newLen * 2 < oldLen) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "提交的内容比现有正文少了一半以上（" + newLen + " / " + oldLen
@@ -1886,6 +1892,12 @@ public class DocShareService {
         s.setUpdatedAt(LocalDateTime.now());
         shareRepo.save(s);
         return saved;
+    }
+
+    /** 正文有效长度：剔除 <img> 的内联 base64 图片数据（图块快照截图可达数十万字，随画布渲染波动，不算正文字数） */
+    private static int bodyTextLength(String html) {
+        if (html == null || html.isEmpty()) return 0;
+        return html.replaceAll("data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\\s]+", "").length();
     }
 
     @Transactional(rollbackFor = Exception.class)

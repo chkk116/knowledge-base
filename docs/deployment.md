@@ -60,6 +60,7 @@ psql -h 127.0.0.1 -U kb -d kb -f db/v132_user_org_fields.pg.sql       # 用户�
 psql -h 127.0.0.1 -U kb -d kb -f db/v133_doc_security.pg.sql          # 共享文档 4 项安全属性列
 psql -h 127.0.0.1 -U kb -d kb -f db/v134_login_session.pg.sql         # 登录设备会话表 kb_login_session
 psql -h 127.0.0.1 -U kb -d kb -f db/v135_space_security.pg.sql        # 共享空间 4 项安全属性列
+psql -h 127.0.0.1 -U kb -d kb -f backend/migrations/003_question_source.sql  # kb_question 4 个来源与摘录可空列
 ```
 
 ---
