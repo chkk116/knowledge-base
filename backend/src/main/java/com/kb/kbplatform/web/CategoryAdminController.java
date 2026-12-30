@@ -52,6 +52,20 @@ public class CategoryAdminController {
     }
 
     private String str(Object o) { return o == null ? null : String.valueOf(o); }
-    private Long lng(Object o) { return o == null ? null : Long.valueOf(String.valueOf(o)); }
-    private Integer intv(Object o) { return o == null ? null : Integer.valueOf(String.valueOf(o)); }
+    private Long lng(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try { return Long.valueOf(s); } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "父分类 ID 格式不正确");
+        }
+    }
+    private Integer intv(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try { return Integer.valueOf(s); } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "排序值必须是整数");
+        }
+    }
 }

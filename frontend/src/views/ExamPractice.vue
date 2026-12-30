@@ -87,6 +87,10 @@
               </div>
             </div>
             <div v-if="curResult.analysis" class="ana"><span class="lab">解析：</span><span v-html="curResult.analysis"></span></div>
+            <div v-if="curResult.sourceDocId && curResult.sourceShareId" class="src-box">
+              <a class="src-link" :href="'/doc-shares/' + curResult.sourceShareId + '?doc=' + curResult.sourceDocId" target="_blank" rel="noopener noreferrer">查看原文出处 ↗</a>
+              <span v-if="curResult.sourceQuote" class="src-q">「{{ curResult.sourceQuote }}」</span>
+            </div>
             <div v-if="curResult.manual" class="tip-line">主观题不自动判分，请对照参考答案自评。</div>
           </div>
         </div>
@@ -256,4 +260,8 @@ html.dark .res { background: #20203a; }
 html.dark .sheet-hd, html.dark .done-num, html.dark .review-hd { color: #e5e7eb; }
 
 .pre { white-space: pre-wrap; word-break: break-word; }
+.src-box { margin-top: 8px; padding: 6px 10px; border-left: 3px solid #94a3b8; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #475569; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.src-link { color: var(--el-color-primary); text-decoration: none; font-weight: 500; }
+.src-q { flex: 1; min-width: 160px; }
+html.dark .src-box { background: #141422; border-left-color: #475569; color: #cbd5e1; }
 </style>

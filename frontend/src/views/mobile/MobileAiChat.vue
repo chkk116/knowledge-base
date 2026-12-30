@@ -202,6 +202,7 @@ md.renderer.rules.image = (tokens, idx, opts, env, self) => {
   if (LOCAL_IMG_RE.test(src) || /^(data:image\/(png|jpe?g|gif|webp|bmp);base64,)/i.test(src)) {
     return defaultRenderImage(tokens, idx, opts, env, self)
   }
+  if (!/^https?:\/\//i.test(src)) return md.utils.escapeHtml(src)
   const href = md.utils.escapeHtml(src)
   return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">[外部图片，点击查看]</a>'
 }

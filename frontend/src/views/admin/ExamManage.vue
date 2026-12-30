@@ -101,6 +101,7 @@
           </el-select>
           <el-switch v-model="weakMinFive" active-text="仅看作答≥5次" @change="loadWeak" />
           <el-button plain :loading="loadingW" @click="loadWeak">刷新</el-button>
+          <el-button plain :disabled="!(weakData?.items || []).length" @click="exportWeakCsv">导出 CSV</el-button>
           <el-button type="success" plain style="margin-left:auto" @click="openAiGen">AI 出题补出处</el-button>
         </div>
 
@@ -184,15 +185,28 @@
         <el-form-item label="解析"><el-input v-model="qForm.analysis" type="textarea" :rows="2" /></el-form-item>
         <el-form-item label="难度"><el-input-number v-model="qForm.difficulty" :min="1" :max="5" /></el-form-item>
         <el-form-item label="分类"><el-input v-model="qForm.category" placeholder="如：网络安全" /></el-form-item>
-        <el-form-item v-if="qForm.sourceDocId && qForm.sourceShareId" label="来源文档">
+        <el-form-item label="来源文档">
           <div class="q-src-box">
-            <div class="q-src-top">
+            <div class="q-src-pick">
+              <el-select v-model="qForm.sourceShareId" clearable filterable placeholder="选择空间（可选）"
+                         style="flex:1" @change="onQuestionSpaceChange">
+                <el-option v-for="s in aiSpaces" :key="s.id" :label="s.name" :value="s.id" />
+              </el-select>
+              <el-select v-model="qForm.sourceDocId" clearable filterable placeholder="选择文档（可选）"
+                         style="flex:1.2" :loading="qSrcLoadingDocs" :disabled="!qForm.sourceShareId"
+                         @change="onQuestionDocChange">
+                <el-option v-for="d in qSrcDocs" :key="d.id" :label="d.title" :value="d.id" />
+              </el-select>
+            </div>
+            <div v-if="qForm.sourceDocId && qForm.sourceShareId" class="q-src-top">
               <el-link type="primary" :underline="false" @click="jumpSourceDoc(qForm.sourceShareId, qForm.sourceDocId)">
-                打开文档 #{{ qForm.sourceDocId }}（空间 #{{ qForm.sourceShareId }}）
+                打开文档 #{{ qForm.sourceDocId }}
               </el-link>
               <el-button text type="danger" size="small" @click="clearQuestionSource">解除关联</el-button>
             </div>
-            <el-input v-model="qForm.sourceQuote" type="textarea" :rows="2" placeholder="原文条款摘录（可按需微调）" />
+            <el-input v-if="qForm.sourceDocId && qForm.sourceShareId"
+                      v-model="qForm.sourceQuote" type="textarea" :rows="2"
+                      placeholder="粘贴原文条款摘录，便于在「易错条款」表里精确归因" />
           </div>
         </el-form-item>
 
@@ -474,6 +488,40 @@ function clearQuestionSource() {
   qForm.value.sourceQuote = ''
   qForm.value.sourceDocUpdatedAt = null
   qForm.value.clearSource = true
+  qSrcDocs.value = []
+}
+const qSrcDocs = ref([])
+const qSrcLoadingDocs = ref(false)
+async function loadQuestionSpaceDocs(sid) {
+  qSrcDocs.value = []
+  if (!sid) return
+  qSrcLoadingDocs.value = true
+  try {
+    const { data } = await listShareDocs(sid)
+    qSrcDocs.value = (data || []).filter((d) => d && !d.inbox)
+  } catch { qSrcDocs.value = [] }
+  finally { qSrcLoadingDocs.value = false }
+}
+function onQuestionSpaceChange(sid) {
+  qForm.value.sourceDocId = null
+  qForm.value.sourceQuote = ''
+  qForm.value.sourceDocUpdatedAt = null
+  if (!sid) {
+    qForm.value.clearSource = true
+    qSrcDocs.value = []
+  } else {
+    qForm.value.clearSource = false
+    loadQuestionSpaceDocs(sid)
+  }
+}
+function onQuestionDocChange(did) {
+  qForm.value.sourceDocUpdatedAt = null
+  if (!did) {
+    qForm.value.sourceQuote = ''
+    qForm.value.clearSource = true
+  } else {
+    qForm.value.clearSource = false
+  }
 }
 function jumpSourceDoc(shareId, docId) {
   if (!shareId || !docId) return
@@ -487,12 +535,17 @@ const openQuestion = async (row) => {
   const seq = ++qLoadSeq
   if (!row) {
     qForm.value = blankQ()
+    qSrcDocs.value = []
+    loadSpaces()
     qDlg.value = true
     return
   }
   // 列表接口为了省流量不返回 options；直接拿列表行会得到空选项，保存就把原选项清空了
   // 请求代次守卫（审查 r10 High）：回填完成前用户可能关闭弹窗/切到另一题，晚到的响应不能覆盖
-  qForm.value = { ...row, options: [] }
+  qForm.value = { ...row, options: [], clearSource: false }
+  qSrcDocs.value = []
+  loadSpaces()
+  if (row.sourceShareId) loadQuestionSpaceDocs(row.sourceShareId)
   qDlg.value = true
   try {
     const { data } = await adminGetQuestion(row.id)
@@ -500,8 +553,10 @@ const openQuestion = async (row) => {
     const opts = (data.options || []).map((o) => ({ label: o.label, content: o.content, isCorrect: !!o.isCorrect }))
     qForm.value = {
       ...data,
+      clearSource: false,
       options: opts.length ? opts : [{ label: 'A', content: '', isCorrect: false }],
     }
+    if (data.sourceShareId && !qSrcDocs.value.length) loadQuestionSpaceDocs(data.sourceShareId)
   } catch (e) {
     if (seq !== qLoadSeq) return
     ElMessage.error(errMsg(e, '读取题目详情失败'))
@@ -923,6 +978,39 @@ async function loadWeak() {
   }
 }
 
+/** 导出易错条款 CSV（带 UTF-8 BOM 防 Excel 乱码，并防公式注入） */
+function exportWeakCsv() {
+  const rows = weakData.value?.items || []
+  if (!rows.length) return
+  const cell = (v) => {
+    let s = String(v ?? '').replace(/\r?\n/g, ' ')
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
+    return `"${s.replace(/"/g, '""')}"`
+  }
+  const head = ['来源文档', '原文条款摘录', '关联题数', '作答次数', '错误率', '样本状态', '高频误选', '高频误选内容', '文档改版提醒']
+  const lines = [head.map(cell).join(',')]
+  for (const r of rows) {
+    lines.push([
+      r.docTitle || '',
+      r.sourceQuote || '',
+      r.questionCount ?? 0,
+      r.attempts ?? 0,
+      r.attempts ? pctText(r.wrongRate) : '未作答',
+      r.lowSample ? '样本不足(<5)' : '有效',
+      r.topWrongAnswer ? `${r.topWrongAnswer}(${r.topWrongCount}次)` : '',
+      r.topWrongText || '',
+      r.docOutdated ? '原文已改版' : '最新',
+    ].map(cell).join(','))
+  }
+  const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `易错条款-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
 // ---- 题库 Excel 导入 ----
 const importing = ref(false)
 const importInput = ref(null)
@@ -986,6 +1074,7 @@ async function downloadTpl() {
 .count-hint { font-size: 12px; color: var(--el-text-color-secondary); margin-right: auto; }
 .cat-sel { flex: none; }
 .q-src-box { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.q-src-pick { display: flex; gap: 8px; }
 .q-src-top { display: flex; align-items: center; justify-content: space-between; }
 .weak-kpis { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--el-fill-color-light); border: 1px solid var(--el-border-color-lighter); }
 .wk-it { display: flex; flex-direction: column; gap: 2px; min-width: 78px; }

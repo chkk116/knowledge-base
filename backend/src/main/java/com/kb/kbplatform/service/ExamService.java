@@ -439,6 +439,11 @@ public class ExamService {
                 m.put("correct", ea.isCorrect());
                 m.put("score", ea.getScore());
                 m.put("analysis", HtmlSanitizer.sanitize(q.getAnalysis()));
+                if (q.getSourceShareId() != null && q.getSourceDocId() != null) {
+                    m.put("sourceShareId", q.getSourceShareId());
+                    m.put("sourceDocId", q.getSourceDocId());
+                    m.put("sourceQuote", q.getSourceQuote());
+                }
             }
             List<Map<String, Object>> opts = new ArrayList<>();
             for (QuestionOption o : optMap.get(q.getId())) {
@@ -1135,6 +1140,11 @@ public class ExamService {
         res.put("type", q.getType());
         res.put("correctAnswer", correctList);
         res.put("analysis", HtmlSanitizer.sanitize(q.getAnalysis()));
+        if (q.getSourceShareId() != null && q.getSourceDocId() != null) {
+            res.put("sourceShareId", q.getSourceShareId());
+            res.put("sourceDocId", q.getSourceDocId());
+            res.put("sourceQuote", q.getSourceQuote());
+        }
         return res;
     }
 

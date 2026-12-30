@@ -176,7 +176,7 @@ public class MailController {
     @PostMapping("/send")
     public Map<String, Object> send(@RequestAttribute("kbUser") TokenClaims c,
                                     @RequestBody Map<String, Object> body) {
-        Long accountId = body.get("accountId") == null ? null : Long.valueOf(String.valueOf(body.get("accountId")));
+        Long accountId = parseLongOpt(body.get("accountId"), "发信邮箱 ID");
         if (accountId == null) throw new ResponseStatusException(NOT_FOUND, "请选择发信邮箱");
         MailAccountService.SendRequest req = new MailAccountService.SendRequest(
                 accountId,
@@ -200,13 +200,25 @@ public class MailController {
     public Map<String, Object> saveDraft(@RequestAttribute("kbUser") TokenClaims c,
                                          @RequestBody Map<String, Object> body) {
         Long userId = uid(c);
-        Long accountId = body.get("accountId") == null ? null : Long.valueOf(String.valueOf(body.get("accountId")));
+        Long accountId = parseLongOpt(body.get("accountId"), "邮箱 ID");
         MailAccount acc = accountId == null ? null : accountRepo.findByIdAndUserId(accountId, userId).orElse(null);
         if (acc == null) throw new ResponseStatusException(NOT_FOUND, "请选择邮箱");
 
-        Long id = body.get("id") == null ? null : Long.valueOf(String.valueOf(body.get("id")));
-        MailMessage m = id == null ? new MailMessage()
-                : msgRepo.findByIdAndUserId(id, userId).orElse(new MailMessage());
+        String text = body.get("body") == null ? "" : String.valueOf(body.get("body"));
+        if (text.length() > 1_000_000) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "正文过长（超过 1MB）");
+        }
+        Long id = parseLongOpt(body.get("id"), "草稿 ID");
+        MailMessage m;
+        if (id == null) {
+            m = new MailMessage();
+        } else {
+            MailMessage existing = msgRepo.findByIdAndUserId(id, userId).orElse(null);
+            if (existing != null && !"DRAFT".equals(existing.getFolder())) {
+                throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "不能覆盖已发送或已接收的邮件");
+            }
+            m = existing == null ? new MailMessage() : existing;
+        }
         m.setAccountId(acc.getId());
         m.setUserId(userId);
         if (m.getUid() == null || m.getUid() >= 0) m.setUid(-System.currentTimeMillis());
@@ -216,7 +228,6 @@ public class MailController {
         m.setFromName(acc.getEmail());
         m.setToAddrs(body.get("to") == null ? "" : String.valueOf(body.get("to")));
         m.setSentAt(java.time.LocalDateTime.now());
-        String text = body.get("body") == null ? "" : String.valueOf(body.get("body"));
         m.setTextBody(text);
         m.setSnippet(text.replaceAll("\\s+", " ").trim().length() > 200
                 ? text.replaceAll("\\s+", " ").trim().substring(0, 200) : text.replaceAll("\\s+", " ").trim());
@@ -341,6 +352,17 @@ public class MailController {
             if (!s.isBlank()) out.add(s);
         }
         return out;
+    }
+
+    private static Long parseLongOpt(Object raw, String label) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try {
+            return Long.valueOf(s);
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, label + "格式不正确");
+        }
     }
 
     private static String esc(String s) {

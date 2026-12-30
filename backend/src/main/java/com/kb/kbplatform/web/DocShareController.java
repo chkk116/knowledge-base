@@ -290,7 +290,7 @@ public class DocShareController {
     @PostMapping("/inbox/{docId}/archive")
     public SharedDocument archiveInbox(@RequestAttribute("kbUser") TokenClaims c, @PathVariable Long docId,
                                        @RequestBody Map<String, Object> body) {
-        Long targetShareId = body.get("targetShareId") == null ? null : Long.valueOf(String.valueOf(body.get("targetShareId")));
+        Long targetShareId = lng(body.get("targetShareId"));
         String title = str(body.get("title"));
         SharedDocument d = svc.archiveInbox(docId, targetShareId, title, resolveUserId(c), isSysAdmin(c));
         audit.log(c.userId(), c.username(), "ARCHIVE_INBOX_DOC", "SHARE_DOC", d.getId(), d.getTitle(),
@@ -852,5 +852,12 @@ public class DocShareController {
     private boolean isSysAdmin(TokenClaims c) { return c != null && c.isAdmin(); }
 
     private String str(Object o) { return o == null ? null : String.valueOf(o); }
-    private Long lng(Object o) { return o == null ? null : Long.valueOf(String.valueOf(o)); }
+    private Long lng(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try { return Long.valueOf(s); } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数字参数格式不正确");
+        }
+    }
 }

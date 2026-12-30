@@ -150,7 +150,14 @@ public class AdminDocShareController {
                 .orElseThrow(() -> new ResponseStatusException(UNAUTHORIZED, "请先登录"));
     }
 
-    private Long lng(Object o) { return o == null ? null : Long.valueOf(String.valueOf(o)); }
+    private Long lng(Object o) {
+        if (o == null) return null;
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try { return Long.valueOf(s); } catch (NumberFormatException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "数字参数格式不正确");
+        }
+    }
 
     private String str(Object o) { return o == null ? null : String.valueOf(o); }
 

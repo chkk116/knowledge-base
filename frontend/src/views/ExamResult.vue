@@ -49,6 +49,10 @@
       <div v-if="it.analysis" class="ana">
         <span class="lab">解析：</span><span v-html="it.analysis"></span>
       </div>
+      <div v-if="it.sourceDocId && it.sourceShareId" class="src-box">
+        <a class="src-link" :href="'/doc-shares/' + it.sourceShareId + '?doc=' + it.sourceDocId" target="_blank" rel="noopener noreferrer">查看原文出处 ↗</a>
+        <span v-if="it.sourceQuote" class="src-q">「{{ it.sourceQuote }}」</span>
+      </div>
     </div>
 
     <el-button @click="$router.push('/exams')">返回考试列表</el-button>
@@ -111,6 +115,10 @@ html.dark .cmt { background: #3a2f1a; color: #fbbf24; }
 .good { color: #16a34a; }
 .bad { color: #dc2626; }
 .ana { color: #64748b; font-size: 13px; margin-top: 6px; display: flex; gap: 4px; line-height: 1.6; }
+.src-box { margin-top: 8px; padding: 6px 10px; border-left: 3px solid #94a3b8; background: #f8fafc; border-radius: 6px; font-size: 12px; color: #475569; display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.src-link { color: var(--el-color-primary); text-decoration: none; font-weight: 500; }
+.src-q { flex: 1; min-width: 160px; }
+html.dark .src-box { background: #141422; border-left-color: #475569; color: #cbd5e1; }
 .tip { text-align: center; color: #94a3b8; padding: 60px 0; }
 html.dark .q { background: #1b1b2e; border-color: #2c2c44; border-left-color: #475569; }
 html.dark .q.ok { border-left-color: #16a34a; }
