@@ -45,13 +45,22 @@ const loadCategories = async () => {
 }
 loadCategories()
 
-// 关键词高亮：先转义 HTML，再对命中词包裹 <mark>（标题 / 摘要均为纯文本，安全）
+// 关键词高亮：在原文上分段匹配再逐段转义，避免命中 &amp;/&lt; 等实体内部导致标签错乱
 const highlight = (text) => {
-  const t = escapeHtml(text || '')
+  const raw = String(text || '')
   const kw = (q.value || '').trim()
-  if (!kw) return t
+  if (!kw) return escapeHtml(raw)
   const safe = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  try { return t.replace(new RegExp('(' + safe + ')', 'gi'), '<mark>$1</mark>') } catch (e) { return t }
+  try {
+    const re = new RegExp(safe, 'gi')
+    let out = '', last = 0, m
+    while ((m = re.exec(raw)) !== null) {
+      out += escapeHtml(raw.slice(last, m.index)) + '<mark>' + escapeHtml(m[0]) + '</mark>'
+      last = m.index + m[0].length
+      if (!m[0].length) break
+    }
+    return out + escapeHtml(raw.slice(last))
+  } catch (e) { return escapeHtml(raw) }
 }
 
 // 重新发起搜索（点击搜索按钮或回车）

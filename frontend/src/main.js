@@ -255,9 +255,15 @@ window.addEventListener('unhandledrejection', (e) => reportError('Promise: ' + (
     try {
       const u = new URL(location.href)
       if (u.pathname === '/login') {
-        // open redirect 防护：只接受站内路径（单个 / 开头、非 //），其余回落首页（外部复审 2026-10-09）
+        // open redirect 防护：只接受同源站内路径，拦下 //、/\、反斜杠绕过（外部复审 2026-10-09）
         let redirect = u.searchParams.get('redirect') || '/'
-        if (!redirect.startsWith('/') || redirect.startsWith('//')) redirect = '/'
+        if (!redirect.startsWith('/') || redirect.startsWith('//') || redirect.startsWith('/\\')) {
+          redirect = '/'
+        } else {
+          try {
+            if (new URL(redirect, location.origin).origin !== location.origin) redirect = '/'
+          } catch { redirect = '/' }
+        }
         location.replace(redirect)
       } else location.reload()
     } catch { location.reload() }

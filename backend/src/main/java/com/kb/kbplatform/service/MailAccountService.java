@@ -379,8 +379,12 @@ public class MailAccountService {
     // ---------------- IMAP 连接（同步器复用） ----------------
 
     public Store connect(MailAccount a) throws Exception {
-        String secret = cipher.decrypt(a.getCredentialEnc());
         boolean oauth = "OAUTH".equals(a.getAuthType());
+        if (!oauth) {
+            // 连接前复核主机解析结果，封堵 DNS 重绑定与历史库中遗留的内网主机记录
+            assertExternalMailHost(a.getImapHost(), "IMAP 服务器");
+        }
+        String secret = cipher.decrypt(a.getCredentialEnc());
         String token = oauth ? accessToken(a, secret) : secret;
         return verifyImap(a.getImapHost(), a.getImapPort() == null ? 993 : a.getImapPort(),
                 a.getEmail(), token, oauth, null);

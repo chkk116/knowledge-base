@@ -71,6 +71,10 @@ public class MailSendService {
         }
         String html = req.html() == null || req.html().isBlank() ? null : req.html();
 
+        if (!"OAUTH".equals(acc.getAuthType()) && acc.getSmtpHost() != null && !acc.getSmtpHost().isBlank()) {
+            // 发信前复核 SMTP 主机解析结果，封堵 DNS 重绑定与历史库内网地址
+            MailAccountService.assertExternalMailHost(acc.getSmtpHost(), "SMTP 服务器");
+        }
         try {
             Session session = session(acc);
             MimeMessage msg = new MimeMessage(session);
@@ -80,9 +84,10 @@ public class MailSendService {
             msg.setSubject(subject.isEmpty() ? "（无主题）" : subject, "UTF-8");
             msg.setSentDate(new java.util.Date());
             if (req.inReplyTo() != null && !req.inReplyTo().isBlank()) {
-                msg.setHeader("In-Reply-To", req.inReplyTo().trim());
-                String refs = req.references() == null || req.references().isBlank()
-                        ? req.inReplyTo().trim() : req.references().trim() + " " + req.inReplyTo().trim();
+                String irt = req.inReplyTo().replaceAll("[\\r\\n]+", " ").trim();
+                msg.setHeader("In-Reply-To", irt);
+                String rawRefs = req.references() == null ? "" : req.references().replaceAll("[\\r\\n]+", " ").trim();
+                String refs = rawRefs.isEmpty() ? irt : rawRefs + " " + irt;
                 msg.setHeader("References", refs);
             }
             MimeMultipart content = new MimeMultipart("mixed");

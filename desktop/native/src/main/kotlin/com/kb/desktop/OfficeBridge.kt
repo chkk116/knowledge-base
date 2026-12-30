@@ -96,7 +96,7 @@ object OfficeBridge {
         Files.createDirectories(dir)
         val safeTitle = docTitle
             .ifBlank { "未命名文档" }
-            .replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), "_")
+            .replace(Regex("""[\\/:*?"<>|\u0000-\u001f]+"""), "_")
             .trim()
             .take(48)
             .ifBlank { "doc" }
@@ -125,7 +125,8 @@ object OfficeBridge {
         }
         if (isWindows) {
             try {
-                ProcessBuilder("cmd", "/c", "start", "", path).start()
+                // 不经 cmd /c start，避免文档标题里的 & ^ % ! 被当成命令元字符解析
+                ProcessBuilder("explorer.exe", path).start()
                 return
             } catch (e: Exception) {
                 lastErr = e

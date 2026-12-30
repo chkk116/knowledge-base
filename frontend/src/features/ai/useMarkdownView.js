@@ -34,13 +34,13 @@ export function openSource(idOrSource) {
   if (idOrSource == null || typeof window === 'undefined') return
   // 共享文档来源带 shareId/docId，必须走带空间鉴权的共享文档页，不能跳公开文章阅读页
   if (typeof idOrSource === 'object' && idOrSource.shareId != null) {
-    window.open('/doc-shares/' + idOrSource.shareId + '?doc=' + idOrSource.docId, '_blank')
+    window.open('/doc-shares/' + encodeURIComponent(String(idOrSource.shareId)) + '?doc=' + encodeURIComponent(String(idOrSource.docId ?? '')), '_blank', 'noopener,noreferrer')
     return
   }
   // 公开文档来源可能是完整来源对象（引用卡片传的就是对象），不能把对象直接拼进 URL
   const docId = typeof idOrSource === 'object' ? (idOrSource.id ?? idOrSource.docId) : idOrSource
   if (docId == null || String(docId) === '[object Object]') return
-  window.open('/reader/' + docId, '_blank')
+  window.open('/reader/' + encodeURIComponent(String(docId)), '_blank', 'noopener,noreferrer')
 }
 
 export function useMarkdownView({ highlight } = {}) {
@@ -56,6 +56,7 @@ export function useMarkdownView({ highlight } = {}) {
     if (LOCAL_IMG_RE.test(src) || DATA_IMG_RE.test(src)) {
       return defaultRenderImage(tokens, idx, opts, env, self)
     }
+    if (!/^https?:\/\//i.test(src)) return escapeHtml(src)
     return '<a href="' + escapeHtml(src) + '" target="_blank" rel="noopener noreferrer">[外部图片，点击查看]</a>'
   }
 

@@ -42,14 +42,24 @@ const engineText = computed(() => {
 })
 const engineTagType = computed(() => (result.value && result.value.engine === 'meili' ? 'success' : 'info'))
 
-// 摘要高亮：snippet 是纯文本，先转义再包 <mark>，避免把正文里的尖括号当标签渲染
-const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+// 摘要高亮：在原文上分段匹配再逐段转义，避免命中 HTML 实体内部并拦截尖括号注入
+const escapeHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const highlight = (text) => {
-  if (!text) return ''
+  const raw = String(text || '')
+  if (!raw) return ''
   const kw = q.value.trim()
-  if (!kw) return escapeHtml(text)
+  if (!kw) return escapeHtml(raw)
   const safe = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return escapeHtml(text).replace(new RegExp(safe.replace(/&amp;/g, '&amp;'), 'gi'), (m) => `<mark>${m}</mark>`)
+  try {
+    const re = new RegExp(safe, 'gi')
+    let out = '', last = 0, m
+    while ((m = re.exec(raw)) !== null) {
+      out += escapeHtml(raw.slice(last, m.index)) + '<mark>' + escapeHtml(m[0]) + '</mark>'
+      last = m.index + m[0].length
+      if (!m[0].length) break
+    }
+    return out + escapeHtml(raw.slice(last))
+  } catch { return escapeHtml(raw) }
 }
 
 const fmtTime = (t) => {

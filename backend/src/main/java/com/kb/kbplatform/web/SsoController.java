@@ -136,11 +136,38 @@ public class SsoController {
                 org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
         if (attrs == null) return "";
         var r = attrs.getRequest();
-        String proto = firstNonBlank(r.getHeader("X-Forwarded-Proto"), r.getScheme(), "http");
+        String proto = normalizeProto(r.getHeader("X-Forwarded-Proto"), normalizeProto(r.getScheme(), "http"));
         String host = firstNonBlank(r.getHeader("X-Forwarded-Host"), r.getHeader("Host"), r.getServerName());
         // Host 头同样可被伪造：只接受主机名/端口形态，出现路径、空格、@ 一律回落 serverName
         if (host == null || !host.matches("[A-Za-z0-9.\\-:\\[\\]]+")) host = r.getServerName();
         return proto + "://" + host;
+    }
+
+    /** 只接受 http / https 协议，防止伪造 X-Forwarded-Proto 注入非 HTTP 协议跳转 */
+    static String normalizeProto(String raw, String fallback) {
+        if (raw == null) return fallback;
+        String v = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if ("https".equals(v)) return "https";
+        if ("http".equals(v)) return "http";
+        return fallback;
+    }
+
+    /** 校验同主机 origin：必须是纯 http/https origin（无 userinfo、路径、参数、锚点），且 host[:port] 匹配请求头 */
+    static boolean isSafeOriginForHost(String origin, String reqHost) {
+        if (origin == null || origin.isBlank() || reqHost == null || reqHost.isBlank()) return false;
+        try {
+            java.net.URI uu = java.net.URI.create(origin.trim());
+            String scheme = uu.getScheme();
+            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) return false;
+            if (uu.getRawUserInfo() != null || uu.getRawQuery() != null || uu.getRawFragment() != null) return false;
+            String path = uu.getRawPath();
+            if (path != null && !path.isEmpty()) return false;
+            if (uu.getHost() == null) return false;
+            String hostPort = uu.getHost() + (uu.getPort() > 0 ? ":" + uu.getPort() : "");
+            return hostPort.equalsIgnoreCase(reqHost.trim());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private String firstNonBlank(String... vals) {
@@ -300,7 +327,7 @@ public class SsoController {
     @PostMapping("/api/auth/sso/ticket/exchange")
     public Map<String, Object> ticketExchange(@RequestBody Map<String, Object> body) {
         String ticket = body.get("ticket") == null ? "" : String.valueOf(body.get("ticket")).trim();
-        if (ticket.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "登录票据无效或已过期，请重新登录");
+        if (!ticket.matches("[a-fA-F0-9]{32}")) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "登录票据无效或已过期，请重新登录");
         String key = "sso:ticket:" + ticket;
         // 取值与删除必须原子：并发重复请求同一票据时只能有一个拿到 token
         String token = kv.getAndDelete(key);
@@ -543,8 +570,9 @@ public class SsoController {
     private String base(String origin) {
         if (origin == null) return "";
         String o = origin.replaceAll("/+$", "");
-        // 1) 配置白名单
-        if (baseAllowlist != null && baseAllowlist.contains(o)) return o;
+        // 1) 配置白名单（同样限定 http/https，避免误配非 HTTP 协议）
+        if (baseAllowlist != null && baseAllowlist.contains(o)
+                && (o.regionMatches(true, 0, "http://", 0, 7) || o.regionMatches(true, 0, "https://", 0, 8))) return o;
         // 2) 同主机放行：origin 的 host:port 与本次请求的 Host 头一致，
         //    说明就是「回到当前站点」——内网用 IP 访问的部署形态靠这条放行，不必把 IP 硬编码进白名单。
         //    仅在请求来自可信来源（本机 nginx 或内网直连）时才采信 Host 头（审查 r21：
@@ -556,12 +584,8 @@ public class SsoController {
                 var raAddr = java.net.InetAddress.getByName(ra == null ? "" : ra.trim());
                 boolean trusted = raAddr.isLoopbackAddress() || raAddr.isSiteLocalAddress();
                 if (trusted) {
-                    java.net.URI uu = java.net.URI.create(o);
-                    if (uu.getHost() != null) {
-                        String hostPort = uu.getHost() + (uu.getPort() > 0 ? ":" + uu.getPort() : "");
-                        String reqHost = firstNonBlank(req.getHeader("X-Forwarded-Host"), req.getHeader("Host"), "");
-                        if (reqHost != null && hostPort.equalsIgnoreCase(reqHost.trim())) return o;
-                    }
+                    String reqHost = firstNonBlank(req.getHeader("X-Forwarded-Host"), req.getHeader("Host"), "");
+                    if (isSafeOriginForHost(o, reqHost)) return o;
                 }
             }
         } catch (Exception ignore) {
