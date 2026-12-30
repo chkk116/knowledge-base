@@ -10,6 +10,27 @@
  */
 export const CHANGELOG = [
   {
+    version: '1.3.114-native',
+    date: '2026-12-30',
+    title: 'WebView 同源令牌注入隔离与客户端命令/邮件细节修复',
+    items: [
+      'Android WebView 登录态隔离：严格校验站内相对路径后才附加 #__kb_token 并向同源页面同步 localStorage，杜绝令牌注入或泄露到第三方跳转页',
+      '桌面与移动端细节：Office 外部编辑改直启 explorer.exe 避开 cmd 元字符解析并净化标题控制字符；桌面耗时格式化锁定 Locale.ROOT；Android 邮件详情用 str() 避免 org.json optString 的 "null" 字符串陷阱',
+    ],
+  },
+  {
+    version: '1.3.149',
+    date: '2026-12-30',
+    title: '邮件 XSS/SSRF、缩略图越权与 SSO/外链来源加固',
+    items: [
+      '邮件 HTML 存储型 XSS 防护：服务端收发信落库统一经 HtmlSanitizer 白名单净化；Web 邮件页改用 DOMParser 白名单清洗 + 零权限 sandbox iframe 隔离，附件链接与正文链接仅放行 http/https/mailto/站内相对路径并加 noopener noreferrer',
+      'SSRF 与越权读取封堵：自定义 IMAP/SMTP 主机及发信/收信前复核公网地址并规范 1~65535 端口；免登录缩略图接口 /api/thumb 拒绝 uploads/dm/ 私有附件、反斜杠穿越与非图片扩展名并统一加 nosniff；软件库下载地址仅允许 /uploads/ 或 http/https，拒绝 javascript:/data:/file: 与路径穿越',
+      'SSO 与 OAuth 来源加固：SsoController 限定 http/https 协议、纯同主机 origin 与 32 位十六进制票据；邮箱 OAuth 回调 postMessage 改为 window.location.origin 并加 nosniff，前端校验 ev.origin 与 https 授权地址',
+      '客户端与外链隔离：登录跳转拦截 /\ 与 // 开放重定向绕过；移动端登录去除 /m/ 前缀后保留前导斜杠，修复扫码重定向永远回落首页的问题；举报/搜索外链与 AI 引用新窗口补齐 noopener/noreferrer、协议白名单并置空 opener；搜索高亮改原文分段转义，避免命中 HTML 实体内部造成标签错乱',
+      'AI 检索与发布校验：共享文档 RAG 显式跳过已软删空间并补单测；邮件 In-Reply-To / References 头字段清除换行防注入；桌面 OfficeBridge 移除 cmd /c start 调用，避免标题中的特殊字符被当成命令元字符',
+    ],
+  },
+  {
     version: '1.3.113-native',
     date: '2026-12-30',
     title: '三端空间归档只读与回收站、个人 AI 模型与错题闭环及部门配置',

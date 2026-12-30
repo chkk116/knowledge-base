@@ -55,14 +55,14 @@
 
 ### 站内外部邮箱
 - 每人可绑定多个外部邮箱（QQ / 163 / 126 / 腾讯企业邮 / 阿里钉钉走授权码 + IMAP/SMTP；Gmail / Outlook 走 OAuth2 + XOAUTH2），凭据 AES-GCM 加密落库。
-- 支持收件箱 / 未读 / 已发送 / 草稿箱 / 服务器文件夹增量同步、写信/回复/转发、附件与签名、已读/删除回写 IMAP，以及 Agent 读信整理为文档草稿。
+- 支持收件箱 / 未读 / 已发送 / 草稿箱 / 服务器文件夹增量同步、写信/回复/转发、附件与签名、已读/删除回写 IMAP，以及 Agent 读信整理为文档草稿；邮件 HTML 经服务端白名单净化与 Web 端 sandbox 隔离预览，自定义 IMAP/SMTP 主机与 OAuth 回调受公网地址及同源校验保护。
 
 ---
 
 ## 五、软件库（应用分发）
 
 - 管理端 `/admin/software`（独立权限码 `SOFTWARE_MANAGE`）上架各平台安装包（扩展名白名单 `apk/xapk/aab/exe/msi/msix/dmg/pkg/deb/rpm/zip/7z/tar/gz`，单包 ≤500MB，独立上传端点 `/api/admin/software/upload`），支持版本名、版本号、图标、SHA-256 校验值与上下架。
-- 用户端 Web（`/software`）、桌面与 App 共用同一清单：桌面流式下载到下载目录并打开所在文件夹（不自动执行）；App 下载后直接拉起系统安装器。
+- 用户端 Web（`/software`）、桌面与 App 共用同一清单：桌面流式下载到下载目录并打开所在文件夹（不自动执行）；App 下载后直接拉起系统安装器。管理端与下载接口统一校验安装包/图标地址仅允许站内 `/uploads/` 或 `http/https`，拒绝非法协议与路径穿越。
 
 ---
 

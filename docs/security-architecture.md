@@ -37,8 +37,9 @@
 - **全链路存储配额闸门**：除「我的文件」（`POST /api/files/mine`）外，编辑器内联上传（`POST /api/files`）同样执行文件校验、SHA-256 去重与 `assertUserStorage` 个人配额拦截，落盘后计入个人已用空间并随账号注销一并清理（在「我的文件」列表中隐藏以防误删正文配图）。
 - **上传文件访问与隔离模型**：
   - 公开文章与共享文档配图按 UUID 存在 `/uploads/` 下，响应头对 HTML/SVG 强制加 `Content-Security-Policy: sandbox` 防脚本执行；
-  - 私信附件独立存放在私有目录 `uploads/dm/`，强制经 `GET /api/dm/attachment` 按会话归属鉴权读取，撤回同步删除磁盘文件；
+  - 私信附件独立存放在私有目录 `uploads/dm/`，强制经 `GET /api/dm/attachment` 按会话归属鉴权读取，撤回同步删除磁盘文件；免登录缩略图接口 `/api/thumb` 同样拒绝 `dm/` 路径、反斜杠穿越与非图片扩展名，并统一加 `X-Content-Type-Options: nosniff`；
   - 敏感资料请置于受权限控制的协作空间，勿放入公开文章或文件中心。
+- **邮件与客户端来源隔离**：站内邮件收发落库前经 `HtmlSanitizer` 白名单净化，Web 邮件页再经 `DOMParser` 白名单与零权限 `sandbox` iframe 双重隔离；绑定自定义 IMAP/SMTP 主机及每次连接前复核公网地址并规范端口，防内网端口探测与 DNS 重绑定；邮箱 OAuth 回调仅向同源页面 `postMessage`，`SsoController` 限定 `http/https` 协议、纯同主机 origin 与 32 位票据；Android `WebScreen` 仅在严格站内相对路径下注入 `#__kb_token` 且仅向同源页面同步 `localStorage`；软件库下载仅允许 `/uploads/` 或 `http/https`。
 - **空间与文档双层安全属性**：
   - 协作空间与单篇共享文档均支持「禁止复制正文 / 防截屏与防录屏 / 强制个人水印 / 禁止导出与外部编辑器打开」四项安全属性；
   - 空间级安全属性由空间管理员（或系统管理员）配置，立即对空间内全部现有与新建文档生效，并与单篇文档安全属性按逻辑或叠加（`effective = space || doc`，仅内存合并绝不污染文档自身开关）；服务端在 Office 导出、整库 ZIP 导出与公开外链读取处统一强制执行，移动 Web（`MobileDocView`）只读视图同样完整应用四项限制。
@@ -56,6 +57,6 @@
 - **协同中继令牌与会话校验**：`collab-relay` 拒绝旧版 5 段及以下令牌，校验登录会话 `kb_login_session` 未撤销且 `tokenVersion` 一致（表缺失时回退 `tokenVersion` 校验）；空间归档/恢复/软删与登录设备下线由后端即时通知中继断连重验，演示账号与归档空间强制只读。
 - **协同文档三道保存护栏**：`baseUpdatedAt` 乐观锁冲突检测（409）、`baseRev`（`yjsRev`）代次校验、正文异常腰斩拦截；非协同写入清空旧 Yjs 状态并递增 `yjsRev` 保持正文权威；版本快照与回滚前先同步触发中继落库，且回滚不覆盖为空正文。
 - **空间回收站与归档封存**：删除空间仅写入 `deleted_at` 软删标记并保留 30 天，公开外链、个人摘录、邀请加入与新人默认空间全部拦截已软删空间；期间可由所有者或系统管理员一键恢复，超期由定时任务逐条清理并记审计。归档空间（`status=ARCHIVED`）在 REST 与协同 WebSocket 层同时强制只读，禁止文档写操作。
-- **检索与 AI 兜底**：Meilisearch 0 命中自动回退 PostgreSQL 检索；向量检索相关度下限默认 `0.30`（`kb.ai.rag.min-score`）；流式回答带首 token 看门狗（默认 90 秒）与总时长上限（默认 120 秒）。
+- **检索与 AI 兜底**：AI 共享文档 RAG 显式跳过已软删与归档空间；Meilisearch 0 命中自动回退 PostgreSQL 检索；向量检索相关度下限默认 `0.30`（`kb.ai.rag.min-score`）；流式回答带首 token 看门狗（默认 90 秒）与总时长上限（默认 120 秒）。
 - **考试严谨计次**：0 题试卷禁止发布；主动退出考试调用 `/abandon` 作废进行中记录不留 0 分脏数据；删卷仅软删，学员历史成绩永久保留。
 - **接口约定**：业务失败返回 `HTTP 200 + {"ok":false,"error":"原因"}`（需弹滑块时附 `"code":"CAPTCHA_REQUIRED"`），HTTP `4xx/5xx` 仅用于鉴权失败或服务异常。对接方与监控脚本请以 `ok` 字段为准。
