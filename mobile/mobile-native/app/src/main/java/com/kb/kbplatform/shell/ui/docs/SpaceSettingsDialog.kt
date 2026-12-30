@@ -54,6 +54,7 @@ fun SpaceSettingsDialog(
     initNoCapture: Boolean = false,
     initWatermark: Boolean = false,
     initNoExport: Boolean = false,
+    initStatus: String = "ACTIVE",
     onClose: () -> Unit,
     onSaved: (JSONObject?) -> Unit,
     onDeleted: () -> Unit,
@@ -61,6 +62,7 @@ fun SpaceSettingsDialog(
     val cs = rememberCoroutineScope()
     var nameState by remember(shareId) { mutableStateOf(name) }
     var descState by remember(shareId) { mutableStateOf(description) }
+    var statusState by remember(shareId, initStatus) { mutableStateOf(initStatus.ifEmpty { "ACTIVE" }) }
     var spNoCopy by remember(shareId, initNoCopy) { mutableStateOf(initNoCopy) }
     var spNoCapture by remember(shareId, initNoCapture) { mutableStateOf(initNoCapture) }
     var spWatermark by remember(shareId, initWatermark) { mutableStateOf(initWatermark) }
@@ -164,6 +166,57 @@ fun SpaceSettingsDialog(
                     color = MaterialTheme.colorScheme.outlineVariant,
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
+                if (canEdit && type.uppercase() != "PERSONAL") {
+                    val isArchived = statusState.uppercase() == "ARCHIVED"
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                if (isArchived) "空间归档 · 当前已归档（只读）" else "空间归档 · 当前活跃中",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                if (isArchived) "归档期间空间只读封存，恢复活跃后可继续协作编辑"
+                                else "暂时停用但保留全部文档与成员关系，可随时恢复",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                val nextStatus = if (isArchived) "ACTIVE" else "ARCHIVED"
+                                busy = true
+                                cs.launch {
+                                    try {
+                                        val updated = KbApi.updateShareSpace(
+                                            shareId,
+                                            nameState.trim().ifEmpty { name },
+                                            descState.trim(),
+                                            status = nextStatus,
+                                        )
+                                        statusState = updated.optString("status", nextStatus)
+                                        note = if (nextStatus == "ARCHIVED") "已设为归档（只读封存）" else "已恢复活跃状态"
+                                        onSaved(updated)
+                                    } catch (e: Exception) {
+                                        if (e is kotlinx.coroutines.CancellationException) throw e
+                                        note = e.message ?: "操作失败"
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            },
+                        ) { Text(if (isArchived) "恢复活跃" else "设为归档", fontSize = 12.sp) }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
                 if (canDelete) {
                     Text(
                         "危险操作：删除空间会连同该空间全部文档、历史版本与成员权限一起删除，不可恢复。",
@@ -194,7 +247,7 @@ fun SpaceSettingsDialog(
                         busy = true
                         cs.launch {
                             try {
-                                KbApi.updateShareSpace(shareId, nameState.trim(), descState.trim())
+                                KbApi.updateShareSpace(shareId, nameState.trim(), descState.trim(), status = statusState)
                                 val updated = KbApi.updateSpaceSecurity(shareId, spNoCopy, spNoCapture, spWatermark, spNoExport)
                                 note = "已保存（空间安全属性已对本空间全部文档生效）"
                                 onSaved(updated)

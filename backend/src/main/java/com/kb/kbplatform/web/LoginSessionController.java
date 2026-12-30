@@ -12,6 +12,7 @@ import com.kb.kbplatform.repository.UserRepository;
 import com.kb.kbplatform.security.TokenClaims;
 import com.kb.kbplatform.service.BizException;
 import com.kb.kbplatform.service.LoginSessionService;
+import com.kb.kbplatform.service.RelayNotifier;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -34,12 +35,14 @@ public class LoginSessionController {
     private final LoginSessionRepository sessionRepo;
     private final LoginSessionService sessionService;
     private final UserRepository userRepo;
+    private final RelayNotifier relayNotifier;
 
     public LoginSessionController(LoginSessionRepository sessionRepo, LoginSessionService sessionService,
-                                  UserRepository userRepo) {
+                                  UserRepository userRepo, RelayNotifier relayNotifier) {
         this.sessionRepo = sessionRepo;
         this.sessionService = sessionService;
         this.userRepo = userRepo;
+        this.relayNotifier = relayNotifier;
     }
 
     /** GET /api/auth/sessions → 当前有效登录设备列表（最近活跃在前，current 标记当前设备） */
@@ -71,6 +74,7 @@ public class LoginSessionController {
     public Map<String, Object> revokeOthers(@RequestAttribute("kbUser") TokenClaims claims) {
         Long keep = LoginSessionService.parseId(claims.sessionId());
         int n = sessionService.revokeOthers(claims.userId(), keep);
+        if (n > 0) relayNotifier.userSessionsChanged(claims.userId());
         return Map.of("ok", true, "revoked", n);
     }
 
@@ -82,6 +86,7 @@ public class LoginSessionController {
             throw new BizException("该登录设备不存在或已下线");
         }
         boolean ok = sessionService.revokeOne(claims.userId(), id);
+        if (ok) relayNotifier.userSessionsChanged(claims.userId());
         return Map.of("ok", true, "revoked", ok ? 1 : 0);
     }
 }

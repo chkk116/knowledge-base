@@ -223,4 +223,55 @@ class DocShareSpaceSecurityTest {
                 () -> svc.updateSpaceSecurity(10L, true, false, false, false, 2L, false));
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());
     }
+
+    @Test
+    void archivedSpace_enforcesReadOnlyAndNotifiesRelay() {
+        // 1. 归档空间：状态变为 ARCHIVED，并通知协同中继立刻把在场连接收紧为只读/重验
+        DocShare archived = svc.update(10L, null, null, "ARCHIVED", null, 1L, false);
+        assertEquals("ARCHIVED", archived.getStatus());
+        verify(relayNotifier, times(1)).spaceChanged(10L);
+
+        // 2. 归档后读取仍正常（单篇 + 列表）
+        SharedDocument readDoc = svc.getDoc(10L, 100L, 2L, false);
+        assertEquals(100L, readDoc.getId());
+        assertEquals(1, svc.listDocs(10L, 2L, false).size());
+
+        // 3. 归档后一切写入操作（新建、改文、删文、移出、改标签、移入归档空间）一律 403
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> svc.createDoc(10L, "归档后新建", "<p>x</p>", 1L, false)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> svc.updateDoc(10L, 100L, "归档后修改", "<p>机密方案正文追加</p>", 1L, false)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> svc.deleteDoc(10L, 100L, 1L, false)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> svc.moveDoc(10L, 100L, 20L, 1L, false)).getStatusCode());
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> svc.updateDocTags(10L, 100L, List.of("归档标签"), 1L, false)).getStatusCode());
+
+        // 将普通空间文档移入已归档空间同样被拒
+        SharedDocument plainDoc = new SharedDocument();
+        plainDoc.setId(200L);
+        plainDoc.setShareId(20L);
+        plainDoc.setTitle("普通文档");
+        plainDoc.setContent("<p>正文</p>");
+        plainDoc.setOwnerId(1L);
+        when(docRepo.findByIdAndShareId(200L, 20L)).thenReturn(Optional.of(plainDoc));
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> svc.moveDoc(20L, 200L, 10L, 1L, false)).getStatusCode());
+
+        // 批量打标签遇到归档空间自动跳过而非覆写
+        Map<String, Object> batchRes = svc.batchUpdateTags(
+                List.of(Map.of("shareId", 10L, "docId", 100L)),
+                List.of("测试"), List.of(), 1L, false);
+        assertEquals(0, batchRes.get("ok"));
+        assertEquals(1, ((List<?>) batchRes.get("skipped")).size());
+
+        // 4. 个人空间待整理箱（inbox=true 快速收纳）不受归档限制影响；恢复活跃后重新可写并再次通知中继
+        DocShare restored = svc.update(10L, null, null, "ACTIVE", null, 1L, false);
+        assertEquals("ACTIVE", restored.getStatus());
+        verify(relayNotifier, times(2)).spaceChanged(10L);
+
+        SharedDocument tagged = svc.updateDocTags(10L, 100L, List.of("恢复可写"), 1L, false);
+        assertEquals("恢复可写", tagged.getTags());
+    }
 }

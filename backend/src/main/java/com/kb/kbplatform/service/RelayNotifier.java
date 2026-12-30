@@ -56,9 +56,23 @@ public class RelayNotifier {
         notifyAfterCommit(shareId, userId, docId);
     }
 
+    /** 空间状态变更（归档 / 恢复活跃 / 移入回收站）：触发该空间所有在线协同连接重查只读或踢下线。 */
+    public void spaceChanged(long shareId) {
+        dispatchAfterCommit("{\"shareId\":" + shareId + "}");
+    }
+
+    /** 用户登录设备被下线：触发该用户在所有空间的协同连接立即复检会话有效性。 */
+    public void userSessionsChanged(long userId) {
+        dispatchAfterCommit("{\"userId\":" + userId + "}");
+    }
+
     private void notifyAfterCommit(long shareId, long userId, Long docId) {
         String body = "{\"shareId\":" + shareId + ",\"userId\":" + userId
                 + (docId == null ? "" : ",\"docId\":" + docId) + "}";
+        dispatchAfterCommit(body);
+    }
+
+    private void dispatchAfterCommit(String body) {
         if (TransactionSynchronizationManager.isActualTransactionActive()
                 && TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

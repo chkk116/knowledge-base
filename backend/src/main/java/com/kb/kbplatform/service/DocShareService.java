@@ -116,6 +116,14 @@ public class DocShareService {
     private boolean canWrite(String perm) { return "WRITE".equals(perm) || "ADMIN".equals(perm) || "OWNER".equals(perm); }
     private boolean canAdmin(String perm) { return "ADMIN".equals(perm) || "OWNER".equals(perm); }
 
+    /** 归档空间只读封存校验：归档期间禁止新建/编辑/删除/移动/回滚文档，须先在空间设置中恢复活跃。 */
+    private void assertSpaceActive(DocShare space) {
+        if (space != null && "ARCHIVED".equalsIgnoreCase(space.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "空间「" + space.getName() + "」已归档（只读封存），请先恢复活跃后再修改文档");
+        }
+    }
+
     /** 公开帮助方法：当前用户对某空间是否拥有管理权限（OWNER/ADMIN） */
     public boolean canAdminSpace(Long shareId, Long userId, boolean sysAdmin) {
         return canAdmin(myPermission(shareId, userId, sysAdmin));
@@ -568,6 +576,7 @@ public class DocShareService {
                            Long userId, boolean sysAdmin) {
         DocShare s = get(shareId, userId, sysAdmin);
         if (!canAdmin(s.getMyPermission())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间管理员权限");
+        String prevStatus = s.getStatus();
         if (name != null && !name.isBlank()) s.setName(name.trim());
         if (description != null) s.setDescription(description.trim());
         if (status != null && ("ACTIVE".equals(status) || "ARCHIVED".equals(status))) s.setStatus(status);
@@ -581,6 +590,9 @@ public class DocShareService {
         DocShare saved = shareRepo.save(s);
         fillOwnerName(saved);
         saved.setMyPermission(s.getMyPermission());
+        if (!Objects.equals(prevStatus, saved.getStatus())) {
+            relayNotifier.spaceChanged(shareId);
+        }
         return saved;
     }
 
@@ -623,6 +635,7 @@ public class DocShareService {
             s.setDeletedAt(java.time.LocalDateTime.now());
             s.setUpdatedAt(java.time.LocalDateTime.now());
             shareRepo.save(s);
+            relayNotifier.spaceChanged(shareId);
         }
         return s;   // 幂等：已经在回收站里也原样返回，控制器照样回 ok（重复删除不再 404）
     }
@@ -644,7 +657,9 @@ public class DocShareService {
         if (s.getDeletedAt() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该空间不在回收站里");
         s.setDeletedAt(null);   // 状态本来就没被改过，原样保留（ARCHIVED 仍是 ARCHIVED）
         s.setUpdatedAt(java.time.LocalDateTime.now());
-        return shareRepo.save(s);
+        DocShare saved = shareRepo.save(s);
+        relayNotifier.spaceChanged(shareId);
+        return saved;
     }
 
     /** 回收站里超过保留期的空间（定时任务逐条处理，便于单条失败不影响整批） */
@@ -1041,6 +1056,7 @@ public class DocShareService {
     @Transactional(rollbackFor = Exception.class)
     public SharedDocument updateDocTags(Long shareId, Long docId, List<String> tags, Long userId, boolean sysAdmin) {
         DocShare space = get(shareId, userId, sysAdmin);
+        assertSpaceActive(space);
         if (!canWriteDoc(shareId, docId, userId, sysAdmin))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "对该文档无写入权限");
         SharedDocument doc = docRepo.findByIdAndShareId(docId, shareId)
@@ -1094,6 +1110,9 @@ public class DocShareService {
                 if (sid == null || did == null) continue;
                 SharedDocument d = docRepo.findByIdAndShareId(did, sid).orElse(null);
                 if (d == null) { skipped.add("文档已删除：" + did); continue; }
+                DocShare sp = shareRepo.findById(sid).orElse(null);
+                if (sp == null || sp.getDeletedAt() != null) { skipped.add("空间已删除：" + d.getTitle()); continue; }
+                if ("ARCHIVED".equalsIgnoreCase(sp.getStatus())) { skipped.add("空间已归档（只读）：" + d.getTitle()); continue; }
                 if (!canWriteDoc(sid, did, userId, sysAdmin)) { skipped.add("无写入权限：" + d.getTitle()); continue; }
                 LinkedHashSet<String> next = new LinkedHashSet<>(splitTags(d.getTags()));
                 for (String r : rmList) next.removeIf((t) -> t.equalsIgnoreCase(r));
@@ -1602,6 +1621,7 @@ public class DocShareService {
                                                  boolean updateTitle, Long editorId, boolean sysAdmin) {
         relayNotifier.flush(shareId, docId);
         DocShare s = get(shareId, editorId, sysAdmin);
+        assertSpaceActive(s);
         if (!canWriteDoc(shareId, docId, editorId, sysAdmin)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "对该文档无写入权限");
         }
@@ -1666,6 +1686,7 @@ public class DocShareService {
     @Transactional(rollbackFor = Exception.class)
     public SharedDocument createDoc(Long shareId, String title, String content, Long userId, boolean sysAdmin, boolean inbox) {
         DocShare s = get(shareId, userId, sysAdmin);
+        if (!inbox) assertSpaceActive(s);
         if (!canWrite(s.getMyPermission())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要写入权限");
         long incoming = (content == null ? 0 : content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length)
                 + (title == null ? 0 : title.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
@@ -1773,6 +1794,7 @@ public class DocShareService {
                                     Long userId, boolean sysAdmin, Long baseRev, java.time.LocalDateTime baseUpdatedAt,
                                     boolean fromCollab) {
         DocShare s = get(shareId, userId, sysAdmin);
+        assertSpaceActive(s);
         if (!canWriteDoc(shareId, docId, userId, sysAdmin))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "对该文档无写入权限");
         // 带乐观锁的保存要加行锁：比完 updated_at 到真正写入之间还有配额查询与快照插入，
@@ -1865,6 +1887,7 @@ public class DocShareService {
     @Transactional(rollbackFor = Exception.class)
     public void deleteDoc(Long shareId, Long docId, Long userId, boolean sysAdmin) {
         DocShare s = get(shareId, userId, sysAdmin);
+        assertSpaceActive(s);
         // 空间管理员可删任意文档；文档所有者（创建者）可删自己的文档；文档级 ADMIN 也可管理该文档
         SharedDocument d = docRepo.findByIdAndShareId(docId, shareId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
@@ -1883,6 +1906,7 @@ public class DocShareService {
     @Transactional(rollbackFor = Exception.class)
     public SharedDocument moveDoc(Long shareId, Long docId, Long targetShareId, Long userId, boolean sysAdmin) {
         DocShare src = get(shareId, userId, sysAdmin);
+        assertSpaceActive(src);
         SharedDocument d = docRepo.findByIdAndShareId(docId, shareId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
         boolean isOwnerOfDoc = d.getOwnerId().equals(userId);
@@ -1890,6 +1914,8 @@ public class DocShareService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "需要空间/文档管理员权限或文档所有者身份");
         // 目标空间必须存在且本人可写（配额随原所有者，移动不转移归属）
         DocShare target = shareRepo.findById(targetShareId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "目标空间不存在"));
+        if (target.getDeletedAt() != null) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "目标空间已在回收站");
+        assertSpaceActive(target);
         String targetPerm = myPermission(targetShareId, userId, sysAdmin);
         if (!canWrite(targetPerm)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "目标空间无写入权限");
         d.setShareId(targetShareId);
@@ -1943,6 +1969,8 @@ public class DocShareService {
         // 必须在**第一次**读实体之前催中继落库：实体一旦进了持久化上下文，后面再查回来的还是同一个旧实例，
         // 备份里存的 yjs_state 就永远是几秒前那份（回滚后的「回滚前备份」也就点不动回去了）。
         relayNotifier.flush(shareId, docId);
+        DocShare curSpace = get(shareId, editorId, sysAdmin);
+        assertSpaceActive(curSpace);
         SharedDocument d = docRepo.findByIdAndShareId(docId, shareId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "文档不存在"));
         SharedDocVersion v = sharedDocVerRepo.findById(vid)

@@ -209,6 +209,18 @@ object StudySelfApi {
     suspend fun redeemSpaceInvite(inviteToken: String): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.post("/api/space-invites/redeem", JSONObject().put("token", inviteToken.trim()))
     }
+
+    // ---- 错题 → 复习卡 / 关联知识库文档闭环 ----
+
+    suspend fun wrongToCards(ids: List<Long>): JSONObject = withContext(Dispatchers.IO) {
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        ApiClient.post("/api/exams/wrong/to-cards", JSONObject().put("ids", arr))
+    }
+
+    suspend fun wrongRelatedDocs(questionId: Long): List<JSONObject> = withContext(Dispatchers.IO) {
+        arrToList(ApiClient.getArray("/api/exams/wrong/$questionId/related-docs"))
+    }
 }
 
 /** 批量粘贴文本解析器（与桌面端 / Web 端一致，支持单选/多选/判断）。 */

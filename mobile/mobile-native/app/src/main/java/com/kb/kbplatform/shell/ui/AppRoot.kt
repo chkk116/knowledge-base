@@ -204,7 +204,12 @@ fun AppRoot() {
                 )
             }
             composable("cards") { CardsScreen() }
-            composable("practice") { ExamPracticeScreen(onBack = { nav.popBackStack() }) }
+            composable("practice") {
+                ExamPracticeScreen(
+                    onBack = { nav.popBackStack() },
+                    openRoute = { r -> safeNav(r) },
+                )
+            }
             composable("share-import") { ShareImportScreen(onDone = { nav.popBackStack() }) }
             // 首页金刚区「扫一扫」：CameraX + ML Kit 的原生实时取景扫码页。
             // 识别结果回落到站内资产详情页（复用登录态与现成的资产卡片 UI）；
@@ -539,7 +544,12 @@ fun AppRoot() {
                     onBack = { nav.popBackStack() }
                 )
             }
-            composable("wrong-book") { com.kb.kbplatform.shell.ui.misc.WrongBookScreen(onBack = { nav.popBackStack() }) }
+            composable("wrong-book") {
+                com.kb.kbplatform.shell.ui.misc.WrongBookScreen(
+                    onBack = { nav.popBackStack() },
+                    openRoute = { r -> safeNav(r) },
+                )
+            }
             composable("badges") { com.kb.kbplatform.shell.ui.misc.BadgesScreen(onBack = { nav.popBackStack() }) }
             composable("files") { com.kb.kbplatform.shell.ui.misc.FilesScreen(onBack = { nav.popBackStack() }) }
             composable(

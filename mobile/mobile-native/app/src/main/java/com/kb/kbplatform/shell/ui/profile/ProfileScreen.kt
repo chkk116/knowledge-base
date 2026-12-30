@@ -41,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
@@ -503,9 +504,10 @@ fun SettingsScreen(
     var showNotifyDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
-    // 登录设备（N181）/ API 密钥 / 注销账号（N180）/ 个人数据导出
+    // 登录设备（N181）/ API 密钥 / 我的 AI 模型 / 注销账号（N180）/ 个人数据导出
     var showDevicesDialog by remember { mutableStateOf(false) }
     var showApiKeysDialog by remember { mutableStateOf(false) }
+    var showMyAiModelsDialog by remember { mutableStateOf(false) }
     var showDeleteAccount by remember { mutableStateOf(false) }
     var exportingPersonalData by remember { mutableStateOf(false) }
     var lockEnabled by remember { mutableStateOf(AppLock.enabled()) }
@@ -575,6 +577,13 @@ fun SettingsScreen(
             title = "API 密钥",
             subtitle = "给脚本或外部系统调用；密钥只显示一次",
             onClick = { showApiKeysDialog = true }
+        ),
+        RichMenuRowSpec(
+            icon = Icons.Filled.AutoAwesome,
+            tone = KbToneKind.Cyan,
+            title = "我的 AI 模型",
+            subtitle = "配置个人 OpenAI / DeepSeek / 百炼 / 智谱密钥，在 AI 问答中直接选用",
+            onClick = { showMyAiModelsDialog = true }
         ),
         RichMenuRowSpec(
             icon = Icons.Filled.Download,
@@ -908,6 +917,10 @@ fun SettingsScreen(
 
     if (showApiKeysDialog) {
         ApiKeysDialog(onDismiss = { showApiKeysDialog = false })
+    }
+
+    if (showMyAiModelsDialog) {
+        MyAiModelsDialog(onDismiss = { showMyAiModelsDialog = false })
     }
 
     if (showDeleteAccount) {

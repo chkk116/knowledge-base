@@ -301,7 +301,13 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                                 },
                             )
                             MenuKind.COURSES -> CoursesPanel(session)
-                            MenuKind.EXAMS -> ExamsPanel(session)
+                            MenuKind.EXAMS -> ExamsPanel(
+                                session = session,
+                                onOpenSharedDoc = { sid, did ->
+                                    jumpShareTarget = sid to did
+                                    selected = MenuKind.SHARES
+                                },
+                            )
                             MenuKind.FAVORITES -> FavoritesPanel(
                                 session = session,
                                 onOpenDoc = { id ->
@@ -1849,6 +1855,7 @@ private fun SettingsPanel(
     val showSecurityCard = matchCard("security", "账号退出与重置 退出登录 清除本地配置 安全退出 注销账号 删除账号 导出个人数据 备份 隐私")
     val showDevicesCard = matchCard("security", "登录设备 设备管理 会话 下线 当前设备")
     val showApiKeysCard = matchCard("account", "API 密钥 密钥 开放接口 调用 脚本")
+    val showMyAiModelsCard = matchCard("account", "我的 AI 模型 自定义模型 DeepSeek OpenAI 百炼 智谱 大模型 API Key")
 
     // 卡片首次可见时懒加载数据（避免进设置页就打两个接口；失败可在卡片内点刷新重试）
     LaunchedEffect(showDevicesCard, session.server, session.token) {
@@ -2606,7 +2613,12 @@ private fun SettingsPanel(
         }
     }
 
+    val myAiModelsCard: @Composable () -> Unit = {
+        DesktopMyAiModelsCard(session)
+    }
+
     val visibleCards = buildList<@Composable () -> Unit> {
+        if (showMyAiModelsCard) add(myAiModelsCard)
         if (showDevicesCard) add(devicesCard)
         if (showApiKeysCard) add(apiKeysCard)
         if (showUpdateCard) add(updateCard)

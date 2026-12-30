@@ -67,7 +67,9 @@ const moveForm = ref({ id: null, targetId: '' })
 const moveTargets = ref([])
 const moveLoading = ref(false)
 
+const isArchived = computed(() => String(share.value?.status || '').toUpperCase() === 'ARCHIVED')
 const canWrite = computed(() => {
+  if (isArchived.value) return false
   const p = share.value?.myPermission
   return p === 'OWNER' || p === 'ADMIN' || p === 'WRITE'
 })
@@ -568,12 +570,32 @@ const kick = async (row) => {
   }
 }
 
-const updateSpace = async () => {
+const archiveSaving = ref(false)
+const toggleSpaceArchive = async () => {
+  if (!share.value || archiveSaving.value) return
+  const nextStatus = isArchived.value ? 'ACTIVE' : 'ARCHIVED'
+  if (nextStatus === 'ARCHIVED') {
+    try {
+      await ElMessageBox.confirm(
+        '归档后空间进入只读封存状态（禁止新建与编辑文档，成员仍可查阅，随时可恢复活跃），确定设为归档？',
+        '归档空间',
+        { type: 'warning', confirmButtonText: '设为归档', cancelButtonText: '取消' }
+      )
+    } catch { return }
+  }
+  archiveSaving.value = true
   try {
-    await updateShare(shareId.value, { name: share.value.name, description: share.value.description })
-    ElMessage.success('已更新')
+    const { data } = await updateShare(shareId.value, {
+      name: share.value.name,
+      description: share.value.description,
+      status: nextStatus,
+    })
+    share.value = { ...share.value, status: data?.status || nextStatus }
+    ElMessage.success(nextStatus === 'ARCHIVED' ? '空间已归档（只读封存）' : '空间已恢复活跃状态')
   } catch (e) {
-    ElMessage.error('更新失败')
+    ElMessage.error(errMsg(e, '更新空间状态失败'))
+  } finally {
+    archiveSaving.value = false
   }
 }
 
@@ -932,6 +954,7 @@ async function saveDocSecurity() {
       <div class="left">
         <el-button text @click="router.push('/doc-shares')"><el-icon><Document /></el-icon> 返回</el-button>
         <span class="name">{{ share.name }}</span>
+        <el-tag v-if="isArchived" size="small" type="info" effect="plain">已归档 · 只读</el-tag>
         <span class="desc">{{ share.description }}</span>
       </div>
       <div class="right">
@@ -951,6 +974,9 @@ async function saveDocSecurity() {
           <el-icon style="margin-right:3px"><Lock /></el-icon>空间安全
         </el-button>
         <el-button v-if="canAdmin && shareType !== 'PERSONAL'" text @click="openMembers">成员管理</el-button>
+        <el-button v-if="canAdmin && shareType !== 'PERSONAL'" text :loading="archiveSaving" @click="toggleSpaceArchive">
+          {{ isArchived ? '恢复活跃' : '归档' }}
+        </el-button>
         <el-button v-if="canAdmin && shareType !== 'PERSONAL'" text type="primary" @click="openCapReq">申请扩容</el-button>
         <el-tag size="small" :type="isOwner ? 'warning' : canAdmin ? 'success' : canWrite ? '' : 'info'">
           {{ isOwner ? '所有者' : canAdmin ? '管理员' : canWrite ? '可编辑' : '只读' }}

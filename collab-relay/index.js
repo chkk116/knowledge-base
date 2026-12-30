@@ -82,15 +82,16 @@ function verifyToken(token) {
   const b = Buffer.from(sig)
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('bad signature')
   const f = b64urlDecode(payload).toString('utf8').split('|')
-  if (f.length < 3) throw new Error('bad payload')
+  // 对齐后端 TokenUtil.parse：拒绝旧版 5 段及以下无 tokenVersion 令牌；兼容 6 段与 7 段（第 7 段为 sessionId）
+  if (f.length < 6) throw new Error('legacy token rejected')
   const exp = Number(f[2])
   if (Number.isNaN(exp) || exp < Date.now()) throw new Error('token expired')
-  const userId = f.length > 3 && f[3] ? Number(f[3]) : 0
-  // 第 6 段 tokenVersion：旧版 5 段 token（无版本）回退为 0，与后端 TokenUtil.parse 同兼容策略
-  const tokenVersion = f.length > 5 && f[5] ? Number(f[5]) : 0
+  const userId = f[3] ? Number(f[3]) : 0
+  const tokenVersion = f[5] ? Number(f[5]) : -1
+  const sessionId = f.length > 6 && f[6] ? String(f[6]).trim() : ''
   if (!Number.isSafeInteger(userId) || userId <= 0 || !Number.isSafeInteger(tokenVersion)
       || tokenVersion < 0 || !Number.isSafeInteger(exp)) throw new Error('bad claims')
-  return { userId, role: f[1] || '', username: f[0] || '', tokenVersion, exp }
+  return { userId, role: f[1] || '', username: f[0] || '', tokenVersion, sessionId, exp }
 }
 
 // 初始代次沿用 shareId:docId；回滚后必须使用 shareId:docId:revision。
@@ -158,15 +159,46 @@ try {
   ADMIN_PERM_TRUSTED = false
 }
 
+// 登录设备会话表存在性标记：若旧库尚未跑 v134_login_session.pg.sql，告警一次后回退 tokenVersion 兜底
+let loginSessionTableMissing = false
+
+async function assertSessionActive(claims) {
+  if (!claims?.sessionId || loginSessionTableMissing) return
+  const sid = Number(claims.sessionId)
+  if (!Number.isSafeInteger(sid) || sid <= 0) throw new Error('invalid session')
+  try {
+    const res = await db.query(
+      'SELECT user_id, token_version, revoked FROM kb_login_session WHERE id = $1',
+      [sid]
+    )
+    const s = res.rows[0]
+    if (!s || s.revoked === true || s.revoked === 1
+        || Number(s.user_id) !== claims.userId
+        || Number(s.token_version) !== claims.tokenVersion) {
+      throw new Error('session revoked')
+    }
+  } catch (e) {
+    if (e && e.code === '42P01') {
+      loginSessionTableMissing = true
+      console.warn('[relay][提示] 未检测到 kb_login_session 表，回退至 token_version 校验')
+      return
+    }
+    throw e
+  }
+}
+
 // 与 REST 的 docPermission 保持一致：真实管理员/空间所有者/文档所有者优先，
 // 文档单独授权优先于空间授权。使用下划线别名，避免 PG 把 ownerId 折叠成 ownerid。
 async function authorizeDocument(documentName, claims) {
   const { shareId, docId, revision } = parseName(documentName)
   if (!claims || !Number.isSafeInteger(claims.userId) || !Number.isSafeInteger(claims.exp)
       || claims.exp <= Date.now()) throw new Error('token expired')
+  await assertSessionActive(claims)
   const rows = await q(
     `SELECT u.enabled, u.token_version, u.role, u.avatar, u.display_name,
-            d.owner_id AS doc_owner_id, s.owner_id AS space_owner_id, u.permissions AS user_permissions,
+            d.owner_id AS doc_owner_id, s.owner_id AS space_owner_id,
+            s.status AS space_status, s.deleted_at AS space_deleted_at,
+            u.permissions AS user_permissions,
             COALESCE(d.yjs_rev, 0) AS yjs_rev,
             dp.permission AS doc_permission, sp.permission AS space_permission,
             sp.user_id AS space_member_id
@@ -180,6 +212,7 @@ async function authorizeDocument(documentName, claims) {
   )
   const row = rows[0]
   if (!row || !(row.enabled === true || row.enabled === 1)) throw new Error('forbidden')
+  if (row.space_deleted_at != null) throw new Error('space deleted')
   if (Number(row.token_version || 0) !== claims.tokenVersion) throw new Error('token revoked')
   const perms = String(row.user_permissions || '')
   // 与 REST 的 isAdmin() 对齐：role=ADMIN，或权限码覆盖管理员全集（顺带认通配 *）。
@@ -220,6 +253,11 @@ async function authorizeDocument(documentName, claims) {
     throw new Error('forbidden')
   }
   if (Number(row.yjs_rev) !== revision) throw new Error('document revision changed')
+  // 演示账号（DEMO_MODE）或已归档封存空间（ARCHIVED）在协同层强制降为只读，严禁通过 WebSocket 改写正文
+  const spaceArchived = String(row.space_status || '').toUpperCase() === 'ARCHIVED'
+  if (isDemo || spaceArchived) {
+    permission = 'READ'
+  }
   return { permission, avatar: row.avatar || '', name: row.display_name || claims.username, role: row.role }
 }
 
@@ -477,13 +515,18 @@ const server = Server.configure({
       reply(200, { ok: true, flushed })
       throw null
     }
-    const userId = Number(payload?.userId)
-    if (![shareId, userId].every(n => Number.isSafeInteger(n) && n > 0)
+    const hasShare = payload?.shareId != null
+    const hasUser = payload?.userId != null
+    const shareIdOpt = hasShare ? Number(payload.shareId) : null
+    const userIdOpt = hasUser ? Number(payload.userId) : null
+    if ((!hasShare && !hasUser)
+        || (hasShare && (!Number.isSafeInteger(shareIdOpt) || shareIdOpt <= 0))
+        || (hasUser && (!Number.isSafeInteger(userIdOpt) || userIdOpt <= 0))
         || (docId != null && (!Number.isSafeInteger(docId) || docId <= 0))) {
       reply(400, { error: 'invalid shareId/userId/docId' })
       throw null
     }
-    const counts = await recheckPermissions({ shareId, userId, docId })
+    const counts = await recheckPermissions({ shareId: shareIdOpt, userId: userIdOpt, docId })
     reply(200, { ok: true, ...counts })
     throw null
   },

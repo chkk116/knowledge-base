@@ -328,7 +328,8 @@ fun DocsScreen(
                 onBack = { selectedSpace = null },
                 actions = {
                     val spPerm = space.optString("myPermission").uppercase()
-                    if (spPerm == "OWNER" || spPerm == "ADMIN" || spPerm == "WRITE" || spPerm == "EDIT") {
+                    val spArchived = space.str("status").uppercase() == "ARCHIVED"
+                    if (!spArchived && (spPerm == "OWNER" || spPerm == "ADMIN" || spPerm == "WRITE" || spPerm == "EDIT")) {
                         TextButton(
                             enabled = !creatingDoc,
                             onClick = { showCreateDocSheet = true }
@@ -438,12 +439,14 @@ fun DocsScreen(
                                             s.optBoolean("noCapture", false) ||
                                             s.optBoolean("watermark", false) ||
                                             s.optBoolean("noExport", false)
+                                        val spArchived = s.str("status").uppercase() == "ARCHIVED"
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
                                             Text(
-                                                "$typeCn · ${s.optLong("memberCount", 0)} 位成员",
+                                                "$typeCn · ${s.optLong("memberCount", 0)} 位成员" +
+                                                    if (spArchived) " · 已归档" else "",
                                                 fontSize = 12.sp,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -995,6 +998,7 @@ fun DocsScreen(
                 initNoCapture = s.optBoolean("noCapture", false),
                 initWatermark = s.optBoolean("watermark", false),
                 initNoExport = s.optBoolean("noExport", false),
+                initStatus = s.str("status").ifEmpty { "ACTIVE" },
                 onClose = { settingsSpace = null },
                 onSaved = { updated ->
                     if (updated != null) {

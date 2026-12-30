@@ -359,6 +359,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
               <div class="card-head">
                 <div class="space-icon" :style="{ background: colorOf(s).grad }"><el-icon size="18" color="#fff"><Folder /></el-icon></div>
                 <span class="name">{{ s.name }}</span>
+                <span v-if="s.status === 'ARCHIVED'" class="arch-badge">已归档</span>
                 <span v-if="spaceHasSecurity(s)" class="sec-badge" :title="spaceSecTip(s)"><el-icon :size="13"><Lock /></el-icon></span>
               </div>
               <div class="desc">{{ s.description || '暂无描述' }}</div>
@@ -405,6 +406,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
               <div class="card-head">
                 <div class="space-icon" :style="{ background: colorOf(s).grad }"><el-icon size="18" color="#fff"><Folder /></el-icon></div>
                 <span class="name">{{ s.name }}</span>
+                <span v-if="s.status === 'ARCHIVED'" class="arch-badge">已归档</span>
                 <span v-if="spaceHasSecurity(s)" class="sec-badge" :title="spaceSecTip(s)"><el-icon :size="13"><Lock /></el-icon></span>
               </div>
               <div class="desc">{{ s.description || '暂无描述' }}</div>
@@ -671,6 +673,11 @@ html.dark .cap-chip.active { background: var(--el-color-primary-light-8); color:
   width: 24px; height: 24px; border-radius: 7px; flex-shrink: 0;
   background: #fffbeb; color: #d97706; border: 1px solid #fde68a;
 }
+.arch-badge {
+  margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; flex-shrink: 0;
+  background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1;
+}
+html.dark .arch-badge { background: #262938; color: #9aa0ad; border-color: #383d52; }
 html.dark .sec-badge { background: rgba(245, 158, 11, .16); color: #fbbf24; border-color: rgba(245, 158, 11, .35); }
 .create-sec-checks { display: flex; flex-wrap: wrap; gap: 8px; }
 .create-sec-checks :deep(.el-checkbox) { margin-right: 0; }

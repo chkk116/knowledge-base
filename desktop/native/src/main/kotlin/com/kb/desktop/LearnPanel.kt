@@ -951,7 +951,10 @@ private enum class ExamWorkMode { PAPER, TAKING, PRACTICE, WRONG_BOOK, SELF_BANK
 private data class ExamsSnap(val papers: List<ExamPaperItem>, val records: List<ExamRecordItem>)
 
 @Composable
-fun ExamsPanel(session: Session) {
+fun ExamsPanel(
+    session: Session,
+    onOpenSharedDoc: (Long, Long) -> Unit = { _, _ -> },
+) {
     val api = remember(session) { ApiClient(session.server) }
     val studyClient = remember(session) { StudySelfClient(session.server) }
     val cachedExams = remember(session.server, session.token) { SwrCache.get<ExamsSnap>(session, "exams") }
@@ -1147,6 +1150,7 @@ fun ExamsPanel(session: Session) {
                     session = session,
                     api = api,
                     onStartPractice = { workMode = ExamWorkMode.PRACTICE },
+                    onOpenSharedDoc = onOpenSharedDoc,
                     onBack = { workMode = ExamWorkMode.PAPER },
                 )
                 ExamWorkMode.TAKING -> {
@@ -2121,12 +2125,22 @@ private fun NativeWrongBookWorkspace(
     session: Session,
     api: ApiClient,
     onStartPractice: () -> Unit,
+    onOpenSharedDoc: (Long, Long) -> Unit = { _, _ -> },
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val loopClient = remember(session.server) { UserAiAndWrongLoopClient(session.server) }
     var items by remember { mutableStateOf<List<ApiClient.WrongQuestionDto>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var err by remember { mutableStateOf<String?>(null) }
+    var bannerMsg by remember { mutableStateOf("") }
+    var bannerOk by remember { mutableStateOf(true) }
+    var convertingAll by remember { mutableStateOf(false) }
+    var convertingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var convertedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var expandedRelatedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var relatedLoadingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var relatedMap by remember { mutableStateOf<Map<Long, List<WrongRelatedDocDto>>>(emptyMap()) }
     val listState = rememberLazyListState()
 
     fun reload() {
@@ -2140,6 +2154,53 @@ private fun NativeWrongBookWorkspace(
                 err = e.message ?: "加载错题本失败"
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    fun convertToCards(ids: List<Long>, batch: Boolean) {
+        if (ids.isEmpty()) return
+        if (batch) convertingAll = true else convertingIds = convertingIds + ids
+        bannerMsg = ""
+        scope.launch {
+            try {
+                val res = loopClient.wrongToCards(session.token, ids)
+                convertedIds = convertedIds + ids
+                bannerOk = true
+                bannerMsg = if (res.created > 0 && res.skipped > 0) {
+                    "已新增 ${res.created} 张复习卡（跳过已存在 ${res.skipped} 张）"
+                } else if (res.created > 0) {
+                    "已转为 ${res.created} 张复习卡，可在「复习卡」模块按遗忘曲线复习"
+                } else {
+                    "所选错题已在复习卡中（跳过 ${res.skipped} 张）"
+                }
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                bannerOk = false
+                bannerMsg = e.message ?: "转复习卡失败"
+            } finally {
+                if (batch) convertingAll = false else convertingIds = convertingIds - ids.toSet()
+            }
+        }
+    }
+
+    fun toggleRelatedDocs(qid: Long) {
+        if (qid in expandedRelatedIds) {
+            expandedRelatedIds = expandedRelatedIds - qid
+            return
+        }
+        expandedRelatedIds = expandedRelatedIds + qid
+        if (relatedMap.containsKey(qid) || qid in relatedLoadingIds) return
+        relatedLoadingIds = relatedLoadingIds + qid
+        scope.launch {
+            try {
+                val docs = loopClient.wrongRelatedDocs(session.token, qid)
+                relatedMap = relatedMap + (qid to docs)
+            } catch (e: Exception) {
+                e.rethrowCancel()
+                relatedMap = relatedMap + (qid to emptyList())
+            } finally {
+                relatedLoadingIds = relatedLoadingIds - qid
             }
         }
     }
@@ -2165,8 +2226,45 @@ private fun NativeWrongBookWorkspace(
             ) {
                 KbGhostAction("← 返回") { onBack() }
                 Text("我的错题本（共 ${items.size} 题）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain, modifier = Modifier.weight(1f))
+                if (items.isNotEmpty()) {
+                    KbGhostAction(
+                        if (convertingAll) "转卡中…" else "全部转复习卡",
+                        enabled = !convertingAll,
+                    ) {
+                        convertToCards(items.map { it.id }, batch = true)
+                    }
+                }
                 KbGhostAction("去刷题巩固") { onStartPractice() }
                 KbGhostAction("刷新") { reload() }
+            }
+
+            if (bannerMsg.isNotBlank()) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (bannerOk) Color(0xFFECFDF5) else Color(0xFFFEF2F2))
+                        .border(1.dp, if (bannerOk) Color(0xFFA7F3D0) else Color(0xFFFECACA), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        bannerMsg,
+                        fontSize = 12.sp,
+                        color = if (bannerOk) Color(0xFF047857) else LearnErrRed,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "关闭",
+                        fontSize = 11.5.sp,
+                        color = KbTextSub,
+                        modifier = Modifier
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { bannerMsg = "" }
+                            .padding(horizontal = 4.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
@@ -2184,24 +2282,103 @@ private fun NativeWrongBookWorkspace(
                             contentPadding = PaddingValues(bottom = 16.dp),
                         ) {
                             items(items, key = { it.id }) { w ->
+                                val isConverting = w.id in convertingIds
+                                val isConverted = w.id in convertedIds
+                                val isExpanded = w.id in expandedRelatedIds
+                                val isRelLoading = w.id in relatedLoadingIds
+                                val relDocs = relatedMap[w.id]
                                 KbSurface(Modifier.fillMaxWidth()) {
-                                    SelectionContainer {
-                                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(w.content, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = KbTextMain, lineHeight = 21.sp)
-                                            if (w.correctText.isNotBlank()) {
-                                                Text("正确答案：${w.correctText}", fontSize = 12.5.sp, color = Color(0xFF059669), fontWeight = FontWeight.Medium)
+                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        SelectionContainer {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(w.content, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = KbTextMain, lineHeight = 21.sp)
+                                                if (w.correctText.isNotBlank()) {
+                                                    Text("正确答案：${w.correctText}", fontSize = 12.5.sp, color = Color(0xFF059669), fontWeight = FontWeight.Medium)
+                                                }
+                                                if (w.lastAnswer.isNotBlank()) {
+                                                    Text("上次误选：${w.lastAnswer}", fontSize = 12.sp, color = LearnErrRed)
+                                                }
+                                                if (w.analysis.isNotBlank()) {
+                                                    Text("解析：${w.analysis}", fontSize = 12.sp, color = KbTextSub, lineHeight = 18.sp)
+                                                }
                                             }
-                                            if (w.lastAnswer.isNotBlank()) {
-                                                Text("上次误选：${w.lastAnswer}", fontSize = 12.sp, color = LearnErrRed)
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            KbGhostAction(if (isExpanded) "收起关联文档" else "关联知识库文档") {
+                                                toggleRelatedDocs(w.id)
                                             }
-                                            if (w.analysis.isNotBlank()) {
-                                                Text("解析：${w.analysis}", fontSize = 12.sp, color = KbTextSub, lineHeight = 18.sp)
+                                            KbGhostAction(
+                                                when {
+                                                    isConverting -> "转卡中…"
+                                                    isConverted -> "✓ 已转复习卡"
+                                                    else -> "转复习卡"
+                                                },
+                                                enabled = !isConverting,
+                                            ) {
+                                                convertToCards(listOf(w.id), batch = false)
                                             }
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                                KbGhostAction("标记已掌握") {
-                                                    scope.launch {
-                                                        runCatching { api.clearWrong(session.token, w.id) }
-                                                            .onSuccess { items = items.filterNot { it.id == w.id } }
+                                            KbGhostAction("标记已掌握") {
+                                                scope.launch {
+                                                    runCatching { api.clearWrong(session.token, w.id) }
+                                                        .onSuccess { items = items.filterNot { it.id == w.id } }
+                                                }
+                                            }
+                                        }
+                                        if (isExpanded) {
+                                            Column(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFFF8FAFC))
+                                                    .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                                    .padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text("关联知识库文档", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextSub)
+                                                when {
+                                                    isRelLoading -> Text("正在检索关联文档…", fontSize = 12.sp, color = KbTextSub)
+                                                    relDocs.isNullOrEmpty() -> Text("未匹配到相关知识库文档", fontSize = 12.sp, color = KbTextSub)
+                                                    else -> relDocs.forEach { doc ->
+                                                        Column(
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(Color.White)
+                                                                .border(1.dp, KbBorder.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                                                                .pointerHoverIcon(PointerIcon.Hand)
+                                                                .clickable { onOpenSharedDoc(doc.shareId, doc.docId) }
+                                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                        ) {
+                                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                Text(
+                                                                    doc.title,
+                                                                    fontSize = 12.5.sp,
+                                                                    fontWeight = FontWeight.SemiBold,
+                                                                    color = KbPrimary,
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.weight(1f),
+                                                                )
+                                                                Spacer(Modifier.width(8.dp))
+                                                                Text("打开文档 →", fontSize = 11.sp, color = KbPrimary)
+                                                            }
+                                                            if (doc.snippet.isNotBlank()) {
+                                                                Text(
+                                                                    doc.snippet,
+                                                                    fontSize = 11.5.sp,
+                                                                    color = KbTextSub,
+                                                                    maxLines = 2,
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    lineHeight = 17.sp,
+                                                                )
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

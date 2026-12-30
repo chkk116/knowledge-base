@@ -474,35 +474,234 @@ fun CertificatesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-fun WrongBookScreen(onBack: () -> Unit) {
+fun WrongBookScreen(
+    onBack: () -> Unit,
+    openRoute: (String) -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var state by remember { mutableStateOf(L2.Loading) }
+    var msg by remember { mutableStateOf("") }
+    var convertingAll by remember { mutableStateOf(false) }
+    var convertingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var convertedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var expandedRelatedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var relatedLoadingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var relatedDocsMap by remember { mutableStateOf<Map<Long, List<JSONObject>>>(emptyMap()) }
+
+    fun stripWrongHtml(raw: String): String =
+        raw.replace(Regex("<[^>]+>"), " ")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    fun convertCards(ids: List<Long>, batch: Boolean) {
+        if (ids.isEmpty()) return
+        if (batch) convertingAll = true else convertingIds = convertingIds + ids
+        msg = ""
+        scope.launch {
+            try {
+                val res = com.kb.kbplatform.shell.ui.study.StudySelfApi.wrongToCards(ids)
+                val created = res.optInt("created", 0)
+                val skipped = res.optInt("skipped", 0)
+                convertedIds = convertedIds + ids
+                msg = when {
+                    created > 0 && skipped > 0 -> "已新增 $created 张复习卡（跳过已存在 $skipped 张）"
+                    created > 0 -> "已转为 $created 张复习卡，可在「复习卡」中背诵"
+                    else -> "所选错题已在复习卡中（跳过 $skipped 张）"
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                msg = e.message ?: "转复习卡失败"
+            } finally {
+                if (batch) convertingAll = false else convertingIds = convertingIds - ids.toSet()
+            }
+        }
+    }
+
+    fun toggleRelatedDocs(qid: Long) {
+        if (qid <= 0L) return
+        if (qid in expandedRelatedIds) {
+            expandedRelatedIds = expandedRelatedIds - qid
+            return
+        }
+        expandedRelatedIds = expandedRelatedIds + qid
+        if (relatedDocsMap.containsKey(qid) || qid in relatedLoadingIds) return
+        relatedLoadingIds = relatedLoadingIds + qid
+        scope.launch {
+            try {
+                val docs = com.kb.kbplatform.shell.ui.study.StudySelfApi.wrongRelatedDocs(qid)
+                relatedDocsMap = relatedDocsMap + (qid to docs)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                relatedDocsMap = relatedDocsMap + (qid to emptyList())
+            } finally {
+                relatedLoadingIds = relatedLoadingIds - qid
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         try {
             items = simpleList(KbApi.wrongBook())
             state = if (items.isEmpty()) L2.Empty else L2.Ok
-        } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e; state = L2.Empty }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            state = L2.Empty
+        }
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar(title = "错题本", onBack = onBack)
+        TopBar(
+            title = "错题本",
+            onBack = onBack,
+            actions = {
+                if (items.isNotEmpty()) {
+                    TextButton(
+                        enabled = !convertingAll,
+                        onClick = {
+                            val ids = items.mapNotNull { q -> q.optLong("id", 0L).takeIf { it > 0L } }
+                            convertCards(ids, batch = true)
+                        },
+                    ) {
+                        Text(if (convertingAll) "转卡中…" else "全部转卡", fontSize = 13.sp)
+                    }
+                }
+            },
+        )
+        if (msg.isNotEmpty()) {
+            Text(
+                msg,
+                fontSize = 12.sp,
+                color = KbBlue,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
         when (state) {
             L2.Loading -> KbLoading()
             L2.Empty -> KbEmpty("📕", "没有错题，继续保持！")
             L2.Ok -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(items, key = { it.optLong("id", it.hashCode().toLong()) }) { q ->
+                    val qid = q.optLong("id", 0L)
+                    val isConverting = qid in convertingIds
+                    val isConverted = qid in convertedIds
+                    val isExpanded = qid in expandedRelatedIds
+                    val isRelLoading = qid in relatedLoadingIds
+                    val relDocs = relatedDocsMap[qid]
                     KbCard(Modifier.fillMaxWidth()) {
-                        SelectionContainer {
-                            Column(Modifier.padding(14.dp)) {
-                                Text(q.optString("content"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                val ca = q.optJSONArray("correctAnswer")?.objects()
-                                    ?.joinToString("　") { "${it.optString("label")}. ${it.optString("content")}" }
-                                if (!ca.isNullOrEmpty()) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text("正确：$ca", fontSize = 12.sp, color = KbGreen)
+                        Column(Modifier.padding(14.dp)) {
+                            SelectionContainer {
+                                Column {
+                                    Text(stripWrongHtml(q.str("content")), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                    val ca = q.optJSONArray("correctAnswer")?.objects()
+                                        ?.joinToString("　") { "${it.str("label")}. ${stripWrongHtml(it.str("content"))}" }
+                                    if (!ca.isNullOrEmpty()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("正确答案：$ca", fontSize = 12.sp, color = KbGreen)
+                                    }
+                                    val last = q.str("lastAnswer")
+                                    if (last.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text("上次误选：$last", fontSize = 11.5.sp, color = KbRed)
+                                    }
+                                    val analysis = stripWrongHtml(q.str("analysis"))
+                                    if (analysis.isNotEmpty()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text("解析：$analysis", fontSize = 12.sp, color = KbTextDim)
+                                    }
                                 }
-                                if (q.optString("analysis").isNotEmpty()) {
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(q.optString("analysis"), fontSize = 12.sp, color = KbTextDim)
+                            }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (qid > 0L) {
+                                    TextButton(onClick = { toggleRelatedDocs(qid) }) {
+                                        Text(if (isExpanded) "收起文档" else "关联文档", fontSize = 12.sp)
+                                    }
+                                    TextButton(
+                                        enabled = !isConverting,
+                                        onClick = { convertCards(listOf(qid), batch = false) },
+                                    ) {
+                                        Text(
+                                            when {
+                                                isConverting -> "转卡中…"
+                                                isConverted -> "✓ 已转卡"
+                                                else -> "转复习卡"
+                                            },
+                                            fontSize = 12.sp,
+                                            color = KbBlue,
+                                        )
+                                    }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            if (runCatching { KbApi.clearWrong(qid) }.isSuccess) {
+                                                val next = items.filter { it.optLong("id", 0L) != qid }
+                                                items = next
+                                                if (next.isEmpty()) state = L2.Empty
+                                            }
+                                        }
+                                    }) {
+                                        Text("已掌握", fontSize = 12.sp, color = KbGreen)
+                                    }
+                                }
+                            }
+                            if (isExpanded) {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                            RoundedCornerShape(10.dp),
+                                        )
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("关联知识库文档", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextDim)
+                                    when {
+                                        isRelLoading -> Text("正在检索关联文档…", fontSize = 12.sp, color = KbTextDim)
+                                        relDocs.isNullOrEmpty() -> Text("未匹配到相关知识库文档", fontSize = 12.sp, color = KbTextDim)
+                                        else -> relDocs.forEach { doc ->
+                                            val sid = doc.optLong("shareId", 0L)
+                                            val did = doc.optLong("docId", 0L)
+                                            val title = doc.str("title").ifBlank { "文档 #$did" }
+                                            val snippet = doc.str("snippet")
+                                            Column(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                                    .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                                    .clickable(enabled = sid > 0L && did > 0L) {
+                                                        openRoute("reader/$sid/$did?title=${android.net.Uri.encode(title)}")
+                                                    }
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        title,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    Text("查看 →", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                                }
+                                                if (snippet.isNotBlank()) {
+                                                    Text(
+                                                        snippet,
+                                                        fontSize = 11.5.sp,
+                                                        color = KbTextDim,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

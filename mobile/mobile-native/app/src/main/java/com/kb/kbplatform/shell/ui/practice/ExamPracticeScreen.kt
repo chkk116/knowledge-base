@@ -4,6 +4,7 @@
  */
 package com.kb.kbplatform.shell.ui.practice
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,15 +42,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
+import com.kb.kbplatform.shell.str
 import com.kb.kbplatform.shell.ui.common.CenterHint
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbSkeletonPage
 import com.kb.kbplatform.shell.ui.common.TopBar
+import com.kb.kbplatform.shell.ui.study.StudySelfApi
+import com.kb.kbplatform.shell.ui.theme.KbBlue
 import com.kb.kbplatform.shell.ui.theme.KbGreen
 import com.kb.kbplatform.shell.ui.theme.KbRed
 import com.kb.kbplatform.shell.ui.theme.KbTextDim
@@ -68,7 +73,10 @@ import org.json.JSONObject
  * 主观题（FILL/ESSAY）服务端不自动判分，这里提示去考试作答。
  */
 @Composable
-fun ExamPracticeScreen(onBack: () -> Unit = {}) {
+fun ExamPracticeScreen(
+    onBack: () -> Unit = {},
+    openRoute: (String) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
 
     var sessionId by remember { mutableStateOf("") }
@@ -85,6 +93,59 @@ fun ExamPracticeScreen(onBack: () -> Unit = {}) {
     var wrongMode by remember { mutableStateOf(false) }
     var wrongs by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var wrongLoading by remember { mutableStateOf(false) }
+    var wrongMsg by remember { mutableStateOf("") }
+    var convertingAll by remember { mutableStateOf(false) }
+    var convertingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var convertedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var expandedRelatedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var relatedLoadingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var relatedDocsMap by remember { mutableStateOf<Map<Long, List<JSONObject>>>(emptyMap()) }
+
+    fun convertWrongCards(ids: List<Long>, batch: Boolean) {
+        if (ids.isEmpty()) return
+        if (batch) convertingAll = true else convertingIds = convertingIds + ids
+        wrongMsg = ""
+        scope.launch {
+            try {
+                val res = StudySelfApi.wrongToCards(ids)
+                val created = res.optInt("created", 0)
+                val skipped = res.optInt("skipped", 0)
+                convertedIds = convertedIds + ids
+                wrongMsg = when {
+                    created > 0 && skipped > 0 -> "已新增 $created 张复习卡（跳过已存在 $skipped 张）"
+                    created > 0 -> "已转为 $created 张复习卡，可在「复习卡」中背诵"
+                    else -> "所选错题已在复习卡中（跳过 $skipped 张）"
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                wrongMsg = e.message ?: "转复习卡失败"
+            } finally {
+                if (batch) convertingAll = false else convertingIds = convertingIds - ids.toSet()
+            }
+        }
+    }
+
+    fun toggleRelatedDocs(qid: Long) {
+        if (qid <= 0L) return
+        if (qid in expandedRelatedIds) {
+            expandedRelatedIds = expandedRelatedIds - qid
+            return
+        }
+        expandedRelatedIds = expandedRelatedIds + qid
+        if (relatedDocsMap.containsKey(qid) || qid in relatedLoadingIds) return
+        relatedLoadingIds = relatedLoadingIds + qid
+        scope.launch {
+            try {
+                val docs = StudySelfApi.wrongRelatedDocs(qid)
+                relatedDocsMap = relatedDocsMap + (qid to docs)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                relatedDocsMap = relatedDocsMap + (qid to emptyList())
+            } finally {
+                relatedLoadingIds = relatedLoadingIds - qid
+            }
+        }
+    }
 
     fun newSession() {
         loading = true
@@ -128,6 +189,17 @@ fun ExamPracticeScreen(onBack: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         TopBar(title = if (wrongMode) "错题本" else "刷题练习", onBack = onBack, actions = {
             if (wrongMode) {
+                if (wrongs.isNotEmpty()) {
+                    TextButton(
+                        enabled = !convertingAll,
+                        onClick = {
+                            val ids = wrongs.mapNotNull { w -> w.optLong("id", 0L).takeIf { it > 0L } }
+                            convertWrongCards(ids, batch = true)
+                        },
+                    ) {
+                        Text(if (convertingAll) "转卡中…" else "全部转卡", fontSize = 13.sp)
+                    }
+                }
                 TextButton(onClick = { wrongMode = false }) { Text("返回练习", fontSize = 13.sp) }
             } else {
                 TextButton(onClick = { openWrongBook() }) { Text("错题本", fontSize = 13.sp) }
@@ -136,6 +208,14 @@ fun ExamPracticeScreen(onBack: () -> Unit = {}) {
         })
 
         if (wrongMode) {
+            if (wrongMsg.isNotEmpty()) {
+                Text(
+                    wrongMsg,
+                    fontSize = 12.sp,
+                    color = KbBlue,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             when {
                 wrongLoading -> KbSkeletonPage(count = 4)
                 wrongs.isEmpty() -> CenterHint("错题本是空的，继续练习吧")
@@ -145,30 +225,115 @@ fun ExamPracticeScreen(onBack: () -> Unit = {}) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item { Text("共 ${wrongs.size} 道待复习错题", fontSize = 12.sp, color = KbTextDim) }
-                    itemsIndexed(wrongs, key = { i, w -> w.optLong("id", -1L).let { if (it == -1L) "w-$i" else it } }) { i, w ->
-                        val qid = w.optLong("id", 0)
+                    itemsIndexed(wrongs, key = { i, w -> w.optLong("id", -1L).let { if (it == -1L) "w-$i" else it } }) { _, w ->
+                        val qid = w.optLong("id", 0L)
+                        val isConverting = qid in convertingIds
+                        val isConverted = qid in convertedIds
+                        val isExpanded = qid in expandedRelatedIds
+                        val isRelLoading = qid in relatedLoadingIds
+                        val relDocs = relatedDocsMap[qid]
                         KbCard(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(stripHtml(w.optString("content")), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                                Text(stripHtml(w.str("content")), fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(6.dp))
                                 Text("正确答案：" + correctText(w), fontSize = 12.sp, color = KbGreen)
-                                val last = w.optString("lastAnswer")
-                                if (last.isNotBlank() && last != "null") {
+                                val last = w.str("lastAnswer")
+                                if (last.isNotBlank()) {
                                     Text("你上次选：$last", fontSize = 11.5.sp, color = KbRed)
                                 }
-                                val analysis = stripHtml(w.optString("analysis"))
+                                val analysis = stripHtml(w.str("analysis"))
                                 if (analysis.isNotBlank()) {
                                     Text("解析：$analysis", fontSize = 11.5.sp, color = KbTextDim,
                                         modifier = Modifier.padding(top = 4.dp))
                                 }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (qid > 0L) {
+                                        TextButton(onClick = { toggleRelatedDocs(qid) }) {
+                                            Text(if (isExpanded) "收起文档" else "关联文档", fontSize = 12.sp)
+                                        }
+                                        TextButton(
+                                            enabled = !isConverting,
+                                            onClick = { convertWrongCards(listOf(qid), batch = false) },
+                                        ) {
+                                            Text(
+                                                when {
+                                                    isConverting -> "转卡中…"
+                                                    isConverted -> "✓ 已转卡"
+                                                    else -> "转复习卡"
+                                                },
+                                                fontSize = 12.sp,
+                                                color = KbBlue,
+                                            )
+                                        }
+                                    }
                                     TextButton(onClick = {
                                         scope.launch {
                                             if (runCatching { KbApi.clearWrong(qid) }.isSuccess) {
-                                                wrongs = wrongs.filter { it.optLong("id", 0) != qid }
+                                                wrongs = wrongs.filter { it.optLong("id", 0L) != qid }
                                             }
                                         }
                                     }) { Text("已掌握", fontSize = 12.sp, color = KbGreen) }
+                                }
+                                if (isExpanded) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                                RoundedCornerShape(10.dp),
+                                            )
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text("关联知识库文档", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextDim)
+                                        when {
+                                            isRelLoading -> Text("正在检索关联文档…", fontSize = 12.sp, color = KbTextDim)
+                                            relDocs.isNullOrEmpty() -> Text("未匹配到相关知识库文档", fontSize = 12.sp, color = KbTextDim)
+                                            else -> relDocs.forEach { doc ->
+                                                val sid = doc.optLong("shareId", 0L)
+                                                val did = doc.optLong("docId", 0L)
+                                                val title = doc.str("title").ifBlank { "文档 #$did" }
+                                                val snippet = doc.str("snippet")
+                                                Column(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp))
+                                                        .border(0.8.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                                        .clickable(enabled = sid > 0L && did > 0L) {
+                                                            openRoute("reader/$sid/$did?title=${Uri.encode(title)}")
+                                                        }
+                                                        .padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            title,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                        Text("查看 →", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+                                                    }
+                                                    if (snippet.isNotBlank()) {
+                                                        Text(
+                                                            snippet,
+                                                            fontSize = 11.5.sp,
+                                                            color = KbTextDim,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

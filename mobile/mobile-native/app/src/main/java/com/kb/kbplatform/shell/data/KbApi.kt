@@ -765,13 +765,12 @@ object KbApi {
 
     // ---------- 空间设置：改名 / 改描述 / 删除 ----------
 
-    /** PUT /doc-shares/{id} {name, description} → 更新后的空间（需 OWNER/ADMIN；容量不在这里改） */
-    suspend fun updateShareSpace(shareId: Long, name: String, description: String): JSONObject =
+    /** PUT /doc-shares/{id} {name, description, status?} → 更新后的空间（需 OWNER/ADMIN；容量不在这里改） */
+    suspend fun updateShareSpace(shareId: Long, name: String, description: String, status: String? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            ApiClient.put(
-                "/api/doc-shares/$shareId",
-                JSONObject().put("name", name).put("description", description)
-            )
+            val body = JSONObject().put("name", name).put("description", description)
+            if (!status.isNullOrEmpty()) body.put("status", status)
+            ApiClient.put("/api/doc-shares/$shareId", body)
         }
 
     /**
