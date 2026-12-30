@@ -11,7 +11,11 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -215,23 +219,22 @@ fun ProfileScreen(
     val roleText = roleLabel(me?.str("role"))
     val draftCount = remember { DraftStore.list(ctx).size }
     val offlineCount = remember { OfflineCache.listDocContents(ctx).size }
+    var moreToolsExpanded by remember { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hairline = BorderStroke(0.65.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.55f else 0.72f))
 
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
     ) {
-        // ── 顶部个人名片（点头像/姓名直达原生「编辑个人资料」）+ 右上角「扫码登录 / 系统设置」 ──
+        // ── 极简编辑风个人名片（与首页风格统一，去掉厚重纯色块） ──
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(
-                    MaterialTheme.colorScheme.primary,
-                    RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-                )
                 .statusBarsPadding()
-                .padding(start = 18.dp, end = 16.dp, top = 18.dp, bottom = 22.dp),
+                .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val avatarUrl = me?.str("avatar").orEmpty()
@@ -244,12 +247,12 @@ fun ProfileScreen(
                     .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(58.dp)) {
+                Box(Modifier.size(60.dp)) {
                     Box(
                         Modifier
-                            .size(56.dp)
-                            .background(Color.White.copy(alpha = 0.22f), CircleShape)
-                            .border(2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                            .size(58.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
+                            .border(hairline, CircleShape)
                             .clip(CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
@@ -257,7 +260,7 @@ fun ProfileScreen(
                             url = avatarUrl,
                             fallbackText = name,
                             fontSize = 22.sp,
-                            tint = Color.White,
+                            tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -266,171 +269,226 @@ fun ProfileScreen(
                             .align(Alignment.BottomEnd)
                             .size(20.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
-                            .border(1.2.dp, MaterialTheme.colorScheme.primary, CircleShape),
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(hairline, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             Icons.Filled.Edit,
                             contentDescription = "编辑资料",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(11.dp)
                         )
                     }
                 }
-                Spacer(Modifier.size(12.dp))
+                Spacer(Modifier.size(13.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            name, color = Color.White, fontSize = 19.5.sp,
-                            fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            name,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "编辑资料",
-                            fontSize = 10.5.sp,
-                            color = Color.White.copy(alpha = 0.92f),
-                            modifier = Modifier
-                                .background(Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
                         if (roleText.isNotEmpty()) {
+                            Spacer(Modifier.width(7.dp))
                             Text(
-                                roleText, fontSize = 11.sp, color = Color.White,
+                                roleText,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.5.dp)
-                            )
-                            Spacer(Modifier.size(7.dp))
-                        }
-                        if (avatarPending.isNotBlank()) {
-                            Text(
-                                "头像审中", fontSize = 10.5.sp, color = Color(0xFFFEF3C7),
-                                modifier = Modifier
-                                    .background(Color(0xFFD97706).copy(alpha = 0.55f), RoundedCornerShape(7.dp))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                            Spacer(Modifier.size(6.dp))
-                        }
-                        if (username.isNotEmpty()) {
-                            Text(
-                                "@$username", fontSize = 12.5.sp,
-                                color = Color.White.copy(alpha = 0.8f),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.2f else 0.1f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
-                    // 组织信息（后端 /auth/me 已返回）：职位 · 工号 · 部门负责人
-                    val position = me?.str("position").orEmpty()
-                    val employeeNo = me?.str("employeeNo").orEmpty()
-                    val isDeptLeader = me?.optBoolean("deptLeader", false) == true
-                    val orgLine = buildList {
+                    Spacer(Modifier.height(4.dp))
+                    val metaLine = buildList {
+                        if (username.isNotEmpty()) add("@$username")
                         val deptName = me?.str("departmentName").orEmpty()
                         if (deptName.isNotBlank()) add(deptName)
+                        val position = me?.str("position").orEmpty()
                         if (position.isNotBlank()) add(position)
-                        if (employeeNo.isNotBlank()) add("工号 $employeeNo")
-                        if (isDeptLeader) add("部门负责人")
+                        if (me?.optBoolean("deptLeader", false) == true) add("部门负责人")
                     }.joinToString(" · ")
-                    if (orgLine.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
+                    if (metaLine.isNotEmpty()) {
                         Text(
-                            orgLine, fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                            metaLine,
+                            fontSize = 12.sp,
+                            color = KbTextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (avatarPending.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        val warnTone = kbTone(KbToneKind.Orange)
+                        Text(
+                            "新头像审核中",
+                            fontSize = 10.5.sp,
+                            color = warnTone.fg,
+                            modifier = Modifier
+                                .background(warnTone.bg, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
                         )
                     }
                 }
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             HeaderActionBubble(
                 icon = Icons.Filled.QrCode2,
                 contentDesc = "扫码登录网页或桌面端",
+                hairline = hairline,
                 onClick = { openRoute("qr-login") }
             )
             Spacer(Modifier.width(8.dp))
             HeaderActionBubble(
                 icon = Icons.Filled.Settings,
                 contentDesc = "系统设置",
+                hairline = hairline,
                 showDot = hasUpdate,
                 onClick = { openRoute("settings") }
             )
         }
 
-        // ── 可点击三栏核心指标条 ──
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // ── 极简三栏核心指标条 ──
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = hairline,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
-            StatCell(me?.optLong("points", 0) ?: 0, "积分", Modifier.weight(1f)) { openRoute("points") }
-            StatDivider()
-            StatCell(docCount, "文档", Modifier.weight(1f)) { openRoute("my-posts") }
-            StatDivider()
-            StatCell(spaceCount, "空间", Modifier.weight(1f)) { openRoute("all-docs") }
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatCell(me?.optLong("points", 0) ?: 0, "积分", Modifier.weight(1f)) { openRoute("points") }
+                StatDivider()
+                StatCell(docCount, "文档", Modifier.weight(1f)) { openRoute("my-posts") }
+                StatDivider()
+                StatCell(spaceCount, "空间", Modifier.weight(1f)) { openRoute("all-docs") }
+            }
         }
 
-        // ── 1. 我的内容（2×4 彩色金刚区，一卡容纳 8 个高频内容入口）──
-        val contentGrid = listOf(
-            GridEntry(Icons.AutoMirrored.Filled.List, "我的帖子", KbToneKind.Blue) { openRoute("my-posts") },
-            GridEntry(Icons.Filled.Star, "我的收藏", KbToneKind.Orange) { openRoute("favorites") },
-            GridEntry(Icons.Filled.History, "浏览历史", KbToneKind.Cyan) { openRoute("history") },
+        // ── 1. 常用快捷入口（4 个低噪单色图标，一行直达最高频内容）──
+        Spacer(Modifier.height(10.dp))
+        val quickRow = listOf(
+            GridEntry(Icons.AutoMirrored.Filled.List, "我的帖子", KbToneKind.Gray) { openRoute("my-posts") },
+            GridEntry(Icons.Filled.Star, "我的收藏", KbToneKind.Gray) { openRoute("favorites") },
             GridEntry(
-                Icons.Filled.Edit, "草稿箱", KbToneKind.Purple,
-                badge = if (draftCount > 0) "$draftCount" else ""
-            ) { openRoute("drafts") },
-            GridEntry(
-                Icons.Filled.Download, "离线文档", KbToneKind.Green,
+                Icons.Filled.Download, "离线文档", KbToneKind.Gray,
                 badge = if (offlineCount > 0) "$offlineCount" else ""
             ) { openRoute("offline-docs") },
-            GridEntry(Icons.Filled.FolderOpen, "我的文件", KbToneKind.Primary) { openRoute("files") },
-            GridEntry(Icons.Filled.Edit, "我的摘录", KbToneKind.Orange) { openRoute("notes") },
-            GridEntry(Icons.Filled.Notifications, "我的订阅", KbToneKind.Purple) { openRoute("subscriptions") },
+            GridEntry(
+                Icons.Filled.Edit, "草稿箱", KbToneKind.Gray,
+                badge = if (draftCount > 0) "$draftCount" else ""
+            ) { openRoute("drafts") },
         )
-        SectionTitle("我的内容")
-        GridSectionCard(contentGrid)
+        GridSectionCard(quickRow, hairline = hairline)
 
-        // ── 2. 实用工具与学习（2×4 百宝箱网格）──
-        val toolGrid = listOf(
-            GridEntry(Icons.Filled.Email, "邮箱", KbToneKind.Blue) { openRoute("mail") },
-            GridEntry(Icons.Filled.Widgets, "软件库", KbToneKind.Cyan) { openRoute("software") },
-            GridEntry(Icons.Filled.PlayArrow, "刷题练习", KbToneKind.Green) { openRoute("practice") },
-            GridEntry(Icons.Filled.Add, "网页剪藏", KbToneKind.Purple) { openRoute("clip") },
-            GridEntry(Icons.Filled.Search, "资产扫码", KbToneKind.Orange) { openRoute("asset-scan") },
-            GridEntry(Icons.Filled.Description, "全部文档", KbToneKind.Primary) { openRoute("all-docs") },
-            GridEntry(Icons.Filled.Explore, "发现文章", KbToneKind.Green) { openRoute("discover") },
-            GridEntry(Icons.Filled.Delete, "回收站", KbToneKind.Gray) { openRoute("recycle") },
+        // ── 2. 阅读与学习 ──
+        SectionTitle("阅读与学习")
+        RichMenuCard(
+            listOf(
+                RichMenuRowSpec(Icons.Filled.History, KbToneKind.Gray, "浏览历史", "", onClick = { openRoute("history") }),
+                RichMenuRowSpec(Icons.Filled.Edit, KbToneKind.Gray, "我的摘录", "", onClick = { openRoute("notes") }),
+                RichMenuRowSpec(Icons.Filled.Notifications, KbToneKind.Gray, "我的订阅", "", onClick = { openRoute("subscriptions") }),
+                RichMenuRowSpec(Icons.Filled.FolderOpen, KbToneKind.Gray, "我的文件", "", onClick = { openRoute("files") }),
+                RichMenuRowSpec(Icons.Filled.PlayArrow, KbToneKind.Primary, "刷题练习", "", onClick = { openRoute("practice") }),
+            )
         )
-        SectionTitle("实用工具")
-        GridSectionCard(toolGrid)
 
-        // ── 3. 成长与数据（2×2 双列紧凑信息卡）──
-        val growthBento = listOf(
-            BentoEntry(Icons.Filled.Insights, "我的数据", "阅读与创作统计", KbToneKind.Blue) { openRoute("stats") },
-            BentoEntry(Icons.Filled.WorkspacePremium, "徽章成就", "个人成长记录", KbToneKind.Orange) { openRoute("badges") },
-            BentoEntry(Icons.Filled.WorkspacePremium, "结业证书", "课程考核认证", KbToneKind.Cyan) { openRoute("certificates") },
-            BentoEntry(Icons.Filled.Star, "积分明细", "获得与消耗记录", KbToneKind.Purple) { openRoute("points") },
-            BentoEntry(Icons.AutoMirrored.Filled.List, "排行榜", "站内积分前 20", KbToneKind.Green) { openRoute("ranking") },
+        // ── 3. 成长与记录（统一列表卡，消除原先 2×2+1 孤立空缺）──
+        SectionTitle("成长与记录")
+        RichMenuCard(
+            listOf(
+                RichMenuRowSpec(Icons.Filled.Insights, KbToneKind.Gray, "我的数据", "阅读与创作统计", onClick = { openRoute("stats") }),
+                RichMenuRowSpec(Icons.Filled.WorkspacePremium, KbToneKind.Gray, "徽章成就", "", onClick = { openRoute("badges") }),
+                RichMenuRowSpec(Icons.Filled.WorkspacePremium, KbToneKind.Gray, "结业证书", "", onClick = { openRoute("certificates") }),
+                RichMenuRowSpec(Icons.Filled.Star, KbToneKind.Gray, "积分明细", "", onClick = { openRoute("points") }),
+                RichMenuRowSpec(Icons.AutoMirrored.Filled.List, KbToneKind.Gray, "排行榜", "", onClick = { openRoute("ranking") }),
+            )
         )
-        SectionTitle("成长与数据")
-        BentoSectionGrid(growthBento)
 
-        // ── 4. 管理与系统设置（统一收口，告别底部堆叠）──
+        // ── 4. 更多工具（默认收起，保持主视图干净清爽，不丢任何入口）──
+        Spacer(Modifier.height(12.dp))
+        val moreToolRows = listOf(
+            RichMenuRowSpec(Icons.Filled.Email, KbToneKind.Gray, "邮箱", "外部邮箱收发", onClick = { openRoute("mail") }),
+            RichMenuRowSpec(Icons.Filled.Widgets, KbToneKind.Gray, "软件库", "内部工具下载", onClick = { openRoute("software") }),
+            RichMenuRowSpec(Icons.Filled.Add, KbToneKind.Gray, "网页剪藏", "保存外部文章", onClick = { openRoute("clip") }),
+            RichMenuRowSpec(Icons.Filled.Search, KbToneKind.Gray, "资产扫码", "扫码查台账", onClick = { openRoute("asset-scan") }),
+            RichMenuRowSpec(Icons.Filled.Description, KbToneKind.Gray, "全部文档", "跨空间检索", onClick = { openRoute("all-docs") }),
+            RichMenuRowSpec(Icons.Filled.Explore, KbToneKind.Gray, "发现文章", "浏览推荐内容", onClick = { openRoute("discover") }),
+            RichMenuRowSpec(Icons.Filled.Delete, KbToneKind.Gray, "回收站", "恢复已删文章", onClick = { openRoute("recycle") }),
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = hairline,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+        ) {
+            Column {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .clickable { moreToolsExpanded = !moreToolsExpanded }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.7f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Widgets, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("更多工具", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            "邮箱、软件库、剪藏、扫码与回收站（${moreToolRows.size} 项）",
+                            fontSize = 11.5.sp, color = KbTextDim,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        if (moreToolsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = if (moreToolsExpanded) "收起" else "展开",
+                        tint = KbTextDim,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                AnimatedVisibility(visible = moreToolsExpanded) {
+                    Column {
+                        moreToolRows.forEach { row ->
+                            Box(
+                                Modifier.fillMaxWidth().padding(start = 58.dp).height(0.55.dp)
+                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                            )
+                            RichMenuRow(row)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 5. 管理与系统设置 ──
         val sysRows = buildList {
             if (showAdmin) {
                 add(
                     RichMenuRowSpec(
                         icon = Icons.Filled.AdminPanelSettings,
-                        tone = KbToneKind.Purple,
+                        tone = KbToneKind.Primary,
                         title = "后台管理",
-                        subtitle = "看板 · 审核 · 用户 · AI · 运维",
+                        subtitle = "审核 · 成员 · AI · 配置",
                         onClick = { openRoute("admin") }
                     )
                 )
@@ -439,9 +497,9 @@ fun ProfileScreen(
                 add(
                     RichMenuRowSpec(
                         icon = Icons.Filled.Tune,
-                        tone = KbToneKind.Cyan,
+                        tone = KbToneKind.Gray,
                         title = "站点设置",
-                        subtitle = "站点信息 · 水印 · 外观 · 费用守护",
+                        subtitle = "站点信息 · 水印 · 外观",
                         onClick = { openRoute("site-settings") }
                     )
                 )
@@ -449,9 +507,9 @@ fun ProfileScreen(
             add(
                 RichMenuRowSpec(
                     icon = Icons.Filled.Settings,
-                    tone = KbToneKind.Blue,
+                    tone = KbToneKind.Gray,
                     title = "系统设置",
-                    subtitle = "外观 · 应用锁 · 通知 · 更新与账号",
+                    subtitle = "",
                     trailingTag = if (hasUpdate) "有新版本" else "",
                     trailingDanger = hasUpdate,
                     onClick = { openRoute("settings") }
@@ -462,7 +520,7 @@ fun ProfileScreen(
                     icon = Icons.Filled.Public,
                     tone = KbToneKind.Gray,
                     title = "网页版全部功能",
-                    subtitle = "在内置浏览器打开完整移动端网页",
+                    subtitle = "",
                     onClick = { openWeb("/m/", "网页版") }
                 )
             )
@@ -475,7 +533,7 @@ fun ProfileScreen(
             fontSize = 11.5.sp, color = KbTextDim,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 16.dp, bottom = 22.dp),
+                .padding(top = 18.dp, bottom = 24.dp),
             textAlign = TextAlign.Center
         )
     }
@@ -1143,6 +1201,7 @@ private fun roleLabel(role: String?): String = when (role) {
 private fun HeaderActionBubble(
     icon: ImageVector,
     contentDesc: String,
+    hairline: BorderStroke,
     showDot: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -1150,18 +1209,18 @@ private fun HeaderActionBubble(
         Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.18f))
-            .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(hairline, CircleShape)
             .kbPress(scaleDown = 0.92f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = contentDesc, tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = contentDesc, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
         if (showDot) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = (-3).dp, y = 3.dp)
-                    .size(8.dp)
+                    .size(7.dp)
                     .background(Color(0xFFFF4D4F), CircleShape)
             )
         }
@@ -1198,11 +1257,11 @@ private fun StatCell(num: Long, label: String, modifier: Modifier = Modifier, on
 private fun SectionTitle(title: String) {
     Text(
         title,
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
         color = KbTextDim,
-        letterSpacing = 0.3.sp,
-        modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 7.dp)
+        letterSpacing = 0.2.sp,
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
     )
 }
 
@@ -1215,11 +1274,16 @@ private class GridEntry(
 )
 
 @Composable
-private fun GridSectionCard(entries: List<GridEntry>) {
-    KbCard(Modifier.padding(horizontal = 16.dp)) {
+private fun GridSectionCard(entries: List<GridEntry>, hairline: BorderStroke) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = hairline,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             entries.chunked(4).forEach { row ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -1239,7 +1303,7 @@ private fun GridSectionCard(entries: List<GridEntry>) {
 
 @Composable
 private fun GridCell(item: GridEntry, modifier: Modifier = Modifier) {
-    val palette = kbTone(item.tone)
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
@@ -1250,19 +1314,19 @@ private fun GridCell(item: GridEntry, modifier: Modifier = Modifier) {
         Box {
             Box(
                 Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(palette.bg),
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.7f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(item.icon, contentDescription = null, tint = palette.fg, modifier = Modifier.size(21.dp))
+                Icon(item.icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
             }
             if (item.badge.isNotEmpty()) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = 5.dp, y = (-3).dp)
-                        .background(KbRed, CircleShape)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
                         .padding(horizontal = 5.dp, vertical = 0.5.dp)
                 ) {
                     Text(item.badge, fontSize = 9.5.sp, color = Color.White, fontWeight = FontWeight.Bold)
@@ -1272,7 +1336,7 @@ private fun GridCell(item: GridEntry, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(6.dp))
         Text(
             item.label,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -1343,16 +1407,23 @@ private class RichMenuRowSpec(
 
 @Composable
 private fun RichMenuCard(rows: List<RichMenuRowSpec>) {
-    KbCard(Modifier.padding(horizontal = 16.dp)) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hairline = BorderStroke(0.65.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.55f else 0.72f))
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = hairline,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+    ) {
         Column {
             rows.forEachIndexed { idx, row ->
                 if (idx > 0) {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .padding(start = 60.dp)
-                            .height(0.5.dp)
-                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
+                            .padding(start = 58.dp)
+                            .height(0.55.dp)
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
                     )
                 }
                 RichMenuRow(row)
@@ -1363,22 +1434,30 @@ private fun RichMenuCard(rows: List<RichMenuRowSpec>) {
 
 @Composable
 private fun RichMenuRow(row: RichMenuRowSpec) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val accent = row.tone == KbToneKind.Primary
+    val iconBg = if (accent) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.1f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.7f)
+    }
+    val iconFg = if (accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         Modifier
             .fillMaxWidth()
-            .kbPress(scaleDown = 1f, onClick = row.onClick)
-            .heightIn(min = 54.dp)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .kbPress(scaleDown = 0.99f, onClick = row.onClick)
+            .heightIn(min = 50.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             Modifier
-                .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Brush.linearGradient(kbIconGradient(row.tone))),
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(iconBg),
             contentAlignment = Alignment.Center
         ) {
-            Icon(row.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            Icon(row.icon, contentDescription = null, tint = iconFg, modifier = Modifier.size(17.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -1388,7 +1467,7 @@ private fun RichMenuRow(row: RichMenuRowSpec) {
                 Text(
                     row.subtitle,
                     fontSize = 11.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = KbTextDim,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1413,7 +1492,7 @@ private fun RichMenuRow(row: RichMenuRowSpec) {
         Icon(
             Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = KbTextDim,
+            tint = KbTextDim.copy(alpha = 0.7f),
             modifier = Modifier.size(18.dp)
         )
     }

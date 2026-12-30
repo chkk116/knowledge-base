@@ -39,11 +39,18 @@ import com.kb.kbplatform.shell.data.objects
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -124,9 +131,9 @@ import org.json.JSONObject
 private class AdminEntrySpec(
     val title: String,
     val sub: String,
-    val tint: Color,
     val route: String,
     val badge: Int = 0,
+    val accent: Boolean = false,
 )
 
 @Composable
@@ -136,23 +143,26 @@ fun AdminHomeScreen(
     onBack: () -> Unit
 ) {
     // 权限码与后端各 Controller 的 requirePerm 一一对应；ADMIN 角色额外放行仅管理员可见的模块。
-    // 冷启动时 TokenStore.info 还是空的（进程内存态），这里补拉一次 me() 再渲染入口，
-    // 否则重启 App 直接进管理页会看到"一个模块都没有"。
+    // 冷启动时 TokenStore.info 还是空的（进程内存态），这里补拉一次 me() 再渲染入口。
     val info by TokenStore.info.collectAsState()
     LaunchedEffect(Unit) {
         runCatching { KbApi.me() }.onSuccess { TokenStore.setInfo(it) }
     }
     val isAdmin = info?.optString("role") == "ADMIN"
     val isDeptLeader = info?.optBoolean("deptLeader", false) == true
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hairline = BorderStroke(0.65.dp, MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.55f else 0.72f))
     fun perm(p: String) = TokenStore.hasPerm(p)
-    // 「待我处理」角标：后台首页最该给的信息。只有能读看板时才拉，403 静默忽略。
+
+    val canStats = isAdmin || perm("STATS_VIEW")
+    val canReview = perm("DOC_REVIEW")
+    val canAvatar = isAdmin || perm("AVATAR_REVIEW")
+    val canGrading = isAdmin || perm("EXAM_MANAGE")
+
     var pendingReview by remember { mutableIntStateOf(0) }
     var pendingAvatar by remember { mutableIntStateOf(0) }
     var pendingGrading by remember { mutableIntStateOf(0) }
     LaunchedEffect(info) {
-        val canStats = isAdmin || TokenStore.hasPerm("STATS_VIEW")
-        val canAvatar = isAdmin || TokenStore.hasPerm("AVATAR_REVIEW")
-        val canGrading = isAdmin || TokenStore.hasPerm("EXAM_MANAGE")
         if (!canStats && !canAvatar && !canGrading) return@LaunchedEffect
         coroutineScope {
             val reviewJob = if (canStats) async {
@@ -169,209 +179,322 @@ fun AdminHomeScreen(
             gradingJob?.await()?.let { pendingGrading = it }
         }
     }
+
     var entryQuery by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar(title = "后台管理", onBack = onBack)
-        // 24+ 个入口平铺时靠肉眼找太慢；搜索框按「标题 + 副标题」过滤，分组标题随空组自动隐藏；与下方卡片保持 720dp 居中限宽
-        OutlinedTextField(
-            value = entryQuery,
-            onValueChange = { entryQuery = it },
-            singleLine = true,
-            placeholder = { Text("搜索模块（如：部门、邮件、审核）", fontSize = 13.sp) },
-            trailingIcon = if (entryQuery.isNotEmpty()) {
-                {
-                    TextButton(onClick = { entryQuery = "" }) { Text("清空", fontSize = 12.sp) }
-                }
-            } else null,
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-        val qn = entryQuery.trim()
-        fun hit(e: AdminEntrySpec) = qn.isEmpty() ||
-            e.title.contains(qn, ignoreCase = true) || e.sub.contains(qn, ignoreCase = true)
+    // 低频系统/运维/资产/软件配置默认收起，保持主视图一眼扫完且不丢任何功能；搜索时自动展开
+    var showSystemMore by remember { mutableStateOf(false) }
 
-        // 低频大组（如 10 项「系统与集成」）支持一键折叠/展开；搜索时自动全部展开
-        var collapsedGroups by remember { mutableStateOf(setOf<String>()) }
+    val qn = entryQuery.trim()
+    fun hit(e: AdminEntrySpec) = qn.isEmpty() ||
+        e.title.contains(qn, ignoreCase = true) || e.sub.contains(qn, ignoreCase = true)
 
-        // 只依赖权限与待办数：搜索词变化引起的重组直接复用，不再每次按键重建 20+ 个入口对象
-        val groups: List<Pair<String, List<AdminEntrySpec>>> = remember(info, pendingReview, pendingAvatar, pendingGrading) {
-            listOf(
-            "审核与运营" to buildList {
-                if (isAdmin || perm("STATS_VIEW")) add(AdminEntrySpec("运营看板", "数据统计 / 审计 / 登录日志", KbBlue, "admin-insight"))
-                if (perm("DOC_REVIEW")) add(AdminEntrySpec("文章审核", "待审文章通过与驳回", KbGreen, "admin/review", pendingReview))
-                if (perm("POST_MANAGE")) add(AdminEntrySpec("帖子管理", "全站文章封禁 / 删除", Color(0xFF8B5CF6), "admin-docs"))
-                if (isAdmin) add(AdminEntrySpec("举报处理", "用户举报核实与处置", KbRed, "admin-reports"))
-                if (isAdmin || perm("AVATAR_REVIEW")) add(AdminEntrySpec("头像审核", "新头像过审 / 驳回（保留原图）", Color(0xFF14B8A6), "admin-avatars", pendingAvatar))
-                if (isAdmin || perm("EXAM_MANAGE")) add(AdminEntrySpec("阅卷", "主观题逐题打分 / 评语", Color(0xFF8B5CF6), "admin-grading", pendingGrading))
-            },
-            "内容与空间" to buildList {
-                if (isAdmin) add(AdminEntrySpec("空间申请", "团队空间创建 / 扩容审批", Color(0xFF14B8A6), "admin-spaces"))
-                if (perm("BANNED_WORDS_MANAGE")) add(AdminEntrySpec("违禁词库", "词库启停 / 批量加词", KbWarn, "admin-words"))
-                if (isAdmin || perm("POST_MANAGE")) add(AdminEntrySpec("文章回收站", "恢复 / 彻底删除", Color(0xFF64748B), "admin-recycle"))
-                if (perm("TAXONOMY_MANAGE")) add(AdminEntrySpec("分类与标签", "分类树 / 标签维护", Color(0xFF0EA5E9), "admin-taxonomy"))
-                if (isAdmin || perm("SOFTWARE_MANAGE")) add(AdminEntrySpec("软件库管理", "上传 / 上下架 / 删除", Color(0xFF0EA5E9), "admin-software"))
-            },
-            "用户与权限" to buildList {
-                if (perm("USER_MANAGE")) add(AdminEntrySpec("用户管理", "账号 / 角色 / 启停", KbBlue, "admin/users"))
-                if (perm("USER_MANAGE") || isDeptLeader) add(
-                    AdminEntrySpec(
-                        "部门管理",
-                        if (perm("USER_MANAGE")) "组织架构 / 建部门 / 加成员" else "所辖部门 / 成员调配",
-                        Color(0xFF0EA5E9),
-                        "admin-depts"
-                    )
-                )
-            },
-            "AI" to buildList {
-                if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 模型管理", "启停 / 默认模型 / 连通测试", Color(0xFF8B5CF6), "admin/ai"))
-                if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 能力配置", "文生图 / 视频 / OCR 独立密钥", Color(0xFF8B5CF6), "admin-ai-caps"))
-                if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 反馈工作台", "命中率 / 高频未命中处置", Color(0xFF8B5CF6), "admin-ai-feedback"))
-            },
-            "系统与集成" to buildList {
-                if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_FEATURE_MANAGE")) add(AdminEntrySpec("功能开关", "各功能对外开放 / 维护中", Color(0xFF64748B), "admin-features"))
-                if (isAdmin || perm("CORE_MAINTAIN") || perm("SYSTEM_STATUS_VIEW")) add(AdminEntrySpec("系统状态", "Redis 键值存储运行状态", Color(0xFF64748B), "admin-system"))
-                if (isAdmin) add(AdminEntrySpec("通知外发", "Webhook 通知外发配置", Color(0xFF64748B), "admin-notify"))
-                if (isAdmin) add(AdminEntrySpec("集成中心", "TRTC Chat 离线推送（可选）", Color(0xFF64748B), "admin-integration"))
-                if (isAdmin || perm("CORE_MAINTAIN")) add(AdminEntrySpec("客户端下载", "下载页开关 / 文案 / 版本", Color(0xFF64748B), "admin-download"))
-                if (isAdmin || perm("CORE_MAINTAIN")) add(AdminEntrySpec("场景模板", "按行业切换菜单叫法", Color(0xFF64748B), "admin-scene"))
-                if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("检索测试", "引擎 / 耗时 / 命中明细", Color(0xFF64748B), "admin-search-test"))
-                if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("孤儿附件", "清理未被引用的上传文件", Color(0xFF64748B), "admin-files"))
-                if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) add(AdminEntrySpec("邮件设置", "SMTP 发信 / 测试邮件", Color(0xFF64748B), "admin-mail"))
-                // 与后端 SSO_MANAGE|CORE_MAINTAIN 同口径：只持 SSO_MANAGE 的管理员也能进
-                if (isAdmin || perm("SSO_MANAGE") || perm("CORE_MAINTAIN")) add(AdminEntrySpec("企业登录", "LDAP / AD 域账号登录", Color(0xFF64748B), "admin-sso"))
-            },
-            "更多管理" to buildList {
-                if (perm("ANNOUNCEMENT_MANAGE")) add(AdminEntrySpec("公告管理", "发布 / 置顶 / 启停", KbWarn, "admin/announce"))
-                if (perm("USER_MANAGE")) add(AdminEntrySpec("角色管理", "角色与权限分配", Color(0xFF0EA5E9), "admin-roles"))
-                if (perm("ASSET_MANAGE") || isAdmin) add(AdminEntrySpec("资产管理", "固定资产台账 / 借还 / 分类", Color(0xFF0EA5E9), "admin-assets"))
-            },
-            )
+    val dailyOps = remember(info, pendingReview, pendingAvatar, pendingGrading) {
+        buildList {
+            if (canStats) add(AdminEntrySpec("运营看板", "核心数据、审计与登录日志", "admin-insight"))
+            if (canReview) add(AdminEntrySpec("文章审核", "待审文章通过与驳回", "admin/review", pendingReview, accent = pendingReview > 0))
+            if (canAvatar) add(AdminEntrySpec("头像审核", "新头像过审与驳回", "admin-avatars", pendingAvatar, accent = pendingAvatar > 0))
+            if (canGrading) add(AdminEntrySpec("阅卷", "主观题逐题打分与评语", "admin-grading", pendingGrading, accent = pendingGrading > 0))
+            if (perm("POST_MANAGE")) add(AdminEntrySpec("帖子管理", "全站文章封禁与删除", "admin-docs"))
+            if (isAdmin) add(AdminEntrySpec("举报处理", "用户举报核实与处置", "admin-reports"))
+            if (perm("ANNOUNCEMENT_MANAGE")) add(AdminEntrySpec("公告管理", "发布、置顶与启停", "admin/announce"))
         }
-
-        LazyColumn(
-            // 宽屏（平板/折叠屏）居中限宽，避免每张卡被拉成一条长带
-            modifier = Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                Text(
-                    "按权限显示可用模块，完整后台（表单类）在「全部功能」的 Web 页面中",
-                    fontSize = 12.sp, color = KbTextDim
+    }
+    val contentAndPeople = remember(info) {
+        buildList {
+            if (perm("USER_MANAGE")) add(AdminEntrySpec("用户管理", "账号、角色与启停", "admin/users"))
+            if (perm("USER_MANAGE") || isDeptLeader) add(
+                AdminEntrySpec(
+                    "部门管理",
+                    if (perm("USER_MANAGE")) "组织架构、建部门与成员" else "所辖部门与成员调配",
+                    "admin-depts"
                 )
-            }
-            var matchedAny = false
-            for ((group, all) in groups) {
-                val shown = all.filter(::hit)
-                if (shown.isEmpty()) continue
-                matchedAny = true
-                val isCollapsed = qn.isEmpty() && group in collapsedGroups
-                val groupBadge = shown.sumOf { it.badge }
-                item(key = "hdr-$group") {
-                    AdminGroupHeader(
-                        label = group,
-                        count = shown.size,
-                        badge = groupBadge,
-                        collapsed = isCollapsed,
-                        // 搜索时组被强制展开，点标题没有可见效果，禁用掉
-                        enabled = qn.isEmpty(),
-                        onToggle = {
-                            collapsedGroups = if (group in collapsedGroups) collapsedGroups - group else collapsedGroups + group
-                        }
-                    )
-                }
-                if (!isCollapsed) {
-                    // 双列紧凑网格：原本 27 个入口单列堆叠要滚 4 屏，双列 Bento 卡片一眼扫完且不丢副标题
-                    val rows = shown.chunked(2)
-                    itemsIndexed(rows, key = { idx, _ -> "row-$group-$idx" }) { rowIdx, pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            pair.forEachIndexed { colIdx, e ->
-                                Box(Modifier.weight(1f)) {
-                                    AdminEntry(
-                                        index = rowIdx * 2 + colIdx,
-                                        title = e.title,
-                                        sub = e.sub,
-                                        tint = e.tint,
-                                        badge = e.badge,
-                                        onClick = { onOpen(e.route) }
-                                    )
+            )
+            if (perm("USER_MANAGE")) add(AdminEntrySpec("角色管理", "角色与权限分配", "admin-roles"))
+            if (isAdmin) add(AdminEntrySpec("空间申请", "创建与扩容审批", "admin-spaces"))
+            if (perm("TAXONOMY_MANAGE")) add(AdminEntrySpec("分类与标签", "分类树与标签维护", "admin-taxonomy"))
+            if (perm("BANNED_WORDS_MANAGE")) add(AdminEntrySpec("违禁词库", "词库启停与批量加词", "admin-words"))
+            if (isAdmin || perm("POST_MANAGE")) add(AdminEntrySpec("文章回收站", "恢复或彻底删除", "admin-recycle"))
+        }
+    }
+    val aiModules = remember(info) {
+        buildList {
+            if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 模型管理", "启停、默认模型与连通测试", "admin/ai"))
+            if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 能力配置", "生图、视频与 OCR 密钥", "admin-ai-caps"))
+            if (perm("AI_MANAGE")) add(AdminEntrySpec("AI 反馈工作台", "命中率与未命中处置", "admin-ai-feedback"))
+        }
+    }
+    val systemAndMore = remember(info) {
+        buildList {
+            if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_FEATURE_MANAGE")) add(AdminEntrySpec("功能开关", "控制各模块对外开放或收起", "admin-features"))
+            if (isAdmin || perm("CORE_MAINTAIN") || perm("SYSTEM_STATUS_VIEW")) add(AdminEntrySpec("系统状态", "Redis 键值存储运行状态", "admin-system"))
+            if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("检索测试", "引擎、耗时与命中明细", "admin-search-test"))
+            if (isAdmin || perm("ADMIN_VIEW")) add(AdminEntrySpec("孤儿附件", "清理未被引用的上传文件", "admin-files"))
+            if (isAdmin || perm("CORE_MAINTAIN")) add(AdminEntrySpec("场景模板", "按行业切换菜单叫法", "admin-scene"))
+            if (isAdmin || perm("CORE_MAINTAIN")) add(AdminEntrySpec("客户端下载", "下载页开关、文案与版本", "admin-download"))
+            if (isAdmin) add(AdminEntrySpec("通知外发", "Webhook 通知外发配置", "admin-notify"))
+            if (isAdmin) add(AdminEntrySpec("集成中心", "TRTC Chat 离线推送", "admin-integration"))
+            if (isAdmin || perm("CORE_MAINTAIN") || perm("SITE_SETTINGS_MANAGE")) add(AdminEntrySpec("邮件设置", "SMTP 发信与测试邮件", "admin-mail"))
+            if (isAdmin || perm("SSO_MANAGE") || perm("CORE_MAINTAIN")) add(AdminEntrySpec("企业登录", "LDAP / AD 域账号登录", "admin-sso"))
+            if (perm("ASSET_MANAGE") || isAdmin) add(AdminEntrySpec("资产管理", "固定资产台账与借还", "admin-assets"))
+            if (isAdmin || perm("SOFTWARE_MANAGE")) add(AdminEntrySpec("软件库管理", "上传、上下架与删除", "admin-software"))
+        }
+    }
+
+    val coreSections = listOf(
+        "日常运营" to dailyOps,
+        "成员与内容" to contentAndPeople,
+        "AI 管理" to aiModules,
+    )
+    val pendingTiles = buildList {
+        if (canReview) add(Triple("文章审核", pendingReview, "admin/review"))
+        if (canAvatar) add(Triple("头像审核", pendingAvatar, "admin-avatars"))
+        if (canGrading) add(Triple("阅卷", pendingGrading, "admin-grading"))
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .navigationBarsPadding()
+    ) {
+        TopBar(title = "后台管理", onBack = onBack)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                modifier = Modifier.widthIn(max = 720.dp).fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // 简洁胶囊搜索条（与首页语言统一）
+                item(key = "admin-search") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = hairline,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Search, contentDescription = null, tint = KbTextDim, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Box(Modifier.weight(1f)) {
+                                if (entryQuery.isEmpty()) {
+                                    Text("搜索模块（如：审核、部门、功能开关）", fontSize = 13.sp, color = KbTextDim)
                                 }
+                                BasicTextField(
+                                    value = entryQuery,
+                                    onValueChange = { entryQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        fontSize = 13.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
+                            if (entryQuery.isNotEmpty()) {
+                                TextButton(
+                                    onClick = { entryQuery = "" },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.height(30.dp)
+                                ) { Text("清空", fontSize = 12.sp) }
                             }
                         }
                     }
                 }
-            }
-            if (qn.isNotEmpty() && !matchedAny) {
-                item {
-                    Text(
-                        "没有找到与「$qn」相关的管理模块",
-                        fontSize = 13.sp, color = KbTextDim,
-                        modifier = Modifier.padding(vertical = 18.dp)
-                    )
+
+                // 顶部待办概览条：只把真正需要管理员立刻处理的 1~3 项放最前面
+                if (qn.isEmpty() && pendingTiles.isNotEmpty()) {
+                    item(key = "admin-pending-strip") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = hairline,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                pendingTiles.forEachIndexed { idx, (label, count, route) ->
+                                    if (idx > 0) {
+                                        Box(
+                                            Modifier.width(0.6.dp).height(26.dp)
+                                                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                        )
+                                    }
+                                    Column(
+                                        Modifier.weight(1f)
+                                            .kbPress(scaleDown = 0.96f) { onOpen(route) }
+                                            .padding(vertical = 2.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            "$count",
+                                            fontSize = 19.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (count > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(label, fontSize = 11.5.sp, color = KbTextDim)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-            }
-            item {
-                AdminEntry(index = 99, "完整后台（Web）", "内容管理 / 检索测试 / 数据看板", Color(0xFF64748B),
-                    onClick = { onOpenWeb("/m/manage/users", "后台管理") })
+
+                var matchedAny = false
+                for ((groupTitle, all) in coreSections) {
+                    val shown = all.filter(::hit)
+                    if (shown.isEmpty()) continue
+                    matchedAny = true
+                    item(key = "sec-$groupTitle") {
+                        AdminSectionLabel(groupTitle)
+                    }
+                    item(key = "card-$groupTitle") {
+                        AdminGroupedCard(shown, hairline = hairline, onOpen = onOpen)
+                    }
+                }
+
+                // 低频配置默认折叠为一行入口，保持清爽且一个功能都不丢；搜索时自动展开
+                val shownMore = systemAndMore.filter(::hit)
+                if (shownMore.isNotEmpty()) {
+                    matchedAny = true
+                    val expanded = qn.isNotEmpty() || showSystemMore
+                    item(key = "sec-more-toggle") {
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = hairline,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clickable(enabled = qn.isEmpty()) { showSystemMore = !showSystemMore }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.7f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Filled.ToggleOn, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("系统与低频配置", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            "功能开关、集成、邮件、企业登录、资产与软件（${shownMore.size} 项）",
+                                            fontSize = 11.5.sp, color = KbTextDim,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Icon(
+                                        if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                        contentDescription = if (expanded) "收起" else "展开",
+                                        tint = KbTextDim,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                AnimatedVisibility(visible = expanded) {
+                                    Column {
+                                        shownMore.forEach { spec ->
+                                            Box(
+                                                Modifier.fillMaxWidth().padding(start = 58.dp).height(0.55.dp)
+                                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                            )
+                                            AdminListRow(spec, isDark = isDark, onClick = { onOpen(spec.route) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (qn.isNotEmpty() && !matchedAny) {
+                    item(key = "admin-empty") {
+                        Text(
+                            "没有找到与「$qn」相关的管理模块",
+                            fontSize = 13.sp, color = KbTextDim,
+                            modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp)
+                        )
+                    }
+                }
+
+                // 轻量的 Web 兜底链接，不抢视觉重心
+                if (qn.isEmpty()) {
+                    item(key = "admin-web-footer") {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { onOpenWeb("/m/manage/users", "后台管理") }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Filled.Public, null, tint = KbTextDim, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("打开完整后台（Web 端）", fontSize = 12.5.sp, color = KbTextDim)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun AdminGroupHeader(
-    label: String,
-    count: Int = 0,
-    badge: Int = 0,
-    collapsed: Boolean = false,
-    enabled: Boolean = true,
-    onToggle: () -> Unit = {}
+private fun AdminSectionLabel(title: String) {
+    Text(
+        title,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = KbTextDim,
+        modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun AdminGroupedCard(
+    entries: List<AdminEntrySpec>,
+    hairline: BorderStroke,
+    onOpen: (String) -> Unit
 ) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)   // 原来只有 33dp，不满足最小触摸目标
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onToggle)
-            .padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = hairline,
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Text(
-            label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            letterSpacing = 0.2.sp,
-            modifier = Modifier.weight(1f)
-        )
-        if (badge > 0) {
-            Box(
-                Modifier
-                    .padding(end = 6.dp)
-                    .background(MaterialTheme.colorScheme.error, CircleShape)
-                    .padding(horizontal = 6.dp, vertical = 1.dp)
-            ) {
-                Text("$badge", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
+        Column {
+            entries.forEachIndexed { idx, spec ->
+                if (idx > 0) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(start = 58.dp).height(0.55.dp)
+                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                    )
+                }
+                AdminListRow(spec, isDark = isDark, onClick = { onOpen(spec.route) })
             }
-        }
-        if (count > 0) {
-            Text("$count", fontSize = 11.5.sp, color = KbTextDim)
-            Spacer(Modifier.size(2.dp))
-            Icon(
-                if (collapsed) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess,
-                contentDescription = if (collapsed) "展开" else "收起",
-                tint = KbTextDim,
-                modifier = Modifier.size(17.dp)
-            )
         }
     }
 }
 
-/** 每个后台模块配独立图标（之前全是同一个圆点，像占位符，缺完成度）。 */
+/** 每个后台模块配独立图标（单色低噪设计，与首页视觉一致）。 */
 private val ADMIN_ICONS: Map<String, androidx.compose.ui.graphics.vector.ImageVector> = mapOf(
     "运营看板" to Icons.Filled.Insights,
     "文章审核" to Icons.AutoMirrored.Filled.FactCheck,
@@ -406,44 +529,63 @@ private val ADMIN_ICONS: Map<String, androidx.compose.ui.graphics.vector.ImageVe
 )
 
 @Composable
-private fun AdminEntry(index: Int = 0, title: String, sub: String, tint: Color, badge: Int = 0, onClick: () -> Unit) {
-    KbCard(
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier
+private fun AdminListRow(spec: AdminEntrySpec, isDark: Boolean, onClick: () -> Unit) {
+    val iconBg = if (spec.accent) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.11f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.7f)
+    }
+    val iconFg = if (spec.accent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier
             .fillMaxWidth()
-            .kbItemEnter(index)
-            .kbPress(onClick = onClick)
+            .heightIn(min = 52.dp)
+            .kbPress(scaleDown = 0.99f, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            val icon = ADMIN_ICONS[spec.title]
+            if (icon != null) Icon(icon, null, tint = iconFg, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                spec.title,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                spec.sub,
+                fontSize = 11.5.sp,
+                color = KbTextDim,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (spec.badge > 0) {
+            Spacer(Modifier.width(6.dp))
             Box(
                 Modifier
-                    .size(34.dp)
-                    .background(tint.copy(alpha = 0.12f), RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
+                    .background(MaterialTheme.colorScheme.error, CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 1.5.dp)
             ) {
-                val icon = ADMIN_ICONS[title]
-                if (icon != null) {
-                    Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
-                } else {
-                    Box(Modifier.size(12.dp).background(tint, CircleShape))
-                }
-            }
-            Spacer(Modifier.size(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (badge > 0) {
-                Box(
-                    Modifier.padding(start = 4.dp)
-                        .background(MaterialTheme.colorScheme.error, CircleShape)
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    Text("$badge", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                }
+                Text("${spec.badge}", fontSize = 10.5.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = KbTextDim.copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
