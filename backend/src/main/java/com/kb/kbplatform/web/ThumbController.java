@@ -53,6 +53,9 @@ public class ThumbController {
     private static final int[] W_LADDER = {64, 120, 240, 480, 800, 1200};
     private static final float JPEG_QUALITY = 0.82f;
 
+    private static final java.util.Set<String> ALLOWED_IMG_EXTS =
+            java.util.Set.of(".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".svg", ".bmp");
+
     /** 任意 w 吸附到最近的合法档位，既保 UX 又让缓存命中率收敛到档位数 */
     private static int snapWidth(int w) {
         int best = W_LADDER[0];
@@ -62,23 +65,44 @@ public class ThumbController {
         return best;
     }
 
+    private static String extensionOf(String name) {
+        String lower = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        int dot = lower.lastIndexOf('.');
+        return dot >= 0 ? lower.substring(dot) : "";
+    }
+
     @GetMapping
     public ResponseEntity<byte[]> thumb(@RequestParam String src, @RequestParam int w) {
         // 1. 宽度吸附到档位白名单
         w = snapWidth(w);
 
-        // 2. 路径归一化 + 防穿越：src 必须先剥离前导斜杠，否则 Path.resolve 会当成绝对路径逃逸
-        String rel = src.replaceFirst("^/+", "");
+        // 2. 路径归一化 + 防穿越：src 必须先剥离前导斜杠与反斜杠归一化，避免 Windows 路径差异逃逸
+        if (src == null || src.isBlank()) {
+            return ResponseEntity.notFound().build();
+        }
+        String rel = src.replace('\\', '/').replaceFirst("^/+", "");
         Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
         Path file = root.resolve(rel).normalize();
-        if (!file.startsWith(root) || !Files.isRegularFile(file)) {
+        if (!file.startsWith(root) || file.equals(root)) {
+            return ResponseEntity.notFound().build();
+        }
+        // 私有私信附件（uploads/dm/**）严禁经免登录缩略图接口读取，与 AuthFilter 保持同一边界
+        String normRel = root.relativize(file).toString().replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
+        if (normRel.equals("dm") || normRel.startsWith("dm/") || normRel.contains("/dm/")) {
+            return ResponseEntity.notFound().build();
+        }
+        // 严格限定图片扩展名白名单，防止非图片文件（PDF/HTML/文档）借 serveOriginal 兜底泄漏
+        String ext = extensionOf(normRel);
+        if (!ALLOWED_IMG_EXTS.contains(ext)) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!Files.isRegularFile(file)) {
             return ResponseEntity.notFound().build();
         }
 
         // 3. 不支持/会丢动画的格式（gif/webp/avif/svg/bmp 等）原样返回
-        String lower = rel.toLowerCase();
-        boolean animatable = lower.endsWith(".gif") || lower.endsWith(".webp")
-                || lower.endsWith(".avif") || lower.endsWith(".svg") || lower.endsWith(".bmp");
+        boolean animatable = ".gif".equals(ext) || ".webp".equals(ext)
+                || ".avif".equals(ext) || ".svg".equals(ext) || ".bmp".equals(ext);
         if (animatable) {
             return serveOriginal(file);
         }
@@ -152,6 +176,7 @@ public class ThumbController {
 
         return ResponseEntity.ok()
                 .contentType(type)
+                .header("X-Content-Type-Options", "nosniff")
                 .cacheControl(CacheControl.maxAge(30, TimeUnit.DAYS))
                 .body(bytes);
     }
@@ -195,6 +220,7 @@ public class ThumbController {
             byte[] bytes = Files.readAllBytes(file);
             var b = ResponseEntity.ok()
                     .contentType(detectType(file))
+                    .header("X-Content-Type-Options", "nosniff")
                     .cacheControl(CacheControl.maxAge(30, TimeUnit.DAYS));
             // SVG 可携带脚本：缩略图接口不在 /uploads 的 sandbox 覆盖内，单独加 CSP sandbox
             // （审查 r21 High：上传的含脚本 SVG 经 image/svg+xml 直出会造成存储型 XSS）
@@ -212,6 +238,7 @@ public class ThumbController {
             byte[] bytes = Files.readAllBytes(cache);
             return ResponseEntity.ok()
                     .contentType(detectType(cache))
+                    .header("X-Content-Type-Options", "nosniff")
                     .cacheControl(CacheControl.maxAge(30, TimeUnit.DAYS))
                     .body(bytes);
         } catch (IOException e) {

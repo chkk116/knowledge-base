@@ -103,7 +103,7 @@ const fmtTime = (t) => {
           <div class="hit-foot">
             <span>{{ h.ownerName || '佚名' }}</span>
             <span>更新于 {{ fmtTime(h.updatedAt) }}</span>
-            <a :href="'/post/' + h.id" target="_blank">打开文档 ↗</a>
+            <a :href="'/post/' + h.id" target="_blank" rel="noopener noreferrer">打开文档 ↗</a>
           </div>
         </div>
       </div>

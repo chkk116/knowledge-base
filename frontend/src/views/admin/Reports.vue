@@ -27,7 +27,7 @@
           </el-tag>
         </div>
         <div class="c-reason">{{ r.reason }}
-          <span v-if="r.targetTitle"> · <a v-if="r.link" :href="r.link" target="_blank" class="t-link">{{ r.targetTitle }}</a><span v-else>{{ r.targetTitle }}</span></span>
+          <span v-if="r.targetTitle"> · <a v-if="safeLink(r.link)" :href="safeLink(r.link)" target="_blank" rel="noopener noreferrer" class="t-link">{{ r.targetTitle }}</a><span v-else>{{ r.targetTitle }}</span></span>
           <span v-if="r.authorName" class="t-author">作者：{{ r.authorName }}</span>
         </div>
         <div v-if="r.detail" class="c-detail">{{ r.detail }}</div>
@@ -74,6 +74,13 @@ import { adminReports, handleReport } from '../../api/report'
 
 const TYPE_CN = { POST: '文章', COMMENT: '评论', DOC: '文档', DM: '私信', USER: '用户', FEEDBACK: '反馈' }
 const STATUS_CN = { PENDING: '待处理', HANDLED: '已处理', REJECTED: '已驳回' }
+const safeLink = (raw) => {
+  const u = String(raw || '').trim()
+  if (!u || u.includes('\\')) return ''
+  if (/^https?:\/\//i.test(u)) return u
+  if (u.startsWith('/') && !u.startsWith('//')) return u
+  return ''
+}
 
 const status = ref('PENDING')
 const list = ref([])

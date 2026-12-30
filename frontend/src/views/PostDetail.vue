@@ -602,7 +602,10 @@ const exportPdf = () => {
   if (!doc.value) return
   const w = window.open('', '_blank', 'width=900,height=700')
   if (!w) { ElMessage.warning('请允许浏览器弹出窗口以导出 PDF'); return }
-  const safeTitle = (doc.value.title || '').replace(/[<>]/g, '')
+  try { w.opener = null } catch (e) {}
+  const safeTitle = String(doc.value.title || '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
   const html = renderedContent.value || ''
   w.document.open()
   w.document.write(

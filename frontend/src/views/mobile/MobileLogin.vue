@@ -63,7 +63,7 @@ function goAfterLogin() {
   // 扫码等外部入口带 redirect：可能是带 /m/ 前缀的老链接，也可能是不含 base 的 fullPath。
   // 统一去掉 base 再 replace，否则 createWebHistory('/m/') 会拼成 /m/m/xxx；同时拒掉 // 外链。
   let to = String(route.query.redirect || '')
-  if (to.startsWith('/m/')) to = to.slice(3)
+  if (to.startsWith('/m/')) to = to.slice(2)
   if (!to.startsWith('/') || to.startsWith('//') || to.startsWith('/\\')) to = '/home'
   router.replace(to)
 }
