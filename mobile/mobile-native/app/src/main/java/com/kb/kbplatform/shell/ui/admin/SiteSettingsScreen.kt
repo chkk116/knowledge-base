@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -96,6 +97,7 @@ private val ENTRIES = listOf(
     // 注意 key 是 login_qrcodes（网页端 /admin/login-qr 与后端 PublicConfigController 都用它）；
     // 原来写成 login_qr，读到永远是空串、保存也写到一个网页端不读的键 → 改了不生效
     SettingEntry("login_qrcodes", "登录页二维码", "登录页左下角二维码区（items 列表在网页端编辑）", Icons.Filled.QrCode2, KbToneKind.Green),
+    SettingEntry("auth_policy", "注册策略", "是否允许登录页自助注册（默认关闭）", Icons.Filled.Security, KbToneKind.Red),
     SettingEntry("ai_cost_guard", "AI 费用守护", "图片 / 文本阈值，超限走本地", Icons.Filled.Savings, KbToneKind.Cyan)
 )
 
@@ -221,7 +223,8 @@ private fun SettingEditScreen(entry: SettingEntry, onBack: () -> Unit) {
         error = ""
         try {
             val raw = KbApi.adminGetSetting(entry.key)
-            val obj = if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            val seededRaw = if (raw.isBlank() && entry.key == "auth_policy") """{"allowRegister":false}""" else raw
+            val obj = if (seededRaw.isBlank()) JSONObject() else JSONObject(seededRaw)
             fields.clear()
             readonly.clear()
             obj.keys().forEach { name ->

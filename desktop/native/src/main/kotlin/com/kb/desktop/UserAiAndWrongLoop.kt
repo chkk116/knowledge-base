@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -80,6 +82,15 @@ data class WrongRelatedDocDto(
 data class WrongToCardsResult(
     val created: Int,
     val skipped: Int,
+)
+
+/** 空间回收站条目（GET /api/doc-shares/trash）。 */
+data class SpaceTrashItemDto(
+    val id: Long,
+    val name: String,
+    val ownerName: String,
+    val status: String,
+    val deletedAt: String,
 )
 
 /**
@@ -222,6 +233,26 @@ class UserAiAndWrongLoopClient(private val base: String) {
                 snippet = (o["snippet"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
             )
         }
+    }
+
+    suspend fun listShareTrash(token: String): List<SpaceTrashItemDto> {
+        val raw = req("GET", "/api/doc-shares/trash", token)
+        val arr = runCatching { Json.parseToJsonElement(raw) as? JsonArray }.getOrNull() ?: return emptyList()
+        return arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val id = (o["id"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null
+            SpaceTrashItemDto(
+                id = id,
+                name = (o["name"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { "未命名空间" },
+                ownerName = (o["ownerName"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+                status = (o["status"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { "ACTIVE" },
+                deletedAt = (o["deletedAt"] as? JsonPrimitive)?.contentOrNull.orEmpty(),
+            )
+        }
+    }
+
+    suspend fun restoreShareSpace(token: String, shareId: Long) {
+        req("POST", "/api/doc-shares/$shareId/restore", token)
     }
 }
 
@@ -563,4 +594,142 @@ internal fun DesktopMyAiModelsCard(session: Session) {
             },
         )
     }
+}
+
+/** 桌面端「空间回收站」弹窗（30 天内恢复已软删协作空间）。 */
+@Composable
+internal fun DesktopSpaceTrashDialog(
+    session: Session,
+    onDismiss: () -> Unit,
+    onRestored: (Long) -> Unit,
+) {
+    val client = remember(session.server) { UserAiAndWrongLoopClient(session.server) }
+    val scope = rememberCoroutineScope()
+    var items by remember(session.server, session.token) { mutableStateOf<List<SpaceTrashItemDto>>(emptyList()) }
+    var loading by remember(session.server, session.token) { mutableStateOf(true) }
+    var restoringId by remember { mutableStateOf<Long?>(null) }
+    var err by remember { mutableStateOf("") }
+    var okMsg by remember { mutableStateOf("") }
+
+    fun load() {
+        loading = true
+        err = ""
+        scope.launch {
+            try {
+                items = client.listShareTrash(session.token)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                err = e.message ?: "加载空间回收站失败"
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    LaunchedEffect(session.server, session.token) { load() }
+
+    KbDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("空间回收站", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+        text = {
+            Column(Modifier.width(480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "已删除的协作空间保留 30 天，恢复后文档、历史版本与成员权限一并还原。",
+                    fontSize = 12.sp,
+                    color = KbTextSub,
+                )
+                if (okMsg.isNotBlank()) {
+                    Text(okMsg, fontSize = 12.sp, color = Color(0xFF047857))
+                }
+                if (err.isNotBlank()) {
+                    Text(err, fontSize = 12.sp, color = Color(0xFFDC2626))
+                }
+                when {
+                    loading -> Text("加载中…", fontSize = 12.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 18.dp))
+                    items.isEmpty() -> Text("回收站为空", fontSize = 12.5.sp, color = KbTextSub, modifier = Modifier.padding(vertical = 18.dp))
+                    else -> Column(
+                        Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items.forEach { t ->
+                            val isRestoring = restoringId == t.id
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF8FAFC))
+                                    .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            t.name,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = KbTextMain,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (t.status.equals("ARCHIVED", ignoreCase = true)) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(Color(0xFFE2E8F0))
+                                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                            ) {
+                                                Text("已归档", fontSize = 10.sp, color = KbTextSub)
+                                            }
+                                        }
+                                    }
+                                    val delTime = t.deletedAt.replace('T', ' ').take(16).ifBlank { "—" }
+                                    Text(
+                                        "所有者：${t.ownerName.ifBlank { "—" }} · 删除于 $delTime",
+                                        fontSize = 11.sp,
+                                        color = KbTextSub,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                TextButton(
+                                    enabled = restoringId == null,
+                                    onClick = {
+                                        restoringId = t.id
+                                        err = ""
+                                        okMsg = ""
+                                        scope.launch {
+                                            try {
+                                                client.restoreShareSpace(session.token, t.id)
+                                                items = items.filterNot { it.id == t.id }
+                                                okMsg = "已恢复空间「${t.name}」"
+                                                onRestored(t.id)
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                err = e.message ?: "恢复空间失败"
+                                            } finally {
+                                                restoringId = null
+                                            }
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        if (isRestoring) "恢复中…" else "恢复空间",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = KbPrimary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭", fontSize = 12.sp) }
+        },
+    )
 }

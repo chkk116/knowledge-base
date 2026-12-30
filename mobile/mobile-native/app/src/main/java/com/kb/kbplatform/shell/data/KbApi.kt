@@ -444,6 +444,14 @@ object KbApi {
     suspend fun docTemplates(): JSONArray =
         withContext(Dispatchers.IO) { ApiClient.getArray("/api/doc-templates") }
 
+    /** GET /doc-shares/trash → 空间回收站（管理员看全部，普通用户看自己创建的） */
+    suspend fun listShareTrash(): JSONArray =
+        withContext(Dispatchers.IO) { ApiClient.getArray("/api/doc-shares/trash") }
+
+    /** POST /doc-shares/{id}/restore → 从回收站恢复空间 */
+    suspend fun restoreShareSpace(shareId: Long): JSONObject =
+        withContext(Dispatchers.IO) { ApiClient.post("/api/doc-shares/$shareId/restore") }
+
     /** GET /courses → 课程列表 */
     suspend fun courses(): JSONArray = withContext(Dispatchers.IO) { ApiClient.getArray("/api/courses") }
 

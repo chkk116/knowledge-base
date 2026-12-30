@@ -274,4 +274,39 @@ class DocShareSpaceSecurityTest {
         SharedDocument tagged = svc.updateDocTags(10L, 100L, List.of("恢复可写"), 1L, false);
         assertEquals("恢复可写", tagged.getTags());
     }
+
+    @Test
+    void deletedSpace_blocksPublicShareLinksAndHidesAnnotations() {
+        // 准备一条个人摘录
+        com.kb.kbplatform.domain.DocAnnotation anno = new com.kb.kbplatform.domain.DocAnnotation();
+        anno.setId(500L);
+        anno.setShareId(10L);
+        anno.setDocId(100L);
+        anno.setUserId(2L);
+        anno.setQuote("重要段落");
+        when(annoRepo.findByUserIdOrderByCreatedAtDesc(eq(2L), any())).thenReturn(List.of(anno));
+        when(docRepo.findAllById(List.of(100L))).thenReturn(List.of(doc));
+        when(shareRepo.findAllById(Set.of(10L))).thenReturn(List.of(space));
+
+        // 正常状态：公开链接可访问、摘录可见
+        assertEquals("架构白皮书", svc.publicMeta("pub-token-123").get("title"));
+        assertEquals(1, svc.myAnnotations(2L, 20).size());
+        long viewsBeforeDelete = doc.getShareViews();
+
+        // 软删除空间：公开元信息/正文一律 404，浏览次数不增加，摘录列表隐藏
+        svc.delete(10L, 1L, false);
+        assertNotNull(space.getDeletedAt());
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> svc.publicMeta("pub-token-123")).getStatusCode());
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ResponseStatusException.class,
+                () -> svc.publicView("pub-token-123", null)).getStatusCode());
+        assertEquals(viewsBeforeDelete, doc.getShareViews());
+        assertTrue(svc.myAnnotations(2L, 20).isEmpty());
+
+        // 从回收站恢复后：公开链接与摘录自动恢复
+        svc.restore(10L, 1L, false);
+        assertNull(space.getDeletedAt());
+        assertEquals("架构白皮书", svc.publicMeta("pub-token-123").get("title"));
+        assertEquals(1, svc.myAnnotations(2L, 20).size());
+    }
 }

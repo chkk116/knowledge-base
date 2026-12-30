@@ -72,6 +72,7 @@ private val SETTING_ENTRIES = listOf(
     SettingEntry("watermark", "屏幕水印", "全局水印文字（内部资料提示）"),
     SettingEntry("appearance", "站点外观", "主色 / 主题等站点级外观"),
     SettingEntry("login_qrcodes", "登录页二维码", "登录页左下角二维码区（items 列表在网页端编辑）"),
+    SettingEntry("auth_policy", "注册策略", "是否允许登录页自助注册（默认关闭）"),
     SettingEntry("ai_cost_guard", "AI 费用守护", "图片 / 文本阈值，超限走本地"),
 )
 
@@ -189,8 +190,9 @@ private fun SettingForm(session: Session, api: ApiClient, entry: SettingEntry) {
         note = ""
         try {
             val raw = api.adminSettingRaw(session.token, entry.key)
-            val obj = if (raw.isBlank()) JsonObject(emptyMap())
-            else runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
+            val seededRaw = if (raw.isBlank() && entry.key == "auth_policy") """{"allowRegister":false}""" else raw
+            val obj = if (seededRaw.isBlank()) JsonObject(emptyMap())
+            else runCatching { Json.parseToJsonElement(seededRaw).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
             fields.clear()
             readonly.clear()
             obj.forEach { (name, v) ->

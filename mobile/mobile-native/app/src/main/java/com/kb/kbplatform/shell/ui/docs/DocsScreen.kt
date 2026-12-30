@@ -21,14 +21,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.UploadFile
@@ -128,6 +132,8 @@ fun DocsScreen(
     var showCreateSpace by remember { mutableStateOf(false) }
     // 凭邀请链接加入空间对话框
     var showJoinByInvite by remember { mutableStateOf(false) }
+    // 空间回收站对话框（30 天内恢复已软删协作空间）
+    var showSpaceTrash by remember { mutableStateOf(false) }
     // 新建共享文档 / 流程图 / 思维导图 / 电子表格底部面板
     var showCreateDocSheet by remember { mutableStateOf(false) }
     var creatingDoc by remember { mutableStateOf(false) }
@@ -314,6 +320,12 @@ fun DocsScreen(
                 }
                 TextButton(onClick = { showJoinByInvite = true }) {
                     Text("邀请加入", fontSize = 12.5.sp)
+                }
+                IconButton(onClick = { showSpaceTrash = true }) {
+                    Icon(
+                        Icons.Filled.RestoreFromTrash,
+                        contentDescription = "空间回收站",
+                    )
                 }
                 IconButton(onClick = { showCreateSpace = true }) {
                     Icon(Icons.Filled.Add, contentDescription = "新建空间")
@@ -887,6 +899,108 @@ fun DocsScreen(
             onRequested = {
                 showCreateSpace = false
             }
+        )
+    }
+
+    // 空间回收站：查看与恢复 30 天内软删的团队空间
+    if (showSpaceTrash) {
+        var trashItems by remember(showSpaceTrash) { mutableStateOf<List<JSONObject>>(emptyList()) }
+        var trashLoading by remember(showSpaceTrash) { mutableStateOf(true) }
+        var trashErr by remember(showSpaceTrash) { mutableStateOf("") }
+        var restoringId by remember(showSpaceTrash) { mutableStateOf<Long?>(null) }
+        LaunchedEffect(showSpaceTrash) {
+            trashLoading = true
+            trashErr = ""
+            try {
+                trashItems = KbApi.listShareTrash().objects()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                trashErr = e.message ?: "加载空间回收站失败"
+            } finally {
+                trashLoading = false
+            }
+        }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (restoringId == null) showSpaceTrash = false },
+            title = { Text("空间回收站", fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "已删除的协作空间保留 30 天，恢复后文档、版本与权限一并还原。",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (trashErr.isNotBlank()) {
+                        Text(trashErr, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                    when {
+                        trashLoading -> Text("加载中…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        trashItems.isEmpty() -> Text("回收站为空", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> Column(
+                            Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            trashItems.forEach { t ->
+                                val tid = t.optLong("id", 0L)
+                                val tName = t.str("name").ifBlank { "未命名空间" }
+                                val tOwner = t.str("ownerName").ifBlank { "—" }
+                                val tDel = t.str("deletedAt").replace('T', ' ').take(16).ifBlank { "—" }
+                                val archived = t.str("status").equals("ARCHIVED", ignoreCase = true)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            if (archived) "$tName · 已归档" else tName,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "所有者：$tOwner · $tDel",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    TextButton(
+                                        enabled = restoringId == null && tid > 0L,
+                                        onClick = {
+                                            restoringId = tid
+                                            trashErr = ""
+                                            scope.launch {
+                                                try {
+                                                    KbApi.restoreShareSpace(tid)
+                                                    trashItems = trashItems.filterNot { it.optLong("id", 0L) == tid }
+                                                    refreshKey++
+                                                    Toast.makeText(ctx, "已恢复「$tName」", Toast.LENGTH_SHORT).show()
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    trashErr = e.message ?: "恢复空间失败"
+                                                } finally {
+                                                    restoringId = null
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(if (restoringId == tid) "恢复中…" else "恢复", fontSize = 12.5.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = restoringId == null, onClick = { showSpaceTrash = false }) { Text("关闭") }
+            },
         )
     }
 

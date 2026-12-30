@@ -3,7 +3,7 @@ import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Upload, Collection, Lock } from '@element-plus/icons-vue'
-import { listMyShares, createShare, deleteShare, updateShareSecurity, getStorage, searchShareUsers,
+import { listMyShares, createShare, deleteShare, listShareTrash, restoreShare, updateShareSecurity, getStorage, searchShareUsers,
   getMyShareQuota, submitCreateRequest, listMyCreateRequests } from '../api/docShare'
 import { useAuthStore } from '../store/auth'
 import { errMsg } from '../utils/errMsg'
@@ -264,6 +264,40 @@ const save = async () => {
   }
 }
 
+// ---- 空间回收站（已软删空间，30 天内可自行恢复） ----
+const trashDlg = ref(false)
+const trashLoading = ref(false)
+const trashList = ref([])
+const restoringId = ref(null)
+const openTrash = async () => {
+  trashDlg.value = true
+  trashLoading.value = true
+  try {
+    const { data } = await listShareTrash()
+    trashList.value = data || []
+  } catch (e) {
+    ElMessage.error(errMsg(e, '加载空间回收站失败'))
+    trashList.value = []
+  } finally {
+    trashLoading.value = false
+  }
+}
+const doRestoreSpace = async (row) => {
+  if (restoringId.value) return
+  restoringId.value = row.id
+  try {
+    await restoreShare(row.id)
+    trashList.value = trashList.value.filter(x => x.id !== row.id)
+    ElMessage.success('已恢复空间「' + row.name + '」')
+    await load()
+  } catch (e) {
+    ElMessage.error(errMsg(e, '恢复空间失败'))
+  } finally {
+    restoringId.value = null
+  }
+}
+const fmtDeletedAt = (v) => v ? String(v).replace('T', ' ').slice(0, 16) : '—'
+
 const enter = (id) => router.push('/doc-shares/' + id)
 
 const remove = async (row) => {
@@ -300,6 +334,9 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
       </el-button>
       <el-button @click="router.push('/doc-shares/graph')" title="按 [[双向链接]] 生成全站文档关系图">
         知识图谱
+      </el-button>
+      <el-button @click="openTrash" title="查看并恢复 30 天内删除的团队空间">
+        回收站
       </el-button>
       <!-- 没有「创建团队空间」权限时不再禁用按钮：原来只写「暂无创建权限」且点不了，
            新手第一步就卡死、也没有任何求助入口（外部测试 N37）。现在直接引导到申请流程。 -->
@@ -600,6 +637,32 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
         <el-button type="primary" :loading="applySaving" @click="submitApply">提交申请</el-button>
       </template>
     </el-dialog>
+    <!-- 空间回收站（30 天内可恢复） -->
+    <el-dialog v-model="trashDlg" title="空间回收站" width="560px">
+      <div class="sec-scope-tip">
+        已删除的团队空间保留 <strong>30 天</strong>，期间可随时恢复（文档、历史版本与成员权限会一并还原）。
+      </div>
+      <div v-loading="trashLoading" class="trash-list">
+        <div v-for="t in trashList" :key="t.id" class="trash-row">
+          <div class="trash-meta">
+            <div class="trash-name">
+              {{ t.name }}
+              <span v-if="t.status === 'ARCHIVED'" class="arch-badge">已归档</span>
+            </div>
+            <div class="trash-sub">
+              所有者：{{ t.ownerName || '—' }} · 删除于 {{ fmtDeletedAt(t.deletedAt) }}
+            </div>
+          </div>
+          <el-button type="primary" size="small" :loading="restoringId === t.id" @click="doRestoreSpace(t)">
+            恢复空间
+          </el-button>
+        </div>
+        <el-empty v-if="!trashLoading && !trashList.length" description="回收站为空" :image-size="60" />
+      </div>
+      <template #footer>
+        <el-button @click="trashDlg = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -677,6 +740,17 @@ html.dark .cap-chip.active { background: var(--el-color-primary-light-8); color:
   margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; flex-shrink: 0;
   background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1;
 }
+.trash-list { display: flex; flex-direction: column; gap: 8px; min-height: 96px; max-height: 360px; overflow-y: auto; }
+.trash-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 10px; background: #f8fafc;
+}
+.trash-meta { flex: 1; min-width: 0; }
+.trash-name { font-size: 13.5px; font-weight: 600; color: #0f172a; display: flex; align-items: center; }
+.trash-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+html.dark .trash-row { background: #1e1e2a; border-color: #2f2f40; }
+html.dark .trash-name { color: #e5e7f3; }
+html.dark .trash-sub { color: #9aa0ad; }
 html.dark .arch-badge { background: #262938; color: #9aa0ad; border-color: #383d52; }
 html.dark .sec-badge { background: rgba(245, 158, 11, .16); color: #fbbf24; border-color: rgba(245, 158, 11, .35); }
 .create-sec-checks { display: flex; flex-wrap: wrap; gap: 8px; }

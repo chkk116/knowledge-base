@@ -141,6 +141,8 @@ fun SharesPanel(
     var showSpaceSettings by remember { mutableStateOf(false) }
     // 新建团队空间（达上限时可改为提交创建申请）
     var showCreateSpace by remember { mutableStateOf(false) }
+    // 空间回收站（30 天内恢复已软删协作空间）
+    var showSpaceTrash by remember { mutableStateOf(false) }
     // 扩容申请（空间管理员提，系统管理员在后台批）
     var showCapacity by remember { mutableStateOf(false) }
     // 内嵌 WebView 协同编辑（真协同）
@@ -716,11 +718,13 @@ fun SharesPanel(
     Row(Modifier.fillMaxSize()) {
         // ---- 左：我的协作空间（可收起，消除三层嵌套侧栏） ----
         if (!navCollapsed && !spacesCollapsed) {
-            Column(Modifier.width(168.dp).fillMaxHeight().background(ShareRailBg)) {
+            Column(Modifier.width(196.dp).fillMaxHeight().background(ShareRailBg)) {
                 KbColumnHeader("协作空间", "我的空间") {
                     KbMiniIconButton("＋", "新建团队空间") { showCreateSpace = true }
                     Spacer(Modifier.width(2.dp))
                     KbMiniIconButton("↗", "凭邀请链接加入空间") { showJoinByInvite = true }
+                    Spacer(Modifier.width(2.dp))
+                    KbMiniIconButton("♻", "空间回收站（30 天内可恢复）") { showSpaceTrash = true }
                     Spacer(Modifier.width(2.dp))
                     KbMiniIconButton("↻", "刷新") { spacesTick++ }
                     Spacer(Modifier.width(2.dp))
@@ -1522,6 +1526,17 @@ fun SharesPanel(
                 spaceId = newId
             },
             onRequested = { showCreateSpace = false },
+        )
+    }
+
+    if (showSpaceTrash) {
+        DesktopSpaceTrashDialog(
+            session = session,
+            onDismiss = { showSpaceTrash = false },
+            onRestored = { restoredId ->
+                spacesTick++
+                spaceId = restoredId
+            },
         )
     }
 

@@ -1317,12 +1317,16 @@ public class DocShareService {
         return ret;
     }
 
-    /** 公开链接存在性检查：过期/未开启一律 404（不区分，避免探测令牌） */
+    /** 公开链接存在性检查：过期/未开启/所属空间已删一律 404（过期返回 410；其余不区分原因避免探测令牌） */
     private SharedDocument requirePublicDoc(String token) {
         if (token == null || token.isBlank())
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "链接不存在或已失效");
         SharedDocument d = docRepo.findByShareToken(token)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "链接不存在或已失效"));
+        DocShare space = d.getShareId() == null ? null : shareRepo.findById(d.getShareId()).orElse(null);
+        if (space == null || space.getDeletedAt() != null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "链接不存在或已失效");
+        }
         if (d.getShareExpireAt() != null && d.getShareExpireAt().isBefore(LocalDateTime.now())) {
             throw new ResponseStatusException(HttpStatus.GONE, "链接已过期");
         }
@@ -1507,7 +1511,7 @@ public class DocShareService {
             SharedDocument d = docs.get(a.getDocId());
             if (d == null || d.isInbox()) return true;   // 文档已删 / 还在待整理箱
             DocShare s = spaces.get(d.getShareId());
-            if (s == null) return true;
+            if (s == null || s.getDeletedAt() != null) return true;
             a.setDocTitle(d.getTitle());
             a.setSpaceName(s.getName());
             return false;
