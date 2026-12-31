@@ -163,6 +163,35 @@ object LocalOcr {
         }
     }
 
+    /** 单行识别结果及其在原图中的像素矩形框（供双层可搜索 PDF 叠放透明文字层） */
+    data class OcrLine(val text: String, val box: Rect)
+
+    /** 识别一张图并返回带像素坐标的文本行列表；失败抛异常 */
+    suspend fun recognizeWithBoxes(
+        ctx: Context,
+        bitmap: Bitmap,
+        enhance: Boolean = false,
+    ): List<OcrLine> = withContext(Dispatchers.Default) {
+        val inputBmp = if (enhance) enhanceForDocument(bitmap) else bitmap
+        try {
+            val image = InputImage.fromBitmap(inputBmp, 0)
+            val result = suspendCancellableCoroutine<Text> { cont ->
+                client().process(image)
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                    .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
+            }
+            result.textBlocks.flatMap { block ->
+                block.lines.mapNotNull { line ->
+                    val txt = line.text.trim()
+                    val box = line.boundingBox
+                    if (txt.isEmpty() || box == null) null else OcrLine(txt, Rect(box))
+                }
+            }
+        } finally {
+            if (inputBmp !== bitmap && !inputBmp.isRecycled) inputBmp.recycle()
+        }
+    }
+
     /** 识别一张图（中文+英文混合），返回整理后的段落文本或 Markdown 表格；失败抛异常由 UI 提示 */
     suspend fun recognize(
         ctx: Context,

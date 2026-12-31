@@ -82,6 +82,7 @@ import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.LocalOcr
 import com.kb.kbplatform.shell.data.PdfTools
+import com.kb.kbplatform.shell.data.SearchablePdfWriter
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.theme.KbBlue
@@ -90,6 +91,7 @@ import com.kb.kbplatform.shell.ui.theme.KbTextDim
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -131,8 +133,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
     var ocrCopied by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var pdfReady by remember { mutableStateOf<File?>(null) }
-    // 生成 PDF 时的页面签名（id/旋转/滤镜/顺序）：页面改动后打印、分享会自动重新合成，避免打出旧版本
+    // 生成 PDF 时的页面签名（含模式/id/旋转/滤镜/顺序）：页面或选项改动后打印、分享会自动重新合成
     var pdfSig by remember { mutableStateOf("") }
+    var searchablePdf by remember { mutableStateOf(false) }
+    var pdfIsSearchable by remember { mutableStateOf(false) }
+    var pdfProgress by remember { mutableStateOf("") }
     var importBusy by remember { mutableStateOf(false) }
 
     // 与 CaptureScreen 同一个坑：FileProvider 只做路径映射、不会创建目录，
@@ -245,7 +250,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
 
     fun currentPage(): ScanPage? = pages.getOrNull(current)
 
-    fun pageSignature(): String = pages.joinToString("|") { "${it.id}:${it.rotation}:${it.filter}" }
+    fun pageSignature(): String =
+        (if (searchablePdf) "S:" else "I:") + pages.joinToString("|") { "${it.id}:${it.rotation}:${it.filter}" }
 
     /** 当前页前移 / 后移一位（dir = -1 / +1） */
     fun moveCurrent(dir: Int) {
@@ -323,11 +329,46 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         return out
     }
 
-    /** 合成 PDF 文件（IO 线程）；返回文件并记录页面签名 */
+    /** 合成 PDF 文件（支持普通图片 PDF 与离线 OCR 双层可搜索 PDF）；返回文件并记录页面签名 */
     suspend fun buildPdf(): File {
         val snapshot = pages
+        val wantSearchable = searchablePdf
         val sig = pageSignature()
-        val file = withContext(Dispatchers.IO) {
+        val file = try {
+            if (wantSearchable) {
+                val inputs = ArrayList<SearchablePdfWriter.PdfPageInput>(snapshot.size)
+                for ((i, p) in snapshot.withIndex()) {
+                    pdfProgress = "生成可搜索 PDF (${i + 1}/${snapshot.size})…"
+                    val (scaled, ownsScaled) = withContext(Dispatchers.Default) {
+                        val bmp = renderPage(p)
+                        val w = PDF_PAGE_WIDTH
+                        val h = (bmp.height * (PDF_PAGE_WIDTH.toFloat() / bmp.width.coerceAtLeast(1)))
+                            .toInt().coerceAtLeast(1)
+                        val s = Bitmap.createScaledBitmap(bmp, w, h, true)
+                        if (bmp !== p.bitmap && bmp !== s && !bmp.isRecycled) bmp.recycle()
+                        s to (s !== p.bitmap)
+                    }
+                    try {
+                        // 黑框脱敏已烧录进 scaled 像素，OCR 无法读出脱敏区域文字，不会泄漏进隐藏文字层
+                        val lines = LocalOcr.recognizeWithBoxes(ctx, scaled, enhance = false)
+                        val jpeg = withContext(Dispatchers.IO) {
+                            ByteArrayOutputStream().also { baos ->
+                                scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                            }.toByteArray()
+                        }
+                        inputs.add(SearchablePdfWriter.PdfPageInput(jpeg, scaled.width, scaled.height, lines))
+                    } finally {
+                        if (ownsScaled && !scaled.isRecycled) scaled.recycle()
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "scan").apply { mkdirs() }
+                    val out = File(dir, "扫描件_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.pdf")
+                    FileOutputStream(out).use { SearchablePdfWriter.write(inputs, it) }
+                    out
+                }
+            } else {
+                withContext(Dispatchers.IO) {
                     val doc = PdfDocument()
                     // 渲染/缩放出来的临时位图：PDF 在 writeTo/close 时才真正光栅化，提前 recycle 会导出空白页
                     val temps = ArrayList<Bitmap>()
@@ -353,9 +394,14 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                         doc.close()                          // 失败路径也要关：否则页面资源不释放、文件是空的
                         temps.forEach { if (!it.isRecycled) it.recycle() }
                     }
+                }
+            }
+        } finally {
+            pdfProgress = ""
         }
         pdfReady = file
         pdfSig = sig
+        pdfIsSearchable = wantSearchable
         return file
     }
 
@@ -817,9 +863,36 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .clickable(enabled = !busy && !ocrBusy) { searchablePdf = !searchablePdf }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("可搜索双层 PDF（离线识字叠加）", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "导出后可选中复制与搜索文字（脱敏黑框不会泄漏）",
+                        fontSize = 11.sp,
+                        color = KbTextDim,
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = searchablePdf,
+                    enabled = !busy && !ocrBusy,
+                    onCheckedChange = { searchablePdf = it },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             KbButton(
-                text = if (busy) "处理中…" else "导出 PDF（${pages.size} 页）",
+                text = when {
+                    busy -> pdfProgress.ifBlank { "处理中…" }
+                    searchablePdf -> "导出可搜索 PDF（${pages.size} 页）"
+                    else -> "导出 PDF（${pages.size} 页）"
+                },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
                 onClick = { exportPdf() }
@@ -906,7 +979,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 KbCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(
-                            if (stale) "PDF 已生成（页面有改动，点打印/分享将自动更新）" else "PDF 已生成",
+                            when {
+                                stale -> "PDF 已生成（设置或页面有改动，点打印/分享将自动更新）"
+                                pdfIsSearchable -> "已生成双层可搜索 PDF（可选中/检索文字）"
+                                else -> "PDF 已生成"
+                            },
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
