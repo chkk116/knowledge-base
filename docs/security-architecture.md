@@ -50,7 +50,7 @@
   - 富文本写入走前端 `sanitizeDocHtml()` + 服务端 `HtmlSanitizer` 双层白名单净化，剔除 `<script>`、`<iframe>`、`<svg>`、`on*` 事件属性与 `javascript:` 协议；
   - 外站图片/音视频不自动发第三方请求，仅放行站内 `/uploads`、`/emojis` 与内联 `data:image`；
   - Excel 附件在线预览使用 `sheet_to_json` + Vue 纯文本插值渲染（禁用 `v-html`），在转换前先将 `!ref` 工作表范围收缩到 500 行 × 50 列，防止伪造超大 `!ref` 范围在截断前耗尽内存；
-  - 协同表格块 `SpreadsheetBlock.vue` 对 `x-data-spreadsheet@1.1.9` 的 `editor.textlineEl.html` 注入 `textContent` 运行时保护，阻断编辑含 HTML 单元格时的脚本执行。
+  - 协同表格块 `SpreadsheetBlock.vue` 对 `x-data-spreadsheet@1.1.9` 的 `editor.textlineEl.html` 注入 `textContent` 运行时保护，阻断编辑含 HTML 单元格时的脚本执行（核查构建产物中 `eval`/`new Function`/`document.write` 均为 0 处，且 `child()` 字符串插入走 `createTextNode`）。
 - **自助注销与归属保护**：注销账号须密码二次确认，软删除用户并清空 PII、吊销全部会话、匿名显示历史内容，同时硬删 AI 会话、通知、收藏与个人上传文件；部门负责人、组织架构成员与团队空间所有者受归属保护，须由管理员交接后处理。
 
 ---

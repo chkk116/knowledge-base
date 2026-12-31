@@ -76,6 +76,8 @@ npm run build   # 构建产物输出到 frontend/dist（自动生成 .gz/.br 并
 ```
 将 `frontend/dist/` 内容部署至 Nginx 静态站点目录即可。
 
+> **分包与瘦身约定**：`frontend/vite.config.js` 已将按需重型库（`xlsx`、`office`、`pdfjs`、`spreadsheet`、`export-media`、`tour`）与移动端 `changelog.js` 独立拆分出首屏 `vendor`（`vendor` 由约 1.65 MB / gzip 507 kB 降至约 63 kB / gzip 23 kB），并将 `Dev*.vue` 调试路由严格限定在 `import.meta.env.DEV`，生产构建不含任何调试页 chunk。
+
 ### 协同中继（`collab-relay/`）
 - 单机部署时，后端默认通过 `CollabRelayLauncher` 自动拉起与托管 `collab-relay`（需本机安装 Node.js）。
 - 独立进程 / systemd 托管时，关闭内嵌拉起（`kb.collab.enabled=false`）并单独运行：
