@@ -399,10 +399,30 @@ const oldPwd = ref('')
 const newPwd = ref('')
 const newPwd2 = ref('')
 const changing = ref(false)
+const pwdHasLen = computed(() => newPwd.value.length >= 8)
+const pwdKinds = computed(() => {
+  const s = newPwd.value
+  return [/[A-Za-z]/.test(s), /\d/.test(s), /[^A-Za-z0-9]/.test(s)].filter(Boolean).length
+})
+const pwdHasKinds = computed(() => pwdKinds.value >= 2)
+const pwdStrength = computed(() => {
+  if (!newPwd.value) return 0
+  if (newPwd.value.length >= 10 && pwdKinds.value >= 3) return 3
+  if (pwdHasLen.value && pwdHasKinds.value) return 2
+  return 1
+})
+const pwdStrengthLabel = computed(() => ['', '偏弱', '中', '强'][pwdStrength.value] || '')
+const pwdMismatch = computed(() => newPwd2.value.length > 0 && newPwd2.value !== newPwd.value)
+const pwdMatchOk = computed(() => newPwd2.value.length > 0 && newPwd.value.length > 0 && newPwd2.value === newPwd.value)
+function resetPwdDialog() {
+  oldPwd.value = ''
+  newPwd.value = ''
+  newPwd2.value = ''
+}
 async function changePwd() {
-  if (newPwd.value.length < 8) { ElMessage.warning('新密码至少 8 位'); return }
-  const kinds = [/[A-Za-z]/.test(newPwd.value), /\d/.test(newPwd.value), /[^A-Za-z0-9]/.test(newPwd.value)].filter(Boolean).length
-  if (kinds < 2) { ElMessage.warning('新密码需包含字母、数字、符号中的至少两类'); return }
+  if (!oldPwd.value) { ElMessage.warning('请输入原密码'); return }
+  if (!pwdHasLen.value) { ElMessage.warning('新密码至少 8 位'); return }
+  if (!pwdHasKinds.value) { ElMessage.warning('新密码需包含字母、数字、符号中的至少两类'); return }
   if (newPwd.value !== newPwd2.value) { ElMessage.warning('两次新密码不一致'); return }
   changing.value = true
   try {
@@ -835,16 +855,27 @@ async function doExport() {
       </main>
     </div>
 
-    <el-dialog v-model="pwdDialog" title="修改密码" width="420px">
+    <el-dialog v-model="pwdDialog" title="修改密码" width="430px" @closed="resetPwdDialog">
+      <p class="pwd-sub">改密后全部登录设备将退出，需使用新密码重新登录。</p>
       <el-form label-width="84px">
         <el-form-item label="原密码">
-          <el-input v-model="oldPwd" type="password" show-password placeholder="请输入当前密码" />
+          <el-input v-model="oldPwd" type="password" show-password placeholder="请输入当前密码" autocomplete="current-password" />
         </el-form-item>
         <el-form-item label="新密码">
-          <el-input v-model="newPwd" type="password" show-password placeholder="至少 8 位，含字母/数字/符号中两类" />
+          <el-input v-model="newPwd" type="password" show-password placeholder="至少 8 位，含字母/数字/符号中两类" autocomplete="new-password" />
+          <div v-if="newPwd" class="pwd-strength" :class="'lv-' + pwdStrength">
+            <span v-for="i in 3" :key="i" class="ps-bar" :class="{ on: i <= pwdStrength }" />
+            <span class="ps-label">{{ pwdStrengthLabel }}</span>
+          </div>
+          <div class="pwd-rules">
+            <span :class="{ ok: pwdHasLen }">{{ pwdHasLen ? '✓' : '·' }} 至少 8 位</span>
+            <span :class="{ ok: pwdHasKinds }">{{ pwdHasKinds ? '✓' : '·' }} 字母/数字/符号至少两类</span>
+          </div>
         </el-form-item>
         <el-form-item label="确认新密码">
-          <el-input v-model="newPwd2" type="password" show-password placeholder="再次输入新密码" />
+          <el-input v-model="newPwd2" type="password" show-password placeholder="再次输入新密码" autocomplete="new-password" @keyup.enter="changePwd" />
+          <div v-if="pwdMismatch" class="pwd-match bad">两次输入的新密码不一致</div>
+          <div v-else-if="pwdMatchOk" class="pwd-match good">✓ 两次输入一致</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -1073,6 +1104,21 @@ html.dark .av-opt { background: #23232e; }
 html.dark .gender-tip { color: #8b8fa0; }
 html.dark .cert-no { color: #8b8fa0; }
 html.dark .cert-time { color: #8b8fa0; }
+.pwd-sub { margin: -8px 0 14px; font-size: 12.5px; color: var(--el-text-color-secondary); line-height: 1.5; }
+.pwd-strength { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 6px; }
+.ps-bar { flex: 1; height: 4px; border-radius: 999px; background: var(--el-border-color-lighter); transition: background-color .2s; }
+.ps-label { width: 26px; text-align: right; font-size: 11.5px; font-weight: 500; }
+.pwd-strength.lv-1 .ps-bar.on { background: #d97706; }
+.pwd-strength.lv-1 .ps-label { color: #d97706; }
+.pwd-strength.lv-2 .ps-bar.on { background: var(--el-color-primary); }
+.pwd-strength.lv-2 .ps-label { color: var(--el-color-primary); }
+.pwd-strength.lv-3 .ps-bar.on { background: #059669; }
+.pwd-strength.lv-3 .ps-label { color: #059669; }
+.pwd-rules { display: flex; flex-wrap: wrap; gap: 12px; width: 100%; margin-top: 4px; font-size: 11.5px; color: var(--el-text-color-secondary); line-height: 1.4; }
+.pwd-rules .ok, .pwd-match.good { color: #059669; }
+.pwd-match { width: 100%; margin-top: 4px; font-size: 11.5px; line-height: 1.4; }
+.pwd-match.bad { color: var(--el-color-danger); }
+html.dark .pwd-rules .ok, html.dark .pwd-match.good { color: #34d399; }
 
 /* ============================================================
    响应式：≤1024 单列（主内容在上，侧边资料移到下方）

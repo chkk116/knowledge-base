@@ -96,25 +96,36 @@
       <!-- ============ 易错条款 ============ -->
       <el-tab-pane label="易错条款" name="weak">
         <div class="bar">
-          <el-select v-model="weakShareId" placeholder="全部可读空间" clearable style="width: 200px" @change="loadWeak">
+          <el-select v-model="weakShareId" placeholder="全部可读空间" clearable style="width: 190px" @change="loadWeak">
             <el-option v-for="s in aiSpaces" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
-          <el-switch v-model="weakMinFive" active-text="仅看作答≥5次" @change="loadWeak" />
+          <el-input v-model="weakKeyword" placeholder="筛选文档 / 条款 / 题干" clearable style="width: 210px" />
+          <el-switch v-model="weakMinFive" active-text="作答≥5次" @change="loadWeak" />
+          <el-switch v-model="weakOnlyOutdated" active-text="仅看已改版" />
+          <el-switch v-model="weakOnlyHighWrong" active-text="错误率≥30%" />
           <el-button plain :loading="loadingW" @click="loadWeak">刷新</el-button>
-          <el-button plain :disabled="!(weakData?.items || []).length" @click="exportWeakCsv">导出 CSV</el-button>
-          <el-button type="warning" plain :loading="retrainBusy" :disabled="!(weakData?.items || []).length" @click="buildRetrainPaper">一键组复训卷</el-button>
+          <el-button plain :disabled="!shownWeakItems.length" @click="exportWeakCsv">导出 CSV</el-button>
+          <el-button type="warning" plain :loading="retrainBusy" :disabled="!shownWeakItems.length" @click="buildRetrainPaper">一键组复训卷</el-button>
           <el-button type="success" plain style="margin-left:auto" @click="openAiGen">AI 出题补出处</el-button>
         </div>
 
         <div class="weak-kpis" v-if="weakData">
-          <div class="wk-it"><b>{{ weakData.totalClauses || 0 }}</b><span>监控条款</span></div>
+          <div class="wk-it clickable" :class="{ active: !weakOnlyOutdated && !weakOnlyHighWrong && !weakKeyword.trim() }"
+               title="点击清空筛选" @click="resetWeakFilters">
+            <b>{{ weakData.totalClauses || 0 }}</b><span>监控条款</span>
+          </div>
           <div class="wk-it"><b>{{ weakData.totalAttempts || 0 }}</b><span>累计作答</span></div>
           <div class="wk-it"><b>{{ pctText(weakData.overallWrongRate) }}</b><span>综合错误率</span></div>
-          <div class="wk-it" :class="{ warn: (weakData.outdatedDocs || 0) > 0 }">
+          <div class="wk-it clickable" :class="{ warn: (weakData.outdatedDocs || 0) > 0, active: weakOnlyOutdated }"
+               title="点击筛选原文已改版条款" @click="weakOnlyOutdated = !weakOnlyOutdated">
             <b>{{ weakData.outdatedDocs || 0 }}</b><span>原文已改版</span>
           </div>
           <div class="wk-it" :class="{ warn: (weakData.unlinkedQuestions || 0) > 0 }">
             <b>{{ weakData.unlinkedQuestions || 0 }}</b><span>未绑定出处题</span>
+          </div>
+          <div v-if="weakFiltered" class="wk-filter-tip">
+            当前显示 <b>{{ shownWeakItems.length }}</b> / {{ (weakData.items || []).length }} 条
+            <el-button link type="primary" size="small" @click="resetWeakFilters">清空筛选</el-button>
           </div>
         </div>
 
@@ -122,8 +133,8 @@
                   style="margin-bottom:10px"
                   :title="'另有 ' + weakData.unlinkedQuestions + ' 道历史题目未记录来源文档，不计入本表。新题用「AI 出题（带出处）」生成会自动关联原文段落。'" />
 
-        <el-table v-stack-table :data="weakData?.items || []" border stripe v-loading="loadingW"
-                  :empty-text="loadingW ? '加载中…' : '暂无带出处的条款数据：点右上角「AI 出题补出处」即可开始统计'">
+        <el-table v-stack-table :data="shownWeakItems" border stripe v-loading="loadingW"
+                  :empty-text="loadingW ? '加载中…' : (weakFiltered ? '当前筛选条件下暂无匹配条款，可清空筛选重试' : '暂无带出处的条款数据：点右上角「AI 出题补出处」即可开始统计')">
           <el-table-column type="expand">
             <template #default="{ row }">
               <div class="weak-exp">
@@ -132,6 +143,7 @@
                   <span class="we-t">{{ q.content }}</span>
                   <span class="we-s">作答 {{ q.attempts }} · 错误 {{ pctText(q.wrongRate) }}</span>
                   <span v-if="q.topWrongAnswer" class="we-s">误选 {{ q.topWrongAnswer }}</span>
+                  <el-button size="small" link type="primary" @click="editWeakQuestion(q.questionId)">编辑</el-button>
                 </div>
               </div>
             </template>
@@ -547,7 +559,7 @@ const openQuestion = async (row) => {
   }
   // 列表接口为了省流量不返回 options；直接拿列表行会得到空选项，保存就把原选项清空了
   // 请求代次守卫（审查 r10 High）：回填完成前用户可能关闭弹窗/切到另一题，晚到的响应不能覆盖
-  qForm.value = { ...row, options: [], clearSource: false }
+  qForm.value = { ...blankQ(), ...row, options: [], clearSource: false }
   qSrcDocs.value = []
   loadSpaces()
   if (row.sourceShareId) loadQuestionSpaceDocs(row.sourceShareId)
@@ -600,7 +612,12 @@ const saveQuestion = () => {
   const saveReq = (editingQ.value && f.clearSource)
     ? import('../../api/request').then(({ default: api }) => api.put('/admin/exams/questions/' + editingQ.value.id, { question: q, options: opts, clearSource: true }))
     : req
-  saveReq.then(() => { ElMessage.success('已保存'); qDlg.value = false; loadQ() })
+  saveReq.then(() => {
+    ElMessage.success('已保存')
+    qDlg.value = false
+    loadQ()
+    if (tab.value === 'weak') loadWeak()
+  })
     .catch(e => ElMessage.error(errMsg(e, '保存失败')))
     .finally(() => saving.value = false)
 }
@@ -978,8 +995,38 @@ async function saveAiCandidates() {
 // ---- 易错条款总表 ----
 const weakShareId = ref(null)
 const weakMinFive = ref(false)
+const weakKeyword = ref('')
+const weakOnlyOutdated = ref(false)
+const weakOnlyHighWrong = ref(false)
 const loadingW = ref(false)
 const weakData = ref(null)
+const weakFiltered = computed(() => !!(weakKeyword.value.trim() || weakOnlyOutdated.value || weakOnlyHighWrong.value))
+const shownWeakItems = computed(() => {
+  const raw = weakData.value?.items || []
+  const kw = weakKeyword.value.trim().toLowerCase()
+  return raw.filter((row) => {
+    if (weakOnlyOutdated.value && !row.docOutdated) return false
+    if (weakOnlyHighWrong.value && !(row.attempts > 0 && Number(row.wrongRate) >= 0.3)) return false
+    if (kw) {
+      const hay = [
+        row.docTitle || '',
+        row.sourceQuote || '',
+        ...(row.questions || []).map((q) => q.content || ''),
+      ].join('\n').toLowerCase()
+      if (!hay.includes(kw)) return false
+    }
+    return true
+  })
+})
+function resetWeakFilters() {
+  weakKeyword.value = ''
+  weakOnlyOutdated.value = false
+  weakOnlyHighWrong.value = false
+}
+function editWeakQuestion(questionId) {
+  if (!questionId) return
+  openQuestion({ id: questionId })
+}
 const pctText = (r) => `${Math.round((Number(r) || 0) * 100)}%`
 const rateType = (r, lowSample) => {
   if (lowSample) return 'info'
@@ -1005,7 +1052,7 @@ async function loadWeak() {
 
 /** 导出易错条款 CSV（带 UTF-8 BOM 防 Excel 乱码，并防公式注入） */
 function exportWeakCsv() {
-  const rows = weakData.value?.items || []
+  const rows = shownWeakItems.value
   if (!rows.length) return
   const cell = (v) => {
     let s = String(v ?? '').replace(/\r?\n/g, ' ')
@@ -1061,7 +1108,7 @@ async function ackClauseSource(row) {
 /** 一键组复训卷：自动筛出错误率≥30%（且已作答）的关联题，建草稿卷并跳到「试卷」页签 */
 const retrainBusy = ref(false)
 async function buildRetrainPaper() {
-  const items = weakData.value?.items || []
+  const items = shownWeakItems.value
   const seen = new Set()
   const qIds = []
   for (const row of items) {
@@ -1178,16 +1225,20 @@ async function downloadTpl() {
 .q-src-box { width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .q-src-pick { display: flex; gap: 8px; }
 .q-src-top { display: flex; align-items: center; justify-content: space-between; }
-.weak-kpis { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--el-fill-color-light); border: 1px solid var(--el-border-color-lighter); }
-.wk-it { display: flex; flex-direction: column; gap: 2px; min-width: 78px; }
+.weak-kpis { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--el-fill-color-light); border: 1px solid var(--el-border-color-lighter); }
+.wk-it { display: flex; flex-direction: column; gap: 2px; min-width: 78px; padding: 2px 6px; border-radius: 6px; transition: background-color .15s; }
+.wk-it.clickable { cursor: pointer; }
+.wk-it.clickable:hover { background: var(--el-fill-color); }
+.wk-it.clickable.active { background: var(--el-color-primary-light-9); }
 .wk-it b { font-size: 20px; color: var(--el-text-color-primary); }
 .wk-it span { font-size: 12px; color: var(--el-text-color-secondary); }
 .wk-it.warn b { color: var(--el-color-warning); }
+.wk-filter-tip { margin-left: auto; font-size: 12.5px; color: var(--el-text-color-secondary); display: flex; align-items: center; gap: 6px; }
 .wk-sub { font-size: 11.5px; color: var(--el-text-color-secondary); line-height: 1.4; }
 .wk-warn { font-size: 11.5px; color: var(--el-color-warning); font-weight: 600; margin-top: 2px; }
-.weak-exp { padding: 8px 18px; display: flex; flex-direction: column; gap: 6px; }
-.we-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
-.we-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weak-exp { padding: 8px 18px; display: flex; flex-direction: column; gap: 8px; }
+.we-row { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; line-height: 1.5; }
+.we-t { flex: 1; min-width: 0; white-space: normal; word-break: break-word; color: var(--el-text-color-primary); }
 .we-s { color: var(--el-text-color-secondary); white-space: nowrap; }
 .ai-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .ai-grid3 { display: grid; grid-template-columns: auto auto 1fr; gap: 12px; }
@@ -1217,5 +1268,8 @@ async function downloadTpl() {
   .opts { gap: 10px; }
   .orow { gap: 6px; }
   .orow .oc { flex: 1 1 100%; min-width: 0; }
+  .ai-grid, .ai-grid3 { grid-template-columns: 1fr; }
+  .wk-filter-tip { margin-left: 0; width: 100%; }
+  .we-row { flex-wrap: wrap; }
 }
 </style>

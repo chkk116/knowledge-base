@@ -152,8 +152,26 @@ const showPwd = ref(false)
 const oldPwd = ref('')
 const newPwd = ref('')
 const confirmPwd = ref('')
+const showOldPwd = ref(false)
+const showNewPwd = ref(false)
+const showConfirmPwd = ref(false)
 const pwdBusy = ref(false)
 const pwdErr = ref('')
+const pwdHasLen = computed(() => newPwd.value.length >= 8)
+const pwdKinds = computed(() => {
+  const s = newPwd.value
+  return [/[A-Za-z]/.test(s), /\d/.test(s), /[^A-Za-z0-9]/.test(s)].filter(Boolean).length
+})
+const pwdHasKinds = computed(() => pwdKinds.value >= 2)
+const pwdStrength = computed(() => {
+  if (!newPwd.value) return 0
+  if (newPwd.value.length >= 10 && pwdKinds.value >= 3) return 3
+  if (pwdHasLen.value && pwdHasKinds.value) return 2
+  return 1
+})
+const pwdStrengthLabel = computed(() => ['', '偏弱', '中', '强'][pwdStrength.value] || '')
+const pwdMismatch = computed(() => confirmPwd.value.length > 0 && confirmPwd.value !== newPwd.value)
+const pwdMatchOk = computed(() => confirmPwd.value.length > 0 && newPwd.value.length > 0 && confirmPwd.value === newPwd.value)
 
 const previewUrl = computed(() => {
   if (localPreview.value) return localPreview.value
@@ -470,9 +488,29 @@ const GENDERS = [
     <div v-if="showPwd" class="pe-mask" @click.self="!pwdBusy && (showPwd = false)">
       <div class="pe-modal">
         <div class="pe-modal-title">修改登录密码</div>
-        <input v-model="oldPwd" class="f-inp" type="password" placeholder="当前密码" />
-        <input v-model="newPwd" class="f-inp" type="password" placeholder="新密码（至少 8 位，含两类字符）" />
-        <input v-model="confirmPwd" class="f-inp" type="password" placeholder="确认新密码" />
+        <div class="pe-modal-sub">改密后全部设备需使用新密码重新登录</div>
+        <div class="pe-pwd-wrap">
+          <input v-model="oldPwd" class="f-inp pe-pwd-inp" :type="showOldPwd ? 'text' : 'password'" placeholder="当前密码" autocomplete="current-password" />
+          <button type="button" class="pe-pwd-eye" @click="showOldPwd = !showOldPwd">{{ showOldPwd ? '隐藏' : '显示' }}</button>
+        </div>
+        <div class="pe-pwd-wrap">
+          <input v-model="newPwd" class="f-inp pe-pwd-inp" :type="showNewPwd ? 'text' : 'password'" placeholder="新密码（至少 8 位，含两类字符）" autocomplete="new-password" @input="pwdErr = ''" />
+          <button type="button" class="pe-pwd-eye" @click="showNewPwd = !showNewPwd">{{ showNewPwd ? '隐藏' : '显示' }}</button>
+        </div>
+        <div v-if="newPwd" class="pe-strength" :class="'lv-' + pwdStrength">
+          <span v-for="i in 3" :key="i" class="ps-bar" :class="{ on: i <= pwdStrength }" />
+          <span class="ps-label">{{ pwdStrengthLabel }}</span>
+        </div>
+        <div class="pe-rules">
+          <span :class="{ ok: pwdHasLen }">{{ pwdHasLen ? '✓' : '·' }} 至少 8 位</span>
+          <span :class="{ ok: pwdHasKinds }">{{ pwdHasKinds ? '✓' : '·' }} 字母/数字/符号至少两类</span>
+        </div>
+        <div class="pe-pwd-wrap">
+          <input v-model="confirmPwd" class="f-inp pe-pwd-inp" :class="{ 'is-err': pwdMismatch }" :type="showConfirmPwd ? 'text' : 'password'" placeholder="确认新密码" autocomplete="new-password" @input="pwdErr = ''" />
+          <button type="button" class="pe-pwd-eye" @click="showConfirmPwd = !showConfirmPwd">{{ showConfirmPwd ? '隐藏' : '显示' }}</button>
+        </div>
+        <div v-if="pwdMismatch" class="pe-match bad">两次输入的新密码不一致</div>
+        <div v-else-if="pwdMatchOk" class="pe-match good">✓ 两次输入一致</div>
         <div v-if="pwdErr" class="pe-tip err">{{ pwdErr }}</div>
         <div class="pe-modal-acts">
           <button class="av-btn" type="button" :disabled="pwdBusy" @click="showPwd = false">取消</button>
@@ -589,6 +627,28 @@ const GENDERS = [
   width: 100%; max-width: 360px; background: var(--m-card); border-radius: 16px;
   padding: 18px; display: flex; flex-direction: column; gap: 10px;
 }
-.pe-modal-title { font-size: 16px; font-weight: 600; color: var(--m-text); margin-bottom: 4px; }
+.pe-modal-title { font-size: 16px; font-weight: 600; color: var(--m-text); }
+.pe-modal-sub { font-size: 12px; color: var(--m-text-dim); margin: -6px 0 4px; }
+.pe-pwd-wrap { position: relative; }
+.pe-pwd-inp { padding-right: 52px; }
+.pe-pwd-inp.is-err { border-color: #dc2626; }
+.pe-pwd-eye {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  border: none; background: transparent; padding: 4px 6px;
+  font-size: 12px; color: var(--m-text-sub);
+}
+.pe-strength { display: flex; align-items: center; gap: 6px; margin-top: -2px; }
+.ps-bar { flex: 1; height: 4px; border-radius: 999px; background: var(--m-border); }
+.ps-label { width: 26px; text-align: right; font-size: 11px; font-weight: 500; }
+.pe-strength.lv-1 .ps-bar.on { background: #d97706; }
+.pe-strength.lv-1 .ps-label { color: #d97706; }
+.pe-strength.lv-2 .ps-bar.on { background: var(--m-primary); }
+.pe-strength.lv-2 .ps-label { color: var(--m-primary); }
+.pe-strength.lv-3 .ps-bar.on { background: #059669; }
+.pe-strength.lv-3 .ps-label { color: #059669; }
+.pe-rules { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--m-text-dim); margin-top: -4px; }
+.pe-rules .ok, .pe-match.good { color: #059669; }
+.pe-match { font-size: 11.5px; margin-top: -4px; }
+.pe-match.bad { color: #dc2626; }
 .pe-modal-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 </style>
