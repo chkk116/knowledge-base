@@ -190,7 +190,7 @@
     </el-tabs>
 
     <!-- 题目弹窗 -->
-    <el-dialog v-model="qDlg" :title="editingQ ? '编辑题目' : '新建题目'" width="640px">
+    <el-dialog v-model="qDlg" :title="editingQ ? '编辑题目' : '新建题目'" width="min(640px, 94vw)">
       <el-form label-width="80px">
         <el-form-item label="题型">
           <el-select v-model="qForm.type" @change="onTypeChange">
@@ -245,7 +245,7 @@
     </el-dialog>
 
     <!-- 试卷弹窗 -->
-    <el-dialog v-model="pDlg" :title="editingP ? '编辑试卷' : '新建试卷'" width="520px">
+    <el-dialog v-model="pDlg" :title="editingP ? '编辑试卷' : '新建试卷'" width="min(520px, 94vw)">
       <el-form label-width="80px">
         <el-form-item label="标题"><el-input v-model="pForm.title" /></el-form-item>
         <el-form-item label="说明"><el-input v-model="pForm.description" type="textarea" :rows="2" /></el-form-item>
@@ -266,7 +266,7 @@
     </el-dialog>
 
     <!-- 组卷弹窗 -->
-    <el-dialog v-model="aDlg" :title="'组卷：' + (selPaper ? selPaper.title : '')" width="680px">
+    <el-dialog v-model="aDlg" :title="'组卷：' + (selPaper ? selPaper.title : '')" width="min(680px, 94vw)">
       <el-alert v-if="assembleNote" type="info" :closable="false" :title="assembleNote" style="margin-bottom:10px" />
       <div class="bar">
         <el-input v-model="qSearch" placeholder="筛选题干关键词" class="sf" />
@@ -299,7 +299,7 @@
     </el-dialog>
 
     <!-- 按分类组卷：先定总分/及格分，保存时平均分配到各题 -->
-    <el-dialog v-model="catDlg" title="按分类组卷" width="420px">
+    <el-dialog v-model="catDlg" title="按分类组卷" width="min(420px, 94vw)">
       <div class="cat-form">
         <div class="cf-row"><span>分类</span><b>{{ qCat }}</b></div>
         <div class="cf-row"><span>题数</span><b>{{ catCount }} 题</b></div>
@@ -314,7 +314,7 @@
     </el-dialog>
   </div>
 
-    <el-dialog v-model="importDlg" title="题库导入结果" width="520px">
+    <el-dialog v-model="importDlg" title="题库导入结果" width="min(520px, 94vw)">
       <p class="imp-sum">
         成功导入 <b>{{ importResult.imported }}</b> 道，跳过空行 <b>{{ importResult.skipped || 0 }}</b> 行，
         失败 <b class="imp-bad">{{ importResult.failedCount || 0 }}</b> 行。
@@ -330,7 +330,7 @@
     </el-dialog>
 
     <!-- 已删除试卷（N147）：删卷只打标记，成绩保留，可恢复成草稿 -->
-    <el-dialog v-model="deletedDlg" title="已删除的试卷" width="640px">
+    <el-dialog v-model="deletedDlg" title="已删除的试卷" width="min(640px, 94vw)">
       <p class="mock-hint" style="margin:0 0 10px">
         删除试卷不再清除考生的考试记录，历史成绩仍可查询。恢复后试卷为「草稿」状态，确认题目后再发布。
       </p>
@@ -353,7 +353,7 @@
     </el-dialog>
 
     <!-- AI 出题（带段落出处编号校验） -->
-    <el-dialog v-model="aiDlg" title="AI 出题（自动记录原文出处）" width="760px" :close-on-click-modal="false">
+    <el-dialog v-model="aiDlg" title="AI 出题（自动记录原文出处）" width="min(760px, 94vw)" :close-on-click-modal="false">
       <el-form label-width="82px" size="default">
         <div class="ai-grid">
           <el-form-item label="知识空间">
@@ -387,17 +387,17 @@
         </div>
         <el-form-item label="题型">
           <el-checkbox-group v-model="aiForm.types">
-            <el-checkbox label="SINGLE">单选</el-checkbox>
-            <el-checkbox label="MULTI">多选</el-checkbox>
-            <el-checkbox label="JUDGE">判断</el-checkbox>
-            <el-checkbox label="FILL">填空</el-checkbox>
-            <el-checkbox label="ESSAY">简答</el-checkbox>
+            <el-checkbox value="SINGLE">单选</el-checkbox>
+            <el-checkbox value="MULTI">多选</el-checkbox>
+            <el-checkbox value="JUDGE">判断</el-checkbox>
+            <el-checkbox value="FILL">填空</el-checkbox>
+            <el-checkbox value="ESSAY">简答</el-checkbox>
           </el-checkbox-group>
         </el-form-item>
       </el-form>
 
       <div class="ai-act">
-        <el-button type="primary" :loading="aiGenerating" :disabled="!aiForm.shareId || !aiForm.topic.trim()" @click="runAiGen">
+        <el-button type="primary" :loading="aiGenerating" :disabled="!aiForm.shareId || !aiForm.topic.trim() || !aiForm.types.length" @click="runAiGen">
           {{ aiGenerating ? '正在读取段落并出题…' : '生成候选题目' }}
         </el-button>
         <span v-if="aiModel" class="wk-sub">模型：{{ aiModel }}</span>

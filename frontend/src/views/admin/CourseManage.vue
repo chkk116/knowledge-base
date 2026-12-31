@@ -528,7 +528,8 @@ function saveCourseAndNext() {
 }
 
 const delCourse = (row) => ElMessageBox.confirm('删除课程会同时删除其章节，确定？', '提示', { type: 'warning' })
-  .then(() => adminDeleteCourse(row.id)).then(() => { ElMessage.success('已删除'); load() }).catch(() => {})
+  .then(() => adminDeleteCourse(row.id)).then(() => { ElMessage.success('已删除'); load() })
+  .catch((e) => { if (e !== 'cancel' && e !== 'close') ElMessage.error(errMsg(e, '删除课程失败')) })
 
 const openChapters = (row) => { selCourse.value = row; tab.value = 'chapters'; loadChapters() }
 const openChapter = async (row) => {
@@ -550,7 +551,8 @@ const saveChapter = () => {
     .finally(() => saving.value = false)
 }
 const delChapter = (row) => ElMessageBox.confirm('确定删除该章节？', '提示', { type: 'warning' })
-  .then(() => adminDeleteChapter(row.id)).then(() => { ElMessage.success('已删除'); loadChapters() }).catch(() => {})
+  .then(() => adminDeleteChapter(row.id)).then(() => { ElMessage.success('已删除'); loadChapters() })
+  .catch((e) => { if (e !== 'cancel' && e !== 'close') ElMessage.error(errMsg(e, '删除章节失败')) })
 
 onMounted(() => { load(); loadCategories() })
 </script>

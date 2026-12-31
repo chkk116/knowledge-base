@@ -1708,7 +1708,7 @@ const rateType = (r, lowSample) => {
     </el-dialog>
 
     <!-- 从模板新建 -->
-    <el-dialog v-model="tplDlg" title="从模板新建文档" width="640px">
+    <el-dialog v-model="tplDlg" title="从模板新建文档" width="min(640px, 94vw)">
       <el-input v-model="tplKeyword" placeholder="搜索模板名称 / 分类" clearable size="small" style="margin-bottom: 10px" />
       <div v-loading="tplLoading" class="tpl-list">
         <el-empty v-if="!tplLoading && !shownTemplates.length" description="还没有模板（管理员可在文档菜单里「存为模板」）" :image-size="80" />

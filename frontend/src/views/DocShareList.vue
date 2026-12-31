@@ -482,7 +482,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
                 :description="!auth.hasPerm('SHARE_CREATE') ? '暂无团队空间，点右上角「申请创建空间」由管理员开通并代建' : (myQuota.canCreate ? '暂无团队空间，点击右上角新建' : '暂无团队空间，当前额度已用尽，可申请扩容')" />
     </div>
 
-    <el-dialog v-model="dialog" width="620px" class="create-dialog" :close-on-click-modal="false">
+    <el-dialog v-model="dialog" width="min(620px, 94vw)" class="create-dialog" :close-on-click-modal="false">
       <template #header>
         <div class="dlg-head">
           <div class="space-icon lg" :style="{ background: PALETTE.find(p => p.key === form.color)?.grad }">
@@ -595,7 +595,7 @@ onBeforeUnmount(() => clearTimeout(userSearchTimer))
     </el-dialog>
 
     <!-- 创建空间申请（已达上限时） -->
-    <el-dialog v-model="applyDialog" width="620px" :close-on-click-modal="false" title="申请创建团队空间">
+    <el-dialog v-model="applyDialog" width="min(620px, 94vw)" :close-on-click-modal="false" title="申请创建团队空间">
       <el-alert type="info" :closable="false" show-icon
                 :title="auth.hasPerm('SHARE_CREATE')
                   ? '您已创建 ' + myQuota.ownedTeamCount + ' 个团队空间（上限 ' + myQuota.teamLimit + ' 个），超过上限需管理员审批通过后才会创建'

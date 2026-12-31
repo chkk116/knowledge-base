@@ -89,7 +89,7 @@ onMounted(load)
       </li>
     </ul>
 
-    <el-dialog v-model="preview" title="版本预览（只读）" width="760px" top="6vh">
+    <el-dialog v-model="preview" title="版本预览（只读）" width="min(760px, 94vw)" top="6vh">
       <template v-if="preview">
         <h3 style="margin:0 0 10px">{{ preview.title }}</h3>
         <div class="pv" v-html="preview.content"></div>
