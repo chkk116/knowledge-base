@@ -101,7 +101,7 @@ import java.util.Locale
  * 导出：多页合成 PDF（android.graphics.pdf，存 Documents）→ 打开 / 系统打印 / 分享；或上传图片建文档。
  */
 private data class ScanPage(val id: Long, val bitmap: Bitmap, val rotation: Int, val filter: Int)
-// filter: 0 原图 / 1 灰度 / 2 黑白增强
+// filter: 0 原图 / 1 灰度 / 2 黑白增强 / 3 去阴影（局部分块光照归一化）
 
 /** PDF 页宽（A4 300dpi 约 2480px，这里沿用 Web 端的 1240，高度按图片比例算） */
 private const val PDF_PAGE_WIDTH = 1240
@@ -267,7 +267,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         val idx = current
         val p = pages.getOrNull(idx) ?: return
         pages = pages.toMutableList().also {
-            it[idx] = p.copy(filter = (p.filter + 1) % 3)
+            it[idx] = p.copy(filter = (p.filter + 1) % 4)
         }
     }
 
@@ -292,6 +292,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         // createBitmap 会按矩阵算包围盒并把内容平移回 (0,0)：旋转/降采样一步到位，不留中间位图
         val rotated = Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
         if (p.filter == 0) return rotated
+        if (p.filter == 3) {
+            val clean = LocalOcr.enhanceForDocument(rotated)
+            if (rotated !== src && rotated !== clean) rotated.recycle()
+            return clean
+        }
         val out = Bitmap.createBitmap(rotated.width, rotated.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint().apply {
@@ -433,8 +438,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         }
     }
 
-    /** 离线识别单页或全部页文字（复用当前旋转与滤镜） */
-    fun runOfflineOcr(allPages: Boolean) {
+    /** 离线识别单页或全部页文字/表格（复用当前旋转与滤镜） */
+    fun runOfflineOcr(allPages: Boolean, tableMode: Boolean = false) {
         val targets = if (allPages) {
             pages.mapIndexed { idx, p -> idx to p }
         } else {
@@ -451,11 +456,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 val parts = ArrayList<String>()
                 for ((step, pair) in targets.withIndex()) {
                     val (pageIdx, page) = pair
-                    ocrProgress = if (targets.size > 1) "离线识别中 (${step + 1}/${targets.size})…" else "离线识别中…"
+                    ocrProgress = if (targets.size > 1) "离线识别中 (${step + 1}/${targets.size})…" else if (tableMode) "离线识表中…" else "离线识别中…"
                     val rendered = withContext(Dispatchers.Default) { renderPage(page) }
                     val text = try {
                         // 已在 renderPage 应用过用户所选滤镜，这里直接传 enhance = false
-                        LocalOcr.recognize(ctx, rendered, enhance = false)
+                        LocalOcr.recognize(ctx, rendered, enhance = false, tableMode = tableMode)
                     } finally {
                         if (rendered !== page.bitmap && !rendered.isRecycled) rendered.recycle()
                     }
@@ -464,10 +469,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                     }
                 }
                 if (parts.isEmpty()) {
-                    msg = "未识别出文字，可尝试切换「滤镜:增强」或旋转方向后重试"
+                    msg = "未识别出文字，可尝试切换滤镜「增强 / 去阴影」或旋转方向后重试"
                 } else {
                     ocrText = parts.joinToString("\n\n")
-                    ocrTitle = if (targets.size > 1) "离线识别（共 ${targets.size} 页）" else "离线识别（第 ${targets.first().first + 1} 页）"
+                    val modeTag = if (tableMode) "离线识表" else "离线识别"
+                    ocrTitle = if (targets.size > 1) "$modeTag（共 ${targets.size} 页）" else "$modeTag（第 ${targets.first().first + 1} 页）"
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -648,7 +654,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                     ) {
                         Icon(Icons.Filled.AutoFixHigh, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text(listOf("原图", "灰度", "增强")[cur.filter], fontSize = 11.5.sp, maxLines = 1)
+                        Text(listOf("原图", "灰度", "增强", "去阴影")[cur.filter], fontSize = 11.5.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         enabled = !ocrBusy,
@@ -691,25 +697,37 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val ocrPad = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
                     OutlinedButton(
                         enabled = !ocrBusy && !busy,
-                        onClick = { runOfflineOcr(allPages = false) },
+                        onClick = { runOfflineOcr(allPages = false, tableMode = false) },
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = ocrPad,
+                        modifier = Modifier.weight(1.2f),
+                    ) {
+                        Icon(Icons.Filled.DocumentScanner, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(if (ocrBusy) ocrProgress.ifBlank { "识别中…" } else "识字", fontSize = 11.5.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        enabled = !ocrBusy && !busy,
+                        onClick = { runOfflineOcr(allPages = false, tableMode = true) },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = ocrPad,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Filled.DocumentScanner, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (ocrBusy) ocrProgress.ifBlank { "识别中…" } else "离线识别本页", fontSize = 12.sp)
+                        Text("识表", fontSize = 11.5.sp, maxLines = 1)
                     }
                     if (pages.size > 1) {
                         OutlinedButton(
                             enabled = !ocrBusy && !busy,
-                            onClick = { runOfflineOcr(allPages = true) },
+                            onClick = { runOfflineOcr(allPages = true, tableMode = false) },
                             shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.weight(1f),
+                            contentPadding = ocrPad,
+                            modifier = Modifier.weight(1.2f),
                         ) {
-                            Text("识别全部 ${pages.size} 页", fontSize = 12.sp)
+                            Text("识别全部 ${pages.size} 页", fontSize = 11.5.sp, maxLines = 1)
                         }
                     }
                 }

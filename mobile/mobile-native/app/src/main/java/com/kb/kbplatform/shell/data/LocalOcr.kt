@@ -6,11 +6,8 @@ package com.kb.kbplatform.shell.data
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
-import android.graphics.Paint
+import android.graphics.Rect
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -27,8 +24,8 @@ import kotlin.coroutines.resumeWithException
  *
  * 优化点：
  * 1. 复用单例 `TextRecognizer`，避免每次识别冷启/销毁原生模型；
- * 2. 支持可选轻量图像增强（灰度 + 对比度拉伸），改善暗光/发黄纸张/阴影下的识别率；
- * 3. 按视觉块顺序重组段落：块内自动合并换行（中文不乱插空格），块间用 `\n\n` 分隔，保存成文档排版更干净。
+ * 2. 分块背景光场估计 + 双线性归一化去阴影增强（低内存条带扫描、无 OpenCV 依赖），压平纸张折痕与斜角阴影的同时保留中文细笔画；
+ * 3. 按视觉块重组段落；可选 `tableMode` 利用 ML Kit 行坐标重建 Markdown 表格，适合报销单/排班表/清单等结构化扫描件。
  */
 object LocalOcr {
 
@@ -51,32 +48,127 @@ object LocalOcr {
         return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
     }
 
-    /** 轻量文档增强：去色 + 适度提高对比度与亮度偏移，压暗纸张杂底、突出文字边缘（无 OpenCV 依赖） */
+    /**
+     * 轻量文档去阴影增强（纯 Kotlin、条带化低内存）：
+     * 1. 分块取最大亮度估算局部纸面底色（避开文字像素干扰），做两次 3×3 平滑消除块边界；
+     * 2. 双线性插值逐像素做光照归一化（lum * 255 / bg），消除斜拍阴影与发黄底色；
+     * 3. 柔和白点裁剪 + 轻对比度拉伸，保持中文细笔画抗锯齿边缘不糊断。
+     */
     fun enhanceForDocument(src: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(out)
-        val gray = ColorMatrix().apply { setSaturation(0f) }
-        val contrast = ColorMatrix(
-            floatArrayOf(
-                1.35f, 0f, 0f, 0f, -42f,
-                0f, 1.35f, 0f, 0f, -42f,
-                0f, 0f, 1.35f, 0f, -42f,
-                0f, 0f, 0f, 1f, 0f,
-            )
-        )
-        gray.postConcat(contrast)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            colorFilter = ColorMatrixColorFilter(gray)
+        val w = src.width
+        val h = src.height
+        if (w < 8 || h < 8) return src
+        val work = if (src.config == Bitmap.Config.ARGB_8888) src
+            else src.copy(Bitmap.Config.ARGB_8888, false) ?: return src
+        try {
+            val step = maxOf(16, maxOf(w, h) / 48)
+            val gw = (w + step - 1) / step
+            val gh = (h + step - 1) / step
+            val grid = IntArray(gw * gh)
+            val stripH = 64
+            val rowBuf = IntArray(w * minOf(stripH, h))
+
+            // Pass 1：条带扫描，统计每个分块内的最大亮度（纸面背景近似）
+            var y0 = 0
+            while (y0 < h) {
+                val rows = minOf(stripH, h - y0)
+                work.getPixels(rowBuf, 0, w, 0, y0, w, rows)
+                for (ry in 0 until rows) {
+                    val gyOff = ((y0 + ry) / step) * gw
+                    val pxOff = ry * w
+                    var gx = 0
+                    var x = 0
+                    while (x < w) {
+                        val endX = minOf(x + step, w)
+                        var localMax = grid[gyOff + gx]
+                        for (px in x until endX) {
+                            val c = rowBuf[pxOff + px]
+                            val lum = (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+                            if (lum > localMax) localMax = lum
+                        }
+                        grid[gyOff + gx] = localMax
+                        gx++
+                        x = endX
+                    }
+                }
+                y0 += rows
+            }
+
+            // 平滑背景光场（2 次 3×3 均值滤波），同时设下限防止纯黑块被除以 0 噪点爆炸
+            var bg = grid
+            val tmp = IntArray(gw * gh)
+            repeat(2) {
+                for (gy in 0 until gh) {
+                    for (gx in 0 until gw) {
+                        var sum = 0
+                        var cnt = 0
+                        for (dy in -1..1) {
+                            val ny = gy + dy
+                            if (ny !in 0 until gh) continue
+                            for (dx in -1..1) {
+                                val nx = gx + dx
+                                if (nx !in 0 until gw) continue
+                                sum += bg[ny * gw + nx]
+                                cnt++
+                            }
+                        }
+                        tmp[gy * gw + gx] = maxOf(sum / cnt, 40)
+                    }
+                }
+                System.arraycopy(tmp, 0, bg, 0, bg.size)
+            }
+
+            // Pass 2：双线性插值归一化 + 柔和白底压白（保留笔画灰阶）
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val halfStep = step * 0.5f
+            val invStep = 1f / step
+            y0 = 0
+            while (y0 < h) {
+                val rows = minOf(stripH, h - y0)
+                work.getPixels(rowBuf, 0, w, 0, y0, w, rows)
+                for (ry in 0 until rows) {
+                    val fy = ((y0 + ry - halfStep) * invStep).coerceIn(0f, (gh - 1).toFloat())
+                    val gy0 = fy.toInt()
+                    val gy1 = minOf(gy0 + 1, gh - 1)
+                    val wy = fy - gy0
+                    val row0 = gy0 * gw
+                    val row1 = gy1 * gw
+                    val pxOff = ry * w
+                    for (x in 0 until w) {
+                        val fx = ((x - halfStep) * invStep).coerceIn(0f, (gw - 1).toFloat())
+                        val gx0 = fx.toInt()
+                        val gx1 = minOf(gx0 + 1, gw - 1)
+                        val wx = fx - gx0
+                        val top = bg[row0 + gx0] + (bg[row0 + gx1] - bg[row0 + gx0]) * wx
+                        val bot = bg[row1 + gx0] + (bg[row1 + gx1] - bg[row1 + gx0]) * wx
+                        val localBg = (top + (bot - top) * wy).toInt().coerceAtLeast(40)
+
+                        val c = rowBuf[pxOff + x]
+                        val lum = (((c shr 16) and 0xFF) * 77 + ((c shr 8) and 0xFF) * 150 + (c and 0xFF) * 29) shr 8
+                        val norm = (lum * 255) / localBg
+                        val v = when {
+                            norm >= 224 -> 255
+                            norm <= 60 -> (norm * 0.55f).toInt()
+                            else -> ((norm - 60) * 255f / 164f).toInt().coerceIn(0, 255)
+                        }
+                        rowBuf[pxOff + x] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                    }
+                }
+                out.setPixels(rowBuf, 0, w, 0, y0, w, rows)
+                y0 += rows
+            }
+            return out
+        } finally {
+            if (work !== src && !work.isRecycled) work.recycle()
         }
-        canvas.drawBitmap(src, 0f, 0f, paint)
-        return out
     }
 
-    /** 识别一张图（中文+英文混合），返回整理后的段落文本；失败抛异常由 UI 提示 */
+    /** 识别一张图（中文+英文混合），返回整理后的段落文本或 Markdown 表格；失败抛异常由 UI 提示 */
     suspend fun recognize(
         ctx: Context,
         bitmap: Bitmap,
         enhance: Boolean = false,
+        tableMode: Boolean = false,
     ): String = withContext(Dispatchers.Default) {
         val inputBmp = if (enhance) enhanceForDocument(bitmap) else bitmap
         try {
@@ -86,10 +178,103 @@ object LocalOcr {
                     .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
                     .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
             }
-            formatParagraphs(result)
+            if (tableMode) formatTableMarkdown(result, inputBmp.width) else formatParagraphs(result)
         } finally {
             if (inputBmp !== bitmap && !inputBmp.isRecycled) inputBmp.recycle()
         }
+    }
+
+    private data class Frag(val text: String, val box: Rect)
+
+    /**
+     * 基于 ML Kit 行坐标重建 Markdown 表格：
+     * - 纵轴重叠度/中心距聚类成视觉行；
+     * - 从多列行聚类列起始横坐标；若有效列 ≥ 2 且多列行 ≥ 2，则输出对齐的 Markdown 表格，
+     *   其余单列标题/说明文字原样保留在表格前后；否则退回普通段落排版。
+     */
+    private fun formatTableMarkdown(result: Text, imageWidth: Int): String {
+        val frags = result.textBlocks.flatMap { block ->
+            block.lines.mapNotNull { line ->
+                val txt = line.text.trim()
+                val box = line.boundingBox
+                if (txt.isEmpty() || box == null) null else Frag(txt, box)
+            }
+        }
+        if (frags.size < 4) return formatParagraphs(result)
+
+        val heights = frags.map { it.box.height().coerceAtLeast(1) }.sorted()
+        val medianH = heights[heights.size / 2]
+
+        // 1. 聚类成视觉行
+        val byY = frags.sortedWith(compareBy({ it.box.centerY() }, { it.box.left }))
+        val rows = ArrayList<MutableList<Frag>>()
+        for (f in byY) {
+            val hit = rows.lastOrNull()?.let { last ->
+                val ref = last.first().box
+                val overlap = minOf(ref.bottom, f.box.bottom) - maxOf(ref.top, f.box.top)
+                val minH = minOf(ref.height(), f.box.height()).coerceAtLeast(1)
+                overlap >= minH * 0.45f || kotlin.math.abs(ref.centerY() - f.box.centerY()) <= minH * 0.55f
+            } ?: false
+            if (hit) rows.last().add(f) else rows.add(mutableListOf(f))
+        }
+        rows.forEach { r -> r.sortBy { it.box.left } }
+
+        val multiRows = rows.filter { it.size >= 2 }
+        if (multiRows.size < 2) return formatParagraphs(result)
+
+        // 2. 从多列行聚类列 X 起点
+        val colGap = maxOf((medianH * 1.4f).toInt(), (imageWidth * 0.045f).toInt())
+        val colXs = ArrayList<Int>()
+        for (x in multiRows.flatMap { r -> r.map { it.box.left } }.sorted()) {
+            val idx = colXs.indexOfFirst { kotlin.math.abs(it - x) <= colGap }
+            if (idx < 0) colXs.add(x) else colXs[idx] = (colXs[idx] + x) / 2
+        }
+        colXs.sort()
+        if (colXs.size < 2) return formatParagraphs(result)
+
+        // 3. 按表区段输出：连续多列区域（及其间夹杂的少量单列续行）渲染为 Markdown 表格
+        val firstTable = rows.indexOfFirst { it.size >= 2 }
+        val lastTable = rows.indexOfLast { it.size >= 2 }
+        val sb = StringBuilder()
+
+        fun appendProse(range: IntRange) {
+            for (i in range) {
+                val line = rows[i].joinToString(" ") { it.text }.trim()
+                if (line.isNotEmpty()) sb.append(line).append('\n')
+            }
+        }
+        fun escCell(s: String): String = s.replace("|", "\\|").replace("\n", " ").trim()
+
+        if (firstTable > 0) {
+            appendProse(0 until firstTable)
+            sb.append('\n')
+        }
+        var headerEmitted = false
+        for (i in firstTable..lastTable) {
+            val cells = Array(colXs.size) { StringBuilder() }
+            for (f in rows[i]) {
+                var best = 0
+                var bestDist = Int.MAX_VALUE
+                for (c in colXs.indices) {
+                    val d = kotlin.math.abs(f.box.left - colXs[c])
+                    if (d < bestDist) { bestDist = d; best = c }
+                }
+                if (cells[best].isNotEmpty()) cells[best].append(' ')
+                cells[best].append(f.text)
+            }
+            sb.append("| ")
+                .append(cells.joinToString(" | ") { escCell(it.toString()) })
+                .append(" |\n")
+            if (!headerEmitted) {
+                sb.append("| ").append(colXs.joinToString(" | ") { "---" }).append(" |\n")
+                headerEmitted = true
+            }
+        }
+        if (lastTable < rows.lastIndex) {
+            sb.append('\n')
+            appendProse((lastTable + 1)..rows.lastIndex)
+        }
+        return sb.toString().trim().ifBlank { formatParagraphs(result) }
     }
 
     /** 将 ML Kit 的文本块按「上→下、左→右」整理为可读段落 */
