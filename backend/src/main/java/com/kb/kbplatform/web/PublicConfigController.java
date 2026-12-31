@@ -37,9 +37,12 @@ public class PublicConfigController {
             tools.jackson.databind.json.JsonMapper.builder().build();
 
     private final SysSettingRepository settingRepo;
+    private final com.kb.kbplatform.service.MailService mailService;
 
-    public PublicConfigController(SysSettingRepository settingRepo) {
+    public PublicConfigController(SysSettingRepository settingRepo,
+                                  com.kb.kbplatform.service.MailService mailService) {
         this.settingRepo = settingRepo;
+        this.mailService = mailService;
     }
 
     // ---------------- JSON 树读取工具（全部容错，坏配置一律走缺省值） ----------------
@@ -114,6 +117,8 @@ public class PublicConfigController {
             allowRegister = Boolean.TRUE.equals(bool(an, "allowRegister"));
         }
         r.put("allowRegister", allowRegister);
+        // 是否已配置并启用 SMTP 发信（仅下发布尔态，供登录页决定展示「邮箱找回」还是「联系管理员」）
+        r.put("mailEnabled", mailService.isConfigured());
         return r;
     }
 

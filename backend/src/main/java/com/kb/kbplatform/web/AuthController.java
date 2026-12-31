@@ -39,6 +39,13 @@ public class AuthController {
     private final com.kb.kbplatform.service.PasswordResetService passwordResetService;
     private final com.kb.kbplatform.service.QrLoginService qrLoginService;
     private final com.kb.kbplatform.repository.SysSettingRepository settingRepo;
+    private final com.kb.kbplatform.service.MailService mailService;
+    private final String siteBaseUrl;
+
+    private static final java.util.regex.Pattern EMAIL_RE =
+            java.util.regex.Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[A-Za-z]{2,}$");
+    private static final String FORGOT_OK_MSG =
+            "如果该邮箱已绑定并完成验证，重置链接已发送（30 分钟内有效，请留意垃圾箱）。";
 
     private static final tools.jackson.databind.json.JsonMapper AUTH_POLICY_JSON =
             tools.jackson.databind.json.JsonMapper.builder().build();
@@ -50,7 +57,9 @@ public class AuthController {
                           com.kb.kbplatform.service.AccountDeletionService deletionService,
                           com.kb.kbplatform.service.PasswordResetService passwordResetService,
                           com.kb.kbplatform.service.QrLoginService qrLoginService,
-                          com.kb.kbplatform.repository.SysSettingRepository settingRepo) {
+                          com.kb.kbplatform.repository.SysSettingRepository settingRepo,
+                          com.kb.kbplatform.service.MailService mailService,
+                          @org.springframework.beans.factory.annotation.Value("${KB_PUBLIC_BASE_URL:https://kb.example.com}") String siteBaseUrl) {
         this.authService = authService;
         this.userRepo = userRepo;
         this.captchaService = captchaService;
@@ -61,6 +70,9 @@ public class AuthController {
         this.passwordResetService = passwordResetService;
         this.qrLoginService = qrLoginService;
         this.settingRepo = settingRepo;
+        this.mailService = mailService;
+        String base = siteBaseUrl == null ? "" : siteBaseUrl.trim();
+        this.siteBaseUrl = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
     }
 
     /** 是否允许外部自助注册（默认关闭，只有后台 auth_policy.allowRegister 显式为 true 才放行） */
@@ -217,6 +229,52 @@ public class AuthController {
         }
         if (r == null) throw new BizException("参数不合法");
         return passwordResetService.reset(r.token, r.password);
+    }
+
+    /**
+     * 自助邮箱找回密码（公开）：滑块验证 + IP/邮箱双维限流 + 严格防账号枚举。
+     * 重置链接一律使用服务端配置的 KB_PUBLIC_BASE_URL，绝不采信请求头 Host/Origin。
+     */
+    @PostMapping("/forgot-password")
+    public Map<String, Object> forgotPassword(@RequestBody(required = false) ForgotPwdReq r,
+                                              jakarta.servlet.http.HttpServletRequest request) {
+        if (!mailService.isConfigured()) {
+            throw new BizException("当前站点未启用邮件发信，请联系管理员在「用户管理」中生成一次性重置链接", "MAIL_DISABLED");
+        }
+        String ip = com.kb.kbplatform.security.ClientIp.resolve(request);
+        if (!rateLimit.allow("forgot:ip:" + ip, 5, 10L * 60 * 1000)) {
+            throw new BizException("请求过于频繁，请 10 分钟后再试");
+        }
+        if (r == null || !captchaService.consume(r.captchaToken)) {
+            throw new BizException("请先完成滑动验证或刷新后重试", "CAPTCHA_REQUIRED");
+        }
+        String email = r.email == null ? "" : r.email.trim().toLowerCase(java.util.Locale.ROOT);
+        if (email.isEmpty() || email.length() > 160 || !EMAIL_RE.matcher(email).matches()) {
+            throw new BizException("请输入正确的邮箱地址");
+        }
+        // 单邮箱频控命中也返回同一句成功文案，避免被用作探测邮箱是否存在
+        if (!rateLimit.allow("forgot:email:" + email, 3, 10L * 60 * 1000)) {
+            return Map.of("ok", true, "message", FORGOT_OK_MSG);
+        }
+        userRepo.findByEmail(email)
+                .filter(u -> u.isEnabled() && u.isEmailVerified())
+                .ifPresent(u -> {
+                    try {
+                        Map<String, Object> link = passwordResetService.createLink(u.getId(), u.getId());
+                        String token = java.net.URLEncoder.encode(
+                                String.valueOf(link.get("token")), java.nio.charset.StandardCharsets.UTF_8);
+                        String url = siteBaseUrl + "/reset-password?token=" + token;
+                        mailService.sendResetLink(u, url);
+                    } catch (Exception e) {
+                        log.warn("自助找回密码发信失败（uid={}）：{}", u.getId(), e.getMessage());
+                    }
+                });
+        return Map.of("ok", true, "message", FORGOT_OK_MSG);
+    }
+
+    public static class ForgotPwdReq {
+        public String email;
+        public String captchaToken;
     }
 
     public static class ResetPwdReq {

@@ -119,19 +119,81 @@ async function doLogin() {
   }
 }
 
+const mailEnabled = ref(false)
+const forgotOpen = ref(false)
+const forgotEmail = ref('')
+const forgotBusy = ref(false)
+const forgotMsg = ref('')
+const forgotOk = ref(false)
+const captchaFor = ref('login') // 'login' | 'forgot'
+
+async function loadMailConfig() {
+  try {
+    const r = await fetch(resolveUrl('/api/public/login-config'))
+    if (r.ok) {
+      const d = await r.json()
+      mailEnabled.value = !!d?.mailEnabled
+    }
+  } catch { /* 拉不到保持回落提示 */ }
+}
+
 function onCaptchaOk(token) {
-  captchaToken.value = token
   showCaptcha.value = false
+  if (captchaFor.value === 'forgot') {
+    sendForgotEmail(token)
+    return
+  }
+  captchaToken.value = token
   if (username.value.trim() && password.value) doLogin()
 }
 
 function onForgot() {
-  // 与桌面端保持一致：管理员在「用户管理」生成一次性重置链接（30 分钟有效），或后台配好 SMTP 后由邮件发送
-  window.__kbMsgBox?.alert(
-    '请联系管理员在「用户管理」中为你生成一次性重置链接（30 分钟内有效），打开链接即可自己设置新密码。',
-    '忘记密码',
-    { confirmButtonText: '知道了' }
-  )
+  if (!mailEnabled.value) {
+    // 后台未启用 SMTP：回退引导管理员在「用户管理」生成一次性重置链接（30 分钟有效）
+    window.__kbMsgBox?.alert(
+      '请联系管理员在「用户管理」中为你生成一次性重置链接（30 分钟内有效），打开链接即可自己设置新密码。',
+      '忘记密码',
+      { confirmButtonText: '知道了' }
+    )
+    return
+  }
+  forgotEmail.value = ''
+  forgotMsg.value = ''
+  forgotOk.value = false
+  forgotOpen.value = true
+}
+
+function triggerForgotCaptcha() {
+  const email = forgotEmail.value.trim()
+  if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email)) {
+    forgotOk.value = false
+    forgotMsg.value = '请输入正确的邮箱地址'
+    return
+  }
+  forgotMsg.value = ''
+  captchaFor.value = 'forgot'
+  showCaptcha.value = true
+}
+
+async function sendForgotEmail(token) {
+  forgotBusy.value = true
+  try {
+    const r = await fetch(resolveUrl('/api/auth/forgot-password'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: forgotEmail.value.trim(), captchaToken: token }),
+    })
+    const d = await r.json().catch(() => ({}))
+    if (!r.ok || d?.error) throw new Error(d?.error || '发送失败，请稍后再试')
+    forgotOk.value = true
+    forgotMsg.value = d?.message || '如果该邮箱已绑定并完成验证，重置链接已发送（30 分钟内有效）。'
+  } catch (e) {
+    forgotOk.value = false
+    forgotMsg.value = e?.message || '发送失败，请稍后再试'
+  } finally {
+    forgotBusy.value = false
+    captchaFor.value = 'login'
+  }
 }
 
 // ---------- 粒子连线动画（移动端漂移版；prefers-reduced-motion 只画静态一帧） ----------
@@ -216,7 +278,7 @@ function startParticles() {
     particleRaf = 0
   }
 }
-onMounted(() => { startParticles(); loadSsoOptions() })
+onMounted(() => { startParticles(); loadSsoOptions(); loadMailConfig() })
 onUnmounted(() => { if (particleCleanup) particleCleanup() })
 </script>
 
@@ -354,11 +416,33 @@ onUnmounted(() => { if (particleCleanup) particleCleanup() })
     <SiteFooter compact />
 
     <transition name="sheet-up">
-      <div v-if="showCaptcha" class="m-sheet-mask" @click.self="showCaptcha = false">
+      <div v-if="forgotOpen" class="m-sheet-mask" @click.self="forgotOpen = false">
+        <div class="m-sheet" style="padding:18px 20px calc(env(safe-area-inset-bottom) + 20px)">
+          <div class="m-sheet-grip"></div>
+          <div class="m-sheet-title">通过邮箱找回密码</div>
+          <p style="margin:6px 0 12px;font-size:12.5px;color:#64748b;line-height:1.55">
+            输入已绑定并验证的邮箱，我们会发送一次性重置链接（30 分钟内有效）。若未收到或未绑定邮箱，请联系管理员生成。
+          </p>
+          <div class="pill" style="margin-bottom:10px">
+            <input v-model="forgotEmail" type="email" placeholder="请输入绑定邮箱"
+                   style="flex:1;border:none;outline:none;background:transparent;font-size:14px" />
+          </div>
+          <p v-if="forgotMsg" :style="{ margin: '0 0 10px', fontSize: '12.5px', lineHeight: 1.5, color: forgotOk ? '#059669' : '#dc2626' }">
+            {{ forgotMsg }}
+          </p>
+          <button type="button" class="m-btn" style="width:100%" :disabled="forgotBusy" @click="triggerForgotCaptcha">
+            {{ forgotBusy ? '发送中…' : '发送重置链接' }}
+          </button>
+        </div>
+      </div>
+    </transition>
+
+    <transition name="sheet-up">
+      <div v-if="showCaptcha" class="m-sheet-mask" @click.self="showCaptcha = false; captchaFor = 'login'">
         <div class="m-sheet captcha-sheet">
           <div class="m-sheet-grip"></div>
           <div class="m-sheet-title">完成安全验证</div>
-          <SlideCaptcha @success="onCaptchaOk" @close="showCaptcha = false" />
+          <SlideCaptcha @success="onCaptchaOk" @close="showCaptcha = false; captchaFor = 'login'" />
         </div>
       </div>
     </transition>

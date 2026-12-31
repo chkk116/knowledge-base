@@ -48,6 +48,8 @@ export const ssoExchange = (ticket) => api.post('/auth/sso/ticket/exchange', { t
 export const exportMyData = () => api.get('/me/export', { responseType: 'blob', timeout: 120000 })
 
 // ---- 密码重置链接（公开，无需登录）----
+export const forgotPwd = (email, captchaToken) =>
+  api.post('/auth/forgot-password', { email, captchaToken })
 export const resetPwdCheck = (token) => api.get('/auth/reset-password/check', { params: { token } })
 export const resetPwd = (token, password) => api.post('/auth/reset-password', { token, password })
 

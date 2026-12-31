@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import QRCode from 'qrcode'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ssoOptions, ssoLdapLogin } from '../api/auth'
+import { ssoOptions, ssoLdapLogin, forgotPwd } from '../api/auth'
 import { User, Lock, Promotion, ChatDotRound, ChatLineRound } from '@element-plus/icons-vue'
 import { useAuthStore } from '../store/auth'
 import SlideCaptcha from '../components/SlideCaptcha.vue'
@@ -19,13 +19,57 @@ const password = ref('')
 const captchaToken = ref('')
 const slidePassed = ref(false)
 const loading = ref(false)
-/** 忘记密码：无 SMTP 时由管理员生成一次性链接（30 分钟有效），用户自己设新密码 */
+/** 忘记密码：已启用 SMTP 时弹窗通过绑定邮箱自助发送重置链接；未启用时引导管理员生成一次性链接 */
+const mailEnabled = ref(false)
+const forgotOpen = ref(false)
+const forgotEmail = ref('')
+const forgotBusy = ref(false)
+const forgotMsg = ref('')
+const forgotOk = ref(false)
+const forgotCaptchaOpen = ref(false)
+const forgotCaptchaNonce = ref(0)
+
 function showForgot() {
-  ElMessageBox.alert(
-    '请联系管理员在「用户管理」中为你生成一次性重置链接（30 分钟内有效），打开链接即可自己设置新密码。',
-    '忘记密码',
-    { confirmButtonText: '知道了' }
-  ).catch(() => {})
+  if (!mailEnabled.value) {
+    ElMessageBox.alert(
+      '请联系管理员在「用户管理」中为你生成一次性重置链接（30 分钟内有效），打开链接即可自己设置新密码。',
+      '忘记密码',
+      { confirmButtonText: '知道了' }
+    ).catch(() => {})
+    return
+  }
+  forgotEmail.value = ''
+  forgotMsg.value = ''
+  forgotOk.value = false
+  forgotOpen.value = true
+}
+
+function submitForgot() {
+  const email = forgotEmail.value.trim()
+  if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email)) {
+    forgotOk.value = false
+    forgotMsg.value = '请输入正确的邮箱地址'
+    return
+  }
+  forgotMsg.value = ''
+  forgotCaptchaNonce.value++
+  forgotCaptchaOpen.value = true
+}
+
+async function onForgotSlideSuccess(token) {
+  forgotCaptchaOpen.value = false
+  forgotBusy.value = true
+  forgotMsg.value = ''
+  try {
+    const { data } = await forgotPwd(forgotEmail.value.trim(), token)
+    forgotOk.value = true
+    forgotMsg.value = data?.message || '如果该邮箱已绑定并完成验证，重置链接已发送（30 分钟内有效）。'
+  } catch (e) {
+    forgotOk.value = false
+    forgotMsg.value = e?.response?.data?.error || e?.message || '发送失败，请稍后再试'
+  } finally {
+    forgotBusy.value = false
+  }
 }
 
 const captchaOpen = ref(false)
@@ -317,6 +361,7 @@ onMounted(async () => {
     if (data?.supportUrl) supportUrl = data.supportUrl
     if (data?.wxImage) wxImage.value = data.wxImage
     if (data?.supportImage) supportImage.value = data.supportImage
+    mailEnabled.value = !!data?.mailEnabled
     if (data?.items) { try { items = JSON.parse(data.items) } catch (e) { items = null } }
   } catch (e) { /* 拉不到配置就用默认地址，不阻塞登录 */ }
   const opt = { type: 'svg', margin: 1, width: 96, errorCorrectionLevel: 'H', color: { dark: '#1e2a3f', light: '#ffffff' } }
@@ -696,6 +741,29 @@ function startParticles() {
     <div v-if="captchaOpen" class="captcha-mask" @click.self="onCaptchaClose">
       <div class="captcha-pop">
         <SlideCaptcha :key="captchaNonce" @success="onSlideSuccess" @close="onCaptchaClose" />
+      </div>
+    </div>
+
+    <!-- 自助邮箱找回密码（仅在后台已启用 SMTP 时弹出） -->
+    <el-dialog v-model="forgotOpen" title="通过邮箱找回密码" width="420px" :close-on-click-modal="false">
+      <p style="margin:0 0 12px;font-size:13px;color:#64748b;line-height:1.6">
+        输入账号已绑定并验证的邮箱，我们会向该邮箱发送一次性重置链接（30 分钟内有效）。若未收到或未绑定邮箱，请联系管理员生成重置链接。
+      </p>
+      <el-input v-model="forgotEmail" placeholder="请输入绑定邮箱（如 name@example.com）" clearable
+                :disabled="forgotBusy" @keyup.enter="submitForgot" />
+      <p v-if="forgotMsg" :style="{ margin: '10px 0 0', fontSize: '12.5px', lineHeight: 1.5, color: forgotOk ? '#059669' : '#dc2626' }">
+        {{ forgotMsg }}
+      </p>
+      <template #footer>
+        <el-button @click="forgotOpen = false">关闭</el-button>
+        <el-button type="primary" :loading="forgotBusy" @click="submitForgot">发送重置链接</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 找回密码滑块验证码 -->
+    <div v-if="forgotCaptchaOpen" class="captcha-mask" @click.self="forgotCaptchaOpen = false">
+      <div class="captcha-pop">
+        <SlideCaptcha :key="forgotCaptchaNonce" @success="onForgotSlideSuccess" @close="forgotCaptchaOpen = false" />
       </div>
     </div>
   </div>

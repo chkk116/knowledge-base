@@ -182,6 +182,7 @@ class AuthFilterTest {
                 Arguments.of("POST", "/api/auth/qr/scan", Actor.ANON, 401),
                 Arguments.of("POST", "/api/auth/reset-password", Actor.ANON, 200),
                 Arguments.of("GET", "/api/auth/reset-password/check", Actor.ANON, 200),
+                Arguments.of("POST", "/api/auth/forgot-password", Actor.ANON, 200),
                 Arguments.of("GET", "/api/mail/oauth/callback", Actor.ANON, 200),
                 Arguments.of("GET", "/api/software/42/download", Actor.ANON, 200),
                 Arguments.of("POST", "/api/software/42/download", Actor.ANON, 401),
