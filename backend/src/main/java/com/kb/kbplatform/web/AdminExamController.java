@@ -161,6 +161,24 @@ public class AdminExamController {
         return Map.of("ok", true, "deleted", n);
     }
 
+    /** 批量标记题目出处已核对：把 sourceDocUpdatedAt 刷新为来源文档当前更新时间，消除「原文已改版」提醒 */
+    @PostMapping("/questions/ack-source")
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> ackQuestionSource(@RequestAttribute("kbUser") TokenClaims c, @RequestBody IdsReq req) {
+        requirePerm(c, "EXAM_MANAGE");
+        List<Long> ids = req == null || req.ids == null ? List.of() : req.ids.stream().filter(java.util.Objects::nonNull).distinct().limit(100).toList();
+        if (ids.isEmpty()) throw new ResponseStatusException(BAD_REQUEST, "未选择要核对的题目");
+        int updated = 0;
+        for (Long id : ids) {
+            Question q = svc.adminGetQuestion(id);
+            if (q.getSourceShareId() == null || q.getSourceDocId() == null) continue;
+            var doc = docShare.getDoc(q.getSourceShareId(), q.getSourceDocId(), c.userId(), c.isAdmin());
+            svc.adminAckQuestionSourceTimestamp(q.getId(), doc.getUpdatedAt());
+            updated++;
+        }
+        return Map.of("ok", true, "updated", updated);
+    }
+
     /** 题库批量导入（Excel）。逐行导入、逐行报错，返回 { imported, failed:[{row,reason}] } */
     @PostMapping("/questions/import")
     public Map<String, Object> importQuestions(@RequestAttribute("kbUser") TokenClaims c,

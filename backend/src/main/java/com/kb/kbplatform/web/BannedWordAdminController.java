@@ -153,8 +153,13 @@ public class BannedWordAdminController {
                                    @RequestBody Map<String, Object> body) {
         requirePerm(c);
         Object lid = body.get("libraryId");
-        if (lid == null) throw new org.springframework.web.server.ResponseStatusException(BAD_REQUEST, "请选择目标词库");
-        Long libraryId = Long.valueOf(lid.toString());
+        if (lid == null || lid.toString().isBlank()) throw new org.springframework.web.server.ResponseStatusException(BAD_REQUEST, "请选择目标词库");
+        Long libraryId;
+        try {
+            libraryId = Long.valueOf(lid.toString().trim());
+        } catch (NumberFormatException e) {
+            throw new org.springframework.web.server.ResponseStatusException(BAD_REQUEST, "词库 ID 格式不正确");
+        }
         if (!libRepo.existsById(libraryId)) throw new org.springframework.web.server.ResponseStatusException(NOT_FOUND, "词库不存在");
         String raw = (String) body.get("words");
         if (raw == null || raw.isBlank()) throw new org.springframework.web.server.ResponseStatusException(BAD_REQUEST, "词不能为空");

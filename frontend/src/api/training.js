@@ -212,6 +212,10 @@ export const docWeakPoints = (shareId, docId) =>
 export const examWeakClauses = (params = {}) =>
   api.get('/exams/weak-clauses', { params })
 
+// 标记题目出处已核对（消除「原文已改版」提醒）
+export const adminAckQuestionSource = (ids) =>
+  api.post('/admin/exams/questions/ack-source', { ids })
+
 // ---- 我的测验（个人自测，不依赖 EXAM_MANAGE）----
 // 个人题库与公共题库靠分类隔离：后端强制 category=个人-{userId}
 export const selfExamStats = () => api.get('/exams/self/stats')

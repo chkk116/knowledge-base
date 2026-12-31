@@ -110,12 +110,26 @@ public class AnnouncementAdminController {
     private int intv(Object o) {
         if (o == null) return 0;
         if (o instanceof Number n) return n.intValue();
-        return Integer.parseInt(String.valueOf(o));
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return 0;
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "排序或数值参数必须是整数");
+        }
     }
 
     private Integer intvOrNull(Object o) {
         if (o == null) return null;
         if (o instanceof Number n) return n.intValue();
-        return Integer.parseInt(String.valueOf(o));
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "数值参数必须是整数");
+        }
     }
 }

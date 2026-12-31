@@ -114,8 +114,7 @@ public class CommentController {
         if (!"PUBLISHED".equals(d.getStatus())) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "内容尚未发布（审核中），暂不可评论");
         }
-        Object pid = body.get("parentId");
-        Long parentId = (pid == null || pid.toString().isBlank()) ? null : Long.valueOf(pid.toString());
+        Long parentId = parseLongOpt(body.get("parentId"), "父评论 ID");
         return withUser(List.of(svc.add(id, c, (String) body.get("content"), parentId))).get(0);
     }
 
@@ -135,8 +134,8 @@ public class CommentController {
         if (!rateLimit.allow("comment:user:" + c.userId(), 10, 60L * 1000)) {
             throw new BizException("评论过于频繁，请稍后再试");
         }
-        if (tid == null || tid.toString().isBlank()) throw new IllegalArgumentException("缺少 targetId");
-        Long targetId = Long.valueOf(tid.toString());
+        Long targetId = parseLongOpt(tid, "目标 ID");
+        if (targetId == null) throw new IllegalArgumentException("缺少 targetId");
         // 审核中/下架的文章不允许评论（DOC=帖子体系）
         if ("DOC".equalsIgnoreCase(targetType)) {
             var d = docRepo.findById(targetId).orElse(null);
@@ -145,9 +144,19 @@ public class CommentController {
                 throw new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN, "内容尚未发布（审核中），暂不可评论");
             }
         }
-        Object pid = body.get("parentId");
-        Long parentId = (pid == null || pid.toString().isBlank()) ? null : Long.valueOf(pid.toString());
+        Long parentId = parseLongOpt(body.get("parentId"), "父评论 ID");
         return withUser(List.of(svc.add(targetType, targetId, c, (String) body.get("content"), parentId))).get(0);
+    }
+
+    private static Long parseLongOpt(Object raw, String label) {
+        if (raw == null) return null;
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try {
+            return Long.valueOf(s);
+        } catch (NumberFormatException e) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, label + "格式不正确");
+        }
     }
 
     /** 删除评论：管理员可删任意评论，普通用户仅能删自己的 */

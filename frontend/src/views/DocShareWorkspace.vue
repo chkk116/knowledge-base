@@ -1656,7 +1656,14 @@ const rateType = (r, lowSample) => {
         <el-empty v-else-if="!weakLoading" description="暂无关联考题：可到「题库与试卷 → AI 出题」选本文生成带出处的考题" :image-size="70" />
       </div>
       <template #footer>
-        <el-button v-if="auth.hasPerm('EXAM_MANAGE')" plain @click="weakDlg = false; router.push('/admin/exams')">去题库 AI 出题</el-button>
+        <el-button v-if="auth.hasPerm('EXAM_MANAGE')" plain
+                   @click="weakDlg = false; router.push({ path: '/admin/exams', query: { tab: 'weak', shareId: String(shareId) } })">
+          易错条款总表
+        </el-button>
+        <el-button v-if="auth.hasPerm('EXAM_MANAGE') && activeDoc" plain type="success"
+                   @click="weakDlg = false; router.push({ path: '/admin/exams', query: { ai: '1', shareId: String(shareId), docId: String(activeDoc.id), topic: activeDoc.title || '' } })">
+          为本文 AI 出题
+        </el-button>
         <el-button type="primary" @click="weakDlg = false">关闭</el-button>
       </template>
     </el-dialog>

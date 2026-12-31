@@ -660,6 +660,14 @@ public class ExamService {
         return p;
     }
 
+    /** 仅刷新题目绑定来源文档的核对时间戳，不重建选项行 */
+    @Transactional(rollbackFor = Exception.class)
+    public Question adminAckQuestionSourceTimestamp(Long id, java.time.LocalDateTime updatedAt) {
+        Question q = adminGetQuestion(id);
+        q.setSourceDocUpdatedAt(updatedAt);
+        return questionRepo.save(q);
+    }
+
     /** 保存题目：选项清理为派生删除（需事务），且多步写入需原子 */
     @Transactional(rollbackFor = Exception.class)
     public Question adminSaveQuestion(Question q, List<QuestionOption> options) {

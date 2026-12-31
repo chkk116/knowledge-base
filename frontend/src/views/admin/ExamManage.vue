@@ -102,6 +102,7 @@
           <el-switch v-model="weakMinFive" active-text="仅看作答≥5次" @change="loadWeak" />
           <el-button plain :loading="loadingW" @click="loadWeak">刷新</el-button>
           <el-button plain :disabled="!(weakData?.items || []).length" @click="exportWeakCsv">导出 CSV</el-button>
+          <el-button type="warning" plain :loading="retrainBusy" :disabled="!(weakData?.items || []).length" @click="buildRetrainPaper">一键组复训卷</el-button>
           <el-button type="success" plain style="margin-left:auto" @click="openAiGen">AI 出题补出处</el-button>
         </div>
 
@@ -164,9 +165,12 @@
               <span v-else class="wk-sub">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="100" align="center">
+          <el-table-column label="操作" width="146" align="center">
             <template #default="{ row }">
               <el-button size="small" link type="primary" @click="jumpSourceDoc(row.shareId, row.docId)">修订原文</el-button>
+              <el-button v-if="row.docOutdated" size="small" link type="success"
+                         :loading="ackingKey === row.shareId + ':' + row.docId + ':' + row.sourceQuote"
+                         @click="ackClauseSource(row)">已核对</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -420,7 +424,7 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { errMsg } from '../../utils/errMsg'
 import { listMyShares, listShareDocs } from '../../api/docShare'
@@ -428,11 +432,12 @@ import {
   adminQuestions, adminCreateQuestion, adminUpdateQuestion, adminDeleteQuestion, adminGetQuestion,
   adminPapers, adminCreatePaper, adminUpdatePaper, adminDeletePaper, adminAssemble,
   adminBatchDeleteQuestions, adminBatchDeletePapers, adminSetPaperMock,
-  adminAiGenerateQuestions, adminBatchCreateQuestions, examWeakClauses,
+  adminAiGenerateQuestions, adminBatchCreateQuestions, examWeakClauses, adminAckQuestionSource,
   listDeletedPapers, restorePaper, purgePaper,
   importQuestions, downloadQuestionsTemplate
 } from '../../api/training'
 
+const route = useRoute()
 const router = useRouter()
 
 const tab = ref('bank')
@@ -851,7 +856,27 @@ const loadQ = () => {
 }
 const loadP = () => { loadingP.value = true; adminPapers().then(r => { papers.value = r.data || r || [] }).catch((e) => ElMessage.error(errMsg(e, '加载试卷失败'))).finally(() => loadingP.value = false) }
 
-onMounted(() => { loadQ(); loadP(); loadSpaces() })
+onMounted(async () => {
+  loadQ()
+  loadP()
+  await loadSpaces()
+  const qTab = String(route.query.tab || '')
+  const qSid = route.query.shareId ? Number(route.query.shareId) : null
+  const qDid = route.query.docId ? Number(route.query.docId) : null
+  const qTopic = String(route.query.topic || '').trim()
+  if (qTab === 'weak') {
+    if (qSid) weakShareId.value = qSid
+    tab.value = 'weak'
+    loadWeak()
+  }
+  if (String(route.query.ai || '') === '1' && qSid) {
+    aiForm.shareId = qSid
+    aiForm.topic = qTopic
+    aiDlg.value = true
+    await onAiSpaceChange(qSid)
+    if (qDid) aiForm.docIds = [qDid]
+  }
+})
 
 // ---- AI 出题（带段落出处编号校验） ----
 const aiSpaces = ref([])
@@ -1009,6 +1034,83 @@ function exportWeakCsv() {
   a.download = `易错条款-${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(url)
+}
+
+/** 确认该条款修订未影响题目答案：刷新 sourceDocUpdatedAt 清除「原文已改版」提醒 */
+const ackingKey = ref('')
+async function ackClauseSource(row) {
+  const ids = (row.questions || []).map((q) => q.questionId).filter(Boolean)
+  if (!ids.length) return
+  try {
+    await ElMessageBox.confirm(
+      `确认已核对《${row.docTitle}》修订内容，这 ${ids.length} 道题的题干与答案仍然有效？`,
+      '标记已核对', { type: 'info', confirmButtonText: '确认已核对', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  const key = `${row.shareId}:${row.docId}:${row.sourceQuote}`
+  ackingKey.value = key
+  try {
+    await adminAckQuestionSource(ids)
+    ElMessage.success('已标记为已核对')
+    loadWeak()
+  } catch (e) {
+    ElMessage.error(errMsg(e, '标记失败'))
+  } finally { ackingKey.value = '' }
+}
+
+/** 一键组复训卷：自动筛出错误率≥30%（且已作答）的关联题，建草稿卷并跳到「试卷」页签 */
+const retrainBusy = ref(false)
+async function buildRetrainPaper() {
+  const items = weakData.value?.items || []
+  const seen = new Set()
+  const qIds = []
+  for (const row of items) {
+    for (const q of (row.questions || [])) {
+      if (q.attempts > 0 && Number(q.wrongRate) >= 0.3 && !seen.has(q.questionId)) {
+        seen.add(q.questionId)
+        qIds.push(q.questionId)
+      }
+    }
+  }
+  if (!qIds.length) {
+    ElMessage.info('当前列表中暂无错误率 ≥30% 的已作答题目')
+    return
+  }
+  const today = new Date().toISOString().slice(0, 10)
+  const title = `易错条款复训-${today}`
+  try {
+    await ElMessageBox.confirm(
+      `将基于 ${qIds.length} 道错误率 ≥30% 的题目创建草稿试卷《${title}》（满分 100 分，及格 80 分）。`,
+      '一键组复训卷', { type: 'info', confirmButtonText: '生成草稿卷', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  retrainBusy.value = true
+  let createdPaperId = null
+  try {
+    const { data: paper } = await adminCreatePaper({
+      title,
+      description: '由「易错条款」表一键生成，发布前请核对分值与题干。',
+      passScore: 80,
+      durationMin: 0,
+      status: 'DRAFT',
+      practiceEnabled: true,
+    })
+    createdPaperId = paper.id
+    const base = Math.floor(100 / qIds.length)
+    let rem = 100 - base * qIds.length
+    const assembled = qIds.map((qid, i) => ({
+      questionId: qid,
+      score: base + (rem-- > 0 ? 1 : 0),
+      sortOrder: i,
+    }))
+    await adminAssemble(paper.id, assembled)
+    ElMessage.success(`已生成复训草稿卷《${title}》（${qIds.length} 题）`)
+    loadP()
+    tab.value = 'papers'
+  } catch (e) {
+    if (createdPaperId) await adminDeletePaper(createdPaperId).catch(() => {})
+    ElMessage.error(errMsg(e, '生成复训卷失败'))
+  } finally { retrainBusy.value = false }
 }
 
 // ---- 题库 Excel 导入 ----
