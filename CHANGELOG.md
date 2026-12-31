@@ -2,6 +2,10 @@
 
 > 本文件由前端版本清单 [frontend/src/changelog.js](frontend/src/changelog.js) 同步整理，覆盖 Web、Windows 原生桌面端与 Android 原生端的主要迭代记录。
 
+## 1.3.118-native (2026-12-31) — Android 扫描批注脱敏签名与零依赖双层可搜索 PDF 导出
+
+- 扫描批注 / 脱敏 / 签名与文字覆写：新增 PdfAnnotateScreen，支持涂白遮盖、不可逆黑框脱敏（永久烧录像素）、荧光高亮、三色手写签名、可选白底覆写的文字标注（三档字号），支持撤回与清空；坐标按图像归一化存储并对齐 ContentScale.Fit 显示区域，旋转/滤镜后回写自动归零避免二次叠加
+- 零依赖双层可搜索 PDF：新增 SearchablePdfWriter 纯 Kotlin 写出 PDF 1.4，视觉层嵌入 JPEG，文字层用 3 Tr 不可见模式叠加 ML Kit 行坐标（ASCII 走 Helvetica，中文走预定义 STSong-Light/UniGB-UTF16-H），支持选中复制与全文检索；导出前先把脱敏黑框烧录进像素再做 OCR，避免隐藏文字层泄漏；逐页显示生成进度并按页面签名自动重建
 ## 1.3.117-native (2026-12-31) — Android 离线 PDF 扫描工具箱、去阴影滤镜与表格识别
 
 - 离线扫描与 PDF 工具箱：扫描编辑器支持导入已有 PDF（PdfRenderer 逐页白底渲染并降为 RGB_565，加密/损坏/内存不足给出中文提示，单次上限 30 页、总计 40 页）、拍照/相册/PDF 混排、缩略图页码角标与前移/后移调序、系统打印与 FileProvider 分享，并按页面签名自动重新合成避免打印或分享旧版本
