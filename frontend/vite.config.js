@@ -170,6 +170,14 @@ export default defineConfig({
             // 注意 d3 本体（无后缀）也要算进来：写成 d3-[a-z]+ 只覆盖 d3-* 子包，
             // 将来引入整包 d3 会被 vendor 收走，重新变成首屏负担
             { name: 'vue-flow', test: /node_modules[\\/](@vue-flow|d3(-[a-z]+)?)[\\/]/ },
+            // 以下重型库仅在懒加载路由 / 按需 import() 中使用；必须排在 vendor 之前单独成组，
+            // 否则会被下面的 vendor 兜底组吸走，拖胖首页与移动端首屏（实测原 vendor 1.65MB / gzip 507KB）
+            { name: 'xlsx', test: /node_modules[\\/]xlsx[\\/]/ },
+            { name: 'spreadsheet', test: /node_modules[\\/]x-data-spreadsheet[\\/]/ },
+            { name: 'pdfjs', test: /node_modules[\\/]pdfjs-dist[\\/]/ },
+            { name: 'office', test: /node_modules[\\/](docx-preview|mammoth|jszip)[\\/]/ },
+            { name: 'export-media', test: /node_modules[\\/](html-to-image|qrcode)[\\/]/ },
+            { name: 'tour', test: /node_modules[\\/]driver\.js[\\/]/ },
             { name: 'vendor', test: /node_modules[\\/]/ }
           ]
         }

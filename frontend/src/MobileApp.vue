@@ -19,8 +19,18 @@ import { downloadAndInstall, assertSafeAssetUrl, getCachedApk, installCachedApk 
 import { verifyBundleSignature } from './utils/bundleSignature'
 import { getAppVersion, getAppBundle } from './api/app'
 import { shouldLock, verifyPin, getLockConfig } from './utils/appLock'
-import { parseNotes, changelogOf } from './changelog'
 import { dlActive, dlPercent, dlDone, restoreUpdateState, dismissUpdateState, updateProgressText } from './utils/updateProgress'
+
+function parseNotes(notes) {
+  const s = String(notes || '').trim()
+  if (!s) return []
+  return s
+    .split(/\r?\n|；|;/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map((x) => x.replace(/^[-·•*]\s*/, '').replace(/^\d+\s*[.、)]\s*/, '').trim())
+    .filter(Boolean)
+}
 import { hapticsEnabled } from './utils/mobileTheme'
 import { getPendingShares, onShareReceived } from './utils/shareReceiver'
 import { setUpdateBadge } from './utils/updateBadge'
@@ -148,6 +158,7 @@ async function maybeShowWhatsNew() {
     try { seen = localStorage.getItem('kb_seen_version') } catch { /* ignore */ }
     if (seen === v) return
     try { localStorage.setItem('kb_seen_version', v) } catch { /* ignore */ }
+    const { changelogOf } = await import('./changelog')
     const log = changelogOf(v)
     if (log && Array.isArray(log.items) && log.items.length) {
       whatsNew.value = log
@@ -176,11 +187,19 @@ const shaking = ref(false)
 const pinLen = ref(getLockConfig().len || 4)
 let bgAt = 0                     // 进入后台的时刻（用于「超时自动锁定」）
 
-/** 更新说明条目：优先用后台下发的 notes，缺失则回落到前端内置 CHANGELOG */
+/** 更新说明条目：优先用后台下发的 notes，缺失时按需加载前端内置 CHANGELOG（避免首屏打包 130KB 日志） */
+const fallbackNotes = ref([])
+watch(updateInfo, async (info) => {
+  fallbackNotes.value = []
+  if (!info || parseNotes(info.notes).length || !info.versionName) return
+  try {
+    const { changelogOf } = await import('./changelog')
+    fallbackNotes.value = changelogOf(info.versionName)?.items || []
+  } catch { /* ignore */ }
+}, { immediate: true })
 const updateNotes = computed(() => {
   const fromServer = parseNotes(updateInfo.value?.notes)
-  if (fromServer.length) return fromServer
-  return changelogOf(updateInfo.value?.versionName)?.items || []
+  return fromServer.length ? fromServer : fallbackNotes.value
 })
 
 // 下载横幅文案（状态在 utils/updateProgress.js，切页/刷新都保留）
