@@ -1577,6 +1577,110 @@ private fun UpdateBanner(info: AppVersionInfo, onOpen: () -> Unit, onDismiss: ()
 
 
 @Composable
+private fun DesktopPasswordField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    visible: Boolean,
+    onToggleVisible: () -> Unit,
+    isError: Boolean = false,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val hoverSource = remember { MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
+    val outerShape = RoundedCornerShape(11.dp)
+    val innerShape = RoundedCornerShape(9.dp)
+    val borderColor = when {
+        isError -> Color(0xFFDC2626)
+        focused -> KbPrimary
+        hovered -> Color(0xFFCBD5E1)
+        else -> Color(0xFFE2E8F0)
+    }
+    val ringColor = when {
+        focused && isError -> Color(0xFFDC2626).copy(alpha = 0.14f)
+        focused -> KbPrimary.copy(alpha = 0.12f)
+        else -> Color.Transparent
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(ringColor, outerShape)
+                .padding(2.dp),
+        ) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.5.sp, color = KbTextMain),
+                visualTransformation = if (visible) {
+                    androidx.compose.ui.text.input.VisualTransformation.None
+                } else {
+                    androidx.compose.ui.text.input.PasswordVisualTransformation()
+                },
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(KbPrimary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp)
+                    .hoverable(hoverSource)
+                    .onFocusChanged { focused = it.isFocused }
+                    .clip(innerShape)
+                    .background(if (focused) Color.White else Color(0xFFF8FAFC))
+                    .border(if (focused) 1.5.dp else 1.dp, borderColor, innerShape),
+                decorationBox = { inner ->
+                    Row(
+                        Modifier.fillMaxSize().padding(start = 12.dp, end = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (value.isEmpty()) Text(placeholder, fontSize = 12.5.sp, color = Color(0xFF94A3B8))
+                            inner()
+                        }
+                        val tint = if (visible) KbPrimary else Color(0xFF64748B)
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable(onClick = onToggleVisible),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Canvas(Modifier.size(16.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                                    width = 1.5f.dp.toPx(),
+                                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                )
+                                val path = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(w * 0.08f, h * 0.5f)
+                                    cubicTo(w * 0.28f, h * 0.16f, w * 0.72f, h * 0.16f, w * 0.92f, h * 0.5f)
+                                    cubicTo(w * 0.72f, h * 0.84f, w * 0.28f, h * 0.84f, w * 0.08f, h * 0.5f)
+                                    close()
+                                }
+                                drawPath(path, tint, style = stroke)
+                                drawCircle(tint, radius = w * 0.14f, center = Offset(w * 0.5f, h * 0.5f))
+                                if (!visible) {
+                                    drawLine(
+                                        tint,
+                                        Offset(w * 0.16f, h * 0.84f),
+                                        Offset(w * 0.84f, h * 0.16f),
+                                        strokeWidth = 1.5f.dp.toPx(),
+                                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsCardHeader(
     glyph: String,
     gradient: Pair<Color, Color>,
@@ -2793,37 +2897,126 @@ private fun SettingsPanel(
     }
 
     if (pwdDialogOpen) {
+        var showOld by remember { mutableStateOf(false) }
+        var showNew by remember { mutableStateOf(false) }
+        var showConfirm by remember { mutableStateOf(false) }
+        val hasLen = newPwd.length >= 8
+        val kinds = listOf(
+            newPwd.any { it.isLetter() },
+            newPwd.any { it.isDigit() },
+            newPwd.any { !it.isLetterOrDigit() },
+        ).count { it }
+        val hasKinds = kinds >= 2
+        val strengthLevel = when {
+            newPwd.isEmpty() -> 0
+            newPwd.length >= 10 && kinds >= 3 -> 3
+            hasLen && hasKinds -> 2
+            else -> 1
+        }
+        val strengthColor = when (strengthLevel) {
+            3 -> Color(0xFF059669)
+            2 -> KbPrimary
+            1 -> Color(0xFFD97706)
+            else -> Color(0xFFE2E8F0)
+        }
+        val strengthLabel = when (strengthLevel) {
+            3 -> "强"
+            2 -> "中"
+            1 -> "偏弱"
+            else -> ""
+        }
+        val confirmMismatch = confirmPwd.isNotEmpty() && confirmPwd != newPwd
+        val confirmOk = confirmPwd.isNotEmpty() && confirmPwd == newPwd && newPwd.isNotEmpty()
+
         KbDialog(
             onDismissRequest = { if (!pwdBusy) pwdDialogOpen = false },
-            title = { Text("修改登录密码", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("修改登录密码", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    Text("改密后全部登录设备将退出，需使用新密码重新登录", fontSize = 11.5.sp, fontWeight = FontWeight.Normal, color = KbTextSub)
+                }
+            },
             text = {
-                Column(Modifier.widthIn(min = 320.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+                Column(Modifier.widthIn(min = 376.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DesktopPasswordField(
+                        label = "当前密码",
                         value = oldPwd,
-                        onValueChange = { oldPwd = it },
-                        singleLine = true,
-                        label = { Text("当前密码", fontSize = 12.sp) },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
+                        onValueChange = { oldPwd = it; if (pwdMsg.isNotBlank()) pwdMsg = "" },
+                        placeholder = "请输入当前使用的登录密码",
+                        visible = showOld,
+                        onToggleVisible = { showOld = !showOld },
                     )
-                    OutlinedTextField(
-                        value = newPwd,
-                        onValueChange = { newPwd = it },
-                        singleLine = true,
-                        label = { Text("新密码（至少 6 位）", fontSize = 12.sp) },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = confirmPwd,
-                        onValueChange = { confirmPwd = it },
-                        singleLine = true,
-                        label = { Text("确认新密码", fontSize = 12.sp) },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DesktopPasswordField(
+                            label = "新密码",
+                            value = newPwd,
+                            onValueChange = { newPwd = it; if (pwdMsg.isNotBlank()) pwdMsg = "" },
+                            placeholder = "至少 8 位，含字母/数字/符号中两类",
+                            visible = showNew,
+                            onToggleVisible = { showNew = !showNew },
+                        )
+                        // 强度条 + 实时规则提示（对齐后端 PasswordPolicy：≥8 位且含两类字符）
+                        if (newPwd.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                for (i in 1..3) {
+                                    Box(
+                                        Modifier.weight(1f).height(4.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (i <= strengthLevel) strengthColor else Color(0xFFE2E8F0)),
+                                    )
+                                }
+                                Text(
+                                    strengthLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = strengthColor,
+                                    modifier = Modifier.width(26.dp),
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                (if (hasLen) "✓ " else "· ") + "至少 8 位",
+                                fontSize = 11.sp,
+                                color = if (hasLen) Color(0xFF059669) else KbTextSub,
+                            )
+                            Text(
+                                (if (hasKinds) "✓ " else "· ") + "含字母/数字/符号中两类",
+                                fontSize = 11.sp,
+                                color = if (hasKinds) Color(0xFF059669) else KbTextSub,
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DesktopPasswordField(
+                            label = "确认新密码",
+                            value = confirmPwd,
+                            onValueChange = { confirmPwd = it; if (pwdMsg.isNotBlank()) pwdMsg = "" },
+                            placeholder = "请再次输入新密码",
+                            visible = showConfirm,
+                            onToggleVisible = { showConfirm = !showConfirm },
+                            isError = confirmMismatch,
+                        )
+                        if (confirmMismatch) {
+                            Text("两次输入的新密码不一致", fontSize = 11.sp, color = Color(0xFFDC2626))
+                        } else if (confirmOk) {
+                            Text("✓ 两次输入一致", fontSize = 11.sp, color = Color(0xFF059669))
+                        }
+                    }
                     if (pwdMsg.isNotBlank()) {
-                        Text(pwdMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFFEF2F2))
+                                .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(pwdMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                        }
                     }
                 }
             },
@@ -2832,6 +3025,7 @@ private fun SettingsPanel(
                     when {
                         oldPwd.isBlank() -> { pwdMsg = "请输入当前密码"; return@KbPrimaryAction }
                         newPwd.length < 8 -> { pwdMsg = "新密码长度至少 8 位"; return@KbPrimaryAction }
+                        kinds < 2 -> { pwdMsg = "新密码需包含字母、数字、符号中的至少两类"; return@KbPrimaryAction }
                         newPwd != confirmPwd -> { pwdMsg = "两次输入的新密码不一致"; return@KbPrimaryAction }
                     }
                     pwdBusy = true
@@ -2854,7 +3048,7 @@ private fun SettingsPanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { if (!pwdBusy) pwdDialogOpen = false }) { Text("取消", fontSize = 12.sp) }
+                TextButton(onClick = { if (!pwdBusy) pwdDialogOpen = false }) { Text("取消", fontSize = 12.sp, color = KbTextSub) }
             },
         )
     }

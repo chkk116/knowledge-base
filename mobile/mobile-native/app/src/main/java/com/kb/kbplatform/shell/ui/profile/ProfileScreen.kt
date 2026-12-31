@@ -2221,36 +2221,113 @@ private fun ChangePasswordDialog(
     var oldPwd by remember { mutableStateOf("") }
     var newPwd by remember { mutableStateOf("") }
     var confirmPwd by remember { mutableStateOf("") }
+    var showOld by remember { mutableStateOf(false) }
+    var showNew by remember { mutableStateOf(false) }
+    var showConfirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf("") }
 
+    val hasLen = newPwd.length >= 8
+    val kinds = listOf(
+        newPwd.any { it.isLetter() },
+        newPwd.any { it.isDigit() },
+        newPwd.any { !it.isLetterOrDigit() },
+    ).count { it }
+    val hasKinds = kinds >= 2
+    val strength = when {
+        newPwd.isEmpty() -> 0
+        newPwd.length >= 10 && kinds >= 3 -> 3
+        hasLen && hasKinds -> 2
+        else -> 1
+    }
+    val strengthColor = when (strength) {
+        3 -> Color(0xFF059669)
+        2 -> MaterialTheme.colorScheme.primary
+        1 -> Color(0xFFD97706)
+        else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    }
+    val mismatch = confirmPwd.isNotEmpty() && confirmPwd != newPwd
+    val fieldShape = RoundedCornerShape(12.dp)
+
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("修改登录密码", fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("修改登录密码", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("改密后全部设备需重新登录", fontSize = 12.sp, color = KbTextDim, fontWeight = FontWeight.Normal)
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = oldPwd,
-                    onValueChange = { oldPwd = it },
-                    label = { Text("当前密码") },
+                    onValueChange = { oldPwd = it; if (err.isNotBlank()) err = "" },
+                    label = { Text("当前密码", fontSize = 12.5.sp) },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    shape = fieldShape,
+                    visualTransformation = if (showOld) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showOld = !showOld }) {
+                            Text(if (showOld) "隐藏" else "显示", fontSize = 11.5.sp)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = newPwd,
-                    onValueChange = { newPwd = it },
-                    label = { Text("新密码（至少 6 位）") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    OutlinedTextField(
+                        value = newPwd,
+                        onValueChange = { newPwd = it; if (err.isNotBlank()) err = "" },
+                        label = { Text("新密码", fontSize = 12.5.sp) },
+                        placeholder = { Text("至少 8 位，含两类字符", fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = fieldShape,
+                        visualTransformation = if (showNew) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { showNew = !showNew }) {
+                                Text(if (showNew) "隐藏" else "显示", fontSize = 11.5.sp)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (newPwd.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            for (i in 1..3) {
+                                Box(
+                                    Modifier.weight(1f).height(3.5.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (i <= strength) strengthColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
+                                )
+                            }
+                            Text(
+                                when (strength) { 3 -> "强"; 2 -> "中"; else -> "偏弱" },
+                                fontSize = 10.5.sp, color = strengthColor, fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                    Text(
+                        (if (hasLen) "✓ " else "· ") + "至少 8 位   " + (if (hasKinds) "✓ " else "· ") + "字母/数字/符号至少两类",
+                        fontSize = 11.sp,
+                        color = if (hasLen && hasKinds) Color(0xFF059669) else KbTextDim,
+                    )
+                }
                 OutlinedTextField(
                     value = confirmPwd,
-                    onValueChange = { confirmPwd = it },
-                    label = { Text("确认新密码") },
+                    onValueChange = { confirmPwd = it; if (err.isNotBlank()) err = "" },
+                    label = { Text("确认新密码", fontSize = 12.5.sp) },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    shape = fieldShape,
+                    isError = mismatch,
+                    supportingText = if (mismatch) {
+                        { Text("两次输入的新密码不一致", fontSize = 11.sp) }
+                    } else if (confirmPwd.isNotEmpty() && confirmPwd == newPwd) {
+                        { Text("✓ 两次输入一致", fontSize = 11.sp, color = Color(0xFF059669)) }
+                    } else null,
+                    visualTransformation = if (showConfirm) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        TextButton(onClick = { showConfirm = !showConfirm }) {
+                            Text(if (showConfirm) "隐藏" else "显示", fontSize = 11.5.sp)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (err.isNotBlank()) {
@@ -2265,6 +2342,7 @@ private fun ChangePasswordDialog(
                     when {
                         oldPwd.isBlank() -> { err = "请输入当前密码"; return@TextButton }
                         newPwd.length < 8 -> { err = "新密码长度至少 8 位"; return@TextButton }
+                        kinds < 2 -> { err = "新密码需包含字母、数字、符号中的至少两类"; return@TextButton }
                         newPwd != confirmPwd -> { err = "两次输入的新密码不一致"; return@TextButton }
                     }
                     busy = true
