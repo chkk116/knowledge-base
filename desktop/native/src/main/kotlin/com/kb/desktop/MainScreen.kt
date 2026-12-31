@@ -130,6 +130,8 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var jumpDocId by remember { mutableStateOf<Long?>(null) }
     // 浏览历史里点「协作文档」→ 跳到共享空间并打开指定文档（SharesPanel 读一次后消费掉）
     var jumpShareTarget by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    // 更新横幅点击「查看更新」→ 直达设置页「版本更新」分类并预填新版本详情
+    var jumpSettingsCategory by remember { mutableStateOf<String?>(null) }
     // 通知未读：60s 轮询（后端另有 SSE，桌面端用简单轮询即可，零额外依赖）
     var notiUnread by remember { mutableStateOf(0) }
     // Ctrl+K 快速跳转面板：即使折叠了低频分组，也可一键直达任意模块
@@ -261,7 +263,10 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                 if (u != null) {
                     UpdateBanner(
                         info = u,
-                        onOpen = { selected = MenuKind.SETTINGS },
+                        onOpen = {
+                            jumpSettingsCategory = "update"
+                            selected = MenuKind.SETTINGS
+                        },
                         onDismiss = { update = null },
                     )
                 }
@@ -339,6 +344,9 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                                 session = session,
                                 onLogout = onLogout,
                                 onProfileUpdated = { profileSyncTick++ },
+                                initialCategory = jumpSettingsCategory,
+                                initialUpdate = update,
+                                onInitialCategoryConsumed = { jumpSettingsCategory = null },
                             )
                             MenuKind.NOTIFICATIONS -> NotificationsPanel(
                                 session = session,
@@ -1608,6 +1616,9 @@ private fun SettingsPanel(
     session: Session,
     onLogout: () -> Unit = {},
     onProfileUpdated: () -> Unit = {},
+    initialCategory: String? = null,
+    initialUpdate: AppVersionInfo? = null,
+    onInitialCategoryConsumed: () -> Unit = {},
 ) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
@@ -1832,6 +1843,19 @@ private fun SettingsPanel(
     // 顶部筛选页签 + 搜索词 + 危险操作二次确认弹窗
     var category by remember { mutableStateOf("all") }
     var query by remember { mutableStateOf("") }
+    // 从顶部更新横幅跳转时直达「版本更新」页签并带入已检出的新版本详情（省去再找菜单与重复点击检查）
+    LaunchedEffect(initialCategory, initialUpdate) {
+        if (!initialCategory.isNullOrBlank()) {
+            category = initialCategory
+            query = ""
+            if (initialCategory == "update" && initialUpdate != null) {
+                remote = initialUpdate
+                checked = true
+                error = null
+            }
+            onInitialCategoryConsumed()
+        }
+    }
     var confirmReset by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
 
