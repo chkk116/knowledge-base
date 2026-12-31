@@ -41,12 +41,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -75,6 +80,7 @@ import androidx.core.content.FileProvider
 import com.kb.kbplatform.shell.data.ImageDecode
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.LocalOcr
+import com.kb.kbplatform.shell.data.PdfTools
 import com.kb.kbplatform.shell.ui.common.KbButton
 import com.kb.kbplatform.shell.ui.common.TopBar
 import com.kb.kbplatform.shell.ui.theme.KbBlue
@@ -90,10 +96,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 扫描编辑器（对标 MobileScanEditor 的多页扫描能力，原生实现）：
- * 多页添加（拍照/相册）→ 逐页旋转 90° / 滤镜（原图/灰度/黑白增强）/ 删除 →
- * 导出：多页合成 PDF（android.graphics.pdf，存 Documents 可分享）或上传图片建文档。
- * 裁剪与透视矫正未迁移（Web 端保留完整能力）。
+ * 扫描编辑器（对标 MobileScanEditor 的多页扫描能力，原生实现，全程离线）：
+ * 多页添加（拍照 / 相册 / 导入已有 PDF）→ 逐页旋转 90° / 拉直 / 滤镜（原图/灰度/黑白增强）/ 前后移动 / 删除 →
+ * 导出：多页合成 PDF（android.graphics.pdf，存 Documents）→ 打开 / 系统打印 / 分享；或上传图片建文档。
  */
 private data class ScanPage(val id: Long, val bitmap: Bitmap, val rotation: Int, val filter: Int)
 // filter: 0 原图 / 1 灰度 / 2 黑白增强
@@ -102,6 +107,8 @@ private data class ScanPage(val id: Long, val bitmap: Bitmap, val rotation: Int,
 private const val PDF_PAGE_WIDTH = 1240
 /** 缩略图长边像素：64dp 在 3x 屏约 192px，再大只是白占内存 */
 private const val THUMB_MAX_PX = 192
+/** 编辑器总页数上限（拍照 + 相册 + 导入 PDF 合计），防止低端机内存打爆 */
+private const val MAX_TOTAL_PAGES = 40
 
 @Composable
 fun ScanEditorScreen(onDone: () -> Unit) {
@@ -121,6 +128,9 @@ fun ScanEditorScreen(onDone: () -> Unit) {
     var ocrCopied by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     var pdfReady by remember { mutableStateOf<File?>(null) }
+    // 生成 PDF 时的页面签名（id/旋转/滤镜/顺序）：页面改动后打印、分享会自动重新合成，避免打出旧版本
+    var pdfSig by remember { mutableStateOf("") }
+    var importBusy by remember { mutableStateOf(false) }
 
     // 与 CaptureScreen 同一个坑：FileProvider 只做路径映射、不会创建目录，
     // `cacheDir/web_capture` 不存在时相机写不进去（回调收不到 RESULT_OK），
@@ -193,7 +203,57 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         }
     }
 
+    // 导入已有 PDF：系统 PdfRenderer 逐页渲染为图片页，之后可与拍照页混排、调序、增强、打印
+    val pdfImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val room = MAX_TOTAL_PAGES - pages.size
+        if (room <= 0) {
+            photoMsg = "最多 $MAX_TOTAL_PAGES 页，请先导出或删除部分页面"
+            return@rememberLauncherForActivityResult
+        }
+        importBusy = true
+        photoMsg = ""
+        scope.launch {
+            try {
+                val r = PdfTools.importPages(ctx, uri, minOf(room, PdfTools.MAX_IMPORT_PAGES))
+                if (r.pages.isEmpty()) {
+                    photoMsg = "该 PDF 没有可导入的页面"
+                } else {
+                    val base = System.currentTimeMillis()
+                    val startIdx = pages.size
+                    pages = pages + r.pages.mapIndexed { i, b -> ScanPage(base + i, b, 0, 0) }
+                    current = startIdx
+                    msg = if (r.truncated) {
+                        "已导入前 ${r.pages.size} 页（原文件共 ${r.totalPages} 页，超出单次上限）"
+                    } else {
+                        "已导入 ${r.pages.size} 页，可调整顺序、旋转、增强后重新导出或打印"
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                photoMsg = e.message ?: "PDF 导入失败"
+            } finally {
+                importBusy = false
+            }
+        }
+    }
+
     fun currentPage(): ScanPage? = pages.getOrNull(current)
+
+    fun pageSignature(): String = pages.joinToString("|") { "${it.id}:${it.rotation}:${it.filter}" }
+
+    /** 当前页前移 / 后移一位（dir = -1 / +1） */
+    fun moveCurrent(dir: Int) {
+        val from = current
+        val to = from + dir
+        if (from !in pages.indices || to !in pages.indices) return
+        pages = pages.toMutableList().also {
+            val tmp = it[from]; it[from] = it[to]; it[to] = tmp
+        }
+        current = to
+    }
 
     fun rotateCurrent() {
         val idx = current
@@ -255,19 +315,18 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         return out
     }
 
-    fun exportPdf() {
-        if (pages.isEmpty() || busy) return
-        busy = true
-        scope.launch {
-            try {
-                val file = withContext(Dispatchers.IO) {
+    /** 合成 PDF 文件（IO 线程）；返回文件并记录页面签名 */
+    suspend fun buildPdf(): File {
+        val snapshot = pages
+        val sig = pageSignature()
+        val file = withContext(Dispatchers.IO) {
                     val doc = PdfDocument()
                     // 渲染/缩放出来的临时位图：PDF 在 writeTo/close 时才真正光栅化，提前 recycle 会导出空白页
                     val temps = ArrayList<Bitmap>()
                     val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "scan").apply { mkdirs() }
                     val out = File(dir, "扫描件_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.pdf")
                     try {
-                        pages.forEachIndexed { i, p ->
+                        snapshot.forEachIndexed { i, p ->
                             val bmp = renderPage(p)
                             if (bmp !== p.bitmap) temps.add(bmp)
                             val w = PDF_PAGE_WIDTH
@@ -286,11 +345,46 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                         doc.close()                          // 失败路径也要关：否则页面资源不释放、文件是空的
                         temps.forEach { if (!it.isRecycled) it.recycle() }
                     }
-                }
-                pdfReady = file
+        }
+        pdfReady = file
+        pdfSig = sig
+        return file
+    }
+
+    /** 已生成且页面未改动就复用，否则重新合成 */
+    suspend fun freshPdf(): File {
+        val f = pdfReady
+        return if (f != null && f.exists() && pdfSig == pageSignature()) f else buildPdf()
+    }
+
+    fun exportPdf() {
+        if (pages.isEmpty() || busy) return
+        busy = true
+        scope.launch {
+            try {
+                buildPdf()
                 msg = ""
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 msg = e.message ?: "PDF 导出失败"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    /** 打印 / 分享：先确保 PDF 是当前页面的最新版本 */
+    fun withFreshPdf(action: String, block: (File) -> Boolean) {
+        if (pages.isEmpty() || busy) return
+        busy = true
+        scope.launch {
+            try {
+                val f = freshPdf()
+                if (!block(f)) msg = if (action == "print") "当前设备不支持系统打印" else "没有可用的分享应用"
+                else msg = ""
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                msg = e.message ?: "PDF 生成失败"
             } finally {
                 busy = false
             }
@@ -455,7 +549,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 if (cur == null) {
-                    Text("添加页面开始扫描", fontSize = 13.sp, color = KbBlue)
+                    Text("拍照、相册添加，或导入已有 PDF 开始处理", fontSize = 13.sp, color = KbBlue)
                 } else {
                     // 组合期直接调 renderPage 的话每次重组都要重算一遍全尺寸位图（还会频繁 GC 抖动），
                     // 只有页面/旋转/滤镜变了才重渲染
@@ -499,6 +593,16 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                                 thumb.asImageBitmap(), null,
                                 Modifier.fillMaxSize(),
                                 contentScale = ContentScale.Crop
+                            )
+                            Text(
+                                "${i + 1}",
+                                fontSize = 10.sp,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(2.dp)
+                                    .background(Color(0x99000000), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 4.dp),
                             )
                         }
                     }
@@ -558,6 +662,34 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                         Text("删除", fontSize = 11.5.sp, color = KbRed, maxLines = 1)
                     }
                 }
+                if (pages.size > 1) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val movePad = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                        OutlinedButton(
+                            enabled = current > 0 && !ocrBusy && !busy,
+                            onClick = { moveCurrent(-1) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = movePad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(2.dp))
+                            Text("前移一页", fontSize = 11.5.sp, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            enabled = current < pages.lastIndex && !ocrBusy && !busy,
+                            onClick = { moveCurrent(1) },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = movePad,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("后移一页", fontSize = 11.5.sp, maxLines = 1)
+                            Spacer(Modifier.width(2.dp))
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -584,18 +716,36 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val addPad = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
                 OutlinedButton(
+                    enabled = !busy && !ocrBusy && !importBusy,
                     onClick = {
                         photoMsg = ""
                         takePhoto()
                     },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = addPad,
                     modifier = Modifier.weight(1f)
-                ) { Text("拍照添加") }
+                ) { Text("拍照添加", fontSize = 12.sp, maxLines = 1) }
                 OutlinedButton(
+                    enabled = !busy && !ocrBusy && !importBusy,
                     onClick = { galleryLauncher.launch("image/*") },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = addPad,
                     modifier = Modifier.weight(1f)
-                ) { Text("相册添加") }
+                ) { Text("相册添加", fontSize = 12.sp, maxLines = 1) }
+                OutlinedButton(
+                    enabled = !busy && !ocrBusy && !importBusy,
+                    onClick = { pdfImportLauncher.launch(arrayOf("application/pdf")) },
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = addPad,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.PictureAsPdf, null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text(if (importBusy) "导入中…" else "导入 PDF", fontSize = 12.sp, maxLines = 1)
+                }
             }
             if (photoMsg.isNotEmpty()) {
                 Text(
@@ -610,15 +760,38 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             KbButton(
                 text = if (busy) "处理中…" else "导出 PDF（${pages.size} 页）",
                 modifier = Modifier.fillMaxWidth(),
-                enabled = pages.isNotEmpty() && !busy && !ocrBusy,
+                enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
                 onClick = { exportPdf() }
             )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
+                    onClick = { withFreshPdf("print") { PdfTools.print(ctx, it, "扫描件") } },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.Print, null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("打印 PDF", fontSize = 12.5.sp, maxLines = 1)
+                }
+                OutlinedButton(
+                    enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
+                    onClick = { withFreshPdf("share") { PdfTools.share(ctx, it) } },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Filled.Share, null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("分享 PDF", fontSize = 12.5.sp, maxLines = 1)
+                }
+            }
             Spacer(Modifier.height(10.dp))
             KbButton(
                 text = if (busy) "处理中…" else "上传首页建文档",
                 modifier = Modifier.fillMaxWidth(),
                 ghost = true,
-                enabled = pages.isNotEmpty() && !busy && !ocrBusy,
+                enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
                 onClick = { saveAsDoc() }
             )
             if (ocrText.isNotEmpty()) {
@@ -667,25 +840,40 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                 Text(msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             pdfReady?.let { f ->
+                val stale = pdfSig.isNotEmpty() && pdfSig != pageSignature()
                 Spacer(Modifier.height(8.dp))
                 KbCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("PDF 已生成", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (stale) "PDF 已生成（页面有改动，点打印/分享将自动更新）" else "PDF 已生成",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         Text(f.absolutePath, fontSize = 10.sp, color = KbTextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        TextButton(onClick = {
-                            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
-                            runCatching {
-                                ctx.startActivity(
-                                    Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "application/pdf")
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                )
-                            }.onFailure {
-                                Toast.makeText(ctx, "没有可用的 PDF 查看器", Toast.LENGTH_SHORT).show()
-                            }
-                        }) { Text("打开查看", fontSize = 12.sp) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = {
+                                val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+                                runCatching {
+                                    ctx.startActivity(
+                                        Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(uri, "application/pdf")
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(ctx, "没有可用的 PDF 查看器", Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("打开查看", fontSize = 12.sp) }
+                            TextButton(
+                                enabled = !busy && pages.isNotEmpty(),
+                                onClick = { withFreshPdf("print") { PdfTools.print(ctx, it, "扫描件") } },
+                            ) { Text("打印", fontSize = 12.sp) }
+                            TextButton(
+                                enabled = !busy && pages.isNotEmpty(),
+                                onClick = { withFreshPdf("share") { PdfTools.share(ctx, it) } },
+                            ) { Text("分享", fontSize = 12.sp) }
+                        }
                     }
                 }
             }
