@@ -32,6 +32,7 @@ mvn -DskipTests package
 - `KB_TOKEN_SECRET`（至少 32 字节随机串，如 `openssl rand -hex 32`）
 - `KB_AI_MASTER_KEY`（至少 32 字节随机串且须长期保持稳定，否则已加密存储的 AI / 邮箱密钥无法解密）
 - `KB_UPLOAD_DIR`（**必须使用绝对路径**，避免因 systemd 工作目录变化导致历史附件 404）
+- `KB_PUBLIC_BASE_URL`（对外访问完整地址，如 `https://kb.example.com`，用于邮件里的重置密码链接；漏配会回退示例域名导致链接不可用）
 - 首次初始化管理员账号：设置 `KB_SEED_ENABLED=false`，并成对设置 `KB_ADMIN_USERNAME` 与 `KB_ADMIN_PASSWORD`（启动后自动创建管理员；建号完成后可从环境文件中移除明文密码）。
 
 ### 3. 启动命令（Linux / systemd）
