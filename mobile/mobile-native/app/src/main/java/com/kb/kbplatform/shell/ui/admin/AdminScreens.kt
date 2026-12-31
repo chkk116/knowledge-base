@@ -877,7 +877,7 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                     )
                     OutlinedTextField(
                         value = np, onValueChange = { np = it },
-                        label = { Text("初始密码（至少 6 位）", fontSize = 11.sp) },
+                        label = { Text("初始密码（至少 8 位，含两类字符）", fontSize = 11.sp) },
                         singleLine = true,
                         visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -938,7 +938,9 @@ fun AdminUsersScreen(onBack: () -> Unit) {
                     enabled = !busy,
                     onClick = {
                         if (nu.isBlank()) { tip = "请填写用户名"; return@Button }
-                        if (np.length < 6) { tip = "密码至少 6 位"; return@Button }
+                        if (np.length < 8) { tip = "密码长度至少 8 位"; return@Button }
+                        val npKinds = listOf(np.any { it.isLetter() }, np.any { it.isDigit() }, np.any { !it.isLetterOrDigit() }).count { it }
+                        if (npKinds < 2) { tip = "密码需包含字母、数字、符号中的至少两类"; return@Button }
                         busy = true
                         scope.launch {
                             val r = runCatching {

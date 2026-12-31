@@ -401,6 +401,8 @@ const newPwd2 = ref('')
 const changing = ref(false)
 async function changePwd() {
   if (newPwd.value.length < 8) { ElMessage.warning('新密码至少 8 位'); return }
+  const kinds = [/[A-Za-z]/.test(newPwd.value), /\d/.test(newPwd.value), /[^A-Za-z0-9]/.test(newPwd.value)].filter(Boolean).length
+  if (kinds < 2) { ElMessage.warning('新密码需包含字母、数字、符号中的至少两类'); return }
   if (newPwd.value !== newPwd2.value) { ElMessage.warning('两次新密码不一致'); return }
   changing.value = true
   try {
@@ -839,7 +841,7 @@ async function doExport() {
           <el-input v-model="oldPwd" type="password" show-password placeholder="请输入当前密码" />
         </el-form-item>
         <el-form-item label="新密码">
-          <el-input v-model="newPwd" type="password" show-password placeholder="至少 6 位" />
+          <el-input v-model="newPwd" type="password" show-password placeholder="至少 8 位，含字母/数字/符号中两类" />
         </el-form-item>
         <el-form-item label="确认新密码">
           <el-input v-model="newPwd2" type="password" show-password placeholder="再次输入新密码" />

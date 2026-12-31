@@ -260,9 +260,11 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
     fun tryRegister() {
         if (busy || captcha != null) return
         val u = username.trim()
+        val regKinds = listOf(password.any { it.isLetter() }, password.any { it.isDigit() }, password.any { !it.isLetterOrDigit() }).count { it }
         when {
             u.length < 2 -> { error = "用户名至少 2 个字符"; return }
             password.length < 8 -> { error = "密码长度至少 8 位"; return }
+            regKinds < 2 -> { error = "密码需包含字母、数字、符号中的至少两类"; return }
             password != regConfirmPwd -> { error = "两次输入的密码不一致"; return }
         }
         error = ""
@@ -514,7 +516,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     LoginField(
                         value = regConfirmPwd,
                         onChange = { regConfirmPwd = it; error = "" },
-                        hint = "确认密码（至少 6 位）",
+                        hint = "确认密码（至少 8 位，含两类字符）",
                         obscure = !showPwd,
                         leading = { focused -> FieldGlyph(FieldIconKind.LOCK, if (focused) Accent else Placeholder, Modifier.size(17.dp)) },
                     )
@@ -713,54 +715,154 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
             }
 
             if (resetDlgOpen) {
+                var showResetNew by remember { mutableStateOf(false) }
+                var showResetConfirm by remember { mutableStateOf(false) }
+                val hasLen = resetNewPwd.length >= 8
+                val kinds = listOf(
+                    resetNewPwd.any { it.isLetter() },
+                    resetNewPwd.any { it.isDigit() },
+                    resetNewPwd.any { !it.isLetterOrDigit() },
+                ).count { it }
+                val hasKinds = kinds >= 2
+                val strengthLevel = when {
+                    resetNewPwd.isEmpty() -> 0
+                    resetNewPwd.length >= 10 && kinds >= 3 -> 3
+                    hasLen && hasKinds -> 2
+                    else -> 1
+                }
+                val strengthColor = when (strengthLevel) {
+                    3 -> Color(0xFF059669)
+                    2 -> KbPrimary
+                    1 -> Color(0xFFD97706)
+                    else -> Color(0xFFE2E8F0)
+                }
+                val strengthLabel = when (strengthLevel) {
+                    3 -> "强"; 2 -> "中"; 1 -> "偏弱"; else -> ""
+                }
+                val confirmMismatch = resetConfirmPwd.isNotEmpty() && resetConfirmPwd != resetNewPwd
+                val confirmOk = resetConfirmPwd.isNotEmpty() && resetNewPwd.isNotEmpty() && resetConfirmPwd == resetNewPwd
+
                 KbDialog(
                     onDismissRequest = { if (!resetBusy) resetDlgOpen = false },
-                    title = { Text("重置登录密码", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain) },
+                    title = {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("重置登录密码", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                            Text("重置后全部设备需使用新密码重新登录", fontSize = 11.5.sp, fontWeight = FontWeight.Normal, color = KbTextSub)
+                        }
+                    },
                     text = {
-                        Column(Modifier.width(380.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.widthIn(min = 380.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                "请联系管理员生成一次性密码重置链接（或粘贴邮件中的重置链接 / 令牌），在此直接设置新密码：",
+                                "粘贴管理员生成或邮件收到的重置链接 / 令牌；也可在网页端登录页用已验证邮箱自助找回。",
                                 fontSize = 12.sp,
                                 color = KbTextSub,
                                 lineHeight = 18.sp,
                             )
-                            androidx.compose.material3.OutlinedTextField(
-                                value = resetTokenInput,
-                                onValueChange = { resetTokenInput = it; resetMsg = "" },
-                                singleLine = true,
-                                label = { Text("重置链接或令牌", fontSize = 12.sp) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            androidx.compose.material3.OutlinedTextField(
-                                value = resetNewPwd,
-                                onValueChange = { resetNewPwd = it; resetMsg = "" },
-                                singleLine = true,
-                                label = { Text("新密码（至少 6 位）", fontSize = 12.sp) },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            androidx.compose.material3.OutlinedTextField(
-                                value = resetConfirmPwd,
-                                onValueChange = { resetConfirmPwd = it; resetMsg = "" },
-                                singleLine = true,
-                                label = { Text("确认新密码", fontSize = 12.sp) },
-                                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("重置链接或令牌", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
+                                BasicTextField(
+                                    value = resetTokenInput,
+                                    onValueChange = { resetTokenInput = it; resetMsg = "" },
+                                    singleLine = true,
+                                    textStyle = TextStyle(fontSize = 13.sp, color = KbTextMain),
+                                    cursorBrush = SolidColor(KbPrimary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Color(0xFFF8FAFC))
+                                        .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(9.dp)),
+                                    decorationBox = { inner ->
+                                        Box(Modifier.fillMaxSize().padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                                            if (resetTokenInput.isEmpty()) Text("粘贴完整链接或 token 参数", fontSize = 12.5.sp, color = Color(0xFF94A3B8))
+                                            inner()
+                                        }
+                                    },
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                DesktopPasswordField(
+                                    label = "新密码",
+                                    value = resetNewPwd,
+                                    onValueChange = { resetNewPwd = it; resetMsg = "" },
+                                    placeholder = "至少 8 位，含字母/数字/符号中两类",
+                                    visible = showResetNew,
+                                    onToggleVisible = { showResetNew = !showResetNew },
+                                )
+                                if (resetNewPwd.isNotEmpty()) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        for (i in 1..3) {
+                                            Box(
+                                                Modifier.weight(1f).height(4.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (i <= strengthLevel) strengthColor else Color(0xFFE2E8F0)),
+                                            )
+                                        }
+                                        Text(
+                                            strengthLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = strengthColor,
+                                            modifier = Modifier.width(26.dp),
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Text(
+                                        (if (hasLen) "✓ " else "· ") + "至少 8 位",
+                                        fontSize = 11.sp,
+                                        color = if (hasLen) Color(0xFF059669) else KbTextSub,
+                                    )
+                                    Text(
+                                        (if (hasKinds) "✓ " else "· ") + "含字母/数字/符号中两类",
+                                        fontSize = 11.sp,
+                                        color = if (hasKinds) Color(0xFF059669) else KbTextSub,
+                                    )
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                DesktopPasswordField(
+                                    label = "确认新密码",
+                                    value = resetConfirmPwd,
+                                    onValueChange = { resetConfirmPwd = it; resetMsg = "" },
+                                    placeholder = "请再次输入新密码",
+                                    visible = showResetConfirm,
+                                    onToggleVisible = { showResetConfirm = !showResetConfirm },
+                                    isError = confirmMismatch,
+                                )
+                                if (confirmMismatch) {
+                                    Text("两次输入的新密码不一致", fontSize = 11.sp, color = ErrRed)
+                                } else if (confirmOk) {
+                                    Text("✓ 两次输入一致", fontSize = 11.sp, color = Color(0xFF059669))
+                                }
+                            }
                             if (resetMsg.isNotEmpty()) {
-                                Text(resetMsg, fontSize = 11.5.sp, color = ErrRed)
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFFEF2F2))
+                                        .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                ) {
+                                    Text(resetMsg, fontSize = 11.5.sp, color = ErrRed)
+                                }
                             }
                         }
                     },
                     confirmButton = {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            KbGhostAction("网页端打开") {
-                                openWeb(server, "/reset-password")
+                            KbGhostAction("网页端找回") {
+                                openWeb(server, "/login")
                             }
                             KbPrimaryAction(if (resetBusy) "提交中…" else "确认重置", enabled = !resetBusy) {
                                 when {
                                     resetTokenInput.isBlank() -> { resetMsg = "请粘贴重置链接或令牌"; return@KbPrimaryAction }
                                     resetNewPwd.length < 8 -> { resetMsg = "新密码长度至少 8 位"; return@KbPrimaryAction }
+                                    kinds < 2 -> { resetMsg = "新密码需包含字母、数字、符号中的至少两类"; return@KbPrimaryAction }
                                     resetNewPwd != resetConfirmPwd -> { resetMsg = "两次输入的新密码不一致"; return@KbPrimaryAction }
                                 }
                                 resetBusy = true
@@ -782,7 +884,7 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                     },
                     dismissButton = {
                         androidx.compose.material3.TextButton(onClick = { if (!resetBusy) resetDlgOpen = false }) {
-                            Text("取消", fontSize = 12.sp)
+                            Text("取消", fontSize = 12.sp, color = KbTextSub)
                         }
                     },
                 )

@@ -12,9 +12,21 @@
       <!-- ============ SMTP 配置 ============ -->
       <el-tab-pane label="SMTP 配置" name="smtp">
         <el-card class="cfg" shadow="never">
+          <el-alert type="info" :closable="false" show-icon class="mb"
+                    title="云服务器通常封禁出站 25 端口，请优先选用 465（SSL）或 587（TLS）；找回密码邮件中的链接依赖服务端环境变量 KB_PUBLIC_BASE_URL，请配置为真实公网域名。" />
           <el-form label-width="110px" class="form">
             <el-form-item label="启用邮件发送">
               <el-switch v-model="form.enabled" />
+            </el-form-item>
+            <el-form-item label="常用预设">
+              <div class="preset-row">
+                <el-button v-for="p in SMTP_PRESETS" :key="p.key" size="small" plain
+                           :type="form.host === p.host ? 'primary' : 'default'"
+                           @click="applyPreset(p)">
+                  {{ p.label }}
+                </el-button>
+              </div>
+              <div v-if="presetTip" class="preset-tip">{{ presetTip }}</div>
             </el-form-item>
             <el-form-item label="SMTP 主机">
               <el-input v-model="form.host" placeholder="如 smtp.qq.com / smtp.163.com" />
@@ -43,12 +55,12 @@
               <el-input v-model="form.fromAddress" placeholder="留空则使用用户名" style="max-width:280px" />
             </el-form-item>
 
-            <el-form-item>
-              <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
-              <el-button :loading="testing" @click="test" :disabled="!testTo">发送测试邮件</el-button>
-            </el-form-item>
             <el-form-item label="测试收件人">
               <el-input v-model="testTo" placeholder="填写一个邮箱以验证配置" style="max-width:280px" />
+            </el-form-item>
+            <el-form-item>
+              <el-button type="primary" :loading="saving" @click="save">保存配置</el-button>
+              <el-button :loading="testing" @click="test" :disabled="!testTo.trim()">发送测试邮件</el-button>
             </el-form-item>
 
             <el-alert v-if="msg" :type="msgType" :closable="false" show-icon :title="msg" class="result" />
@@ -156,6 +168,22 @@ const pwSet = ref(false)
 const testTo = ref('')
 const msg = ref('')
 const msgType = ref('info')
+const presetTip = ref('')
+
+const SMTP_PRESETS = [
+  { key: 'brevo', label: 'Brevo', host: 'smtp-relay.brevo.com', port: 587, encryption: 'TLS', tip: '已填入 Brevo：用户名填 SMTP 登录名，密码填 SMTP Key，发件人需先在后台验证。' },
+  { key: 'resend', label: 'Resend', host: 'smtp.resend.com', port: 465, encryption: 'SSL', tip: '已填入 Resend：用户名固定填 resend，密码填 API Key，发件域名需完成 DNS 验证。' },
+  { key: 'exmail', label: '腾讯企业邮', host: 'smtp.exmail.qq.com', port: 465, encryption: 'SSL', tip: '已填入腾讯企业邮：用户名填完整邮箱，密码填客户端专用密码（若开启安全登录）。' },
+  { key: 'qq', label: 'QQ 邮箱', host: 'smtp.qq.com', port: 465, encryption: 'SSL', tip: '已填入 QQ 邮箱：用户名填完整 QQ 邮箱，密码填「设置 - 账户」生成的 SMTP 授权码。' },
+  { key: '163', label: '网易 163', host: 'smtp.163.com', port: 465, encryption: 'SSL', tip: '已填入网易 163：用户名填完整邮箱，密码填「POP3/SMTP/IMAP」授权码。' },
+]
+
+function applyPreset(p) {
+  form.value.host = p.host
+  form.value.port = p.port
+  form.value.encryption = p.encryption
+  presetTip.value = p.tip
+}
 
 const form = ref({
   enabled: false,
@@ -363,6 +391,8 @@ onMounted(() => {
 .result { margin-top: 8px; }
 .hint { margin-left: 10px; font-size: 12px; color: #86909c; }
 .mb { margin-bottom: 14px; }
+.preset-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-tip { width: 100%; margin-top: 6px; font-size: 12px; color: #64748b; line-height: 1.5; }
 
 .tpl-vars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 4px 14px; }
 .tv-label { font-size: 12px; color: #86909c; }

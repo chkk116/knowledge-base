@@ -446,7 +446,7 @@ const loadOrg = async () => {
             </el-form-item>
             <el-form-item :label="editing ? '重置密码' : '密码'">
               <el-input v-model="form.password" type="password" show-password :prefix-icon="Lock"
-                        :placeholder="editing ? '留空则不修改' : '至少 6 位'" />
+                        :placeholder="editing ? '留空则不修改' : '至少 8 位，含字母/数字/符号中两类'" />
             </el-form-item>
             <el-form-item label="性别">
               <el-radio-group v-model="form.gender" class="sex-group">

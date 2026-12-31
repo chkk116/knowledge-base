@@ -1577,7 +1577,7 @@ private fun UpdateBanner(info: AppVersionInfo, onOpen: () -> Unit, onDismiss: ()
 
 
 @Composable
-private fun DesktopPasswordField(
+internal fun DesktopPasswordField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
@@ -3198,24 +3198,35 @@ private fun SettingsPanel(
 
     // 注销账号确认对话框（N179）：密码二次确认后调 DELETE /api/auth/me，成功即回登录页
     if (confirmDeleteAccount) {
+        var showDeletePwd by remember { mutableStateOf(false) }
         KbDialog(
             onDismissRequest = { if (!deleteBusy) confirmDeleteAccount = false },
             title = { Text("注销账号", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFDC2626)) },
             text = {
-                Column(Modifier.widthIn(min = 320.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.widthIn(min = 340.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
                         "注销后你的账号与关联的个人数据将被永久删除，且无法恢复。请输入登录密码确认。\n企业组织架构成员、部门负责人或团队空间所有者不能自助注销，请联系管理员处理。",
-                        fontSize = 13.sp, color = KbTextSub, lineHeight = 20.sp,
+                        fontSize = 12.5.sp, color = KbTextSub, lineHeight = 19.sp,
                     )
-                    OutlinedTextField(
+                    DesktopPasswordField(
+                        label = "登录密码",
                         value = deletePwd,
-                        onValueChange = { deletePwd = it },
-                        singleLine = true,
-                        label = { Text("登录密码", fontSize = 12.sp) },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
+                        onValueChange = { deletePwd = it; if (deleteMsg.isNotBlank()) deleteMsg = "" },
+                        placeholder = "请输入当前登录密码以确认注销",
+                        visible = showDeletePwd,
+                        onToggleVisible = { showDeletePwd = !showDeletePwd },
                     )
-                    if (deleteMsg.isNotBlank()) Text(deleteMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                    if (deleteMsg.isNotBlank()) {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFFEF2F2))
+                                .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        ) {
+                            Text(deleteMsg, fontSize = 11.5.sp, color = Color(0xFFDC2626))
+                        }
+                    }
                 }
             },
             confirmButton = {

@@ -276,6 +276,8 @@ async function submitPwd() {
   pwdErr.value = ''
   if (!oldPwd.value) { pwdErr.value = '请输入当前密码'; return }
   if (newPwd.value.length < 8) { pwdErr.value = '新密码长度至少 8 位'; return }
+  const kinds = [/[A-Za-z]/.test(newPwd.value), /\d/.test(newPwd.value), /[^A-Za-z0-9]/.test(newPwd.value)].filter(Boolean).length
+  if (kinds < 2) { pwdErr.value = '新密码需包含字母、数字、符号中的至少两类'; return }
   if (newPwd.value !== confirmPwd.value) { pwdErr.value = '两次输入的新密码不一致'; return }
   pwdBusy.value = true
   try {
@@ -469,7 +471,7 @@ const GENDERS = [
       <div class="pe-modal">
         <div class="pe-modal-title">修改登录密码</div>
         <input v-model="oldPwd" class="f-inp" type="password" placeholder="当前密码" />
-        <input v-model="newPwd" class="f-inp" type="password" placeholder="新密码（至少 6 位）" />
+        <input v-model="newPwd" class="f-inp" type="password" placeholder="新密码（至少 8 位，含两类字符）" />
         <input v-model="confirmPwd" class="f-inp" type="password" placeholder="确认新密码" />
         <div v-if="pwdErr" class="pe-tip err">{{ pwdErr }}</div>
         <div class="pe-modal-acts">
