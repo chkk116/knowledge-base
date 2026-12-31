@@ -143,7 +143,7 @@ const initial = (m) => (m.displayName || '?').slice(0, 1).toUpperCase()
 
 // 头像组：超过 MAX_AVATARS 个折叠为 “+N”，hover 展开被折叠的成员
 // 注意：collapse-avatars 必须开启，否则 max-collapse-avatars / collapse-avatars-tooltip 无效
-const MAX_AVATARS = 5
+const MAX_AVATARS = 3
 const AVATAR_POPPER = 'share-avatars-popper'
 // 无头像时的渐变底色（el-avatar 有 src 时由 img 覆盖，无需 backgroundImage）
 const avatarBgStyle = (m, idx) => ({ background: avatarBg[(m.userId || idx) % avatarBg.length], color: '#fff' })
@@ -690,8 +690,10 @@ html.dark .sub-count { background: var(--el-color-primary-light-8); color: var(-
 .space-icon.lg { width: 46px; height: 46px; }
 .name { font-weight: 600; font-size: 15px; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .desc { color: #64748b; font-size: 13px; height: 38px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin-bottom: 10px; }
-.card-foot { display: flex; align-items: center; justify-content: space-between; }
-.avatars { display: flex; align-items: center; min-width: 0; }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.avatars { display: flex; align-items: center; min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
+.avatars .more { flex-shrink: 0; }
+.avatars .perm { flex-shrink: 0; }
 /* 头像组：EP 自带重叠间距与跟随主题的描边，这里只收字号 + 折叠块配色 */
 .avatars :deep(.el-avatar) { font-size: 11px; font-weight: 600; }
 .avatars :deep(.collapse-ava) { --el-avatar-bg-color: var(--el-color-primary-light-9); --el-avatar-text-color: var(--el-color-primary); }
@@ -702,7 +704,7 @@ html.dark .avatars :deep(.collapse-ava) { --el-avatar-bg-color: var(--el-color-p
 .perm-admin { background: #ede9fe; color: #6d28d9; }
 .perm-write { background: #dcfce7; color: #15803d; }
 .perm-read { background: #f1f5f9; color: #64748b; }
-.ops { display: flex; gap: 8px; }
+.ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; white-space: nowrap; }
 .dlg-head { display: flex; align-items: center; gap: 14px; padding: 4px 0 2px; }
 .dlg-title { font-size: 17px; font-weight: 600; color: #0f172a; }
 .dlg-sub { font-size: 12.5px; color: #94a3b8; margin-top: 2px; }

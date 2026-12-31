@@ -271,12 +271,14 @@ public class DocShareService {
     }
 
     private String normalizeDocPerm(String p) {
-        if (p == null) return "READ";
+        if (p == null || p.isBlank()) return "READ";
         String t = p.trim().toUpperCase();
         return switch (t) {
+            case "READ" -> "READ";
             case "WRITE" -> "WRITE";
             case "ADMIN" -> "ADMIN";
-            default -> "READ";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "无效的权限值「" + p + "」，仅支持 READ（只读）、WRITE（可编辑）、ADMIN（管理）");
         };
     }
 
@@ -821,12 +823,14 @@ public class DocShareService {
     }
 
     private String normalizePerm(String p) {
-        if (p == null) return "READ";
+        if (p == null || p.isBlank()) return "READ";
         String t = p.trim().toUpperCase();
         return switch (t) {
+            case "READ" -> "READ";
             case "WRITE" -> "WRITE";
             case "ADMIN" -> "ADMIN";
-            default -> "READ";
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "无效的权限值「" + p + "」，仅支持 READ（只读）、WRITE（可编辑）、ADMIN（管理）");
         };
     }
 

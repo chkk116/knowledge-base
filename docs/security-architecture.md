@@ -40,6 +40,7 @@
   - 公开文章与共享文档配图按 UUID 存在 `/uploads/` 下，响应头对 HTML/SVG 强制加 `Content-Security-Policy: sandbox` 防脚本执行；
   - 私信附件独立存放在私有目录 `uploads/dm/`，强制经 `GET /api/dm/attachment` 按会话归属鉴权读取，撤回同步删除磁盘文件；免登录缩略图接口 `/api/thumb` 同样拒绝 `dm/` 路径、反斜杠穿越与非图片扩展名，并统一加 `X-Content-Type-Options: nosniff`；
   - 敏感资料请置于受权限控制的协作空间，勿放入公开文章或文件中心。
+- **邮件与参数边界**：邮件草稿只允许覆盖 DRAFT 状态邮件且正文限 1MB，防误改已发送/已接收邮件；各管理接口数字与权限枚举参数非法时统一返回 400，不静默降级。
 - **邮件与客户端来源隔离**：站内邮件收发落库前经 `HtmlSanitizer` 白名单净化，Web 邮件页再经 `DOMParser` 白名单与零权限 `sandbox` iframe 双重隔离；绑定自定义 IMAP/SMTP 主机及每次连接前复核公网地址并规范端口，防内网端口探测与 DNS 重绑定；邮箱 OAuth 回调仅向同源页面 `postMessage`，`SsoController` 限定 `http/https` 协议、纯同主机 origin 与 32 位票据；Android `WebScreen` 仅在严格站内相对路径下注入 `#__kb_token` 且仅向同源页面同步 `localStorage`；软件库下载仅允许 `/uploads/` 或 `http/https`。
 - **空间与文档双层安全属性**：
   - 协作空间与单篇共享文档均支持「禁止复制正文 / 防截屏与防录屏 / 强制个人水印 / 禁止导出与外部编辑器打开」四项安全属性；

@@ -1176,16 +1176,18 @@ public class ExamService {
         return res;
     }
 
-    /** 只数「最近一次判错」的题，不组装题干/选项（审查 r11 Medium：统计接口原来把整份错题都查出来） */
+    /** 只数「最近一次判错且题目仍存在」的题（口径与 wrongQuestions 列表完全一致，避免已删题计入待复习） */
     private int wrongCount(Long userId) {
         Set<Long> handled = new HashSet<>();
-        int n = 0;
+        List<Long> seen = new ArrayList<>();
         for (PracticeLog l : practiceLogRepo.findTop300ByUserIdOrderByIdDesc(userId)) {
-            if (!handled.add(l.getQuestionId())) continue;
-            if (!l.isCorrect()) n++;
-            if (n >= 100) break;
+            if (!handled.add(l.getQuestionId())) continue;   // 只认每题最近一次作答
+            if (l.isCorrect()) continue;
+            seen.add(l.getQuestionId());
+            if (seen.size() >= 100) break;
         }
-        return n;
+        if (seen.isEmpty()) return 0;
+        return (int) questionRepo.countByIdIn(seen);
     }
 
     /**

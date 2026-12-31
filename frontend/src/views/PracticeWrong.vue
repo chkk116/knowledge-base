@@ -13,7 +13,7 @@
       <div class="st"><b>{{ stats.wrong ?? list.length }}</b><span>待复习</span></div>
       <div class="st"><b>{{ stats.total ?? 0 }}</b><span>累计答题</span></div>
       <div class="st"><b>{{ stats.rate ?? 0 }}%</b><span>正确率</span></div>
-      <el-button size="small" plain :disabled="!list.length" @click="reload">刷新</el-button>
+      <el-button size="small" plain :disabled="loading" @click="reload">刷新</el-button>
     </div>
 
     <div v-if="loading" class="tip">加载中…</div>

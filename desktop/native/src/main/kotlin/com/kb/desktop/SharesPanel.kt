@@ -726,8 +726,6 @@ fun SharesPanel(
                     Spacer(Modifier.width(2.dp))
                     KbMiniIconButton("↗", "凭邀请链接加入空间") { showJoinByInvite = true }
                     Spacer(Modifier.width(2.dp))
-                    KbMiniIconButton("♻", "空间回收站（30 天内可恢复）") { showSpaceTrash = true }
-                    Spacer(Modifier.width(2.dp))
                     KbMiniIconButton("↻", "刷新") { spacesTick++ }
                     Spacer(Modifier.width(2.dp))
                     KbMiniIconButton("‹", "收起空间栏") { spacesCollapsed = true }
@@ -755,6 +753,24 @@ fun SharesPanel(
                             }
                         }
                     }
+                }
+                HorizontalDivider(color = KbBorder)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { showSpaceTrash = true }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "空间回收站",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KbTextMain,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text("30 天内可恢复 ›", fontSize = 11.sp, color = KbTextSub)
                 }
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(KbBorder))
@@ -2908,12 +2924,20 @@ private fun SpaceMembersDialog(
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    val inviteClient = remember(session) { StudySelfClient(session.server) }
-                    DesktopSpaceInviteSection(
-                        session = session,
-                        spaceId = space.id,
-                        client = inviteClient,
-                    )
+                    if (space.type.uppercase() == "PERSONAL") {
+                        Text(
+                            "个人空间不支持生成邀请链接；如需邀请他人加入团队空间，请使用团队空间。",
+                            fontSize = 11.5.sp,
+                            color = KbTextSub,
+                        )
+                    } else {
+                        val inviteClient = remember(session) { StudySelfClient(session.server) }
+                        DesktopSpaceInviteSection(
+                            session = session,
+                            spaceId = space.id,
+                            client = inviteClient,
+                        )
+                    }
                 }
             }
         },
