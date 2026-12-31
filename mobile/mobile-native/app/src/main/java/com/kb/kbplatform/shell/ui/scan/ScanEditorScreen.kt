@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
@@ -120,6 +121,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
     var current by remember { mutableIntStateOf(-1) }   // 当前编辑页下标
     var cropSource by remember { mutableStateOf<Bitmap?>(null) }
     var cropPageIdx by remember { mutableIntStateOf(-1) }
+    var annotateSource by remember { mutableStateOf<Bitmap?>(null) }
+    var annotatePageIdx by remember { mutableIntStateOf(-1) }
     var busy by remember { mutableStateOf(false) }
     var ocrBusy by remember { mutableStateOf(false) }
     var ocrProgress by remember { mutableStateOf("") }
@@ -511,6 +514,34 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         }
     }
 
+    val activeAnnotate = annotateSource
+    if (activeAnnotate != null && annotatePageIdx in pages.indices) {
+        val originBmp = pages[annotatePageIdx].bitmap
+        PdfAnnotateScreen(
+            bitmap = activeAnnotate,
+            onCancel = {
+                if (activeAnnotate !== originBmp && !activeAnnotate.isRecycled) activeAnnotate.recycle()
+                annotateSource = null
+                annotatePageIdx = -1
+            },
+            onApply = { marked ->
+                if (activeAnnotate !== originBmp && activeAnnotate !== marked && !activeAnnotate.isRecycled) {
+                    activeAnnotate.recycle()
+                }
+                val idx = annotatePageIdx
+                pages.getOrNull(idx)?.let { p ->
+                    pages = pages.toMutableList().also {
+                        // renderPage 已把旋转和滤镜烘进位图，回写后重置 rotation/filter 避免二次叠加
+                        it[idx] = p.copy(id = System.currentTimeMillis(), bitmap = marked, rotation = 0, filter = 0)
+                    }
+                }
+                annotateSource = null
+                annotatePageIdx = -1
+            },
+        )
+        return
+    }
+
     val activeCrop = cropSource
     if (activeCrop != null && cropPageIdx in pages.indices) {
         val originBmp = pages[cropPageIdx].bitmap
@@ -668,30 +699,42 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                         Text("删除", fontSize = 11.5.sp, color = KbRed, maxLines = 1)
                     }
                 }
-                if (pages.size > 1) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val movePad = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val movePad = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                    OutlinedButton(
+                        enabled = !ocrBusy && !busy,
+                        onClick = {
+                            annotatePageIdx = current
+                            annotateSource = renderPage(cur)
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = movePad,
+                        modifier = Modifier.weight(if (pages.size > 1) 1.3f else 1f),
+                    ) {
+                        Icon(Icons.Filled.Draw, null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(if (pages.size > 1) "批注 / 脱敏" else "批注 / 脱敏 / 签名", fontSize = 11.5.sp, maxLines = 1)
+                    }
+                    if (pages.size > 1) {
                         OutlinedButton(
                             enabled = current > 0 && !ocrBusy && !busy,
                             onClick = { moveCurrent(-1) },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = movePad,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.9f),
                         ) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("前移一页", fontSize = 11.5.sp, maxLines = 1)
+                            Text("前移", fontSize = 11.5.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             enabled = current < pages.lastIndex && !ocrBusy && !busy,
                             onClick = { moveCurrent(1) },
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = movePad,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(0.9f),
                         ) {
-                            Text("后移一页", fontSize = 11.5.sp, maxLines = 1)
-                            Spacer(Modifier.width(2.dp))
+                            Text("后移", fontSize = 11.5.sp, maxLines = 1)
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, modifier = Modifier.size(16.dp))
                         }
                     }
