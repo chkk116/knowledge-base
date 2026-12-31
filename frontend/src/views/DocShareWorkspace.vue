@@ -18,7 +18,7 @@ import {
   getSpaceInvite, createSpaceInvite, revokeSpaceInvite,
 } from '../api/docShare'
 import { useAuthStore } from '../store/auth'
-import { docWeakPoints } from '../api/training'
+import { docWeakPoints, adminAckQuestionSource } from '../api/training'
 import DocShareEditor from './DocShareEditor.vue'
 import { errMsg } from '../utils/errMsg'
 
@@ -976,6 +976,36 @@ async function openWeakPoints() {
     weakLoading.value = false
   }
 }
+const ackingQuote = ref('')
+async function copyClauseQuote(text) {
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
+    ElMessage.success('已复制条款摘录')
+  } catch {
+    ElMessage.warning('复制失败，请悬停后手动复制')
+  }
+}
+async function ackDocClause(row) {
+  const ids = (row.questionIds || []).filter(Boolean)
+  if (!ids.length) return
+  try {
+    await ElMessageBox.confirm(
+      `确认已核对本文修订内容，这 ${ids.length} 道题的题干与答案仍然有效？`,
+      '标记已核对', { type: 'info', confirmButtonText: '确认已核对', cancelButtonText: '取消' },
+    )
+  } catch { return }
+  ackingQuote.value = row.sourceQuote || String(ids[0])
+  try {
+    await adminAckQuestionSource(ids)
+    ElMessage.success('已标记为已核对')
+    await openWeakPoints()
+  } catch (e) {
+    ElMessage.error(errMsg(e, '标记失败'))
+  } finally {
+    ackingQuote.value = ''
+  }
+}
 const pctText = (r) => `${Math.round((Number(r) || 0) * 100)}%`
 const rateType = (r, lowSample) => {
   if (lowSample) return 'info'
@@ -1583,7 +1613,7 @@ const rateType = (r, lowSample) => {
     </el-dialog>
 
     <!-- 文档易错条款 -->
-    <el-dialog v-model="weakDlg" :title="'易错条款 · ' + (activeDoc?.title || '')" width="720px">
+    <el-dialog v-model="weakDlg" :title="'易错条款 · ' + (activeDoc?.title || '')" width="min(780px, 94vw)">
       <div v-loading="weakLoading" class="weak-box">
         <template v-if="weakData && (weakData.clauses?.length || weakData.samples?.length)">
           <div class="weak-kpis">
@@ -1614,13 +1644,22 @@ const rateType = (r, lowSample) => {
                   <div v-if="row.docOutdated" class="wk-warn">原文已改版</div>
                 </template>
               </el-table-column>
-              <el-table-column label="高频误选" min-width="140">
+              <el-table-column label="高频误选" min-width="130">
                 <template #default="{ row }">
                   <template v-if="row.topWrongAnswer">
                     <b>{{ row.topWrongAnswer }}</b>（{{ row.topWrongCount }}次）
                     <div v-if="row.topWrongText" class="wk-sub">{{ row.topWrongText }}</div>
                   </template>
                   <span v-else class="wk-sub">—</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="110" align="center">
+                <template #default="{ row }">
+                  <el-button size="small" link type="primary" @click="copyClauseQuote(row.sourceQuote)">复制</el-button>
+                  <el-button v-if="auth.hasPerm('EXAM_MANAGE') && row.docOutdated && (row.questionIds || []).length"
+                             size="small" link type="success"
+                             :loading="ackingQuote === (row.sourceQuote || String((row.questionIds || [])[0]))"
+                             @click="ackDocClause(row)">已核对</el-button>
                 </template>
               </el-table-column>
             </el-table>

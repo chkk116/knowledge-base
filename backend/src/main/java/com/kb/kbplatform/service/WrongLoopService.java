@@ -380,7 +380,9 @@ public class WrongLoopService {
                 }
             }
             Map<String, Object> cRow = new LinkedHashMap<>();
+            List<Long> qIds = e.getValue().stream().map(Question::getId).toList();
             cRow.put("sourceQuote", e.getKey());
+            cRow.put("questionIds", qIds);
             cRow.put("questionCount", e.getValue().size());
             cRow.put("attempts", cAtt);
             cRow.put("wrongCount", cWrong);

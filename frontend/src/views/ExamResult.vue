@@ -57,6 +57,10 @@
 
     <el-button @click="$router.push('/exams')">返回考试列表</el-button>
   </div>
+  <div v-else-if="err" class="tip err-wrap">
+    <p>{{ err }}</p>
+    <el-button @click="$router.push('/exams')">返回考试列表</el-button>
+  </div>
   <div v-else class="tip">加载中…</div>
 </template>
 
@@ -64,10 +68,12 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { examRecord } from '../api/training'
+import { errMsg } from '../utils/errMsg'
 
 const route = useRoute()
 const router = useRouter()
 const data = ref(null)
+const err = ref('')
 
 const typeText = (t) => ({ SINGLE: '单选', MULTI: '多选', JUDGE: '判断', FILL: '填空', ESSAY: '简答' }[t] || t)
 // 你的答案：多选题存的是 "A,B"，展示成「A、B」；主观题原样显示
@@ -80,7 +86,12 @@ const showAnswer = (it) => {
 // 正确答案：逐条列出（审查 r10：原来用「；」拼成一行，长选项挤成一团没法看）
 const correctOptions = (it) => (it.options || []).filter((o) => o.isCorrect)
 
-const load = () => examRecord(route.params.id).then(r => { data.value = r.data || r }).catch(() => {})
+const load = () => {
+  err.value = ''
+  examRecord(route.params.id)
+    .then((r) => { data.value = r.data || r })
+    .catch((e) => { err.value = errMsg(e, '考试记录加载失败，可能无权限或记录不存在') })
+}
 onMounted(load)
 </script>
 
@@ -120,6 +131,12 @@ html.dark .cmt { background: #3a2f1a; color: #fbbf24; }
 .src-q { flex: 1; min-width: 160px; }
 html.dark .src-box { background: #141422; border-left-color: #475569; color: #cbd5e1; }
 .tip { text-align: center; color: #94a3b8; padding: 60px 0; }
+.err-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; color: #dc2626; }
+html.dark .score-card { background: rgba(239, 68, 68, .12); border-color: rgba(248, 113, 113, .32); }
+html.dark .score-card.pass { background: rgba(22, 163, 74, .12); border-color: rgba(74, 222, 128, .3); }
+html.dark .score-card.wait { background: rgba(245, 158, 11, .12); border-color: rgba(251, 191, 36, .32); }
+html.dark .score-card .txt { color: #cbd5e1; }
+html.dark .err-wrap { color: #fca5a5; }
 html.dark .q { background: #1b1b2e; border-color: #2c2c44; border-left-color: #475569; }
 html.dark .q.ok { border-left-color: #16a34a; }
 html.dark .q.no { border-left-color: #dc2626; }

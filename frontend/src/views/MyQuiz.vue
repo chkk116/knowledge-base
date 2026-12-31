@@ -57,7 +57,7 @@
         </el-collapse>
       </div>
     </div>
-    <el-dialog v-model="gen.open" title="从文档生成题目" width="620px" :close-on-click-modal="false">
+    <el-dialog v-model="gen.open" title="从文档生成题目" width="min(620px, 94vw)" :close-on-click-modal="false">
       <div class="gen">
         <el-alert type="info" :closable="false" show-icon
           title="选一篇你自己的文档，AI 按它的内容出题，直接存进「我的题库」（不进公共题库）。生成需要联网，约 10~30 秒。" />
@@ -73,9 +73,11 @@
           </el-select>
         </div>
         <div class="gen-row">
-          <el-checkbox v-model="gen.types" label="SINGLE">单选</el-checkbox>
-          <el-checkbox v-model="gen.types" label="MULTI">多选</el-checkbox>
-          <el-checkbox v-model="gen.types" label="JUDGE">判断</el-checkbox>
+          <el-checkbox-group v-model="gen.types">
+            <el-checkbox value="SINGLE">单选</el-checkbox>
+            <el-checkbox value="MULTI">多选</el-checkbox>
+            <el-checkbox value="JUDGE">判断</el-checkbox>
+          </el-checkbox-group>
         </div>
         <div v-if="gen.tip" class="gen-tip">{{ gen.tip }}</div>
       </div>
@@ -87,7 +89,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="imp.open" title="粘贴导入题目" width="760px" :close-on-click-modal="false">
+    <el-dialog v-model="imp.open" title="粘贴导入题目" width="min(760px, 94vw)" :close-on-click-modal="false">
       <div class="imp">
         <el-alert type="info" :closable="false" show-icon
           title="把题目文本粘进来，本地解析（断网也能用）。支持题目编号 1. / 1、，选项 A. / A、/（A），以及「答案：B」「解析：…」；判断题答「正确/错误」也行。" />
@@ -108,7 +110,7 @@
 
         <div v-if="imp.parsed.length" class="imp-list">
           <label v-for="(p, i) in imp.parsed" :key="i" class="imp-item" :class="{ bad: p.warn.length }">
-            <el-checkbox v-model="p._pick" :disabled="p.warn.length && !p.options.length" />
+            <el-checkbox v-model="p._pick" :disabled="p.warn.length && !p.options.length" @change="syncPick" />
             <div class="imp-body">
               <div class="imp-q">
                 <el-tag size="small" effect="plain">{{ TYPE_CN[p.question.type] || p.question.type }}</el-tag>
