@@ -137,6 +137,11 @@ fun ScanEditorScreen(onDone: () -> Unit) {
     var pdfSig by remember { mutableStateOf("") }
     var searchablePdf by remember { mutableStateOf(false) }
     var pdfIsSearchable by remember { mutableStateOf(false) }
+    var pdfWatermark by remember { mutableStateOf("") }
+    var pdfPageNumbers by remember { mutableStateOf(false) }
+    var pdfPrintColor by remember { mutableStateOf(false) }
+    var pdfFileName by remember { mutableStateOf("") }
+    var exportOptsOpen by remember { mutableStateOf(false) }
     var pdfProgress by remember { mutableStateOf("") }
     var importBusy by remember { mutableStateOf(false) }
 
@@ -251,7 +256,8 @@ fun ScanEditorScreen(onDone: () -> Unit) {
     fun currentPage(): ScanPage? = pages.getOrNull(current)
 
     fun pageSignature(): String =
-        (if (searchablePdf) "S:" else "I:") + pages.joinToString("|") { "${it.id}:${it.rotation}:${it.filter}" }
+        "${if (searchablePdf) "S" else "I"}:${pdfWatermark.trim()}:${if (pdfPageNumbers) 1 else 0}:${pdfFileName.trim()}:" +
+            pages.joinToString("|") { "${it.id}:${it.rotation}:${it.filter}" }
 
     /** 当前页前移 / 后移一位（dir = -1 / +1） */
     fun moveCurrent(dir: Int) {
@@ -329,10 +335,13 @@ fun ScanEditorScreen(onDone: () -> Unit) {
         return out
     }
 
-    /** 合成 PDF 文件（支持普通图片 PDF 与离线 OCR 双层可搜索 PDF）；返回文件并记录页面签名 */
+    /** 合成 PDF 文件（支持普通图片 PDF、离线 OCR 双层可搜索 PDF、斜纹水印与页码）；返回文件并记录页面签名 */
     suspend fun buildPdf(): File {
         val snapshot = pages
         val wantSearchable = searchablePdf
+        val wmText = pdfWatermark.trim()
+        val wantPageNo = pdfPageNumbers
+        val fileStem = PdfTools.sanitizeFileStem(pdfFileName)
         val sig = pageSignature()
         val file = try {
             if (wantSearchable) {
@@ -348,22 +357,37 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                         if (bmp !== p.bitmap && bmp !== s && !bmp.isRecycled) bmp.recycle()
                         s to (s !== p.bitmap)
                     }
+                    var decorated: Bitmap? = null
                     try {
-                        // 黑框脱敏已烧录进 scaled 像素，OCR 无法读出脱敏区域文字，不会泄漏进隐藏文字层
+                        // 先做 OCR（此时无水印干扰，且黑框脱敏已烧录进 scaled，不会泄漏脱敏内容）
                         val lines = LocalOcr.recognizeWithBoxes(ctx, scaled, enhance = false)
+                        val finalBmp = if (wmText.isNotEmpty() || wantPageNo) {
+                            withContext(Dispatchers.Default) {
+                                val copy = scaled.copy(Bitmap.Config.ARGB_8888, true) ?: scaled
+                                if (copy !== scaled) decorated = copy
+                                PdfTools.drawDecorations(
+                                    Canvas(copy), copy.width, copy.height,
+                                    wmText, i, snapshot.size, wantPageNo,
+                                )
+                                copy
+                            }
+                        } else {
+                            scaled
+                        }
                         val jpeg = withContext(Dispatchers.IO) {
                             ByteArrayOutputStream().also { baos ->
-                                scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                                finalBmp.compress(Bitmap.CompressFormat.JPEG, 85, baos)
                             }.toByteArray()
                         }
-                        inputs.add(SearchablePdfWriter.PdfPageInput(jpeg, scaled.width, scaled.height, lines))
+                        inputs.add(SearchablePdfWriter.PdfPageInput(jpeg, finalBmp.width, finalBmp.height, lines))
                     } finally {
+                        decorated?.let { if (!it.isRecycled) it.recycle() }
                         if (ownsScaled && !scaled.isRecycled) scaled.recycle()
                     }
                 }
                 withContext(Dispatchers.IO) {
                     val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "scan").apply { mkdirs() }
-                    val out = File(dir, "扫描件_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.pdf")
+                    val out = File(dir, "$fileStem.pdf")
                     FileOutputStream(out).use { SearchablePdfWriter.write(inputs, it) }
                     out
                 }
@@ -373,7 +397,7 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                     // 渲染/缩放出来的临时位图：PDF 在 writeTo/close 时才真正光栅化，提前 recycle 会导出空白页
                     val temps = ArrayList<Bitmap>()
                     val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS), "scan").apply { mkdirs() }
-                    val out = File(dir, "扫描件_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.pdf")
+                    val out = File(dir, "$fileStem.pdf")
                     try {
                         snapshot.forEachIndexed { i, p ->
                             val bmp = renderPage(p)
@@ -386,6 +410,9 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                             val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
                             if (scaled !== bmp) temps.add(scaled)
                             page.canvas.drawBitmap(scaled, 0f, 0f, null)
+                            if (wmText.isNotEmpty() || wantPageNo) {
+                                PdfTools.drawDecorations(page.canvas, w, h, wmText, i, snapshot.size, wantPageNo)
+                            }
                             doc.finishPage(page)
                         }
                         FileOutputStream(out).use { doc.writeTo(it) }
@@ -864,27 +891,107 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             }
 
             Spacer(Modifier.height(12.dp))
-            Row(
+            // 折叠式导出与打印选项：默认一行摘要保持清爽，展开可调双层识字 / 水印 / 页码 / 彩打 / 文件名
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .clickable(enabled = !busy && !ocrBusy) { searchablePdf = !searchablePdf }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("可搜索双层 PDF（离线识字叠加）", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                val summary = buildList {
+                    add(if (searchablePdf) "双层可搜索" else "普通 PDF")
+                    add(if (pdfPrintColor) "彩色打印" else "黑白省墨")
+                    if (pdfWatermark.isNotBlank()) add("水印")
+                    if (pdfPageNumbers) add("页码")
+                }.joinToString(" · ")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !busy && !ocrBusy) { exportOptsOpen = !exportOptsOpen },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("导出与打印选项", fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text(summary, fontSize = 11.sp, color = KbTextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Text(
-                        "导出后可选中复制与搜索文字（脱敏黑框不会泄漏）",
-                        fontSize = 11.sp,
-                        color = KbTextDim,
+                        if (exportOptsOpen) "收起" else "设置",
+                        fontSize = 12.sp,
+                        color = KbBlue,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
-                androidx.compose.material3.Switch(
-                    checked = searchablePdf,
-                    enabled = !busy && !ocrBusy,
-                    onCheckedChange = { searchablePdf = it },
-                )
+                if (exportOptsOpen) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !busy && !ocrBusy) { searchablePdf = !searchablePdf },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("可搜索双层 PDF（离线识字叠加）", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text("导出后可选中复制与搜索（脱敏黑框不会泄漏）", fontSize = 10.5.sp, color = KbTextDim)
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = searchablePdf,
+                            enabled = !busy && !ocrBusy,
+                            onCheckedChange = { searchablePdf = it },
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !busy && !ocrBusy) { pdfPageNumbers = !pdfPageNumbers },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("底部显示页码（第 X / N 页）", fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        androidx.compose.material3.Switch(
+                            checked = pdfPageNumbers,
+                            enabled = !busy && !ocrBusy,
+                            onCheckedChange = { pdfPageNumbers = it },
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !busy && !ocrBusy) { pdfPrintColor = !pdfPrintColor },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("彩色打印", fontSize = 12.sp)
+                            Text("关闭时默认黑白省墨，开启可保留红章与彩色批注", fontSize = 10.5.sp, color = KbTextDim)
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = pdfPrintColor,
+                            enabled = !busy && !ocrBusy,
+                            onCheckedChange = { pdfPrintColor = it },
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = pdfFileName,
+                        onValueChange = { pdfFileName = it.take(40) },
+                        singleLine = true,
+                        label = { Text("PDF 文件名（选填）", fontSize = 11.5.sp) },
+                        placeholder = { Text("留空自动按时间命名", fontSize = 11.5.sp) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = pdfWatermark,
+                        onValueChange = { pdfWatermark = it.take(32) },
+                        singleLine = true,
+                        label = { Text("斜纹水印（选填）", fontSize = 11.5.sp) },
+                        placeholder = { Text("如：内部资料 禁止外传", fontSize = 11.5.sp) },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("内部资料", "仅供查阅", "清空").forEach { tag ->
+                            TextButton(
+                                onClick = { pdfWatermark = if (tag == "清空") "" else tag },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) { Text(tag, fontSize = 11.sp) }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             KbButton(
@@ -901,13 +1008,16 @@ fun ScanEditorScreen(onDone: () -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
                     enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
-                    onClick = { withFreshPdf("print") { PdfTools.print(ctx, it, "扫描件") } },
+                    onClick = {
+                        val job = PdfTools.sanitizeFileStem(pdfFileName)
+                        withFreshPdf("print") { PdfTools.print(ctx, it, job, color = pdfPrintColor) }
+                    },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(Icons.Filled.Print, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("打印 PDF", fontSize = 12.5.sp, maxLines = 1)
+                    Text(if (pdfPrintColor) "彩色打印" else "打印 PDF", fontSize = 12.5.sp, maxLines = 1)
                 }
                 OutlinedButton(
                     enabled = pages.isNotEmpty() && !busy && !ocrBusy && !importBusy,
@@ -1005,7 +1115,10 @@ fun ScanEditorScreen(onDone: () -> Unit) {
                             }) { Text("打开查看", fontSize = 12.sp) }
                             TextButton(
                                 enabled = !busy && pages.isNotEmpty(),
-                                onClick = { withFreshPdf("print") { PdfTools.print(ctx, it, "扫描件") } },
+                                onClick = {
+                                    val job = PdfTools.sanitizeFileStem(pdfFileName)
+                                    withFreshPdf("print") { PdfTools.print(ctx, it, job, color = pdfPrintColor) }
+                                },
                             ) { Text("打印", fontSize = 12.sp) }
                             TextButton(
                                 enabled = !busy && pages.isNotEmpty(),

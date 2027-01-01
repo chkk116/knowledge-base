@@ -9,7 +9,10 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
@@ -26,6 +29,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 本地 PDF 工具（纯 Android 系统 API，零第三方依赖、完全离线）：
@@ -103,16 +109,79 @@ object PdfTools {
             }
         }
 
-    /** 调起系统打印（需要 Activity 上下文才能弹出打印预览界面） */
-    fun print(ctx: Context, file: File, jobName: String): Boolean {
+    /** 调起系统打印（需要 Activity 上下文才能弹出打印预览界面；color=true 保留红章/红笔彩色打印） */
+    fun print(ctx: Context, file: File, jobName: String, color: Boolean = false): Boolean {
         val activity = ctx.findActivity() ?: return false
         val pm = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
         val attrs = PrintAttributes.Builder()
             .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
-            .setColorMode(PrintAttributes.COLOR_MODE_MONOCHROME)
+            .setColorMode(
+                if (color) PrintAttributes.COLOR_MODE_COLOR else PrintAttributes.COLOR_MODE_MONOCHROME
+            )
             .build()
         pm.print(jobName, FilePrintAdapter(file, jobName), attrs)
         return true
+    }
+
+    /** 清洗自定义导出文件名（去除路径非法字符并限长；为空时回落时间戳文件名） */
+    fun sanitizeFileStem(raw: String): String {
+        val cleaned = raw.trim()
+            .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+            .replace(Regex("\\s+"), " ")
+            .trim('.', ' ', '_')
+            .take(40)
+        return cleaned.ifEmpty {
+            "扫描件_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}"
+        }
+    }
+
+    /**
+     * 在页面画布上叠加可选斜纹水印与底部页码（纯系统 Canvas 绘制，双层 PDF 须在 OCR 完成后再调用以免干扰识字）。
+     */
+    fun drawDecorations(
+        canvas: Canvas,
+        width: Int,
+        height: Int,
+        watermark: String,
+        pageIndex: Int,
+        totalPages: Int,
+        showPageNumber: Boolean,
+    ) {
+        val wm = watermark.trim()
+        if (wm.isNotEmpty()) {
+            val wmSize = (width * 0.036f).coerceIn(22f, 56f)
+            val wmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(38, 71, 85, 105)
+                textSize = wmSize
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val textW = wmPaint.measureText(wm).coerceAtLeast(wmSize * 3f)
+            val stepX = (textW + width * 0.18f).coerceAtLeast(width * 0.34f)
+            val stepY = (height * 0.22f).coerceAtLeast(wmSize * 4.5f)
+            canvas.save()
+            canvas.rotate(-28f, width * 0.5f, height * 0.5f)
+            var y = -height * 0.3f
+            while (y < height * 1.4f) {
+                var x = -width * 0.3f
+                while (x < width * 1.4f) {
+                    canvas.drawText(wm, x, y, wmPaint)
+                    x += stepX
+                }
+                y += stepY
+            }
+            canvas.restore()
+        }
+        if (showPageNumber && totalPages > 0) {
+            val label = "第 ${pageIndex + 1} / $totalPages 页"
+            val pnSize = (width * 0.022f).coerceIn(16f, 34f)
+            val pnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(175, 71, 85, 105)
+                textSize = pnSize
+                textAlign = Paint.Align.CENTER
+            }
+            val padY = (height * 0.022f).coerceAtLeast(pnSize * 1.2f)
+            canvas.drawText(label, width * 0.5f, height - padY, pnPaint)
+        }
     }
 
     /** 分享 PDF 给外部应用（微信 / WPS / 邮件 / 网盘） */
