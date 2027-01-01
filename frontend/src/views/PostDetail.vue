@@ -15,6 +15,8 @@ import { getLevel } from '../utils/level'
 import { enhanceVideos, absolutizeMedia } from '../utils/mediaEnhance'
 import { resolveUrl } from '../utils/runtimeBase'
 import EmojiPanel from '../components/EmojiPanel.vue'
+import MentionPicker from '../components/MentionPicker.vue'
+import { buildMentionCandidates, readCaretMention, insertMentionInEditable } from '../utils/mention'
 import TocNode from '../components/TocNode.vue'
 import WornBadgeStrip from '../components/WornBadgeStrip.vue'
 import { splitTags } from '../utils/text'
@@ -170,10 +172,30 @@ const cancelReply = () => { replyTo.value = null }
 
 // 评论输入框用 contenteditable，表情以真实图片显示（所见即所得，不再出现 [e:xxx] 占位文本）
 const commentEmpty = ref(true)
+const mentionPopOpen = ref(false)
+const inlineMention = ref(null) // 光标前正在输入的 { query, start, node, offset }
+const mentionCandidates = computed(() => buildMentionCandidates({
+  author: doc.value?.ownerName ? {
+    username: doc.value.ownerName,
+    displayName: authorCard.value?.displayName || '',
+    avatar: authorCard.value?.avatar || '',
+  } : null,
+  comments: comments.value,
+  excludeUsername: auth.user?.username || '',
+}))
 const syncEmpty = () => {
   const el = commentInputRef.value
   if (!el) return
   commentEmpty.value = !el.textContent.trim() && !el.querySelector('img')
+  inlineMention.value = readCaretMention(el)
+}
+const pickMention = (username, fromPopover = false) => {
+  const el = commentInputRef.value
+  if (!el) return
+  insertMentionInEditable(el, username, !fromPopover)
+  if (fromPopover) mentionPopOpen.value = false
+  inlineMention.value = null
+  syncEmpty()
 }
 // 粘贴只取纯文本，避免带入外部样式/脚本
 const onPaste = (e) => {
@@ -208,6 +230,8 @@ const clearCommentBox = () => {
   const el = commentInputRef.value
   if (el) el.innerHTML = ''
   commentEmpty.value = true
+  inlineMention.value = null
+  mentionPopOpen.value = false
 }
 
 // 文章目录 TOC：解析正文（真实 h1~h6 标题 + 编号式段落），注入锚点 id 并生成可折叠的嵌套导航树
@@ -827,11 +851,20 @@ onBeforeUnmount(() => {
             </template>
             <EmojiPanel @insert="insertEmoji" />
           </el-popover>
+          <el-popover v-model:visible="mentionPopOpen" placement="top-start" trigger="click" :width="260">
+            <template #reference>
+              <button class="emoji-btn" type="button">@ 提及</button>
+            </template>
+            <MentionPicker :candidates="mentionCandidates" searchable @select="(u) => pickMention(u, true)" />
+          </el-popover>
         </div>
         <!-- contenteditable：表情以图片形式所见即所得 -->
         <div ref="commentInputRef" class="cbox" :class="{ empty: commentEmpty }"
-             contenteditable="true" data-ph="写下你的评论…"
-             @input="syncEmpty" @paste="onPaste"></div>
+             contenteditable="true" data-ph="写下你的评论…（输入 @ 可快速提及用户）"
+             @input="syncEmpty" @keyup="syncEmpty" @click="syncEmpty" @paste="onPaste"></div>
+        <MentionPicker v-if="inlineMention && mentionCandidates.length"
+                       :candidates="mentionCandidates" :query="inlineMention.query" inline
+                       @select="(u) => pickMention(u, false)" />
         <el-button type="primary" :loading="posting" @click="submitComment" style="margin-top:8px">
           发表评论
         </el-button>
@@ -1064,7 +1097,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 .content :deep(tbody tr:hover) { background: #f1f5f9; }
 .ch { margin: 0; font-size: 16px; font-weight: 700; color: #1e293b; }
 .cform { margin-bottom: 16px; }
-.cform-bar { margin-bottom: 8px; }
+.cform-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .emoji-btn { border: 1px solid #dcdfe6; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 13px; color: #475569; cursor: pointer; transition: .12s; }
 .emoji-btn:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 /* 评论输入框（contenteditable，表情所见即所得） */

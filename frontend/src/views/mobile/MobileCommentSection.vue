@@ -18,10 +18,13 @@ import {
 import { fromNow } from '../../utils/time'
 import { resolveUrl } from '../../utils/runtimeBase'
 import EmojiPanel from '../../components/EmojiPanel.vue'
+import MentionPicker from '../../components/MentionPicker.vue'
+import { buildMentionCandidates, readCaretMention, insertMentionInEditable } from '../../utils/mention'
 
 const props = defineProps({
   targetType: { type: String, required: true },
   targetId: { type: [Number, String], required: true },
+  author: { type: Object, default: null },
 })
 const emit = defineEmits(['count'])
 
@@ -37,7 +40,15 @@ const likedIds = ref(new Set())
 const expanded = reactive({})
 const replyTo = ref(null)
 const emojiOpen = ref(false)
+const mentionOpen = ref(false)
+const inlineMention = ref(null)
 const empty = ref(true)
+
+const mentionCandidates = computed(() => buildMentionCandidates({
+  author: props.author,
+  comments: comments.value,
+  excludeUsername: auth.user?.username || '',
+}))
 
 const total = computed(() => comments.value.length)
 
@@ -124,6 +135,15 @@ function cancelReply() { replyTo.value = null }
 function syncEmpty() {
   const el = inputRef.value
   empty.value = !el || (!el.textContent.trim() && !el.querySelector('img'))
+  inlineMention.value = el ? readCaretMention(el) : null
+}
+function pickMention(username, fromPanel = false) {
+  const el = inputRef.value
+  if (!el) return
+  insertMentionInEditable(el, username, !fromPanel)
+  if (fromPanel) mentionOpen.value = false
+  inlineMention.value = null
+  syncEmpty()
 }
 function onPaste(e) {
   e.preventDefault()
@@ -155,6 +175,8 @@ function clearBox() {
   if (el) el.innerHTML = ''
   empty.value = true
   emojiOpen.value = false
+  mentionOpen.value = false
+  inlineMention.value = null
 }
 
 async function submit() {
@@ -225,16 +247,27 @@ watch(() => [props.targetType, props.targetId], () => {
         <button class="x" type="button" title="取消回复" @click="cancelReply">×</button>
       </div>
       <div ref="inputRef" class="mcs-box" :class="{ empty }"
-           contenteditable="true" data-ph="写下你的评论…"
-           @input="syncEmpty" @paste="onPaste"></div>
+           contenteditable="true" data-ph="写下你的评论…（输入 @ 可提及用户）"
+           @input="syncEmpty" @keyup="syncEmpty" @click="syncEmpty" @paste="onPaste"></div>
+      <MentionPicker v-if="inlineMention && mentionCandidates.length"
+                     :candidates="mentionCandidates" :query="inlineMention.query" inline
+                     @select="(u) => pickMention(u, false)" />
       <div class="mcs-bar">
-        <button class="mcs-emoji" :class="{ on: emojiOpen }" type="button" @click="emojiOpen = !emojiOpen">
-          <span class="em">🙂</span><span>表情</span>
-        </button>
+        <div class="mcs-bar-left">
+          <button class="mcs-emoji" :class="{ on: emojiOpen }" type="button" @click="emojiOpen = !emojiOpen; if (emojiOpen) mentionOpen = false">
+            <span class="em">🙂</span><span>表情</span>
+          </button>
+          <button class="mcs-emoji" :class="{ on: mentionOpen }" type="button" @click="mentionOpen = !mentionOpen; if (mentionOpen) emojiOpen = false">
+            <span class="em">@</span><span>提及</span>
+          </button>
+        </div>
         <button class="m-btn sm" :disabled="posting" @click="submit">{{ posting ? '发送中…' : '发表' }}</button>
       </div>
       <div v-if="emojiOpen" class="mcs-emoji-panel">
         <EmojiPanel @insert="insertEmoji" />
+      </div>
+      <div v-if="mentionOpen" class="mcs-emoji-panel">
+        <MentionPicker :candidates="mentionCandidates" searchable @select="(u) => pickMention(u, true)" />
       </div>
     </div>
     <div v-else class="mcs-login">
@@ -327,6 +360,7 @@ watch(() => [props.targetType, props.targetId], () => {
 }
 
 .mcs-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.mcs-bar-left { display: flex; align-items: center; gap: 8px; }
 .mcs-emoji {
   display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 12px;
   border: 1px solid var(--m-border); background: var(--m-card); border-radius: 11px;

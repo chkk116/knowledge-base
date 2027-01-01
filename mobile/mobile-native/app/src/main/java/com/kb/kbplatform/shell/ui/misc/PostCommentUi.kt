@@ -816,6 +816,26 @@ internal fun PostCommentComposer(
         onInputChange(input + token)
     }
 
+    // 输入 `@关键词` 时自动弹出快捷候选条（排除邮箱中的 `@`）
+    val inlineMentionMatch = remember(input) {
+        val m = Regex("@([\\w\\u4e00-\\u9fa5]{0,24})$").find(input)
+        if (m == null) null
+        else {
+            val at = m.range.first
+            if (at > 0 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._%+-"
+                    .indexOf(input[at - 1]) >= 0
+            ) null else (at to m.groupValues[1])
+        }
+    }
+    val inlineMentionHits = remember(inlineMentionMatch, mentionTargets) {
+        val hit = inlineMentionMatch ?: return@remember emptyList()
+        val q = hit.second.lowercase()
+        if (q.isEmpty()) mentionTargets
+        else mentionTargets.filter { u ->
+            u.username.lowercase().contains(q) || u.displayName.lowercase().contains(q)
+        }
+    }
+
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     Column(
         Modifier
@@ -825,6 +845,44 @@ internal fun PostCommentComposer(
             .imePadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
+        // 输入 `@` 实时联想快捷条
+        if (inlineMentionMatch != null && inlineMentionHits.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("@提及", fontSize = 11.sp, color = KbTextDim)
+                inlineMentionHits.take(8).forEach { u ->
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                            .clickable {
+                                val next = input.substring(0, inlineMentionMatch.first) + "@${u.username} "
+                                onInputChange(next)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            u.displayName.ifBlank { u.username },
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (u.roleHint.isNotBlank()) {
+                            Text(u.roleHint, fontSize = 10.sp, color = KbTextDim)
+                        }
+                    }
+                }
+            }
+        }
+
         // 回复提示胶囊
         replyTo?.let { r ->
             val rName = commentDisplayName(r)

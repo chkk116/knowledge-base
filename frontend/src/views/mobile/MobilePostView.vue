@@ -97,6 +97,11 @@ const authorName = computed(() =>
 const authorInitial = computed(() => (authorName.value || '?').slice(0, 1).toUpperCase())
 const canFollow = computed(() => !!authorCard.value?.id && Number(authorCard.value.id) !== myUid.value)
 const authorAvatar = computed(() => (authorCard.value?.avatar ? resolveUrl(authorCard.value.avatar) : ''))
+const authorMention = computed(() => {
+  const uname = doc.value?.ownerName || authorCard.value?.username || ''
+  if (!uname) return null
+  return { username: uname, displayName: authorCard.value?.displayName || '', avatar: authorAvatar.value }
+})
 function goAuthor() {
   const uid = authorCard.value?.id || doc.value?.ownerId
   if (uid) router.push('/user/' + uid)
@@ -254,7 +259,7 @@ watch(() => currentDocId(), (nv, ov) => {
 
         <!-- 评论（二级回复 / 排序 / 表情 / 点赞 / 删除，见 MobileCommentSection） -->
         <div ref="cmtRef" class="body">
-          <MobileCommentSection target-type="DOC" :target-id="id" @count="(n) => (commentCount = n)" />
+          <MobileCommentSection target-type="DOC" :target-id="id" :author="authorMention" @count="(n) => (commentCount = n)" />
         </div>
 
         <!-- 相关推荐 -->

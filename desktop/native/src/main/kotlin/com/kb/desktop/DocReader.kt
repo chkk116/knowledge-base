@@ -85,6 +85,7 @@ import java.nio.file.Files
 //   右：目录（h1~h6 + 编号段落，点击定位）
 // 正文渲染见 DocHtml.kt；编辑仍走 Web 端 SPA（能力全，不重写编辑器）。
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArticleView(
     api: ApiClient,
@@ -115,6 +116,7 @@ fun ArticleView(
     var commentErr by remember(doc.id) { mutableStateOf<String?>(null) }
     var commentSort by remember(doc.id) { mutableStateOf("latest") }
     var showEmojiPanel by remember(doc.id) { mutableStateOf(false) }
+    var showMentionPanel by remember(doc.id) { mutableStateOf(false) }
     var emojiTab by remember(doc.id) { mutableStateOf(0) } // 0=颜文字 1=常用表情
     var showLinkDlg by remember(doc.id) { mutableStateOf(false) }
     var linkUrlInput by remember(doc.id) { mutableStateOf("") }
@@ -208,6 +210,45 @@ fun ArticleView(
             val name = c.displayName?.takeIf { it.isNotBlank() } ?: c.username
             c.id to name
         }
+    }
+    // @提及候选人：作者优先 + 评论参与者去重，排除本人（后端 NotificationService 按 username 匹配）
+    val mentionCandidates = remember(doc.ownerName, author, comments, username) {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<Triple<String, String, String>>()
+        fun add(uname: String?, dname: String?, tag: String) {
+            val u = uname?.trim().orEmpty()
+            if (u.isEmpty() || u == username || !seen.add(u)) return
+            val d = dname?.trim().orEmpty().takeIf { it.isNotEmpty() && it != u }.orEmpty()
+            out.add(Triple(u, d, tag))
+        }
+        add(doc.ownerName, author?.displayName, "作者")
+        for (c in comments) add(c.username, c.displayName, "")
+        out
+    }
+    val inlineMentionMatch = remember(commentText) {
+        val m = Regex("@([\\w\\u4e00-\\u9fa5]{0,24})$").find(commentText)
+        if (m == null) null
+        else {
+            val at = m.range.first
+            if (at > 0 && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._%+-"
+                    .indexOf(commentText[at - 1]) >= 0
+            ) null else (at to m.groupValues[1])
+        }
+    }
+    fun insertMention(targetUser: String, replaceTrailing: Boolean) {
+        val u = targetUser.trim()
+        if (u.isEmpty()) return
+        val hit = if (replaceTrailing) inlineMentionMatch else null
+        commentText = if (hit != null) {
+            commentText.substring(0, hit.first) + "@$u "
+        } else {
+            val needSpace = commentText.isNotEmpty() &&
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._%+-"
+                    .indexOf(commentText.last()) >= 0
+            commentText + (if (needSpace) " " else "") + "@$u "
+        }
+        showMentionPanel = false
+        runCatching { commentFocus.requestFocus() }
     }
 
     fun toggleLike() {
@@ -534,7 +575,18 @@ fun ArticleView(
                                 CommentToolChip(
                                     label = if (showEmojiPanel) "收起表情" else "表情 / 颜文字",
                                     active = showEmojiPanel,
-                                    onClick = { showEmojiPanel = !showEmojiPanel },
+                                    onClick = {
+                                        showEmojiPanel = !showEmojiPanel
+                                        if (showEmojiPanel) showMentionPanel = false
+                                    },
+                                )
+                                CommentToolChip(
+                                    label = if (showMentionPanel) "收起 @" else "@ 提及",
+                                    active = showMentionPanel || inlineMentionMatch != null,
+                                    onClick = {
+                                        showMentionPanel = !showMentionPanel
+                                        if (showMentionPanel) showEmojiPanel = false
+                                    },
                                 )
                                 CommentToolChip(
                                     label = "插入链接",
@@ -564,6 +616,71 @@ fun ArticleView(
                                         disabledContainerColor = Color(0xFFC7CBDA),
                                     ),
                                 ) { Text(if (posting) "发送中…" else "发表评论", fontSize = 12.sp) }
+                            }
+                            if (showMentionPanel || (inlineMentionMatch != null && mentionCandidates.isNotEmpty())) {
+                                val q = inlineMentionMatch?.second?.lowercase().orEmpty()
+                                val filtered = if (inlineMentionMatch != null && q.isNotEmpty()) {
+                                    mentionCandidates.filter { (u, d, _) ->
+                                        u.lowercase().contains(q) || d.lowercase().contains(q)
+                                    }
+                                } else {
+                                    mentionCandidates
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFF8FAFC))
+                                        .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        if (inlineMentionMatch != null) "输入 @ 快速提及（点击插入）：" else "选择要 @ 提及的成员：",
+                                        fontSize = 11.sp,
+                                        color = KbTextSub,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    if (filtered.isEmpty()) {
+                                        Text(
+                                            if (mentionCandidates.isEmpty()) "暂无可提及成员，也可直接输入 @用户名" else "无匹配成员，可继续手动输入",
+                                            fontSize = 11.5.sp,
+                                            color = KbTextSub,
+                                        )
+                                    } else {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            filtered.take(12).forEach { (u, d, tag) ->
+                                                Row(
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(Color.White)
+                                                        .border(1.dp, KbBorder, RoundedCornerShape(999.dp))
+                                                        .pointerHoverIcon(PointerIcon.Hand)
+                                                        .clickable { insertMention(u, inlineMentionMatch != null) }
+                                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Text(
+                                                        d.ifEmpty { u },
+                                                        fontSize = 12.sp,
+                                                        color = KbTextMain,
+                                                        fontWeight = FontWeight.Medium,
+                                                    )
+                                                    if (d.isNotEmpty()) {
+                                                        Text("@$u", fontSize = 11.sp, color = KbTextSub)
+                                                    }
+                                                    if (tag.isNotEmpty()) {
+                                                        Text(tag, fontSize = 10.sp, color = KbPrimary)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                             if (showEmojiPanel) {
                                 Spacer(Modifier.height(8.dp))

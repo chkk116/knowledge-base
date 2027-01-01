@@ -9,6 +9,8 @@ import {
 } from '../api/kb'
 import { fromNow, fmtDateTime } from '../utils/time'
 import EmojiPanel from './EmojiPanel.vue'
+import MentionPicker from './MentionPicker.vue'
+import { buildMentionCandidates, readCaretMention, insertMentionInEditable } from '../utils/mention'
 import { errMsg } from '../utils/errMsg'
 
 const props = defineProps({
@@ -68,10 +70,25 @@ const startReply = (c) => {
 const cancelReply = () => { replyTo.value = null }
 
 const commentEmpty = ref(true)
+const mentionPopOpen = ref(false)
+const inlineMention = ref(null)
+const mentionCandidates = computed(() => buildMentionCandidates({
+  comments: comments.value,
+  excludeUsername: auth.user?.username || '',
+}))
 const syncEmpty = () => {
   const el = commentInputRef.value
   if (!el) return
   commentEmpty.value = !el.textContent.trim() && !el.querySelector('img')
+  inlineMention.value = readCaretMention(el)
+}
+const pickMention = (username, fromPopover = false) => {
+  const el = commentInputRef.value
+  if (!el) return
+  insertMentionInEditable(el, username, !fromPopover)
+  if (fromPopover) mentionPopOpen.value = false
+  inlineMention.value = null
+  syncEmpty()
 }
 const onPaste = (e) => {
   e.preventDefault()
@@ -102,6 +119,8 @@ const clearCommentBox = () => {
   const el = commentInputRef.value
   if (el) el.innerHTML = ''
   commentEmpty.value = true
+  inlineMention.value = null
+  mentionPopOpen.value = false
 }
 
 const loadComments = async () => {
@@ -215,10 +234,19 @@ onMounted(async () => {
           </template>
           <EmojiPanel @insert="insertEmoji" />
         </el-popover>
+        <el-popover v-model:visible="mentionPopOpen" placement="top-start" trigger="click" :width="260">
+          <template #reference>
+            <button class="emoji-btn" type="button">@ 提及</button>
+          </template>
+          <MentionPicker :candidates="mentionCandidates" searchable @select="(u) => pickMention(u, true)" />
+        </el-popover>
       </div>
       <div ref="commentInputRef" class="cbox" :class="{ empty: commentEmpty }"
-           contenteditable="true" data-ph="写下你的评论…"
-           @input="syncEmpty" @paste="onPaste"></div>
+           contenteditable="true" data-ph="写下你的评论…（输入 @ 可快速提及用户）"
+           @input="syncEmpty" @keyup="syncEmpty" @click="syncEmpty" @paste="onPaste"></div>
+      <MentionPicker v-if="inlineMention && mentionCandidates.length"
+                     :candidates="mentionCandidates" :query="inlineMention.query" inline
+                     @select="(u) => pickMention(u, false)" />
       <el-button type="primary" :loading="posting" @click="submitComment" style="margin-top:8px">发表评论</el-button>
     </div>
     <el-empty v-else description="登录后参与评论" style="padding: 12px 0">
@@ -307,7 +335,7 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 html.dark .cava { background: #2a2a35; color: #a6a7b7; }
 .cs { margin-top: 18px; }
 .cform { margin-bottom: 16px; }
-.cform-bar { margin-bottom: 8px; }
+.cform-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .emoji-btn { border: 1px solid #dcdfe6; background: #fff; border-radius: 6px; padding: 4px 10px; font-size: 13px; color: #475569; cursor: pointer; transition: .12s; }
 .emoji-btn:hover { border-color: var(--el-color-primary-light-7); color: var(--el-color-primary); background: var(--el-color-primary-light-9); }
 .cbox {
