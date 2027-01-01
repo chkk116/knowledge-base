@@ -101,7 +101,10 @@ const onTabChange = (tab) => {
   if (tab === 'avatars' && canAvatars.value && !avatars.value.length) loadAvatars()
 }
 
+let tabInited = false
 const syncInitialTab = () => {
+  if (tabInited || (!canDocs.value && !canAvatars.value)) return
+  tabInited = true
   const wantAv = route.query.tab === 'avatars'
   if ((wantAv && canAvatars.value) || (!canDocs.value && canAvatars.value)) {
     activeTab.value = 'avatars'
@@ -116,6 +119,8 @@ const syncInitialTab = () => {
 }
 
 onMounted(syncInitialTab)
+// 鉴权信息晚到（缓存缺失/弱网超时放行）时补一次初始化，避免审核列表停在 0 篇空态
+watch([canDocs, canAvatars], () => syncInitialTab())
 watch(() => route.query.tab, (tab) => {
   if (tab === 'avatars' && canAvatars.value && activeTab.value !== 'avatars') {
     activeTab.value = 'avatars'

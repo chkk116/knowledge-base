@@ -133,6 +133,16 @@ export function sanitizeDocHtml(html) {
     .replace(DANGEROUS_BLOCK, '')
     .replace(/<(script|style)\b[^>]*>[\s\S]*$/gi, '')
   return s.replace(TAG_RE, (whole, slash, tag, attrs) => {
+    // 待办复选框：仅保留 type=checkbox + disabled（可带 checked），其余属性全部丢弃
+    if (tag.toLowerCase() === 'input') {
+      if (slash) return ''
+      const raw = ' ' + String(attrs || '').replace(EVENT_ATTR, '').replace(JS_PROTO, '')
+      const isCheck = /\stype\s*=\s*(?:"checkbox"|'checkbox'|checkbox)(?=\s|$)/i.test(raw)
+      const isDisabled = /\sdisabled(?=\s|=|$)/i.test(raw)
+      if (!isCheck || !isDisabled) return ''
+      const checked = /\schecked(?=\s|=|$)/i.test(raw)
+      return '<input type="checkbox" disabled' + (checked ? ' checked' : '') + '>'
+    }
     if (DANGEROUS_TAG.test(tag)) return ''
     if (!attrs) return whole
     let a = attrs.replace(EVENT_ATTR, '').replace(JS_PROTO, '')

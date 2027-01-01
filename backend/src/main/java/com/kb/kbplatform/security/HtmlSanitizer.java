@@ -52,10 +52,14 @@ public final class HtmlSanitizer {
     }
             .addAttributes("span", "style")
             .addAttributes("p", "style")
+            // wangEditor 输出：删除线 <s>、分割线 <hr>、高亮 <mark>、待办 div[data-w-e-type=todo] > disabled checkbox
+            // input 仅在 sanitize() 后处理里保留「type=checkbox 且 disabled」的待办复选框，其余一律移除
+            .addTags("s", "del", "mark", "hr", "input")
             // 图块节点（思维导图/流程图/电子表格）以 <div data-type="xxx-block" data="..." locked="" title="..."> 存储：
             // 放行这四个属性，否则种子/快照会被剥成 <div></div>（块丢失、前端无法识别专属文档）。
             // 属性值是纯字符串（JSON/枚举），无脚本执行面。
-            .addAttributes("div", "style", "data-type", "data", "locked", "title")
+            .addAttributes("div", "style", "data-type", "data", "locked", "title", "data-w-e-type")
+            .addAttributes("input", "type", "disabled", "checked")
             // 表格导入产物标记：供 Office 导出 auto 区分单表 Excel 与单表 Word，纯布尔值无脚本面
             .addAttributes("table", "data-sheet-import")
             .addAttributes("a", "target", "rel")
@@ -107,6 +111,21 @@ public final class HtmlSanitizer {
         if (html == null) return "";
         String clean = Jsoup.clean(html, WHITELIST);
         org.jsoup.nodes.Document doc = Jsoup.parse(clean);
+        // 待办复选框严格收敛：只保留编辑器生成的 disabled checkbox，清掉其余属性；非法 input 整体移除
+        doc.select("input").forEach(el -> {
+            boolean isCheck = "checkbox".equalsIgnoreCase(el.attr("type"));
+            boolean disabled = el.hasAttr("disabled");
+            if (!isCheck || !disabled) { el.remove(); return; }
+            boolean checked = el.hasAttr("checked");
+            el.clearAttributes();
+            el.attr("type", "checkbox");
+            el.attr("disabled", "");
+            if (checked) el.attr("checked", "");
+        });
+        // data-w-e-type 仅保留待办节点，避免把任意自定义类型透传进编辑器
+        doc.select("div[data-w-e-type]").forEach(el -> {
+            if (!"todo".equals(el.attr("data-w-e-type"))) el.removeAttr("data-w-e-type");
+        });
         // 收紧 style：仅保留白名单排版属性，剔除危险 CSS（点击劫持 / 追踪信标）
         doc.select("[style]").forEach(el -> {
             String safe = safeStyle(el.attr("style"));

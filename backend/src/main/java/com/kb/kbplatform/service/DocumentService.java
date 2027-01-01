@@ -171,7 +171,7 @@ public class DocumentService {
 
     /** 管理员：全部文档（含草稿/待审核/封禁）分页检索 + 排序
      *  sort 支持 updatedAt / created / views / id；dir 支持 desc（默认）/ asc */
-    public Page<Document> adminList(String keyword, String sort, String dir, int page, int size) {
+    public Page<Document> adminList(String keyword, String status, String sort, String dir, int page, int size) {
         Sort.Direction d = "asc".equalsIgnoreCase(dir) ? Sort.Direction.ASC : Sort.Direction.DESC;
         Sort s;
         if ("created".equals(sort)) {
@@ -186,7 +186,9 @@ public class DocumentService {
         s = Sort.by(Sort.Direction.DESC, "pinned").and(s); // 置顶优先
         Pageable pageable = PageRequest.of(clampPage(page), clampSize(size), s);
         String kw = (keyword == null) ? "" : keyword.trim();
-        return repo.adminSearch(kw, pageable);
+        String st = status == null ? "" : status.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!Set.of("PUBLISHED", "PENDING_REVIEW", "DRAFT", "BLOCKED").contains(st)) st = "";
+        return repo.adminSearch(kw, st, pageable);
     }
 
     /** 分页参数兜底：页码负数归零，避免 PageRequest.of 抛 IllegalArgumentException 返回 500 */

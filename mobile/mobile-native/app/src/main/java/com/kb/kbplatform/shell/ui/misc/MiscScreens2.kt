@@ -1308,7 +1308,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             listOf(
-                "" to "全部", "PUBLISHED" to "已发布", "PENDING" to "待审核",
+                "" to "全部", "PUBLISHED" to "已发布", "PENDING_REVIEW" to "待审核",
                 "BLOCKED" to "已封禁", "DRAFT" to "草稿"
             ).forEach { (v, label) ->
                 KbChip(text = label, selected = statusFilter == v, onClick = { statusFilter = v })
@@ -1335,7 +1335,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
                                 )
                                 val sColor = when (status) {
                                     "PUBLISHED" -> KbGreen
-                                    "PENDING" -> KbWarn
+                                    "PENDING_REVIEW", "PENDING" -> KbWarn
                                     "BLOCKED" -> KbRed
                                     else -> KbTextDim
                                 }
@@ -1397,7 +1397,7 @@ fun AdminDocsScreen(onBack: () -> Unit) {
 
 private fun statusCn(s: String) = when (s) {
     "PUBLISHED" -> "已发布"
-    "PENDING" -> "待审核"
+    "PENDING_REVIEW", "PENDING" -> "待审核"
     "DRAFT" -> "草稿"
     "BLOCKED" -> "已封禁"
     "DELETED" -> "已删除"

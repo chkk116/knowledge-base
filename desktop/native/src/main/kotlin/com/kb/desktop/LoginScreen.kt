@@ -758,6 +758,17 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                                 color = KbTextSub,
                                 lineHeight = 18.sp,
                             )
+                            if (resetMsg.isNotEmpty()) {
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFFFEF2F2))
+                                        .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                ) {
+                                    Text(resetMsg, fontSize = 11.5.sp, color = ErrRed)
+                                }
+                            }
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text("重置链接或令牌", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = KbTextMain)
                                 BasicTextField(
@@ -838,17 +849,6 @@ fun LoginScreen(initialServer: String, onLogin: (Session) -> Unit) {
                                     Text("两次输入的新密码不一致", fontSize = 11.sp, color = ErrRed)
                                 } else if (confirmOk) {
                                     Text("✓ 两次输入一致", fontSize = 11.sp, color = Color(0xFF059669))
-                                }
-                            }
-                            if (resetMsg.isNotEmpty()) {
-                                Box(
-                                    Modifier.fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFFFEF2F2))
-                                        .border(1.dp, Color(0xFFFECACA), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                ) {
-                                    Text(resetMsg, fontSize = 11.5.sp, color = ErrRed)
                                 }
                             }
                         }

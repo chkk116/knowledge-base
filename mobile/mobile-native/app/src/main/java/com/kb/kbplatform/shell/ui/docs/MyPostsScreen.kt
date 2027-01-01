@@ -175,7 +175,7 @@ fun MyPostsScreen(
                     val busy = busyId == id
                     val badgeColor = when (status) {
                         "PUBLISHED" -> KbGreen
-                        "PENDING" -> KbWarn
+                        "PENDING_REVIEW", "PENDING" -> KbWarn
                         "BLOCKED" -> KbRed
                         else -> KbTextDim
                     }
@@ -251,7 +251,7 @@ fun MyPostsScreen(
                                         contentPadding = PaddingValues(horizontal = 8.dp)
                                     ) { Text(if (busy) "提交中…" else "提交审核", fontSize = 12.sp) }
                                 }
-                                if (status == "PENDING") {
+                                if (status == "PENDING_REVIEW" || status == "PENDING") {
                                     TextButton(
                                         enabled = !busy,
                                         onClick = {
@@ -322,7 +322,7 @@ fun MyPostsScreen(
 
 private fun statusCn(s: String) = when (s) {
     "PUBLISHED" -> "已发布"
-    "PENDING" -> "待审核"
+    "PENDING_REVIEW", "PENDING" -> "待审核"
     "DRAFT" -> "草稿"
     "BLOCKED" -> "已封禁"
     "DELETED" -> "已删除"

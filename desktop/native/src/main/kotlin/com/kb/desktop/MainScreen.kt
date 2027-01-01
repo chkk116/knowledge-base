@@ -4772,7 +4772,7 @@ private fun MineWideCard(
 ) {
     val (statusText, tone) = when (item.status) {
         "PUBLISHED" -> "已发布" to KbTone.Success
-        "PENDING" -> "待审核" to KbTone.Warning
+        "PENDING_REVIEW", "PENDING" -> "待审核" to KbTone.Warning
         "BLOCKED" -> "已封禁" to KbTone.Danger
         "DRAFT" -> "草稿" to KbTone.Neutral
         else -> (item.status.ifBlank { "—" }) to KbTone.Neutral
@@ -4823,7 +4823,7 @@ private fun MineWideCard(
                     Text("提交审核", fontSize = 11.5.sp)
                 }
             }
-            if (item.status == "PENDING") {
+            if (item.status == "PENDING_REVIEW" || item.status == "PENDING") {
                 TextButton(onClick = onWithdraw, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text("撤回", fontSize = 11.5.sp)
                 }

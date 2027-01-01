@@ -58,7 +58,7 @@ public class StatsService {
         // 文档
         m.put("docTotal", docRepo.count());
         m.put("docPublished", docRepo.countByStatus("PUBLISHED"));
-        m.put("docPending", docRepo.countByStatus("PENDING"));
+        m.put("docPending", docRepo.countByStatus("PENDING_REVIEW"));
         m.put("docDraft", docRepo.countByStatus("DRAFT"));
         m.put("docBlocked", docRepo.countByStatus("BLOCKED"));
         // 半开区间 [today, tomorrow) / [yesterday, today)（外部审查 2026-10-13：BETWEEN 闭区间

@@ -95,7 +95,7 @@
 
       <!-- ============ 易错条款 ============ -->
       <el-tab-pane label="易错条款" name="weak">
-        <div class="bar">
+        <div class="bar weak-bar">
           <el-select v-model="weakShareId" placeholder="全部可读空间" clearable style="width: 190px" @change="loadWeak">
             <el-option v-for="s in aiSpaces" :key="s.id" :label="s.name" :value="s.id" />
           </el-select>
@@ -1225,6 +1225,9 @@ async function downloadTpl() {
 .q-src-box { width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .q-src-pick { display: flex; gap: 8px; }
 .q-src-top { display: flex; align-items: center; justify-content: space-between; }
+.weak-bar { flex-wrap: wrap; align-items: center; }
+.weak-bar :deep(.el-switch) { flex-shrink: 0; }
+.weak-bar :deep(.el-switch__label) { white-space: nowrap; }
 .weak-kpis { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; margin-bottom: 12px; padding: 12px 16px; border-radius: 10px; background: var(--el-fill-color-light); border: 1px solid var(--el-border-color-lighter); }
 .wk-it { display: flex; flex-direction: column; gap: 2px; min-width: 78px; padding: 2px 6px; border-radius: 6px; transition: background-color .15s; }
 .wk-it.clickable { cursor: pointer; }

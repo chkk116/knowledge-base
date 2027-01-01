@@ -198,3 +198,18 @@ test('sanitizeDocHtml: svg / iframe 整棵子树删掉，不留裸子节点', ()
   assert.equal(sanitizeDocHtml('<svg onload="alert(1)"><circle/></svg>'), '')
   assert.equal(sanitizeDocHtml('<iframe src="https://evil">fallback</iframe>ok'), 'ok')
 })
+
+test("sanitizeDocHtml: 保留 wangEditor 删除线/分割线与安全待办复选框", () => {
+  const clean = '<p>a<s>删除</s></p><hr><div data-w-e-type="todo"><input type="checkbox" disabled checked>任务</div>'
+  const out = sanitizeDocHtml(clean)
+  assert.match(out, /<s>删除<\/s>/)
+  assert.match(out, /<hr>/)
+  assert.match(out, /data-w-e-type="todo"/)
+  assert.match(out, /<input type="checkbox" disabled checked>/)
+})
+
+test("sanitizeDocHtml: 危险 input 与非待办输入框一律剔除", () => {
+  const out = sanitizeDocHtml('<input type="text" value="x"><input type="checkbox" onclick="alert(1)"><input type="checkbox" disabled checked onfocus="x" formaction="javascript:alert(1)">ok')
+  assert.ok(!/onclick|onfocus|formaction|type="text"/i.test(out))
+  assert.match(out, /<input type="checkbox" disabled checked>ok/)
+})

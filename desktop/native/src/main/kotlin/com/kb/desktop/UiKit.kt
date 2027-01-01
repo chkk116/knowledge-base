@@ -563,7 +563,7 @@ fun KbDialog(
                             val chromeDp = (if (title != null) 56.dp else 16.dp) +
                                 (if (dismissButton != null || confirmButton !== EMPTY_CONTENT) 66.dp else 16.dp) +
                                 56.dp // 系统标题栏 + 内边距余量
-                            val idealH = (bodyDp + chromeDp).coerceIn(220.dp, 640.dp)
+                            val idealH = (bodyDp + chromeDp).coerceIn(220.dp, 780.dp)
                             // 首次测量或异步数据加载变高时自动适配窗口高度，不干扰用户手动缩放
                             if (!autoFitted || idealH > dialogState.size.height + 24.dp) {
                                 autoFitted = true

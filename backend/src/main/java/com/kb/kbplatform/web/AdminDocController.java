@@ -44,12 +44,13 @@ public class AdminDocController {
     @GetMapping
     public Page<Document> list(@RequestAttribute("kbUser") TokenClaims c,
                                @RequestParam(required = false, defaultValue = "") String keyword,
+                               @RequestParam(required = false, defaultValue = "") String status,
                                @RequestParam(required = false, defaultValue = "updatedAt") String sort,
                                @RequestParam(required = false, defaultValue = "desc") String dir,
                                @RequestParam(required = false, defaultValue = "0") int page,
                                @RequestParam(required = false, defaultValue = "15") int size) {
         requirePerm(c, "POST_MANAGE");
-        return docSvc.adminList(keyword, sort, dir, page, size);
+        return docSvc.adminList(keyword, status, sort, dir, page, size);
     }
 
     /** 管理员：仅封禁文档（黑名单），分页 */

@@ -67,14 +67,17 @@ const STATUS_META = {
 }
 const statusMeta = (s) => STATUS_META[s] || { label: s, icon: EditPen, color: '#64748b', bg: '#f1f5f9' }
 
-const visibleDocs = computed(() =>
-  statusTab.value === 'all' ? docs.value : docs.value.filter((d) => d.status === statusTab.value),
-)
+// 状态过滤已由服务端完成（分页 total 与筛选结果一致），当前页直接展示即可
+const visibleDocs = computed(() => docs.value)
 
 const load = async () => {
   loading.value = true
   try {
-    const { data } = await listDocsAdmin({ keyword: keyword.value, sort: sort.value, dir: dir.value, page: page.value - 1, size: size.value })
+    const { data } = await listDocsAdmin({
+      keyword: keyword.value,
+      status: statusTab.value === 'all' ? undefined : statusTab.value,
+      sort: sort.value, dir: dir.value, page: page.value - 1, size: size.value,
+    })
     docs.value = data.content || []
     total.value = data.totalElements || 0
   } catch (e) {
@@ -94,7 +97,7 @@ const onSortChange = ({ prop, order }) => {
 }
 const onPage = (p) => { page.value = p; load() }
 const onSize = (s) => { size.value = s; page.value = 1; load() }
-const onTab = () => { page.value = 1 }
+const onTab = () => { page.value = 1; load() }
 
 const edit = (d) => router.push('/write/edit/' + d.id)
 const goDetail = (d) => router.push('/post/' + d.id)

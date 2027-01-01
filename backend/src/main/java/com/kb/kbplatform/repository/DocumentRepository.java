@@ -134,11 +134,12 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     List<Document> findByStatusAndIdIn(String status, List<Long> ids);
 
     /** 管理员检索：覆盖待审核/已发布/封禁，排除草稿（草稿属用户端未提交稿，不进管理后台）；
-     *  标题/正文/分类/标签模糊匹配，keyword 为空返回全部 */
-    @Query("SELECT d FROM Document d WHERE d.status <> 'DRAFT' AND (:kw IS NULL OR :kw = '' "
+     *  标题/正文/分类/标签模糊匹配，keyword 为空返回全部；status 提供时按状态过滤（服务端分页口径一致） */
+    @Query("SELECT d FROM Document d WHERE d.status <> 'DRAFT' AND (:status IS NULL OR :status = '' OR d.status = :status) "
+            + "AND (:kw IS NULL OR :kw = '' "
             + "OR LOWER(d.title) LIKE LOWER(CONCAT('%', :kw, '%')) OR LOWER(d.content) LIKE LOWER(CONCAT('%', :kw, '%')) "
             + "OR LOWER(d.category) LIKE LOWER(CONCAT('%', :kw, '%')) OR LOWER(d.tags) LIKE LOWER(CONCAT('%', :kw, '%')))")
-    Page<Document> adminSearch(@Param("kw") String kw, Pageable pageable);
+    Page<Document> adminSearch(@Param("kw") String kw, @Param("status") String status, Pageable pageable);
 
     /** 按标签筛选（tags 为逗号分隔字段，做边界匹配避免子串误命中）：仅已发布，按发布时间倒序 */
     @Query("SELECT d FROM Document d WHERE d.status = 'PUBLISHED' AND " +
