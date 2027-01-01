@@ -279,7 +279,6 @@ fun PostViewScreen(
         val seen = LinkedHashSet<String>()
         val list = ArrayList<CommentTargetUser>()
         val authorUser = article?.str("ownerUsername")?.takeIf { it.isNotBlank() }
-            ?: article?.str("ownerName")?.takeIf { it.isNotBlank() && !it.contains(' ') }
         val authorDisplay = article?.str("ownerName")?.takeIf { it.isNotBlank() } ?: authorUser.orEmpty()
         if (!authorUser.isNullOrBlank() && seen.add(authorUser)) {
             list.add(CommentTargetUser(authorUser, authorDisplay, "作者"))

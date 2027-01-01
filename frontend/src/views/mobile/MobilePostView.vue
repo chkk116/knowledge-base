@@ -98,7 +98,7 @@ const authorInitial = computed(() => (authorName.value || '?').slice(0, 1).toUpp
 const canFollow = computed(() => !!authorCard.value?.id && Number(authorCard.value.id) !== myUid.value)
 const authorAvatar = computed(() => (authorCard.value?.avatar ? resolveUrl(authorCard.value.avatar) : ''))
 const authorMention = computed(() => {
-  const uname = doc.value?.ownerName || authorCard.value?.username || ''
+  const uname = doc.value?.ownerUsername || authorCard.value?.username || ''
   if (!uname) return null
   return { username: uname, displayName: authorCard.value?.displayName || '', avatar: authorAvatar.value }
 })

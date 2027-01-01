@@ -322,13 +322,19 @@ public class DocumentService {
         Set<Long> ids = docs.stream().map(Document::getOwnerId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         if (ids.isEmpty()) return;
-        Map<Long, String> nameMap = userRepo.findAllById(ids).stream()
-                .collect(Collectors.toMap(User::getId, u ->
-                        (u.getDisplayName() != null && !u.getDisplayName().isBlank())
-                                ? u.getDisplayName() : u.getUsername()));
+        Map<Long, User> userMap = userRepo.findAllById(ids).stream()
+                .collect(Collectors.toMap(User::getId, u -> u));
         for (Document d : docs) {
             Long oid = d.getOwnerId();
-            d.setOwnerName(oid == null ? null : nameMap.get(oid));
+            User u = oid == null ? null : userMap.get(oid);
+            if (u == null) {
+                d.setOwnerName(null);
+                d.setOwnerUsername(null);
+            } else {
+                d.setOwnerName((u.getDisplayName() != null && !u.getDisplayName().isBlank())
+                        ? u.getDisplayName() : u.getUsername());
+                d.setOwnerUsername(u.getUsername());
+            }
         }
     }
 

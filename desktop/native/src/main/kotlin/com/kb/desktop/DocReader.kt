@@ -221,7 +221,7 @@ fun ArticleView(
             val d = dname?.trim().orEmpty().takeIf { it.isNotEmpty() && it != u }.orEmpty()
             out.add(Triple(u, d, tag))
         }
-        add(doc.ownerName, author?.displayName, "作者")
+        add(doc.ownerUsername, author?.displayName ?: doc.ownerName, "作者")
         for (c in comments) add(c.username, c.displayName, "")
         out
     }

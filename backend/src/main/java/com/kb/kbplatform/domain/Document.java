@@ -51,6 +51,10 @@ public class Document {
     @Transient
     private String ownerName;   // 列表/详情展示作者名，非持久化字段（由 service 查询时填充）
 
+    /** 作者登录名（仅用于评论区 @提及 等需要用户名的场景，同样由 service 查询时填充） */
+    @Transient
+    private String ownerUsername;
+
     /** PUBLISHED（公开）/ PENDING_REVIEW（待审核：作者+管理员可见）/ DRAFT（草稿：仅作者可见）/ BLOCKED（已封禁下架） */
     private String status = "PUBLISHED";
 
@@ -101,6 +105,8 @@ public class Document {
 
     public String getOwnerName() { return ownerName; }
     public void setOwnerName(String ownerName) { this.ownerName = ownerName; }
+    public String getOwnerUsername() { return ownerUsername; }
+    public void setOwnerUsername(String ownerUsername) { this.ownerUsername = ownerUsername; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

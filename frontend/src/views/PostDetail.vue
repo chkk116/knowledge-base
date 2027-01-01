@@ -175,9 +175,9 @@ const commentEmpty = ref(true)
 const mentionPopOpen = ref(false)
 const inlineMention = ref(null) // 光标前正在输入的 { query, start, node, offset }
 const mentionCandidates = computed(() => buildMentionCandidates({
-  author: doc.value?.ownerName ? {
-    username: doc.value.ownerName,
-    displayName: authorCard.value?.displayName || '',
+  author: (doc.value?.ownerUsername || '') ? {
+    username: doc.value.ownerUsername || '',
+    displayName: authorCard.value?.displayName || doc.value?.ownerName || '',
     avatar: authorCard.value?.avatar || '',
   } : null,
   comments: comments.value,
