@@ -333,14 +333,26 @@ data class DocMemberItem(
 data class AuthorCard(
     val id: Long,
     val displayName: String,
+    val avatar: String = "",
     val bio: String,
     val codingAge: Int,
     val original: Long,
     val likes: Long,
+    val favorites: Long = 0,
     val fans: Long,
+    val following: Long = 0,
     val points: Long,
     val displayBadge: String?,
+    val wornBadges: List<String> = emptyList(),
     val isFollowing: Boolean,
+)
+
+/** 关注 / 粉丝列表项（GET /api/users/{id}/following|followers，公开字段，不含登录名）。 */
+data class UserSocialRow(
+    val id: Long,
+    val displayName: String,
+    val avatar: String,
+    val bio: String,
 )
 
 /** 共享空间里的一篇文档。列表接口不带 content，详情接口带 HTML 快照（协同实时正文在 yjs_state，客户端只读快照）。 */
@@ -3013,26 +3025,90 @@ class ApiClient(private val base: String) {
     /** GET /api/users/{id}/card → 作者小卡片；无权限/不存在返回 null（卡片是可选信息） */
     suspend fun userCard(token: String, userId: Long): AuthorCard? = withContext(Dispatchers.IO) {
         val o = parse(getAuth("/api/users/$userId/card", token)) ?: return@withContext null
+        val worn = (o["wornBadges"] as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
+        }
         AuthorCard(
             id = o.long("id") ?: userId,
             displayName = o.str("displayName").orEmpty(),
+            avatar = o.str("avatar").orEmpty(),
             bio = o.str("bio").orEmpty(),
             codingAge = o.int("codingAge") ?: 0,
             original = o.long("original") ?: 0,
             likes = o.long("likes") ?: 0,
+            favorites = o.long("favorites") ?: 0,
             fans = o.long("fans") ?: 0,
+            following = o.long("following") ?: 0,
             points = o.long("points") ?: 0,
             displayBadge = o.str("displayBadge"),
+            wornBadges = worn,
             isFollowing = o.bool("isFollowing") ?: false,
         )
     }
 
-    /** POST/DELETE /api/users/{id}/follow → 关注/取关，返回最新 isFollowing */
+    /** POST/DELETE /api/users/{id}/follow → 关注/取关，返回最新关注状态 */
     suspend fun setFollow(token: String, userId: Long, on: Boolean): Boolean = withContext(Dispatchers.IO) {
         val o = runCatching {
             parse(authReq(if (on) "POST" else "DELETE", "/api/users/$userId/follow", token))
         }.getOrNull()
-        o?.bool("isFollowing") ?: on
+        o?.bool("following") ?: o?.bool("isFollowing") ?: on
+    }
+
+    /** GET /api/users/{id}/following|followers → 公开关注 / 粉丝列表 */
+    suspend fun userFollowing(token: String, userId: Long, page: Int = 0, size: Int = 50): List<UserSocialRow> =
+        fetchUserSocialList(token, "/api/users/$userId/following?page=$page&size=$size")
+
+    suspend fun userFollowers(token: String, userId: Long, page: Int = 0, size: Int = 50): List<UserSocialRow> =
+        fetchUserSocialList(token, "/api/users/$userId/followers?page=$page&size=$size")
+
+    private suspend fun fetchUserSocialList(token: String, path: String): List<UserSocialRow> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth(path, token)) }.getOrNull()
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val id = j.long("id") ?: return@mapNotNull null
+            UserSocialRow(
+                id = id,
+                displayName = j.str("displayName").orEmpty(),
+                avatar = j.str("avatar").orEmpty(),
+                bio = j.str("bio").orEmpty(),
+            )
+        }
+    }
+
+    /** GET /api/badges/users/{id} → 指定用户已获得的徽章列表（公开） */
+    suspend fun userBadges(token: String, userId: Long): List<BadgeRow> = withContext(Dispatchers.IO) {
+        val e = runCatching { Json.parseToJsonElement(getAuth("/api/badges/users/$userId", token)) }.getOrNull()
+        val arr = e as? JsonArray ?: return@withContext emptyList()
+        arr.mapNotNull { item ->
+            val j = item as? JsonObject ?: return@mapNotNull null
+            val badgeId = j.str("id").orEmpty()
+            if (badgeId.isBlank()) return@mapNotNull null
+            BadgeRow(
+                id = badgeId,
+                name = j.str("name").orEmpty(),
+                desc = j.str("desc").orEmpty(),
+                icon = j.str("icon").orEmpty(),
+                color = j.str("color").orEmpty(),
+                tier = j.str("tier").orEmpty(),
+                metric = j.str("metric").orEmpty(),
+                earned = true,
+                current = j.long("current") ?: 0,
+                threshold = j.long("threshold") ?: 0,
+                progress = 100,
+                worn = false,
+            )
+        }
+    }
+
+    /** GET /api/admin/settings/appearance → 读取站点资料页封面图（无配置/无权限时静默空串） */
+    suspend fun siteProfileBg(token: String): String = withContext(Dispatchers.IO) {
+        val o = runCatching { parse(getAuth("/api/admin/settings/appearance", token)) }.getOrNull()
+            ?: return@withContext ""
+        val raw = o.str("value").orEmpty()
+        if (raw.isBlank()) return@withContext ""
+        val cfg = runCatching { parse(raw) }.getOrNull() ?: return@withContext ""
+        cfg.str("profileBg").orEmpty().trim()
     }
 
     /** GET /api/files/mine → 数组 */
@@ -4021,9 +4097,9 @@ class ApiClient(private val base: String) {
         }
 
     /** GET /api/users/{id}/articles → 指定作者已发布的公开文章列表 */
-    suspend fun userPublishedArticles(token: String, userId: Long, size: Int = 15): List<DocSummary> =
+    suspend fun userPublishedArticles(token: String, userId: Long, page: Int = 0, size: Int = 20): List<DocSummary> =
         withContext(Dispatchers.IO) {
-            val o = runCatching { parse(getAuth("/api/users/$userId/articles?page=0&size=$size", token)) }.getOrNull()
+            val o = runCatching { parse(getAuth("/api/users/$userId/articles?page=$page&size=$size", token)) }.getOrNull()
                 ?: return@withContext emptyList()
             val arr = (o["content"] as? JsonArray) ?: return@withContext emptyList()
             arr.mapNotNull { item ->
@@ -4037,6 +4113,10 @@ class ApiClient(private val base: String) {
                     views = j.int("views") ?: 0,
                     category = j.str("category"),
                     snippet = j.str("snippet"),
+                    coverUrl = j.str("coverUrl"),
+                    pinned = j.bool("pinned") ?: false,
+                    hot = j.bool("hot") ?: false,
+                    likes = j.int("likes") ?: 0,
                 )
             }
         }

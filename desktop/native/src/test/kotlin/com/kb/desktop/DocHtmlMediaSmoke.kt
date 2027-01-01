@@ -53,5 +53,17 @@ fun main() {
     check(resolveDocMediaUrl("file:///C:/Windows/win.ini", srv) == "") { "file 协议必须拦截" }
     check(resolveDocMediaUrl("data:text/html,hi", srv) == "") { "data 协议必须拦截" }
 
+    // 4. 用户等级换算与 Web utils/level.js 10 档阈值对齐
+    val lv1 = userLevelOf(0)
+    check(lv1.level == 1 && lv1.title == "萌新" && lv1.pointsToNext == 50L) { "Lv1 异常: $lv1" }
+    val lv7 = userLevelOf(2000)
+    check(lv7.level == 7 && lv7.title == "大V" && lv7.nextTitle == "文章宗师" && lv7.pointsToNext == 1500L) {
+        "Lv7 异常: $lv7"
+    }
+    val lvMax = userLevelOf(12345)
+    check(lvMax.level == 10 && lvMax.title == "帖子王" && lvMax.nextTitle == null && lvMax.progress == 1f) {
+        "满级异常: $lvMax"
+    }
+
     println("DOC_HTML_MEDIA_SMOKE_OK")
 }

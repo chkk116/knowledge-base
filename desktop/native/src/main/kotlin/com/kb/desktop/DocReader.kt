@@ -95,6 +95,7 @@ fun ArticleView(
     doc: DocDetail,
     onOpenDoc: (Long) -> Unit,
     onEdit: () -> Unit,
+    onOpenUserProfile: (Long) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -141,7 +142,6 @@ fun ArticleView(
     var related by remember(doc.id) { mutableStateOf(emptyList<DocSummary>()) }
     var author by remember(doc.id) { mutableStateOf<AuthorCard?>(null) }
     var following by remember(doc.id) { mutableStateOf(false) }
-    var showAuthorProfile by remember(doc.id) { mutableStateOf(false) }
     var exporting by remember(doc.id) { mutableStateOf(false) }
 
     // 打开文章：面包屑 / 评论 / 赞 / 收藏 / 评论赞 / 订阅 / 相关阅读 / 作者卡 / 权限 9 路并发拉齐（1 RTT 替代 9 RTT）
@@ -453,10 +453,11 @@ fun ArticleView(
                             doc = doc,
                             crumbs = crumbs,
                             canEdit = canEdit,
+                            server = server,
                             author = author,
                             following = following,
                             onFollow = ::toggleFollow,
-                            onOpenAuthorProfile = { showAuthorProfile = true },
+                            onOpenAuthorProfile = { author?.id?.let(onOpenUserProfile) },
                             onOpenDoc = onOpenDoc,
                             onEdit = onEdit,
                         )
@@ -719,6 +720,7 @@ fun ArticleView(
                             confirming = pendingDel == c.id,
                             onReply = { startReply(c) },
                             onPoke = { insertPoke(c.username.ifBlank { c.displayName.orEmpty() }, replyTarget = c) },
+                            onOpenProfile = c.userId?.let { uid -> { onOpenUserProfile(uid) } },
                             onImageClick = { bmp, url -> lightboxImg = bmp to url },
                             onReport = {
                                 reportTarget = c
@@ -819,126 +821,6 @@ fun ArticleView(
             url = url,
             onDismiss = { lightboxImg = null },
         )
-    }
-
-    // 作者个人主页弹窗（查看简介、统计数据、关注/取关与 TA 已发布的全部公开文章）
-    if (showAuthorProfile) {
-        val a = author
-        if (a != null) {
-            var authorArticles by remember(a.id) { mutableStateOf<List<DocSummary>>(emptyList()) }
-            var loadingArticles by remember(a.id) { mutableStateOf(true) }
-            LaunchedEffect(a.id) {
-                loadingArticles = true
-                authorArticles = runCatching { api.userPublishedArticles(token, a.id, size = 20) }
-                    .onFailure { it.rethrowCancel() }
-                    .getOrDefault(emptyList())
-                loadingArticles = false
-            }
-            KbDialog(
-                onDismissRequest = { showAuthorProfile = false },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(KbIconGradient(KbTileBlue.first, KbTileBlue.second)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(a.displayName.ifBlank { "?" }.take(1), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(a.displayName.ifBlank { "作者" }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                                if (!a.displayBadge.isNullOrBlank()) {
-                                    TagChip(a.displayBadge, Color(0xFFFEF3C7), Color(0xFFB45309))
-                                }
-                            }
-                            if (a.bio.isNotBlank()) {
-                                Text(a.bio, fontSize = 11.5.sp, color = KbTextSub, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        KbGhostAction(if (following) "已关注" else "+ 关注") { toggleFollow() }
-                    }
-                },
-                text = {
-                    Column(Modifier.width(520.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFF8FAFC))
-                                .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            listOf(
-                                "原创文章" to "${a.original}",
-                                "获得点赞" to "${a.likes}",
-                                "粉丝数量" to "${a.fans}",
-                                "成长积分" to "${a.points}",
-                            ).forEach { (lb, v) ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(v, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = KbTextMain)
-                                    Text(lb, fontSize = 11.sp, color = KbTextSub)
-                                }
-                            }
-                        }
-                        Text("TA 发布的文章", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
-                        when {
-                            loadingArticles -> KbSkeletonList(rows = 3)
-                            authorArticles.isEmpty() -> Box(
-                                Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                                contentAlignment = Alignment.Center,
-                            ) { Text("暂无公开文章", fontSize = 12.sp, color = KbTextSub) }
-                            else -> LazyColumn(
-                                Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                items(authorArticles, key = { it.id }) { item ->
-                                    KbSelectCard(
-                                        selected = item.id == doc.id,
-                                        onClick = {
-                                            showAuthorProfile = false
-                                            if (item.id != doc.id) onOpenDoc(item.id)
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                                    ) {
-                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    item.title.ifBlank { "未命名" },
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = KbTextMain,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Text(
-                                                    listOfNotNull(
-                                                        item.category?.takeIf { it.isNotBlank() },
-                                                        item.updatedAt.replace('T', ' ').take(16).takeIf { it.isNotBlank() },
-                                                        "${item.views} 浏览",
-                                                    ).joinToString(" · "),
-                                                    fontSize = 11.sp,
-                                                    color = KbTextSub,
-                                                )
-                                            }
-                                            if (item.id == doc.id) {
-                                                KbTag("当前阅读", KbTone.Primary)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showAuthorProfile = false }) { Text("关闭", fontSize = 12.sp) }
-                },
-            )
-        }
     }
 
     // 评论插入链接对话框
@@ -1236,6 +1118,7 @@ private fun ArticleHeader(
     doc: DocDetail,
     crumbs: List<CrumbItem>,
     canEdit: Boolean,
+    server: String = "",
     author: AuthorCard?,
     following: Boolean,
     onFollow: () -> Unit,
@@ -1327,64 +1210,70 @@ private fun ArticleHeader(
             }
         }
 
-        // 作者卡片（可选：/api/users/{id}/card 取不到就不显示）：头像首字 + 昵称/徽章 + 数据 + 关注
+        // 作者卡片（可选：/api/users/{id}/card 取不到就不显示）：真实头像 + 昵称/等级/徽章 + 数据 + 关注
         val a = author
         if (a != null) {
+            val authorLevel = remember(a.points) { userLevelOf(a.points) }
+            val cardHoverSrc = remember { MutableInteractionSource() }
+            val cardHovered by cardHoverSrc.collectIsHoveredAsState()
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(top = 10.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFF8FAFC))
-                    .border(1.dp, KbBorder, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (cardHovered) Color(0xFFF5F7FF) else Color(0xFFF8FAFC))
+                    .border(
+                        1.dp,
+                        if (cardHovered) KbPrimary.copy(alpha = 0.35f) else KbBorder,
+                        RoundedCornerShape(12.dp),
+                    )
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
+                        .hoverable(cardHoverSrc)
                         .pointerHoverIcon(PointerIcon.Hand)
                         .clickable(onClick = onOpenAuthorProfile)
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(KbIconGradient(KbTileBlue.first, KbTileBlue.second)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            a.displayName.ifBlank { "?" }.take(1),
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
+                    KbUserAvatar(
+                        name = a.displayName.ifBlank { "?" },
+                        avatarUrl = a.avatar,
+                        server = server,
+                        seed = a.id,
+                        size = 38.dp,
+                        borderColor = Color.White,
+                        borderWidth = 1.5.dp,
+                    )
+                    Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 a.displayName.ifBlank { "匿名作者" },
-                                fontSize = 12.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = KbTextMain,
                             )
+                            TagChip("Lv${authorLevel.level} · ${authorLevel.title}", Color(0xFFEEF2FF), KbPrimary)
                             val badge = a.displayBadge
                             if (!badge.isNullOrBlank()) {
-                                Spacer(Modifier.width(6.dp))
                                 TagChip(badge, Color(0xFFFEF3C7), Color(0xFFB45309))
                             }
                             if (a.codingAge > 0) {
-                                Spacer(Modifier.width(6.dp))
                                 Text("${a.codingAge} 年", fontSize = 10.5.sp, color = KbTextSub)
                             }
-                            Spacer(Modifier.width(6.dp))
-                            Text("主页 ›", fontSize = 10.5.sp, color = KbPrimary)
+                            Text(
+                                "查看主页 ›",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = KbPrimary,
+                            )
                         }
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             listOf(
                                 "原创 ${a.original}",
@@ -1392,7 +1281,7 @@ private fun ArticleHeader(
                                 "粉丝 ${a.fans}",
                                 "积分 ${a.points}",
                             ).joinToString(" · "),
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             color = KbTextSub,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1579,6 +1468,7 @@ private fun CommentRow(
     onDelete: () -> Unit,
     onReport: () -> Unit = {},
     onPoke: () -> Unit = {},
+    onOpenProfile: (() -> Unit)? = null,
     onImageClick: ((ImageBitmap, String) -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -1595,12 +1485,16 @@ private fun CommentRow(
             .padding(start = if (isReply) 34.dp else 0.dp, top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 头像：昵称首字（Web 端有真头像，桌面端取首字足够辨识）
+        // 头像：点击可进入评论者个人主页
         Box(
             Modifier
                 .size(30.dp)
                 .clip(RoundedCornerShape(15.dp))
-                .background(if (isReply) Color(0xFFE5E7EB) else KbSidebarSelected),
+                .background(if (isReply) Color(0xFFE5E7EB) else KbSidebarSelected)
+                .then(
+                    if (onOpenProfile != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenProfile)
+                    else Modifier
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -1617,6 +1511,9 @@ private fun CommentRow(
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = KbTextMain,
+                    modifier = if (onOpenProfile != null) {
+                        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onOpenProfile)
+                    } else Modifier,
                 )
                 if (isReply && !parentName.isNullOrBlank()) {
                     Text("回复 @$parentName", fontSize = 11.sp, color = DocLink)
@@ -1875,11 +1772,11 @@ private fun fmtDocTime(raw: String?): String {
 
 // ---------- 自绘矢量图标（替代 emoji：无 emoji 字体的 Linux/Windows 系统不再显示 □ 豆腐块） ----------
 
-private enum class RailIcon { LIKE, FAV, COMMENT, BELL, BELL_OFF, EXPORT, FLAG, TOP, EYE, HEART }
+internal enum class RailIcon { LIKE, FAV, COMMENT, BELL, BELL_OFF, EXPORT, FLAG, TOP, EYE, HEART }
 
 /** 在 24×24 坐标系下描边/填充绘制，等比缩放到指定尺寸（与 LoginScreen.FieldGlyph 同思路，免引 material-icons） */
 @Composable
-private fun RailVectorIcon(icon: RailIcon, tint: Color, modifier: Modifier = Modifier, filled: Boolean = false) {
+internal fun RailVectorIcon(icon: RailIcon, tint: Color, modifier: Modifier = Modifier, filled: Boolean = false) {
     Canvas(modifier) {
         val k = minOf(size.width, size.height) / 24f
         val stroke = Stroke(width = 1.85f, cap = StrokeCap.Round, join = StrokeJoin.Round)

@@ -187,6 +187,14 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
     var focusRail by remember { mutableStateOf(false) }
     var nativeWebViewActive by remember { mutableStateOf(false) }
     var profileSyncTick by remember(session.server, session.token) { mutableStateOf(0) }
+    // 他人公开主页导航栈：(userId, 来源文章 id)，支持关注/粉丝页层层下钻与 Esc / 返回逐级回退
+    var profileStack by remember(session.server, session.token) { mutableStateOf<List<Pair<Long, Long?>>>(emptyList()) }
+    var jumpDmPeer by remember(session.server, session.token) { mutableStateOf<Pair<Long, String>?>(null) }
+    fun openUserProfile(uid: Long, sourceDocId: Long? = null) {
+        if (uid <= 0L) return
+        if (profileStack.lastOrNull()?.first == uid) return
+        profileStack = (profileStack + (uid to sourceDocId)).takeLast(20)
+    }
     LaunchedEffect(selected) {
         if (selected != MenuKind.SHARES) focusRail = false
         if (selected != MenuKind.SHARES && selected != MenuKind.DOCS && selected != MenuKind.FILES) {
@@ -199,7 +207,10 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
             .fillMaxSize()
             .background(KbBg)
             .onPreviewKeyEvent { e ->
-                if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed)) {
+                if (e.type == KeyEventType.KeyDown && e.key == Key.Escape && profileStack.isNotEmpty() && !quickJumpOpen) {
+                    profileStack = profileStack.dropLast(1)
+                    true
+                } else if (e.type == KeyEventType.KeyDown && (e.isCtrlPressed || e.isMetaPressed)) {
                     when (e.key) {
                         Key.K -> {
                             quickJumpOpen = true
@@ -228,7 +239,10 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
             Sidebar(
                 session = session,
                 selected = selected,
-                onSelect = { selected = it },
+                onSelect = {
+                    profileStack = emptyList()
+                    selected = it
+                },
                 rail = effectiveRail,
                 instantSnap = nativeWebViewActive,
                 onToggleRail = {
@@ -294,6 +308,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                                 session = session,
                                 jumpDocId = jumpDocId,
                                 onEditorModeChange = { editing -> nativeWebViewActive = editing },
+                                onOpenUserProfile = { uid, docId -> openUserProfile(uid, docId) },
                             ) { jumpDocId = null }
                             MenuKind.SHARES -> SharesPanel(
                                 session = session,
@@ -327,7 +342,12 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             MenuKind.RANKING -> RankingPanel(session)
                             MenuKind.BADGES -> BadgesPanel(session)
                             MenuKind.POINTS -> PointsPanel(session)
-                            MenuKind.DM -> DmPanel(session)
+                            MenuKind.DM -> DmPanel(
+                                session = session,
+                                jumpPeer = jumpDmPeer,
+                                onJumpPeerConsumed = { jumpDmPeer = null },
+                                onOpenUserProfile = { uid -> openUserProfile(uid) },
+                            )
                             MenuKind.CARDS -> CardsPanel(session)
                             MenuKind.FILES -> FilesPanel(
                                 session = session,
@@ -362,6 +382,34 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
                             )
                         }
                     }
+                    // 他人公开主页全画布视图（保留底层页面状态，返回时恢复原阅读位置）
+                    profileStack.lastOrNull()?.let { (profileUid, srcDocId) ->
+                        val myId = SwrCache.get<ApiClient.DmMeProfile>(session, "sidebar-me")?.id ?: 0L
+                        UserProfileView(
+                            session = session,
+                            userId = profileUid,
+                            myUserId = myId,
+                            currentDocId = srcDocId,
+                            canPopPrevious = profileStack.size > 1,
+                            onBack = { profileStack = profileStack.dropLast(1) },
+                            onOpenUser = { nextUid -> openUserProfile(nextUid) },
+                            onOpenDoc = { docId ->
+                                profileStack = emptyList()
+                                jumpDocId = docId
+                                selected = MenuKind.DOCS
+                            },
+                            onSendDm = { targetUid, targetName ->
+                                profileStack = emptyList()
+                                jumpDmPeer = targetUid to targetName
+                                selected = MenuKind.DM
+                            },
+                            onEditMyProfile = {
+                                profileStack = emptyList()
+                                jumpSettingsCategory = null
+                                selected = MenuKind.SETTINGS
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -373,6 +421,7 @@ fun MainScreen(session: Session, onLogout: () -> Unit) {
             current = selected,
             onDismiss = { quickJumpOpen = false },
             onPick = {
+                profileStack = emptyList()
                 selected = it
                 quickJumpOpen = false
             },
@@ -3559,6 +3608,7 @@ private fun DocsPanel(
     session: Session,
     jumpDocId: Long? = null,
     onEditorModeChange: (Boolean) -> Unit = {},
+    onOpenUserProfile: (Long, Long?) -> Unit = { _, _ -> },
     onJumpConsumed: () -> Unit = {},
 ) {
     val api = remember(session) { ApiClient(session.server) }
@@ -3897,6 +3947,7 @@ private fun DocsPanel(
                             )
                         },
                         onEdit = { editing = true; editTarget = d.id },
+                        onOpenUserProfile = { uid -> onOpenUserProfile(uid, d.id) },
                     )
                     else -> KbSkeletonList(rows = 5)
                 }
@@ -6354,7 +6405,12 @@ private val DM_IMG_EXT_MIME = mapOf(
 /** 私信：左会话列表 + 右消息流（双方头像 / 可拖滚动条 / 聊天记录检索 / 历史翻页 / 引用回复 / 表情与图片收发） */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-private fun DmPanel(session: Session) {
+private fun DmPanel(
+    session: Session,
+    jumpPeer: Pair<Long, String>? = null,
+    onJumpPeerConsumed: () -> Unit = {},
+    onOpenUserProfile: (Long) -> Unit = {},
+) {
     val api = remember(session) { ApiClient(session.server) }
     val scope = rememberCoroutineScope()
     val awtFrame = LocalAwtWindow.current as? Frame
@@ -6412,6 +6468,14 @@ private fun DmPanel(session: Session) {
     var picking by remember { mutableStateOf(false) }
     var jumpToEnd by remember { mutableStateOf(false) }
     var msgTick by remember { mutableStateOf(0) }
+
+    LaunchedEffect(jumpPeer) {
+        val jp = jumpPeer ?: return@LaunchedEffect
+        peer = jp.first
+        peerNameOverride = jp.second
+        jumpToEnd = true
+        onJumpPeerConsumed()
+    }
 
     val filteredConvs = remember(convs, convFilter) {
         val q = convFilter.trim().lowercase()
@@ -7000,9 +7064,27 @@ private fun DmPanel(session: Session) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                DmAvatar(name.ifBlank { "U" }, p, size = 30.dp, avatarUrl = peerAvatar, server = session.server)
-                Column(Modifier.weight(1f)) {
+                val peerHeadHover = remember { MutableInteractionSource() }
+                val peerHeadHovered by peerHeadHover.collectIsHoveredAsState()
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (peerHeadHovered) Color(0xFFF8FAFC) else Color.Transparent)
+                        .hoverable(peerHeadHover)
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable { onOpenUserProfile(p) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    DmAvatar(name.ifBlank { "U" }, p, size = 30.dp, avatarUrl = peerAvatar, server = session.server)
                     Text(name.ifBlank { "用户 $p" }, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = KbTextMain)
+                    Text(
+                        "查看主页 ›",
+                        fontSize = 11.sp,
+                        color = if (peerHeadHovered) KbPrimary else Color(0xFF94A3B8),
+                    )
                 }
                 note?.let {
                     Text(it, fontSize = 11.sp, color = Color(0xFFDC2626), maxLines = 1, overflow = TextOverflow.Ellipsis)

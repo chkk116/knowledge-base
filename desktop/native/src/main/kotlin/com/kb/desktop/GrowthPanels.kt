@@ -1034,7 +1034,7 @@ private fun BadgeGalleryCard(
  * 外层六边形等级渐变底 + 内层半透明描边六边形 + 居中专属矢量图标 + 未解锁右下角锁标
  */
 @Composable
-private fun HexMedalBadge(
+internal fun HexMedalBadge(
     badge: ApiClient.BadgeRow,
     earned: Boolean,
     size: androidx.compose.ui.unit.Dp,
@@ -1404,13 +1404,13 @@ private fun GrowthPillChip(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
-private enum class GrowthGlyph {
+internal enum class GrowthGlyph {
     CROWN, TROPHY, MEDAL, COIN, TREND_UP, TREND_DOWN, LEDGER,
     PEN, EDIT, BOOK, STAR, STAR_FILLED, BOOKMARK, BOLT, THUMB,
     USER, USERS, CHAT, LINK_NET, CLOCK, LOCK,
 }
 
-private fun badgeIconGlyph(badgeId: String, iconName: String): GrowthGlyph {
+internal fun badgeIconGlyph(badgeId: String, iconName: String): GrowthGlyph {
     when (badgeId.trim().lowercase()) {
         "first_post" -> return GrowthGlyph.PEN
         "writer" -> return GrowthGlyph.EDIT
@@ -1449,7 +1449,7 @@ private fun badgeIconGlyph(badgeId: String, iconName: String): GrowthGlyph {
     }
 }
 
-private fun badgeTierGradient(hex: String, tier: String): Pair<Color, Color> = when (tier) {
+internal fun badgeTierGradient(hex: String, tier: String): Pair<Color, Color> = when (tier) {
     "入门" -> Color(0xFF22C55E) to Color(0xFF16A34A)
     "进阶" -> Color(0xFF38BDF8) to Color(0xFF0EA5E9)
     "高级" -> Color(0xFFFBBF24) to Color(0xFFF59E0B)
@@ -1467,7 +1467,7 @@ private fun badgeTierGradient(hex: String, tier: String): Pair<Color, Color> = w
 }
 
 @Composable
-private fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier = Modifier) {
+internal fun GrowthVectorIcon(glyph: GrowthGlyph, tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
