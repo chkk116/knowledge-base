@@ -77,9 +77,16 @@ object ConfigStore {
         }
 
     fun writeBool(key: String, value: Boolean) {
+        writeString(key, value.toString())
+    }
+
+    fun readString(key: String, default: String = ""): String =
+        read()[key] ?: default
+
+    fun writeString(key: String, value: String) {
         try {
             val cur = read().toMutableMap()
-            cur[key] = value.toString()
+            if (value.isEmpty()) cur.remove(key) else cur[key] = value
             Files.createDirectories(file.parent)
             Files.writeString(file, json.encodeToString(cur))
         } catch (e: Exception) {

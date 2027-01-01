@@ -467,7 +467,9 @@ fun ArticleView(
                                 b = b,
                                 server = server,
                                 modifier = Modifier.fillMaxWidth(),
+                                token = token,
                                 onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                                onOpenWeb = { openInBrowser(server, "/post/${doc.id}") },
                             )
                         }
                     }

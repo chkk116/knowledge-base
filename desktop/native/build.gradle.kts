@@ -82,6 +82,15 @@ tasks.register<JavaExec>("runSoftwareDownloadSmoke") {
     mainClass.set("com.kb.desktop.SoftwareDownloadSmokeKt")
 }
 
+// 正文 HTML 音视频解析与安全 URL 回归：gradle runDocHtmlMediaSmoke
+tasks.register<JavaExec>("runDocHtmlMediaSmoke") {
+    group = "verification"
+    description = "验证 <video>/<audio>/<iframe> 解析、防重防泄露及媒体 URL 白名单"
+    dependsOn(tasks.named("compileTestKotlin"))
+    classpath = sourceSets.getByName("test").runtimeClasspath
+    mainClass.set("com.kb.desktop.DocHtmlMediaSmokeKt")
+}
+
 compose.desktop {
     application {
         mainClass = "com.kb.desktop.MainKt"

@@ -1317,6 +1317,7 @@ fun SharesPanel(
                     spaceName = space?.name.orEmpty(),
                     spaceArchived = docSpaceArchived,
                     server = session.server,
+                    token = session.token,
                     viewerName = session.username,
                     html = yjsHtml ?: d.content.orEmpty(),
                     live = yjsLive,
@@ -2115,6 +2116,7 @@ private fun ShareReader(
     spaceName: String,
     spaceArchived: Boolean = false,
     server: String,
+    token: String = "",
     viewerName: String,
     html: String,
     live: Boolean,
@@ -2377,7 +2379,9 @@ private fun ShareReader(
                             b = blocks[i],
                             server = server,
                             modifier = Modifier.fillMaxWidth(),
+                            token = token,
                             onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                            onOpenWeb = onOpenInBrowser,
                         )
                     } else {
                         SelectionContainer {
@@ -2385,7 +2389,9 @@ private fun ShareReader(
                                 b = blocks[i],
                                 server = server,
                                 modifier = Modifier.fillMaxWidth(),
+                                token = token,
                                 onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                                onOpenWeb = onOpenInBrowser,
                             )
                         }
                     }

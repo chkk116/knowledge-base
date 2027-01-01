@@ -1163,6 +1163,26 @@ private fun HomePanel(
     var trendLabels by remember { mutableStateOf(cached?.trendLabels ?: emptyList()) }
     var trendCounts by remember { mutableStateOf(cached?.trendCounts ?: emptyList()) }
     var catSegments by remember { mutableStateOf(cached?.catSegments ?: emptyList()) }
+    val dismissedKey = remember(session.server, session.username) {
+        "dismissed_notices_" + Integer.toHexString("${session.server}|${session.username}".hashCode())
+    }
+    var dismissedNoticeIds by remember(dismissedKey) {
+        mutableStateOf(
+            ConfigStore.readString(dismissedKey)
+                .split(',')
+                .mapNotNull { it.trim().toLongOrNull() }
+                .toSet(),
+        )
+    }
+    fun dismissNotice(id: Long) {
+        val next = dismissedNoticeIds + id
+        dismissedNoticeIds = next
+        ConfigStore.writeString(dismissedKey, next.joinToString(","))
+    }
+    fun restoreNotices() {
+        dismissedNoticeIds = emptySet()
+        ConfigStore.writeString(dismissedKey, "")
+    }
 
     // 首页各块独立降级：某一块取不到不拖垮整页（概览/公告失败就是空，不弹错）
     LaunchedEffect(session.server, session.token, refresh) {
@@ -1218,6 +1238,8 @@ private fun HomePanel(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 22.dp),
     ) {
+        val visibleNotices = notices.filterNot { it.id in dismissedNoticeIds }
+        val hiddenNoticeCount = (notices.size - visibleNotices.size).coerceAtLeast(0)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1229,18 +1251,23 @@ private fun HomePanel(
                 Spacer(Modifier.height(4.dp))
                 Text("从最近更新的文章继续，或者直接问 AI。", fontSize = 12.5.sp, color = KbTextSub)
             }
+            if (hiddenNoticeCount > 0) {
+                TextButton(onClick = ::restoreNotices, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("显示公告($hiddenNoticeCount)", fontSize = 11.5.sp, color = KbTextSub)
+                }
+            }
             TextButton(onClick = { refresh++ }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text(if (loading) "刷新中…" else "刷新", fontSize = 11.5.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
 
-        // 置顶公告真正放在最顶部（问候语正下方、指标卡与图表之前）
-        val pinnedNotices = notices.filter { it.pinned }
-        val normalNotices = notices.filterNot { it.pinned }
+        // 置顶公告真正放在最顶部（问候语正下方、指标卡与图表之前）；支持点 × 忽略并记住
+        val pinnedNotices = visibleNotices.filter { it.pinned }
+        val normalNotices = visibleNotices.filterNot { it.pinned }
         if (pinnedNotices.isNotEmpty()) {
             pinnedNotices.take(2).forEach { a ->
-                AnnouncementCard(a)
+                AnnouncementCard(a, onDismiss = { dismissNotice(a.id) })
                 Spacer(Modifier.height(10.dp))
             }
             Spacer(Modifier.height(4.dp))
@@ -1305,7 +1332,7 @@ private fun HomePanel(
         // 普通公告：放在图表下方避免挤占首屏指标，最多两条
         if (normalNotices.isNotEmpty()) {
             normalNotices.take(2).forEach { a ->
-                AnnouncementCard(a)
+                AnnouncementCard(a, onDismiss = { dismissNotice(a.id) })
                 Spacer(Modifier.height(10.dp))
             }
         }
@@ -1397,7 +1424,7 @@ private fun StatCard(
 }
 
 @Composable
-private fun AnnouncementCard(a: AnnouncementItem) {
+private fun AnnouncementCard(a: AnnouncementItem, onDismiss: (() -> Unit)? = null) {
     // 置顶/紧急用暖黄底提醒，普通通知保持白底卡（避免所有公告都像警告）
     val bg = if (a.pinned) Color(0xFFFFFBEB) else Color.White
     val borderColor = if (a.pinned) Color(0xFFFDE68A) else KbBorder
@@ -1409,7 +1436,8 @@ private fun AnnouncementCard(a: AnnouncementItem) {
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1435,7 +1463,29 @@ private fun AnnouncementCard(a: AnnouncementItem) {
         }
         if (a.createdAt.isNotBlank()) {
             Spacer(Modifier.width(10.dp))
-            Text(fmtTime(a.createdAt).take(10), fontSize = 10.sp, color = if (a.pinned) Color(0xFFB45309) else KbTextSub)
+            Text(
+                fmtTime(a.createdAt).take(10),
+                fontSize = 10.sp,
+                color = if (a.pinned) Color(0xFFB45309) else KbTextSub,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        if (onDismiss != null) {
+            Spacer(Modifier.width(6.dp))
+            val closeHoverSrc = remember { MutableInteractionSource() }
+            val closeHovered by closeHoverSrc.collectIsHoveredAsState()
+            Box(
+                Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (closeHovered) titleColor.copy(alpha = 0.10f) else Color.Transparent)
+                    .hoverable(closeHoverSrc)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("×", fontSize = 15.sp, color = bodyColor.copy(alpha = 0.8f), fontWeight = FontWeight.Medium)
+            }
         }
     }
 }

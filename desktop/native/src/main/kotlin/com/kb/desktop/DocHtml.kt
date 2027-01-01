@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,20 +34,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.text.AnnotatedString
@@ -65,9 +73,11 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogWindow
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
-import androidx.compose.ui.window.rememberDialogState
+import androidx.compose.ui.window.rememberWindowState
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -127,9 +137,14 @@ data class DbTable(val header: List<String>, val rows: List<List<String>>) : Doc
 object DbHr : DocBlock
 
 /**
- * 原生端画不了的块（流程图/思维导图/表格块/内嵌视频等）。
+ * 原生端内嵌媒体块（视频 / 音频 / 内嵌网页）：保留原始 src 供一键调起本机播放器或系统浏览器播放。
+ */
+data class DbMedia(val kind: String, val src: String, val title: String = "") : DocBlock
+
+/**
+ * 原生端画不了的块（流程图/思维导图/表格块等）。
  * 以前这类节点被静默丢弃，整篇只剩图块时上层就显示「正文暂不可解析」——
- * 用户看到的是一句没用的话；现在明确告诉用户是什么块、去哪儿看。
+ * 用户看到的是一句没用的话；现在明确告诉用户是什么块、并提供一键跳转 Web 端查看。
  */
 data class DbNotice(val text: String) : DocBlock
 
@@ -189,11 +204,24 @@ private class TreeBuilder : HTMLEditorKit.ParserCallback() {
         if (stack.size > 1) stack.removeLast()
     }
 
+    private val HTML5_PAIRED_MEDIA = setOf("video", "audio", "iframe", "object")
+
     override fun handleSimpleTag(t: HTML.Tag?, a: MutableAttributeSet?, pos: Int) {
         val name = t?.toString() ?: return
+        val attrs = attrsOf(a)
+        // HTML 3.2 DTD 把 HTML5 未知成对标签（</video> </audio> </iframe> </section> 等）
+        // 作为 handleSimpleTag + endtag=true 送进来；必须当闭合标签处理，不能再造假节点
+        if (attrs["endtag"]?.equals("true", ignoreCase = true) == true) {
+            handleEndTag(t, pos)
+            return
+        }
         val e = HElem(name)
-        e.attrs.putAll(attrsOf(a))
-        stack.last().kids.add(e)   // img / br / hr 等自闭合
+        e.attrs.putAll(attrs)
+        stack.last().kids.add(e)   // img / br / hr / source 等自闭合
+        // 成对媒体标签手动入栈，保证 <video><source src="..."></video> 子节点挂在 video 下且回退文本不泄露
+        if (name in HTML5_PAIRED_MEDIA) {
+            stack.addLast(e)
+        }
     }
 
     override fun handleText(data: CharArray?, pos: Int) {
@@ -207,8 +235,15 @@ object DocHtml {
     fun parse(html: String): List<DocBlock> {
         if (html.isBlank()) return emptyList()
         val builder = TreeBuilder()
+        // HTML 3.2 ParserDelegator 遇到片段开头的未知标签（<audio>/<video>/<iframe>/<section> 等）会
+        // 自动归进隐式 <head>，随后被 SKIP_TAGS 整个丢弃；非整页 HTML 补一层 <body> 锚定正文上下文
+        val wrapped = if (html.contains("<body", ignoreCase = true) || html.contains("<html", ignoreCase = true)) {
+            html
+        } else {
+            "<body>$html</body>"
+        }
         runCatching {
-            ParserDelegator().parse(StringReader(html), builder, false)
+            ParserDelegator().parse(StringReader(wrapped), builder, false)
         }.getOrElse { return emptyList() }
         val out = ArrayList<DocBlock>()
         walkContainer(builder.root, out)
@@ -241,14 +276,42 @@ object DocHtml {
     /** 原生画不了的媒体节点：块级要出提示，段落内嵌的也要出提示（N136） */
     private val MEDIA_TAGS = setOf("video", "audio", "iframe", "embed", "object")
 
-    /** 深度优先找第一个媒体节点（`inlineOf` 只收文本，媒体一律画不出来） */
-    private fun findMediaTag(el: HElem): String? {
+    /** 深度优先提取节点下的全部音视频/内嵌媒体，保留 src（兼容 <video><source src="..."></video>） */
+    private fun collectMedia(el: HElem, out: ArrayList<DbMedia>) {
         for (kid in el.kids) {
             if (kid !is HElem) continue
-            if (kid.tag in MEDIA_TAGS) return kid.tag
-            findMediaTag(kid)?.let { return it }
+            if (kid.tag in MEDIA_TAGS) {
+                mediaBlockOf(kid)?.let { out.add(it) }
+            } else {
+                collectMedia(kid, out)
+            }
         }
-        return null
+    }
+
+    private fun extractMediaSrc(el: HElem): String {
+        val direct = el.attrs["src"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: el.attrs["data-src"]?.trim()?.takeIf { it.isNotEmpty() }
+            ?: el.attrs["data"]?.trim()?.takeIf { it.isNotEmpty() }
+        if (direct != null) return direct
+        for (kid in el.kids) {
+            if (kid is HElem && kid.tag == "source") {
+                val s = kid.attrs["src"]?.trim()?.takeIf { it.isNotEmpty() }
+                if (s != null) return s
+            }
+        }
+        return ""
+    }
+
+    private fun mediaBlockOf(el: HElem): DbMedia? {
+        val src = extractMediaSrc(el)
+        if (src.isEmpty() && el.kids.isEmpty()) return null
+        val kind = when (el.tag) {
+            "video" -> "video"
+            "audio" -> "audio"
+            else -> "iframe"
+        }
+        val title = el.attrs["title"]?.trim().orEmpty()
+        return DbMedia(kind, src, title)
     }
 
     private val BLOCK_TAGS = setOf(
@@ -306,14 +369,9 @@ object DocHtml {
                 val text = inlineOf(el)
                 if (text.isNotBlank()) out.add(DbPara(text))
                 imgs.forEach { img -> srcOf(img)?.let { out.add(DbImg(it, img.attrs["alt"].orEmpty())) } }
-                // 段落里内嵌的媒体：行内遍历只收文本，这类节点没有文本 → 会被静默丢掉（N136）。
-                // 这里补一条明确提示，用户至少知道「去 Web 端看」而不是以为正文就是空的。
-                // 必须递归找：粘贴来的 HTML 常见 <p><span><video>，只看直接子节点还是会漏。
-                val mediaTag = findMediaTag(el)
-                if (mediaTag != null) {
-                    out.add(DbNotice(if (mediaTag == "video" || mediaTag == "audio") "音视频 —— 请在 Web 端查看"
-                                     else "内嵌网页 —— 请在 Web 端查看"))
-                }
+                val mediaList = ArrayList<DbMedia>()
+                collectMedia(el, mediaList)
+                mediaList.forEach { out.add(it) }
             }
             "ul", "ol" -> {
                 val items = collectItems(el, ordered = el.tag == "ol", indent = 0)
@@ -345,18 +403,8 @@ object DocHtml {
             "table" -> parseTable(el)?.let { out.add(it) }
             "hr" -> out.add(DbHr)
             "img" -> srcOf(el)?.let { out.add(DbImg(it, el.attrs["alt"].orEmpty())) }
-            "iframe", "embed", "object" -> {
-                // ParserDelegator 对 iframe 这类 DTD 外标签会同时产出「带属性的自闭合元素」和
-                // 一个空壳元素，这里只认有 src 或真有子节点的那个，避免同一处出两条提示
-                val src = el.attrs["src"]?.takeIf { it.isNotBlank() }
-                when {
-                    src != null -> out.add(DbNotice("内嵌网页 / 视频（$src）—— 请在 Web 端查看"))
-                    el.kids.isNotEmpty() -> out.add(DbNotice("内嵌网页 / 视频 —— 请在 Web 端查看"))
-                }
-            }
-            "video", "audio" -> {
-                val src = el.attrs["src"]?.takeIf { it.isNotBlank() }
-                if (src != null || el.kids.isNotEmpty()) out.add(DbNotice("音视频 —— 请在 Web 端查看"))
+            "iframe", "embed", "object", "video", "audio" -> {
+                mediaBlockOf(el)?.let { out.add(it) }
             }
             else -> {
                 // 图块类自定义节点（流程图 / 思维导图 / 表格块）：内容在 data-* 或画布里，
@@ -492,6 +540,7 @@ object DocHtml {
                 }
                 "br" -> b.append('\n')
                 "img" -> { /* 行内图在块级已单独出块，这里忽略 */ }
+                "video", "audio", "iframe", "embed", "object", "source" -> { /* 音视频在块级出卡片，回退文本不渗入段落 */ }
                 else -> appendElem(b, c)
             }
         }
@@ -620,6 +669,86 @@ internal fun resolveDocImgUrl(src: String, server: String, width: Int = 800): St
             "$root/api/thumb?src=${URLEncoder.encode(rel, "UTF-8")}&w=$width"
         }
         else -> root + (if (s.startsWith("/")) s else "/$s")
+    }
+}
+
+/** 原始媒体/原图地址解析（不经 /api/thumb 缩放，仅放行站内相对路径与 http/https）。 */
+internal fun resolveDocMediaUrl(src: String, server: String): String {
+    val s = src.trim()
+    if (s.isEmpty() || s.startsWith("//")) return ""
+    if (s.startsWith("http://", true) || s.startsWith("https://", true)) return s
+    if (s.contains(':')) return "" // 拒绝 javascript: / file: / data: 等伪协议
+    val root = server.trimEnd('/')
+    return root + (if (s.startsWith("/")) s else "/$s")
+}
+
+private val SAFE_MEDIA_EXTS = setOf("mp4", "webm", "mov", "mkv", "avi", "m4v", "mp3", "wav", "m4a", "ogg", "aac", "flac")
+private const val DOC_MEDIA_MAX_BYTES = 200L * 1024 * 1024 // 200MB 媒体缓存上限
+
+/** 下载文章音视频到本地临时缓存并用 Windows 默认播放器打开（同源请求带令牌，直启 explorer.exe 防命令注入）。 */
+private fun openDocMediaInPlayer(url: String, server: String, token: String, kind: String): String? {
+    if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) return "媒体地址不支持本地播放"
+    return try {
+        val uri = URI.create(url)
+        val path = uri.path.orEmpty()
+        val rawExt = path.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }
+        val ext = if (rawExt in SAFE_MEDIA_EXTS) rawExt else if (kind == "audio") "mp3" else "mp4"
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(url.toByteArray(Charsets.UTF_8))
+            .take(10).joinToString("") { "%02x".format(it) }
+        val dir = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), "kb-desktop-media")
+        java.nio.file.Files.createDirectories(dir)
+        val target = dir.resolve("media_$hash.$ext").toFile()
+        if (!target.exists() || target.length() == 0L) {
+            val reqB = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(60))
+                .header("User-Agent", "kb-desktop/${AppInfo.versionName}")
+                .GET()
+            val srvOrigin = runCatching { URI.create(server.trimEnd('/')) }.getOrNull()
+            if (token.isNotBlank() && srvOrigin != null &&
+                srvOrigin.scheme.equals(uri.scheme, true) &&
+                srvOrigin.host.equals(uri.host, true) &&
+                srvOrigin.port == uri.port
+            ) {
+                reqB.header("Authorization", "Bearer $token")
+            }
+            val resp = docImgHttp.send(reqB.build(), HttpResponse.BodyHandlers.ofInputStream())
+            val body = resp.body()
+            body.use { ins ->
+                if (resp.statusCode() !in 200..299) return "下载失败（HTTP ${resp.statusCode()}）"
+                val declared = resp.headers().firstValueAsLong("content-length").orElse(-1L)
+                if (declared > DOC_MEDIA_MAX_BYTES) return "媒体文件超过 200MB，请改用浏览器播放"
+                val tmp = dir.resolve("media_$hash.$ext.part").toFile()
+                var total = 0L
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > DOC_MEDIA_MAX_BYTES) {
+                            runCatching { tmp.delete() }
+                            return "媒体文件超过 200MB，请改用浏览器播放"
+                        }
+                        out.write(buf, 0, n)
+                    }
+                }
+                if (total <= 0L) {
+                    runCatching { tmp.delete() }
+                    return "媒体内容为空"
+                }
+                java.nio.file.Files.move(
+                    tmp.toPath(),
+                    target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        }
+        // 直启 explorer.exe 打开本地媒体文件，不经过 cmd /c start 避免特殊字符注入
+        ProcessBuilder("explorer.exe", target.absolutePath).start()
+        null
+    } catch (e: Exception) {
+        "打开播放器失败：${e.message ?: e.javaClass.simpleName}"
     }
 }
 
@@ -764,6 +893,9 @@ fun DocImage(
     onImageClick: ((ImageBitmap, String) -> Unit)? = null,
 ) {
     val url = remember(src, server) { resolveDocImgUrl(src, server) }
+    val fullUrl = remember(src, server) {
+        resolveDocMediaUrl(src, server).ifEmpty { url }
+    }
     var bitmap by remember(url) { mutableStateOf(DocImgCache.map[url]) }
     var failed by remember(url) { mutableStateOf(false) }
     var note by remember(url) { mutableStateOf<String?>(null) }
@@ -810,7 +942,7 @@ fun DocImage(
                                 Modifier
                                     .hoverable(imgInteraction)
                                     .pointerHoverIcon(PointerIcon.Hand)
-                                    .clickable { onImageClick(bmp, url) }
+                                    .clickable { onImageClick(bmp, fullUrl) }
                             } else Modifier
                         ),
                 ) {
@@ -829,7 +961,7 @@ fun DocImage(
                                 .background(Color(0xB3111827))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                         ) {
-                            Text("点击查看大图", fontSize = 10.5.sp, color = Color.White)
+                            Text("点击全屏查看", fontSize = 10.5.sp, color = Color.White)
                         }
                     }
                 }
@@ -904,7 +1036,9 @@ fun DocBlockView(
     b: DocBlock,
     server: String,
     modifier: Modifier = Modifier,
+    token: String = "",
     onImageClick: ((ImageBitmap, String) -> Unit)? = null,
+    onOpenWeb: (() -> Unit)? = null,
 ) {
     when (b) {
         is DbHead -> {
@@ -991,21 +1125,160 @@ fun DocBlockView(
             }
         }
         DbHr -> HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = DocBorder)
-        is DbNotice -> Box(
+        is DbMedia -> DocMediaCard(b, server, token, onOpenWeb, modifier)
+        is DbNotice -> DisableSelection {
+            Row(
+                modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFF7F8FA))
+                    .border(1.dp, DocBorder, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "▢ " + b.text,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    color = DocQuoteInk,
+                    modifier = Modifier.weight(1f),
+                )
+                if (onOpenWeb != null) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color.White)
+                            .border(1.dp, DocBorder, RoundedCornerShape(6.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(onClick = onOpenWeb)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text("浏览器打开 ↗", fontSize = 11.5.sp, color = DocLink, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocMediaCard(
+    m: DbMedia,
+    server: String,
+    token: String,
+    onOpenWeb: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val resolvedUrl = remember(m.src, server) { resolveDocMediaUrl(m.src, server) }
+    val isPlayable = (m.kind == "video" || m.kind == "audio") && resolvedUrl.isNotEmpty()
+    val kindLabel = when (m.kind) {
+        "video" -> "视频"
+        "audio" -> "音频"
+        else -> "内嵌视频 / 网页"
+    }
+    val subText = remember(m.title, resolvedUrl) {
+        if (m.title.isNotBlank()) m.title
+        else if (resolvedUrl.isNotEmpty()) {
+            val tail = resolvedUrl.substringBefore('?').substringAfterLast('/')
+            runCatching { java.net.URLDecoder.decode(tail, "UTF-8") }.getOrDefault(tail)
+                .ifBlank { resolvedUrl }
+        } else "点击在浏览器中打开原文查看"
+    }
+    var busy by remember(resolvedUrl) { mutableStateOf(false) }
+    var err by remember(resolvedUrl) { mutableStateOf<String?>(null) }
+
+    DisableSelection {
+        Column(
             modifier
                 .fillMaxWidth()
                 .padding(vertical = 6.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFFF7F8FA))
-                .border(1.dp, DocBorder, RoundedCornerShape(8.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFF6F8FC))
+                .border(1.dp, DocBorder, RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
-            Text(
-                "▢ " + b.text,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                color = DocQuoteInk,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KbPrimary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (m.kind == "audio") "♪" else "▶",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = KbPrimary,
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(kindLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DocHeadInk)
+                    Text(
+                        subText,
+                        fontSize = 11.5.sp,
+                        color = DocSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (isPlayable) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (busy) KbPrimary.copy(alpha = 0.5f) else KbPrimary)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(enabled = !busy) {
+                                busy = true
+                                err = null
+                                scope.launch {
+                                    val failure = withContext(Dispatchers.IO) {
+                                        openDocMediaInPlayer(resolvedUrl, server, token, m.kind)
+                                    }
+                                    busy = false
+                                    if (failure != null) err = failure
+                                }
+                            }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            if (busy) "缓冲中…" else "本机播放",
+                            fontSize = 12.sp,
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+                val canOpenBrowser = resolvedUrl.isNotEmpty() || onOpenWeb != null
+                if (canOpenBrowser) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(Color.White)
+                            .border(1.dp, DocBorder, RoundedCornerShape(7.dp))
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable {
+                                if (resolvedUrl.isNotEmpty()) runCatching { uriHandler.openUri(resolvedUrl) }
+                                else onOpenWeb?.invoke()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text("浏览器打开 ↗", fontSize = 12.sp, color = DocLink, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+            if (err != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(err ?: "", fontSize = 11.5.sp, color = Color(0xFFDC2626))
+            }
         }
     }
 }
@@ -1032,7 +1305,9 @@ private fun TableCell(text: String, bold: Boolean) {
 }
 
 /** 桌面端通用全屏大图缩放灯箱（文章 / 共享文档 / 课程章节 / 文件预览 / AI 看图共用）：
- *  支持 50% ~ 300% 缩放、双击切换 1×/2×、双向滚动细节查看、浏览器打开（有 http URL 时）与 Esc/点空白关闭。 */
+ *  默认真全屏打开（支持 F11 或按钮在全屏/窗口间切换）、50% ~ 400% 缩放（滚轮/按钮/双击）、
+ *  异步升级原图清晰度、双向滚动细节查看、浏览器打开与 Esc/点空白关闭。 */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DocImageLightbox(
     bitmap: ImageBitmap,
@@ -1040,31 +1315,73 @@ fun DocImageLightbox(
     onDismiss: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
+    var displayBmp by remember(bitmap, url) { mutableStateOf(bitmap) }
     var zoom by remember(bitmap) { mutableStateOf(1f) }
-    val vScroll = rememberScrollState()
-    val hScroll = rememberScrollState()
+    var panX by remember(bitmap) { mutableStateOf(0f) }
+    var panY by remember(bitmap) { mutableStateOf(0f) }
 
-    val dialogState = rememberDialogState(
+    // 若缩略图进入灯箱且有原图直链，后台自动加载原图提升全屏清晰度（失败静默保留当前图）
+    LaunchedEffect(url) {
+        if ((url.startsWith("http://", true) || url.startsWith("https://", true)) && !url.contains("/api/thumb")) {
+            val cached = DocImgCache.map[url]
+            if (cached != null) {
+                displayBmp = cached
+            } else {
+                val res = withContext(Dispatchers.IO) { fetchDocBitmap(url) }
+                if (res is DocImgResult.Ok) {
+                    DocImgCache.map[url] = res.bitmap
+                    displayBmp = res.bitmap
+                }
+            }
+        }
+    }
+
+    val windowState = rememberWindowState(
+        placement = WindowPlacement.Fullscreen,
         position = WindowPosition(Alignment.Center),
-        size = DpSize(1020.dp, 700.dp),
+        size = DpSize(1120.dp, 760.dp),
     )
 
-    DialogWindow(
+    Window(
         onCloseRequest = onDismiss,
-        state = dialogState,
-        title = "查看大图（${bitmap.width} × ${bitmap.height}）",
+        state = windowState,
+        title = "查看大图（${displayBmp.width} × ${displayBmp.height}）",
         resizable = true,
         onPreviewKeyEvent = { e ->
-            if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) {
-                onDismiss()
-                true
+            if (e.type == KeyEventType.KeyDown) {
+                when (e.key) {
+                    Key.Escape -> { onDismiss(); true }
+                    Key.F11 -> {
+                        windowState.placement = if (windowState.placement == WindowPlacement.Fullscreen) {
+                            WindowPlacement.Floating
+                        } else {
+                            WindowPlacement.Fullscreen
+                        }
+                        true
+                    }
+                    else -> false
+                }
             } else false
         },
     ) {
+        val isFull = windowState.placement == WindowPlacement.Fullscreen
+        val resetView = {
+            zoom = 1f
+            panX = 0f
+            panY = 0f
+        }
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color(0xDE0B101B))
+                .background(Color(0xF00B101B))
+                .onPointerEvent(PointerEventType.Scroll) { ev ->
+                    val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                    if (dy != 0f) {
+                        val step = if (dy < 0f) 0.15f else -0.15f
+                        zoom = (zoom + step).coerceIn(0.5f, 4.0f)
+                        if (zoom <= 1f) { panX = 0f; panY = 0f }
+                    }
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1086,13 +1403,16 @@ fun DocImageLightbox(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "${bitmap.width} × ${bitmap.height}",
+                        "${displayBmp.width} × ${displayBmp.height}",
                         fontSize = 12.sp,
                         color = Color(0xFFD1D5DB),
                         style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                     Spacer(Modifier.weight(1f))
-                    DocLightboxBtn("−") { zoom = (zoom - 0.25f).coerceAtLeast(0.5f) }
+                    DocLightboxBtn("−") {
+                        zoom = (zoom - 0.25f).coerceAtLeast(0.5f)
+                        if (zoom <= 1f) { panX = 0f; panY = 0f }
+                    }
                     Text(
                         "${(zoom * 100).toInt()}%",
                         fontSize = 12.sp,
@@ -1100,8 +1420,11 @@ fun DocImageLightbox(
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         modifier = Modifier.padding(horizontal = 4.dp),
                     )
-                    DocLightboxBtn("+") { zoom = (zoom + 0.25f).coerceAtMost(3.0f) }
-                    DocLightboxBtn("还原") { zoom = 1f }
+                    DocLightboxBtn("+") { zoom = (zoom + 0.25f).coerceAtMost(4.0f) }
+                    DocLightboxBtn("还原") { resetView() }
+                    DocLightboxBtn(if (isFull) "窗口化" else "全屏") {
+                        windowState.placement = if (isFull) WindowPlacement.Floating else WindowPlacement.Fullscreen
+                    }
                     if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
                         DocLightboxBtn("浏览器打开") { runCatching { uriHandler.openUri(url) } }
                     }
@@ -1112,43 +1435,70 @@ fun DocImageLightbox(
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .clipToBounds()
+                        .padding(16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val baseMaxW = (maxWidth - 24.dp).coerceAtLeast(200.dp)
-                    val baseMaxH = (maxHeight - 24.dp).coerceAtLeast(200.dp)
-                    val ratio = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()).coerceIn(0.15f, 6f)
+                    val density = LocalDensity.current
+                    val baseMaxW = (maxWidth - 16.dp).coerceAtLeast(200.dp)
+                    val baseMaxH = (maxHeight - 16.dp).coerceAtLeast(200.dp)
+                    val ratio = (displayBmp.width.toFloat() / displayBmp.height.coerceAtLeast(1).toFloat()).coerceIn(0.15f, 6f)
                     val fitW = if (baseMaxW / ratio <= baseMaxH) baseMaxW else baseMaxH * ratio
                     val fitH = fitW / ratio
                     val dispW = fitW * zoom
                     val dispH = fitH * zoom
+                    val maxPanX = with(density) { ((dispW - maxWidth).toPx() / 2f + 24.dp.toPx()).coerceAtLeast(0f) }
+                    val maxPanY = with(density) { ((dispH - maxHeight).toPx() / 2f + 24.dp.toPx()).coerceAtLeast(0f) }
+                    val curZoom by rememberUpdatedState(zoom)
+                    val curMaxPanX by rememberUpdatedState(maxPanX)
+                    val curMaxPanY by rememberUpdatedState(maxPanY)
+                    LaunchedEffect(zoom, maxPanX, maxPanY) {
+                        if (zoom <= 1f) {
+                            panX = 0f
+                            panY = 0f
+                        } else {
+                            panX = panX.coerceIn(-maxPanX, maxPanX)
+                            panY = panY.coerceIn(-maxPanY, maxPanY)
+                        }
+                    }
 
                     Box(
                         Modifier
-                            .fillMaxSize()
-                            .verticalScroll(vScroll)
-                            .horizontalScroll(hScroll),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(dispW, dispH)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color.White)
-                                .pointerInput(bitmap) {
-                                    detectTapGestures(
-                                        onTap = { /* 吞掉点击，避免误关 */ },
-                                        onDoubleTap = { zoom = if (zoom > 1.15f) 1f else 2f },
-                                    )
-                                },
-                        ) {
-                            Image(
-                                bitmap = bitmap,
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
+                            .size(dispW, dispH)
+                            .graphicsLayer(
+                                translationX = panX,
+                                translationY = panY,
                             )
-                        }
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White)
+                            .pointerInput(displayBmp) {
+                                detectTapGestures(
+                                    onTap = { /* 吞掉点击，避免误关 */ },
+                                    onDoubleTap = {
+                                        if (curZoom > 1.15f) {
+                                            resetView()
+                                        } else {
+                                            zoom = 2f
+                                        }
+                                    },
+                                )
+                            }
+                            .pointerInput(displayBmp) {
+                                detectDragGestures { change, drag ->
+                                    if (curZoom > 1f) {
+                                        change.consume()
+                                        panX = (panX + drag.x).coerceIn(-curMaxPanX, curMaxPanX)
+                                        panY = (panY + drag.y).coerceIn(-curMaxPanY, curMaxPanY)
+                                    }
+                                }
+                            },
+                    ) {
+                        Image(
+                            bitmap = displayBmp,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                        )
                     }
                 }
 
@@ -1159,7 +1509,7 @@ fun DocImageLightbox(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "双击图片快速切换放大/还原 · 点击空白处或按 Esc 关闭",
+                        "滚轮 / 双击缩放 · 放大后拖拽平移 · F11 切换全屏/窗口 · 点击空白或按 Esc 关闭",
                         fontSize = 11.sp,
                         color = Color(0xFF9CA3AF),
                     )

@@ -40,19 +40,20 @@ fun main() {
         System.setProperty("user.home", home.absolutePath)
         val item = SoftwareItem(7, "测试包", "", "", "", "WINDOWS", "1.0", "", size.toLong(), "", "", 0, true)
         val session = Session("http://127.0.0.1:$port", "t", "tester")
-        check(SoftwareDownloads.stateOf(7) is SoftwareDownloads.State.Idle) { "初始应为 Idle" }
+        val stateOf: (Long) -> SoftwareDownloads.State = { id -> SoftwareDownloads.states.value[id] ?: SoftwareDownloads.State.Idle }
+        check(stateOf(7) is SoftwareDownloads.State.Idle) { "初始应为 Idle" }
         SoftwareDownloads.start(session, api, item)
-        check(SoftwareDownloads.stateOf(7) is SoftwareDownloads.State.Downloading) { "点击后应立即进入 Downloading" }
+        check(stateOf(7) is SoftwareDownloads.State.Downloading) { "点击后应立即进入 Downloading" }
         SoftwareDownloads.start(session, api, item) // 重复点击不应再起一个任务
         var st: SoftwareDownloads.State = SoftwareDownloads.State.Idle
         val deadline = System.currentTimeMillis() + 15_000
         while (System.currentTimeMillis() < deadline) {
-            st = SoftwareDownloads.stateOf(7)
+            st = stateOf(7)
             if (st is SoftwareDownloads.State.Done || st is SoftwareDownloads.State.Failed) break
             Thread.sleep(50)
         }
         check(st is SoftwareDownloads.State.Done) { "下载未完成：$st" }
-        val doneFile = java.io.File((st as SoftwareDownloads.State.Done).path)
+        val doneFile = java.io.File(st.path)
         check(doneFile.length() == size.toLong()) { "完成文件不完整：${doneFile.length()}" }
         check(!java.io.File(doneFile.path + ".part").exists()) { ".part 临时文件未清理" }
         println("PASS manager done at ${SoftwareDownloads.formatTime(st.finishedAt)}")
@@ -63,7 +64,7 @@ fun main() {
         adopted.parentFile.mkdirs()
         adopted.writeBytes(payload)
         SoftwareDownloads.adoptExisting(item2)
-        check(SoftwareDownloads.stateOf(8) is SoftwareDownloads.State.Done) { "已存在文件未被认领" }
+        check(stateOf(8) is SoftwareDownloads.State.Done) { "已存在文件未被认领" }
         println("PASS adoptExisting 认领已有文件")
     } finally {
         server.stop(0)

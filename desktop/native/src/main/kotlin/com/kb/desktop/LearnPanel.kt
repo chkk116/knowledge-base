@@ -482,6 +482,7 @@ fun CoursesPanel(session: Session) {
                                 onFinish = { mark(true) },
                                 onReset = { mark(false) },
                                 server = session.server,
+                                token = session.token,
                                 onOpenWeb = { openLearnInBrowser(session.server, "/courses/${courseId}") },
                                 onSave = { html -> api.updateCourseChapter(session.token, targetCh.id, html) },
                                 onSaved = { detailTick++ },
@@ -659,6 +660,7 @@ private fun CourseChapterReader(
     onFinish: () -> Unit,
     onReset: () -> Unit,
     server: String,
+    token: String = "",
     onOpenWeb: () -> Unit,
     onSave: suspend (String) -> Unit,
     onSaved: () -> Unit,
@@ -886,7 +888,9 @@ private fun CourseChapterReader(
                         b = blocks[i],
                         server = server,
                         modifier = Modifier.fillMaxWidth(),
+                        token = token,
                         onImageClick = { bmp, url -> lightboxImg = bmp to url },
+                        onOpenWeb = onOpenWeb,
                     )
                 }
             }
