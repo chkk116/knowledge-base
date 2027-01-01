@@ -136,6 +136,9 @@ data class DbTable(val header: List<String>, val rows: List<List<String>>) : Doc
 
 object DbHr : DocBlock
 
+/** 待办事项项（wangEditor `div[data-w-e-type="todo"]` / TipTap `taskList`）。 */
+data class DbTodo(val checked: Boolean, val spans: AnnotatedString) : DocBlock
+
 /**
  * 原生端内嵌媒体块（视频 / 音频 / 内嵌网页）：保留原始 src 供一键调起本机播放器或系统浏览器播放。
  */
@@ -204,12 +207,16 @@ private class TreeBuilder : HTMLEditorKit.ParserCallback() {
         if (stack.size > 1) stack.removeLast()
     }
 
-    private val HTML5_PAIRED_MEDIA = setOf("video", "audio", "iframe", "object")
+    private val HTML5_PAIRED_TAGS = setOf(
+        "video", "audio", "iframe", "object",
+        "mark", "del", "ins", "abbr", "time", "details", "summary",
+        "section", "article", "aside", "figure", "figcaption", "main", "header", "footer", "nav",
+    )
 
     override fun handleSimpleTag(t: HTML.Tag?, a: MutableAttributeSet?, pos: Int) {
         val name = t?.toString() ?: return
         val attrs = attrsOf(a)
-        // HTML 3.2 DTD 把 HTML5 未知成对标签（</video> </audio> </iframe> </section> 等）
+        // HTML 3.2 DTD 把 HTML5 未知成对标签（</video> </audio> </mark> </del> </section> 等）
         // 作为 handleSimpleTag + endtag=true 送进来；必须当闭合标签处理，不能再造假节点
         if (attrs["endtag"]?.equals("true", ignoreCase = true) == true) {
             handleEndTag(t, pos)
@@ -217,9 +224,9 @@ private class TreeBuilder : HTMLEditorKit.ParserCallback() {
         }
         val e = HElem(name)
         e.attrs.putAll(attrs)
-        stack.last().kids.add(e)   // img / br / hr / source 等自闭合
-        // 成对媒体标签手动入栈，保证 <video><source src="..."></video> 子节点挂在 video 下且回退文本不泄露
-        if (name in HTML5_PAIRED_MEDIA) {
+        stack.last().kids.add(e)   // img / br / hr / input / source 等自闭合
+        // 成对 HTML5 标签手动入栈，保证 <video><source>、<mark>高亮</mark>、<del>删除线</del> 等父子层级完整
+        if (name in HTML5_PAIRED_TAGS) {
             stack.addLast(e)
         }
     }
@@ -374,8 +381,18 @@ object DocHtml {
                 mediaList.forEach { out.add(it) }
             }
             "ul", "ol" -> {
-                val items = collectItems(el, ordered = el.tag == "ol", indent = 0)
-                if (items.isNotEmpty()) out.add(DbList(items, el.tag == "ol"))
+                if (el.tag == "ul" && el.attrs["data-type"]?.equals("tasklist", ignoreCase = true) == true) {
+                    for (kid in el.kids) {
+                        if (kid !is HElem || kid.tag != "li") continue
+                        val checked = kid.attrs["data-checked"]?.equals("true", ignoreCase = true) == true ||
+                            findCheckboxChecked(kid) == true
+                        val spans = inlineOf(kid)
+                        if (spans.text.isNotBlank()) out.add(DbTodo(checked, spans))
+                    }
+                } else {
+                    val items = collectItems(el, ordered = el.tag == "ol", indent = 0)
+                    if (items.isNotEmpty()) out.add(DbList(items, el.tag == "ol"))
+                }
             }
             "pre" -> {
                 val t = plainText(el).trimEnd('\n')
@@ -407,6 +424,13 @@ object DocHtml {
                 mediaBlockOf(el)?.let { out.add(it) }
             }
             else -> {
+                // wangEditor 待办项（<div data-w-e-type="todo"><input type="checkbox" disabled [checked]> ...</div>）
+                if (el.tag == "div" && el.attrs["data-w-e-type"]?.equals("todo", ignoreCase = true) == true) {
+                    val checked = findCheckboxChecked(el) == true
+                    val spans = inlineOf(el)
+                    if (spans.text.isNotBlank()) out.add(DbTodo(checked, spans))
+                    return
+                }
                 // 图块类自定义节点（流程图 / 思维导图 / 表格块）：内容在 data-* 或画布里，
                 // 原生端没有对应组件；明确提示，不然整篇只剩图块时上层会误报「不可解析」
                 val kind = diagramKindOf(el)
@@ -418,6 +442,23 @@ object DocHtml {
                 }
             }
         }
+    }
+
+    /** 递归查找节点内第一个 checkbox `<input>` 的勾选状态（兼容 HTML 布尔属性 `checked` 与 `checked="checked"`）。 */
+    private fun findCheckboxChecked(el: HElem): Boolean? {
+        for (kid in el.kids) {
+            if (kid !is HElem) continue
+            if (kid.tag == "input") {
+                val t = kid.attrs["type"]?.lowercase().orEmpty()
+                if (t.isEmpty() || t == "checkbox") {
+                    val has = kid.attrs.containsKey("checked")
+                    val v = kid.attrs["checked"]?.lowercase().orEmpty()
+                    return has && v != "false"
+                }
+            }
+            findCheckboxChecked(kid)?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -525,6 +566,10 @@ object DocHtml {
                 "em", "i" -> { b.pushStyle(SpanStyle(fontStyle = FontStyle.Italic)); appendElem(b, c); b.pop() }
                 "u" -> { b.pushStyle(SpanStyle(textDecoration = TextDecoration.Underline)); appendElem(b, c); b.pop() }
                 "s", "del", "strike" -> { b.pushStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)); appendElem(b, c); b.pop() }
+                "mark" -> {
+                    b.pushStyle(SpanStyle(background = Color(0xFFFEF08A), color = DocHeadInk))
+                    appendElem(b, c); b.pop()
+                }
                 "code" -> {
                     b.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = DocCodeBg, color = DocHeadInk))
                     appendElem(b, c); b.pop()
@@ -539,7 +584,7 @@ object DocHtml {
                     } else appendElem(b, c)
                 }
                 "br" -> b.append('\n')
-                "img" -> { /* 行内图在块级已单独出块，这里忽略 */ }
+                "img", "input" -> { /* 行内图/待办复选框在块级已单独出块，这里忽略 */ }
                 "video", "audio", "iframe", "embed", "object", "source" -> { /* 音视频在块级出卡片，回退文本不渗入段落 */ }
                 else -> appendElem(b, c)
             }
@@ -1125,6 +1170,45 @@ fun DocBlockView(
             }
         }
         DbHr -> HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = DocBorder)
+        is DbTodo -> Row(
+            modifier.fillMaxWidth().padding(vertical = 3.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            DisableSelection {
+                Box(
+                    Modifier
+                        .padding(top = 4.dp)
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (b.checked) KbPrimary else Color.White)
+                        .border(
+                            1.3.dp,
+                            if (b.checked) KbPrimary else Color(0xFFCBD5E1),
+                            RoundedCornerShape(4.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (b.checked) {
+                        Text("✓", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+            val displaySpans = remember(b.checked, b.spans) {
+                if (!b.checked) b.spans else buildAnnotatedString {
+                    pushStyle(SpanStyle(color = DocSub, textDecoration = TextDecoration.LineThrough))
+                    append(b.spans)
+                    pop()
+                }
+            }
+            DocText(
+                displaySpans,
+                fontSize = 14.5.sp,
+                lineHeight = 24.sp,
+                color = if (b.checked) DocSub else DocInk,
+                modifier = Modifier.weight(1f),
+            )
+        }
         is DbMedia -> DocMediaCard(b, server, token, onOpenWeb, modifier)
         is DbNotice -> DisableSelection {
             Row(

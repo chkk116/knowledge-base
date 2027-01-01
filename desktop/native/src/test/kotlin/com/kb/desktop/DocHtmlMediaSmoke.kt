@@ -65,5 +65,27 @@ fun main() {
         "满级异常: $lvMax"
     }
 
+    // 5. <mark> 高亮、<del> 删除线与 wangEditor / TipTap 待办清单解析
+    val richHtml = """
+        <p>普通文本<mark>重点高亮</mark>与<del>废弃</del>结尾</p>
+        <div data-w-e-type="todo"><input type="checkbox" disabled checked> 已完成待办</div>
+        <div data-w-e-type="todo"><input type="checkbox" disabled> 未完成待办</div>
+        <ul data-type="taskList">
+            <li data-checked="true"><p>TipTap 已勾</p></li>
+            <li data-checked="false"><p>TipTap 未勾</p></li>
+        </ul>
+    """.trimIndent()
+    val rb = DocHtml.parse(richHtml)
+    val para = rb.filterIsInstance<DbPara>().firstOrNull()
+    check(para != null && para.spans.text == "普通文本重点高亮与废弃结尾") { "高亮段落解析异常: $rb" }
+    check(para.spans.spanStyles.any { it.start == 4 && it.end == 8 }) { "缺少 <mark> 高亮样式 span: ${para.spans.spanStyles}" }
+    check(para.spans.spanStyles.any { it.start == 9 && it.end == 11 }) { "缺少 <del> 删除线样式 span: ${para.spans.spanStyles}" }
+    val todos = rb.filterIsInstance<DbTodo>()
+    check(todos.size == 4) { "应解析出 4 条待办，实际(${todos.size}): $rb" }
+    check(todos[0].checked && todos[0].spans.text.trim() == "已完成待办") { "待办 0 异常: ${todos[0]}" }
+    check(!todos[1].checked && todos[1].spans.text.trim() == "未完成待办") { "待办 1 异常: ${todos[1]}" }
+    check(todos[2].checked && todos[2].spans.text.trim() == "TipTap 已勾") { "待办 2 异常: ${todos[2]}" }
+    check(!todos[3].checked && todos[3].spans.text.trim() == "TipTap 未勾") { "待办 3 异常: ${todos[3]}" }
+
     println("DOC_HTML_MEDIA_SMOKE_OK")
 }

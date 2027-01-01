@@ -581,7 +581,8 @@ fun AppRoot() {
                     userId = entry.arguments?.getLong("id") ?: 0L,
                     onBack = { nav.popBackStack() },
                     openPost = { id, title -> safeNav("post/$id?title=${Uri.encode(title)}") },
-                    openChat = { id, name -> safeNav("dm/$id?name=${Uri.encode(name)}") }
+                    openChat = { id, name -> safeNav("dm/$id?name=${Uri.encode(name)}") },
+                    openUser = { id -> safeNav("user/$id") },
                 )
             }
             composable(

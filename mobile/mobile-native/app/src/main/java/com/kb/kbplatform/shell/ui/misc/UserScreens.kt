@@ -9,15 +9,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.kb.kbplatform.shell.str
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,18 +56,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kb.kbplatform.shell.AppConfig
 import com.kb.kbplatform.shell.TokenStore
 import com.kb.kbplatform.shell.data.KbApi
 import com.kb.kbplatform.shell.data.objects
 
+import com.kb.kbplatform.shell.ui.common.KbAvatarContent
 import com.kb.kbplatform.shell.ui.common.KbCard
 import com.kb.kbplatform.shell.ui.common.KbImageLightbox
 import com.kb.kbplatform.shell.ui.common.LightboxImage
@@ -81,156 +92,799 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-/** 用户主页（对标 MobileUserProfile）：名片 + 关注 + 用户文章 */
+private data class MobileLevelInfo(
+    val level: Int,
+    val title: String,
+    val nextTitle: String?,
+    val progress: Float,
+    val pointsToNext: Long,
+)
+
+private val MOBILE_LEVEL_TIERS = listOf(
+    0L to "萌新",
+    50L to "见习写手",
+    150L to "写手",
+    350L to "活跃写手",
+    700L to "博主",
+    1200L to "资深博主",
+    2000L to "大V",
+    3500L to "文章宗师",
+    6000L to "帖子传奇",
+    10000L to "帖子王",
+)
+
+private fun mobileLevelOf(points: Long): MobileLevelInfo {
+    val pts = points.coerceAtLeast(0L)
+    var idx = 0
+    for (i in MOBILE_LEVEL_TIERS.indices) {
+        if (pts >= MOBILE_LEVEL_TIERS[i].first) idx = i else break
+    }
+    val cur = MOBILE_LEVEL_TIERS[idx]
+    val nxt = MOBILE_LEVEL_TIERS.getOrNull(idx + 1)
+    val progress = if (nxt == null) 1f else {
+        ((pts - cur.first).toFloat() / (nxt.first - cur.first).coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+    }
+    val toNext = if (nxt == null) 0L else (nxt.first - pts).coerceAtLeast(0L)
+    return MobileLevelInfo(idx + 1, cur.second, nxt?.second, progress, toNext)
+}
+
+private fun resolveMobileAvatarUrl(raw: String): String {
+    val s = raw.trim()
+    return when {
+        s.isEmpty() || s.startsWith("//") -> ""
+        s.startsWith("http://", true) || s.startsWith("https://", true) -> s
+        s.startsWith("/") -> AppConfig.effectiveBaseUrl.trimEnd('/') + s
+        else -> ""
+    }
+}
+
+private fun mobileBadgeAccent(tier: String, colorHex: String): Color {
+    val hex = colorHex.trim().removePrefix("#")
+    if (hex.length == 6) {
+        val parsed = hex.toLongOrNull(16)
+        if (parsed != null) return Color(0xFF000000L or parsed)
+    }
+    return when (tier.lowercase()) {
+        "gold", "legend" -> Color(0xFFD97706)
+        "silver", "epic" -> Color(0xFF6366F1)
+        "rare" -> Color(0xFF0EA5E9)
+        else -> Color(0xFF4F46E5)
+    }
+}
+
+/** 用户主页（对齐 Web UserProfile.vue 与桌面端 UserProfileView）：封面 + 真实头像 + 等级/数据 + 勋章 + 文章/关注/粉丝 */
 @Composable
 fun UserProfileScreen(
     userId: Long,
     onBack: () -> Unit,
     openPost: (Long, String) -> Unit,
-    openChat: (Long, String) -> Unit = { _, _ -> }
+    openChat: (Long, String) -> Unit = { _, _ -> },
+    openUser: (Long) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    var card by remember { mutableStateOf<JSONObject?>(null) }
-    var articles by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    var following by remember { mutableStateOf(false) }
-    var state by remember { mutableStateOf(L2.Loading) }
-    // 举报用户（targetType=USER，后端按 authorId 处置）
-    var reportUser by remember { mutableStateOf(false) }
-    var profileMsg by remember { mutableStateOf("") }
+    val cs = MaterialTheme.colorScheme
+    var card by remember(userId) { mutableStateOf<JSONObject?>(null) }
+    var articles by remember(userId) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var badges by remember(userId) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var selectedBadgeId by remember(userId) { mutableStateOf<String?>(null) }
+    var following by remember(userId) { mutableStateOf(false) }
+    var fansCount by remember(userId) { mutableLongStateOf(0L) }
+    var followBusy by remember(userId) { mutableStateOf(false) }
+    var activeTab by remember(userId) { mutableStateOf("articles") } // articles | following | followers
+
+    var followingList by remember(userId) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var followingLoaded by remember(userId) { mutableStateOf(false) }
+    var followingPage by remember(userId) { mutableIntStateOf(0) }
+    var followingMore by remember(userId) { mutableStateOf(false) }
+    var followingLoading by remember(userId) { mutableStateOf(false) }
+
+    var followersList by remember(userId) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var followersLoaded by remember(userId) { mutableStateOf(false) }
+    var followersPage by remember(userId) { mutableIntStateOf(0) }
+    var followersMore by remember(userId) { mutableStateOf(false) }
+    var followersLoading by remember(userId) { mutableStateOf(false) }
+
+    var state by remember(userId) { mutableStateOf(L2.Loading) }
+    var reportUser by remember(userId) { mutableStateOf(false) }
+    var profileMsg by remember(userId) { mutableStateOf("") }
+    var previewAvatar by remember(userId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(userId) {
         try {
-            val (c, arts) = coroutineScope {
+            val (c, arts, bds) = coroutineScope {
                 val cardJob = async { KbApi.userCard(userId) }
                 val artsJob = async {
                     try { KbApi.userArticles(userId).objects() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
                 }
-                cardJob.await() to artsJob.await()
+                val badgeJob = async {
+                    try { KbApi.userBadges(userId).objects() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+                }
+                Triple(cardJob.await(), artsJob.await(), badgeJob.await())
             }
             card = c
-            // 后端字段是 isFollowing（没有 following）；旧名兜底，避免关注按钮永远显示「+ 关注」
             following = c.optBoolean("isFollowing", c.optBoolean("following", false))
+            fansCount = c.optLong("fans", 0L)
             articles = arts
+            badges = bds
             state = L2.Ok
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // 网络/服务异常不能显示成「用户不存在」；已有名片时保留页面并在顶部提示
             profileMsg = e.message ?: "加载失败"
             state = if (card == null) L2.Empty else L2.Ok
         }
+    }
+
+    fun loadFollowing(append: Boolean) {
+        if (followingLoading) return
+        val nextPage = if (append) followingPage + 1 else 0
+        followingLoading = true
+        scope.launch {
+            try {
+                val list = KbApi.userFollowing(userId, page = nextPage, size = 50).objects()
+                followingList = if (append) followingList + list else list
+                followingPage = nextPage
+                followingMore = list.size >= 50
+                followingLoaded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (!append) followingList = emptyList()
+                followingLoaded = true
+            } finally {
+                followingLoading = false
+            }
+        }
+    }
+
+    fun loadFollowers(append: Boolean) {
+        if (followersLoading) return
+        val nextPage = if (append) followersPage + 1 else 0
+        followersLoading = true
+        scope.launch {
+            try {
+                val list = KbApi.userFollowers(userId, page = nextPage, size = 50).objects()
+                followersList = if (append) followersList + list else list
+                followersPage = nextPage
+                followersMore = list.size >= 50
+                followersLoaded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (!append) followersList = emptyList()
+                followersLoaded = true
+            } finally {
+                followersLoading = false
+            }
+        }
+    }
+
+    fun switchTab(t: String) {
+        activeTab = t
+        if (t == "following" && !followingLoaded) loadFollowing(false)
+        if (t == "followers" && !followersLoaded) loadFollowers(false)
     }
 
     if (reportUser) {
         KbReportDialog(
             targetType = "USER",
             targetId = userId,
-            preview = card?.str("displayName").orEmpty()
-                .ifBlank { card?.str("username").orEmpty() },
+            preview = card?.str("displayName").orEmpty().ifBlank { card?.str("username").orEmpty() },
             onDismiss = { reportUser = false },
             onResult = { profileMsg = it },
         )
     }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        TopBar(title = "用户主页", onBack = onBack)
+    previewAvatar?.let { url ->
+        KbImageLightbox(
+            images = listOf(LightboxImage(url = url, caption = card?.str("displayName").orEmpty())),
+            initialIndex = 0,
+            onDismiss = { previewAvatar = null },
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(cs.background)
+            .navigationBarsPadding()
+    ) {
+        TopBar(
+            title = card?.str("displayName")?.takeIf { it.isNotBlank() } ?: "用户主页",
+            onBack = onBack,
+        )
         when (state) {
             L2.Loading -> KbLoading()
             L2.Empty -> KbEmpty("👤", "用户不存在")
-            L2.Ok -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            L2.Ok -> {
+                val c = card
+                val displayName = c?.str("displayName").orEmpty().ifBlank { "用户" }
+                val avatarUrl = resolveMobileAvatarUrl(c?.str("avatar").orEmpty())
+                val bio = c?.str("bio").orEmpty()
+                val original = c?.optLong("original", articles.size.toLong()) ?: articles.size.toLong()
+                val likes = c?.optLong("likes", 0L) ?: 0L
+                val favorites = c?.optLong("favorites", 0L) ?: 0L
+                val points = c?.optLong("points", 0L) ?: 0L
+                val followingCount = c?.optLong("following", 0L) ?: 0L
+                val codingAge = c?.optInt("codingAge", 0) ?: 0
+                val displayBadge = c?.str("displayBadge").orEmpty()
+                val levelInfo = remember(points) { mobileLevelOf(points) }
+                val meId = TokenStore.info.value?.optLong("id", 0L) ?: 0L
+                val isSelf = meId > 0L && userId == meId
+
                 Column(
                     Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    // ── 1. 顶部视觉名片（靛蓝克制封面 + 骑边高清头像 + 身份/等级 + 操作按钮 + 简介） ──
+                    KbCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Box(Modifier.fillMaxWidth()) {
+                                // 克制层次渐变封面
+                                Canvas(Modifier.fillMaxWidth().height(112.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    drawRect(
+                                        brush = Brush.linearGradient(
+                                            listOf(Color(0xFF1E1B4B), Color(0xFF3730A3), Color(0xFF4F46E5)),
+                                            start = Offset(0f, 0f),
+                                            end = Offset(w, h),
+                                        )
+                                    )
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            listOf(Color(0x4D38BDF8), Color.Transparent),
+                                            center = Offset(w * 0.85f, h * 0.2f),
+                                            radius = h * 1.15f,
+                                        ),
+                                        radius = h * 1.15f,
+                                        center = Offset(w * 0.85f, h * 0.2f),
+                                    )
+                                    val wave = Path().apply {
+                                        moveTo(0f, h * 0.78f)
+                                        cubicTo(w * 0.30f, h * 0.48f, w * 0.65f, h * 1.02f, w, h * 0.58f)
+                                        lineTo(w, h)
+                                        lineTo(0f, h)
+                                        close()
+                                    }
+                                    drawPath(wave, color = Color.White.copy(alpha = 0.08f))
+                                    val line = Path().apply {
+                                        moveTo(0f, h * 0.78f)
+                                        cubicTo(w * 0.30f, h * 0.48f, w * 0.65f, h * 1.02f, w, h * 0.58f)
+                                    }
+                                    drawPath(line, color = Color.White.copy(alpha = 0.18f), style = Stroke(width = 1.6f))
+                                }
+
+                                // 骑边圆形真实头像 + 右侧快捷操作
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 16.dp, end = 16.dp, top = 74.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(76.dp)
+                                            .clip(CircleShape)
+                                            .background(cs.surface)
+                                            .padding(3.dp)
+                                            .clip(CircleShape)
+                                            .background(cs.primary.copy(alpha = 0.14f))
+                                            .border(0.8.dp, cs.outline, CircleShape)
+                                            .clickable(enabled = avatarUrl.isNotEmpty()) {
+                                                if (avatarUrl.isNotEmpty()) previewAvatar = avatarUrl
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        KbAvatarContent(
+                                            url = avatarUrl,
+                                            fallbackText = displayName,
+                                            fontSize = 26.sp,
+                                            tint = cs.primary,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+
+                                    if (!isSelf) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(bottom = 2.dp),
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(if (following) cs.surfaceVariant else cs.primary)
+                                                    .border(
+                                                        1.dp,
+                                                        if (following) cs.outline else Color.Transparent,
+                                                        RoundedCornerShape(9.dp),
+                                                    )
+                                                    .clickable(enabled = !followBusy) {
+                                                        followBusy = true
+                                                        val target = !following
+                                                        scope.launch {
+                                                            try {
+                                                                KbApi.followUser(userId, target)
+                                                                following = target
+                                                                fansCount = (fansCount + if (target) 1L else -1L).coerceAtLeast(0L)
+                                                            } catch (e: CancellationException) {
+                                                                throw e
+                                                            } catch (_: Exception) {
+                                                                profileMsg = "操作失败，请重试"
+                                                            } finally {
+                                                                followBusy = false
+                                                            }
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                            ) {
+                                                Text(
+                                                    when {
+                                                        followBusy -> "处理中…"
+                                                        following -> "✓ 已关注"
+                                                        else -> "+ 关注"
+                                                    },
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (following) cs.onSurfaceVariant else Color.White,
+                                                )
+                                            }
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(cs.surface)
+                                                    .border(1.dp, cs.outline, RoundedCornerShape(9.dp))
+                                                    .clickable { openChat(userId, displayName) }
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                            ) {
+                                                Text("发私信", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = cs.onSurface)
+                                            }
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(cs.surfaceVariant)
+                                                    .clickable { reportUser = true }
+                                                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                                            ) {
+                                                Text("举报", fontSize = 11.5.sp, color = KbTextDim)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        displayName,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(cs.primary.copy(alpha = 0.12f))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            "Lv${levelInfo.level} · ${levelInfo.title}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = cs.primary,
+                                        )
+                                    }
+                                }
+                                if (codingAge > 0 || displayBadge.isNotBlank() || badges.isNotEmpty()) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (codingAge > 0) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(cs.surfaceVariant)
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            ) { Text("入驻 $codingAge 年", fontSize = 11.sp, color = cs.onSurfaceVariant) }
+                                        }
+                                        if (displayBadge.isNotBlank()) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0xFFFEF3C7))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            ) { Text(displayBadge, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color(0xFFB45309)) }
+                                        }
+                                        if (badges.isNotEmpty()) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(Color(0xFFFFFBEB))
+                                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                            ) { Text("勋章 ${badges.size} 枚", fontSize = 11.sp, color = Color(0xFFB45309)) }
+                                        }
+                                    }
+                                }
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(cs.surfaceVariant)
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                ) {
+                                    Text(
+                                        bio.ifBlank { "这个人很低调，还没有填写个人简介～" },
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp,
+                                        color = if (bio.isNotBlank()) cs.onSurfaceVariant else KbTextDim,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (profileMsg.isNotEmpty()) {
+                                    Text(profileMsg, fontSize = 11.5.sp, color = cs.primary)
+                                }
+                            }
+                        }
+                    }
+
+                    // ── 2. 创作数据与等级进度卡 ──
+                    KbCard(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                listOf(
+                                    Triple("原创", original, cs.primary),
+                                    Triple("获赞", likes, Color(0xFFEF4444)),
+                                    Triple("被藏", favorites, Color(0xFFD97706)),
+                                    Triple("积分", points, Color(0xFF059669)),
+                                ).forEach { (lb, v, col) ->
+                                    Column(
+                                        Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            v.toString(),
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = col,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                        Text(lb, fontSize = 11.sp, color = KbTextDim)
+                                    }
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        "Lv${levelInfo.level} ${levelInfo.title}",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onSurface,
+                                    )
+                                    Text(
+                                        if (levelInfo.nextTitle != null) "距 ${levelInfo.nextTitle} 还差 ${levelInfo.pointsToNext}" else "已达最高等级",
+                                        fontSize = 11.sp,
+                                        color = KbTextDim,
+                                    )
+                                }
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(cs.surfaceVariant),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxHeight()
+                                            .fillMaxWidth(levelInfo.progress.coerceIn(0.03f, 1f))
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(cs.primary),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // ── 3. 已获得荣誉勋章条（可横向滑动并点击查看说明） ──
+                    if (badges.isNotEmpty()) {
+                        KbCard(Modifier.fillMaxWidth()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("荣誉勋章", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                                    Text("${badges.size}", fontSize = 11.5.sp, color = KbTextDim)
+                                }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    badges.forEach { b ->
+                                        val bid = b.str("id")
+                                        val bname = b.str("name").ifBlank { bid }
+                                        val accent = mobileBadgeAccent(b.str("tier"), b.str("color"))
+                                        val sel = selectedBadgeId == bid
+                                        Row(
+                                            Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(accent.copy(alpha = if (sel) 0.18f else 0.10f))
+                                                .border(
+                                                    if (sel) 1.2.dp else 0.8.dp,
+                                                    accent.copy(alpha = if (sel) 0.75f else 0.32f),
+                                                    RoundedCornerShape(999.dp),
+                                                )
+                                                .clickable { selectedBadgeId = if (sel) null else bid }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Box(
+                                                Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(accent),
+                                            )
+                                            Text(bname, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface)
+                                        }
+                                    }
+                                }
+                                val chosen = badges.firstOrNull { it.str("id") == selectedBadgeId }
+                                val chosenDesc = chosen?.str("desc").orEmpty()
+                                if (chosen != null && chosenDesc.isNotBlank()) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(cs.surfaceVariant)
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    ) {
+                                        Text(
+                                            "${chosen.str("name")}：$chosenDesc",
+                                            fontSize = 11.5.sp,
+                                            color = cs.onSurfaceVariant,
+                                            lineHeight = 17.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── 4. 文章 / 关注 / 粉丝 三栏切换卡 ──
+                    KbCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                listOf(
+                                    Triple("articles", "文章", original),
+                                    Triple("following", "关注", followingCount),
+                                    Triple("followers", "粉丝", fansCount),
+                                ).forEach { (key, label, cnt) ->
+                                    val on = activeTab == key
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (on) cs.primary.copy(alpha = 0.12f) else cs.surfaceVariant)
+                                            .clickable { switchTab(key) }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            "$label $cnt",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (on) cs.primary else cs.onSurfaceVariant,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = cs.outline.copy(alpha = 0.6f))
+
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                when (activeTab) {
+                                    "articles" -> {
+                                        if (articles.isEmpty()) {
+                                            Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                                                Text("还没有公开文章", fontSize = 13.sp, color = KbTextDim)
+                                            }
+                                        } else {
+                                            articles.forEachIndexed { idx, d ->
+                                                val title = d.optString("title").ifBlank { "未命名" }
+                                                val cat = d.str("category")
+                                                val views = d.optInt("views", 0)
+                                                val docLikes = d.optInt("likes", 0)
+                                                val snippet = d.str("snippet")
+                                                Column(
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable { openPost(d.optLong("id", 0), title) }
+                                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Text(
+                                                        title,
+                                                        fontSize = 14.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = cs.onSurface,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    if (snippet.isNotBlank()) {
+                                                        Text(
+                                                            snippet,
+                                                            fontSize = 12.sp,
+                                                            color = cs.onSurfaceVariant,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        if (cat.isNotBlank()) {
+                                                            Box(
+                                                                Modifier
+                                                                    .clip(RoundedCornerShape(5.dp))
+                                                                    .background(cs.primary.copy(alpha = 0.10f))
+                                                                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                                                            ) { Text(cat, fontSize = 10.5.sp, color = cs.primary) }
+                                                        }
+                                                        Text(
+                                                            listOfNotNull(
+                                                                "$views 浏览",
+                                                                if (docLikes > 0) "$docLikes 赞" else null,
+                                                                formatDateTime(d.optString("updatedAt")).takeIf { it.isNotBlank() },
+                                                            ).joinToString(" · "),
+                                                            fontSize = 11.sp,
+                                                            color = KbTextDim,
+                                                        )
+                                                    }
+                                                }
+                                                if (idx < articles.lastIndex) {
+                                                    HorizontalDivider(color = cs.outline.copy(alpha = 0.45f))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    "following" -> {
+                                        MobileProfileUserList(
+                                            list = followingList,
+                                            loading = followingLoading,
+                                            hasMore = followingMore,
+                                            emptyText = "还没有关注任何人",
+                                            onLoadMore = { loadFollowing(true) },
+                                            onOpenUser = { uid -> if (uid != userId) openUser(uid) },
+                                        )
+                                    }
+                                    "followers" -> {
+                                        MobileProfileUserList(
+                                            list = followersList,
+                                            loading = followersLoading,
+                                            hasMore = followersMore,
+                                            emptyText = "还没有粉丝",
+                                            onLoadMore = { loadFollowers(true) },
+                                            onOpenUser = { uid -> if (uid != userId) openUser(uid) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MobileProfileUserList(
+    list: List<JSONObject>,
+    loading: Boolean,
+    hasMore: Boolean,
+    emptyText: String,
+    onLoadMore: () -> Unit,
+    onOpenUser: (Long) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    when {
+        loading && list.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+            Text("加载中…", fontSize = 12.5.sp, color = KbTextDim)
+        }
+        list.isEmpty() -> Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+            Text(emptyText, fontSize = 13.sp, color = KbTextDim)
+        }
+        else -> {
+            list.forEachIndexed { idx, u ->
+                val uid = u.optLong("id", 0L)
+                val name = u.str("displayName").ifBlank { "用户 #$uid" }
+                val avatar = resolveMobileAvatarUrl(u.str("avatar"))
+                val bio = u.str("bio")
+                Row(
+                    Modifier
                         .fillMaxWidth()
-                        .background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(
-                                listOf(Color(0xFF3B8AFF), Color(0xFF1677FF))
-                            ),
-                            RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
-                        )
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = uid > 0L) { onOpenUser(uid) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Box(
                         Modifier
-                            .size(64.dp)
-                            .background(Color.White.copy(alpha = 0.25f), CircleShape),
-                        contentAlignment = Alignment.Center
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(cs.primary.copy(alpha = 0.12f))
+                            .border(0.6.dp, cs.outline, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            (card?.str("displayName") ?: "").ifBlank { "?" }.take(1),
-                            color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold
+                        KbAvatarContent(
+                            url = avatar,
+                            fallbackText = name,
+                            fontSize = 16.sp,
+                            tint = cs.primary,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        card?.str("displayName").orEmpty().ifBlank { "用户" },
-                        color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold
-                    )
-                    card?.str("bio")?.takeIf { it.isNotEmpty() }?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(it, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = cs.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            bio.ifBlank { "这个人还没有填写简介" },
+                            fontSize = 12.sp,
+                            color = KbTextDim,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                // 只看接口成功才翻转；失败保持原状并提示，别让按钮和服务端对不上
-                                val target = !following
-                                if (runCatching { KbApi.followUser(userId, target) }.isSuccess) {
-                                    following = target
-                                } else {
-                                    profileMsg = "操作失败，请重试"
-                                }
-                            }
-                        }) {
-                            Text(if (following) "取消关注" else "+ 关注", color = Color.White)
-                        }
-                        // 私信：自己的主页不出这个按钮（后端也拒绝给自己发）
-                        val meId = TokenStore.info.value?.optLong("id", 0L) ?: 0L
-                        if (userId != meId) {
-                            OutlinedButton(onClick = {
-                                openChat(userId, card?.optString("displayName").orEmpty()
-                                    .ifBlank { card?.optString("username").orEmpty() })
-                            }) {
-                                Text("私信", color = Color.White)
-                            }
-                            OutlinedButton(onClick = { reportUser = true }) {
-                                Text("举报", color = Color.White)
-                            }
-                        }
+                    Text("›", fontSize = 16.sp, color = KbTextDim)
+                }
+                if (idx < list.lastIndex) {
+                    HorizontalDivider(color = cs.outline.copy(alpha = 0.45f))
+                }
+            }
+            if (hasMore) {
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                    TextButton(enabled = !loading, onClick = onLoadMore) {
+                        Text(if (loading) "加载中…" else "加载更多", fontSize = 12.5.sp)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                if (profileMsg.isNotEmpty()) {
-                    Text(
-                        profileMsg,
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-                    Spacer(Modifier.height(6.dp))
-                }
-                Text("TA 的文章（${articles.size}）", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp))
-                Spacer(Modifier.height(8.dp))
-                if (articles.isEmpty()) {
-                    Text("暂无文章", fontSize = 13.sp, color = KbTextDim,
-                        modifier = Modifier.padding(horizontal = 16.dp))
-                }
-                articles.forEach { d ->
-                    KbCard(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                            .clickable { openPost(d.optLong("id", 0), d.optString("title")) }
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(d.optString("title").ifBlank { "未命名" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text(formatDateTime(d.optString("updatedAt")), fontSize = 11.sp, color = KbTextDim)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(20.dp))
             }
         }
     }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -243,6 +244,10 @@ fun UserProfileView(
 
     var followBusy by remember(userId) { mutableStateOf(false) }
     var actionNotice by remember(userId) { mutableStateOf<String?>(null) }
+    var showReportDlg by remember(userId) { mutableStateOf(false) }
+    var reportReason by remember(userId) { mutableStateOf("垃圾广告") }
+    var reportDetail by remember(userId) { mutableStateOf("") }
+    var reportBusy by remember(userId) { mutableStateOf(false) }
 
     // 封面背景图
     var coverUrl by remember(session.server) { mutableStateOf(ProfileBgCache.get(session.server).orEmpty()) }
@@ -423,6 +428,13 @@ fun UserProfileView(
                 followersLoaded = false
                 refreshTick++
             }
+            if (myUserId <= 0L || userId != myUserId) {
+                ProfileNavGhostBtn("举报") {
+                    reportReason = "垃圾广告"
+                    reportDetail = ""
+                    showReportDlg = true
+                }
+            }
             ProfileNavGhostBtn("浏览器打开 ↗") { openInBrowser(session.server, "/user/$userId") }
         }
         HorizontalDivider(color = KbBorder)
@@ -562,6 +574,87 @@ fun UserProfileView(
 
     lightboxImg?.let { (bmp, url) ->
         DocImageLightbox(bitmap = bmp, url = url, onDismiss = { lightboxImg = null })
+    }
+
+    if (showReportDlg) {
+        val reasons = listOf("垃圾广告", "违规或不良信息", "抄袭或侵权", "冒充他人", "其他原因")
+        KbDialog(
+            onDismissRequest = { if (!reportBusy) showReportDlg = false },
+            title = {
+                Text(
+                    "举报用户 · ${card?.displayName?.ifBlank { null } ?: "#$userId"}",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KbTextMain,
+                )
+            },
+            text = {
+                Column(Modifier.width(420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("请选择举报原因（管理员核实后将按规范处理）：", fontSize = 12.sp, color = KbTextSub)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        reasons.forEach { r ->
+                            val picked = reportReason == r
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (picked) Color(0xFFEEF2FF) else Color(0xFFF8FAFC))
+                                    .border(
+                                        1.dp,
+                                        if (picked) KbPrimary else KbBorder,
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable { reportReason = r }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text(
+                                    r,
+                                    fontSize = 12.sp,
+                                    color = if (picked) KbPrimary else KbTextMain,
+                                    fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportDetail,
+                        onValueChange = { if (it.length <= 500) reportDetail = it },
+                        label = { Text("补充说明（选填）", fontSize = 12.sp) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                KbPrimaryAction(if (reportBusy) "提交中…" else "提交举报") {
+                    if (reportBusy) return@KbPrimaryAction
+                    reportBusy = true
+                    scope.launch {
+                        try {
+                            api.reportContent(session.token, "USER", userId, reportReason, reportDetail.trim())
+                            showReportDlg = false
+                            actionNotice = "已收到你的举报，感谢共同维护社区环境"
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            actionNotice = e.message ?: "举报提交失败"
+                            showReportDlg = false
+                        } finally {
+                            reportBusy = false
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !reportBusy, onClick = { showReportDlg = false }) {
+                    Text("取消", fontSize = 12.sp)
+                }
+            },
+        )
     }
 }
 
@@ -778,10 +871,11 @@ private fun ProfileHeroCard(
         }
 
         if (!actionNotice.isNullOrBlank()) {
+            val ok = actionNotice.contains("已收到") || actionNotice.contains("已保存")
             Text(
                 actionNotice,
                 fontSize = 11.5.sp,
-                color = Color(0xFFDC2626),
+                color = if (ok) Color(0xFF059669) else Color(0xFFDC2626),
                 modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
             )
         }

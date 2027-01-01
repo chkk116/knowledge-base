@@ -1259,6 +1259,21 @@ object KbApi {
         else ApiClient.delete("/api/users/$id/follow")
     }
 
+    /** GET /users/{id}/following?page&size → 公开关注列表 */
+    suspend fun userFollowing(id: Long, page: Int = 0, size: Int = 50): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/users/$id/following?page=$page&size=$size")
+    }
+
+    /** GET /users/{id}/followers?page&size → 公开粉丝列表 */
+    suspend fun userFollowers(id: Long, page: Int = 0, size: Int = 50): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/users/$id/followers?page=$page&size=$size")
+    }
+
+    /** GET /badges/users/{id} → 指定用户已获得的徽章列表 */
+    suspend fun userBadges(id: Long): JSONArray = withContext(Dispatchers.IO) {
+        ApiClient.getArray("/api/badges/users/$id")
+    }
+
     /** GET /doc-shares/storage → { used, quota } */
     suspend fun storage(): JSONObject = withContext(Dispatchers.IO) {
         ApiClient.get("/api/doc-shares/storage")
