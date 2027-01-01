@@ -319,6 +319,8 @@ fun UserProfileView(
                 followingLoaded = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                actionNotice = e.message ?: "加载关注列表失败"
             } finally {
                 followingLoading = false
             }
@@ -338,6 +340,8 @@ fun UserProfileView(
                 followersLoaded = true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                actionNotice = e.message ?: "加载粉丝列表失败"
             } finally {
                 followersLoading = false
             }
@@ -356,6 +360,8 @@ fun UserProfileView(
                 articlesMore = more.size >= 20
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                actionNotice = e.message ?: "加载更多文章失败"
             } finally {
                 articlesLoading = false
             }
