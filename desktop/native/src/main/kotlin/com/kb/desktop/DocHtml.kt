@@ -760,6 +760,7 @@ private fun openDocMediaInPlayer(url: String, server: String, token: String, kin
             val resp = docImgHttp.send(reqB.build(), HttpResponse.BodyHandlers.ofInputStream())
             val body = resp.body()
             body.use { ins ->
+                if (resp.statusCode() == 451) return "云存储账户欠费或受限（HTTP 451），请联系管理员处理"
                 if (resp.statusCode() !in 200..299) return "下载失败（HTTP ${resp.statusCode()}）"
                 val declared = resp.headers().firstValueAsLong("content-length").orElse(-1L)
                 if (declared > DOC_MEDIA_MAX_BYTES) return "媒体文件超过 200MB，请改用浏览器播放"
@@ -819,8 +820,11 @@ private fun downloadDocImage(url: String): DocImgResult {
             // 3xx：Redirect.NORMAL 不会跟随 https→http 的降级跳转，这里要明确说出来，
             // 否则把 3xx 响应当图片解码，只会得到一句误导的「下载或解码失败」
             return DocImgResult.Failed(
-                if (resp.statusCode() in 300..399) "图片跳转未被跟随（HTTP ${resp.statusCode()}）"
-                else "下载失败（HTTP ${resp.statusCode()}）",
+                when {
+                    resp.statusCode() in 300..399 -> "图片跳转未被跟随（HTTP ${resp.statusCode()}）"
+                    resp.statusCode() == 451 -> "云存储账户欠费或受限（HTTP 451），请联系管理员处理"
+                    else -> "下载失败（HTTP ${resp.statusCode()}）"
+                },
             )
         }
         // 服务端给了 Content-Length 就先判：超限连 body 都不读

@@ -74,7 +74,10 @@ public class UserService {
         long favCount = favRepo.countFavByOwner(id);
         long fans = followRepo.countByFollowingId(id);
         long following = followRepo.countByFollowerId(id);
-        boolean isFollowing = viewerId != null && followRepo.existsByFollowerIdAndFollowingId(viewerId, id);
+        boolean deactivated = (u.getUsername() != null && u.getUsername().startsWith("deleted_"))
+                || AccountDeletionService.DELETED_DISPLAY_NAME.equals(u.getDisplayName());
+        boolean isFollowing = !deactivated && viewerId != null
+                && followRepo.existsByFollowerIdAndFollowingId(viewerId, id);
 
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", u.getId());
@@ -92,6 +95,7 @@ public class UserService {
         m.put("points", u.getPoints());
         m.put("displayBadge", u.getDisplayBadge());
         m.put("wornBadges", u.getWornList());
+        m.put("deactivated", deactivated);
         m.put("isFollowing", isFollowing);
         return m;
     }
@@ -102,7 +106,11 @@ public class UserService {
         if (viewerId.equals(targetId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不能关注自己");
         }
-        userRepo.findById(targetId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在"));
+        User target = userRepo.findById(targetId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "用户不存在"));
+        if ((target.getUsername() != null && target.getUsername().startsWith("deleted_"))
+                || AccountDeletionService.DELETED_DISPLAY_NAME.equals(target.getDisplayName())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "该用户已注销，无法关注");
+        }
         if (!followRepo.existsByFollowerIdAndFollowingId(viewerId, targetId)) {
             Follow f = new Follow();
             f.setFollowerId(viewerId);

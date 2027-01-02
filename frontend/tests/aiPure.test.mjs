@@ -213,3 +213,12 @@ test("sanitizeDocHtml: 危险 input 与非待办输入框一律剔除", () => {
   assert.ok(!/onclick|onfocus|formaction|type="text"/i.test(out))
   assert.match(out, /<input type="checkbox" disabled checked>ok/)
 })
+
+test("sanitizeDocHtml: 保留 TipTap taskList/taskItem 结构并将复选框收敛为 disabled", () => {
+  const tiptap = '<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked="checked"><span></span></label><div><p>已完成</p></div></li></ul>'
+  const out = sanitizeDocHtml(tiptap)
+  assert.match(out, /data-type="taskList"/)
+  assert.match(out, /data-type="taskItem"/)
+  assert.match(out, /data-checked="true"/)
+  assert.match(out, /<input type="checkbox" disabled checked>/)
+})

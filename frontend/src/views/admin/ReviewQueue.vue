@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Check, Close, Document, UserFilled } from '@element-plus/icons-vue'
+import { Check, Close, Document, UserFilled, Refresh } from '@element-plus/icons-vue'
 import { useRouter, useRoute } from 'vue-router'
 import { listPending, approveDoc, rejectDoc, listPendingAvatars, approveAvatar, rejectAvatar } from '../../api/admin'
 import { useAuthStore } from '../../store/auth'
@@ -17,14 +17,19 @@ const activeTab = ref('docs')
 /* ---------- 文章审核 ---------- */
 const items = ref([])
 const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
+const loadFailed = ref(false)
+const docsLoaded = ref(false)
 
 const fmt = (t) => (t ? String(t).replace('T', ' ').slice(0, 16) : '—')
 const loadDocs = async () => {
   loading.value = true
+  loadFailed.value = false
   try {
     const { data } = await listPending()
-    items.value = Array.isArray(data) ? data : []
+    items.value = Array.isArray(data) ? data : (Array.isArray(data?.content) ? data.content : [])
+    docsLoaded.value = true
   } catch (e) {
+    loadFailed.value = true
     ElMessage.error(errMsg(e, '加载失败'))
   } finally {
     loading.value = false
@@ -59,13 +64,18 @@ const reject = async (d) => {
 /* ---------- 头像审核 ---------- */
 const avatars = ref([])
 const loadingAv = ref(false)
+const loadAvFailed = ref(false)
+const avatarsLoaded = ref(false)
 
 const loadAvatars = async () => {
   loadingAv.value = true
+  loadAvFailed.value = false
   try {
     const { data } = await listPendingAvatars()
-    avatars.value = Array.isArray(data) ? data : []
+    avatars.value = Array.isArray(data) ? data : (Array.isArray(data?.content) ? data.content : [])
+    avatarsLoaded.value = true
   } catch (e) {
+    loadAvFailed.value = true
     ElMessage.error(errMsg(e, '加载失败'))
   } finally {
     loadingAv.value = false
@@ -97,39 +107,45 @@ const rejectAv = async (row) => {
 }
 
 const onTabChange = (tab) => {
-  if (tab === 'docs' && canDocs.value && !items.value.length) loadDocs()
-  if (tab === 'avatars' && canAvatars.value && !avatars.value.length) loadAvatars()
+  if (tab === 'docs' && canDocs.value && !docsLoaded.value) loadDocs()
+  if (tab === 'avatars' && canAvatars.value && !avatarsLoaded.value) loadAvatars()
 }
 
-let tabInited = false
-const syncInitialTab = () => {
-  if (tabInited || (!canDocs.value && !canAvatars.value)) return
-  tabInited = true
-  const wantAv = route.query.tab === 'avatars'
-  if ((wantAv && canAvatars.value) || (!canDocs.value && canAvatars.value)) {
-    activeTab.value = 'avatars'
-    loading.value = false
-    loadAvatars()
+const refreshCurrent = () => {
+  if (activeTab.value === 'avatars') {
+    if (canAvatars.value) loadAvatars()
   } else if (canDocs.value) {
-    activeTab.value = 'docs'
     loadDocs()
-  } else {
-    loading.value = false
   }
 }
 
-onMounted(syncInitialTab)
-// 鉴权信息晚到（缓存缺失/弱网超时放行）时补一次初始化，避免审核列表停在 0 篇空态
-watch([canDocs, canAvatars], () => syncInitialTab())
-watch(() => route.query.tab, (tab) => {
-  if (tab === 'avatars' && canAvatars.value && activeTab.value !== 'avatars') {
-    activeTab.value = 'avatars'
-    if (!avatars.value.length) loadAvatars()
-  } else if (tab === 'docs' && canDocs.value && activeTab.value !== 'docs') {
-    activeTab.value = 'docs'
-    if (!items.value.length) loadDocs()
+// 各自按权限就绪独立触发首轮拉取：不再用一次性 tabInited 锁死（N192：旧缓存/鉴权晚到时 canDocs 后变 true 也能立即拉取）
+watch(canDocs, (ok) => {
+  if (ok && !docsLoaded.value) loadDocs()
+  else if (!ok) loading.value = false
+}, { immediate: true })
+
+watch(canAvatars, (ok) => {
+  if (ok && !avatarsLoaded.value && (route.query.tab === 'avatars' || !canDocs.value)) {
+    loadAvatars()
   }
-})
+}, { immediate: true })
+
+watch([canDocs, canAvatars, () => route.query.tab], ([okDoc, okAv, qTab]) => {
+  if (qTab === 'avatars' && okAv) {
+    activeTab.value = 'avatars'
+    if (!avatarsLoaded.value) loadAvatars()
+  } else if (qTab === 'docs' && okDoc) {
+    activeTab.value = 'docs'
+    if (!docsLoaded.value) loadDocs()
+  } else if (activeTab.value === 'docs' && !okDoc && okAv) {
+    activeTab.value = 'avatars'
+    if (!avatarsLoaded.value) loadAvatars()
+  } else if (activeTab.value === 'avatars' && !okAv && okDoc) {
+    activeTab.value = 'docs'
+    if (!docsLoaded.value) loadDocs()
+  }
+}, { immediate: true })
 </script>
 
 <template>
@@ -142,16 +158,18 @@ watch(() => route.query.tab, (tab) => {
       </div>
       <el-tag v-if="activeTab === 'docs'" type="warning" effect="plain" round>待审核 {{ items.length }} 篇</el-tag>
       <el-tag v-else type="warning" effect="plain" round>待审核 {{ avatars.length }} 个头像</el-tag>
+      <el-button size="small" :icon="Refresh" :loading="activeTab === 'docs' ? loading : loadingAv" @click="refreshCurrent">刷新</el-button>
     </div>
 
     <el-card shadow="never" class="panel">
-      <el-tabs v-model="activeTab" @tab-change="onTabChange">
+      <el-tabs v-if="canDocs || canAvatars" v-model="activeTab" @tab-change="onTabChange">
         <!-- 文章审核 -->
         <el-tab-pane v-if="canDocs" name="docs">
           <template #label>
             <span class="tab-label"><el-icon><Document /></el-icon> 帖子审核</span>
           </template>
-          <el-table v-stack-table :data="items" v-loading="loading" empty-text="没有待审核的帖子 🎉">
+          <el-table v-stack-table :data="items" v-loading="loading"
+            :empty-text="loading ? '加载中…' : (loadFailed ? '加载失败，请点击右上角刷新重试' : '没有待审核的帖子 🎉')">
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column label="标题" min-width="260">
               <template #default="{ row }">
@@ -178,7 +196,8 @@ watch(() => route.query.tab, (tab) => {
           <template #label>
             <span class="tab-label"><el-icon><UserFilled /></el-icon> 头像审核</span>
           </template>
-          <el-table :data="avatars" v-loading="loadingAv" empty-text="没有待审核的头像 🎉">
+          <el-table :data="avatars" v-loading="loadingAv"
+            :empty-text="loadingAv ? '加载中…' : (loadAvFailed ? '加载失败，请点击右上角刷新重试' : '没有待审核的头像 🎉')">
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column label="用户" width="150">
               <template #default="{ row }">

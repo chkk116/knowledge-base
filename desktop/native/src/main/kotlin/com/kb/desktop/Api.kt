@@ -344,6 +344,7 @@ data class AuthorCard(
     val points: Long,
     val displayBadge: String?,
     val wornBadges: List<String> = emptyList(),
+    val deactivated: Boolean = false,
     val isFollowing: Boolean,
 )
 
@@ -3028,9 +3029,10 @@ class ApiClient(private val base: String) {
         val worn = (o["wornBadges"] as? JsonArray).orEmpty().mapNotNull {
             (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { s -> s.isNotEmpty() }
         }
+        val disp = o.str("displayName").orEmpty()
         AuthorCard(
             id = o.long("id") ?: userId,
-            displayName = o.str("displayName").orEmpty(),
+            displayName = disp,
             avatar = o.str("avatar").orEmpty(),
             bio = o.str("bio").orEmpty(),
             codingAge = o.int("codingAge") ?: 0,
@@ -3042,6 +3044,7 @@ class ApiClient(private val base: String) {
             points = o.long("points") ?: 0,
             displayBadge = o.str("displayBadge"),
             wornBadges = worn,
+            deactivated = o.bool("deactivated") ?: (disp == "已注销用户"),
             isFollowing = o.bool("isFollowing") ?: false,
         )
     }

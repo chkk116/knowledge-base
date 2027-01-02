@@ -73,6 +73,10 @@ object KbUpdater {
             .build()
         val resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream())
         if (resp.statusCode() >= 400) {
+            runCatching { resp.body().close() }
+            if (resp.statusCode() == 451) {
+                throw IllegalStateException("下载失败：云存储账户欠费或受限（HTTP 451），请联系管理员充值云存储或切换本地下载源")
+            }
             throw IllegalStateException("下载失败：HTTP " + resp.statusCode())
         }
         val total = resp.headers().firstValueAsLong("content-length").orElse(-1L)

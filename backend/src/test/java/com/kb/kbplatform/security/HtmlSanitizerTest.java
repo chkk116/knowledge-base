@@ -46,4 +46,24 @@ class HtmlSanitizerTest {
         assertTrue(out.contains("disabled"), out);
         assertTrue(out.contains("checked"), out);
     }
+
+    @Test
+    void keepsTiptapTaskListStructureAndForcesCheckboxDisabled() {
+        String html = "<ul data-type=\"taskList\">"
+                + "<li data-type=\"taskItem\" data-checked=\"true\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p>已完成项</p></div></li>"
+                + "<li data-type=\"taskItem\" data-checked=\"false\"><label><input type=\"checkbox\"><span></span></label><div><p>未完成项</p></div></li>"
+                + "</ul>"
+                + "<ul data-type=\"evilList\"><li data-type=\"evilItem\" data-checked=\"javascript:1\">x</li></ul>";
+        String out = HtmlSanitizer.sanitize(html);
+        assertTrue(out.contains("data-type=\"taskList\""), out);
+        assertTrue(out.contains("data-type=\"taskItem\""), out);
+        assertTrue(out.contains("data-checked=\"true\""), out);
+        assertTrue(out.contains("data-checked=\"false\""), out);
+        assertTrue(out.contains("<label>"), out);
+        assertTrue(out.contains("type=\"checkbox\""), out);
+        assertTrue(out.contains("disabled"), out);
+        assertFalse(out.contains("evilList"), out);
+        assertFalse(out.contains("evilItem"), out);
+        assertFalse(out.contains("javascript:1"), out);
+    }
 }

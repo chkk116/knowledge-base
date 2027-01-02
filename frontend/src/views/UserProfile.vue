@@ -34,6 +34,7 @@ const followingMore = ref(false)
 const followersMore = ref(false)
 
 const levelInfo = computed(() => card.value ? getLevel(card.value.points || 0) : null)
+const isDeactivated = computed(() => !!(card.value?.deactivated || card.value?.displayName === '已注销用户'))
 
 // 当前佩戴的徽章 id 列表（供昵称旁展示）
 const wornIds = computed(() => card.value?.wornBadges || [])
@@ -169,10 +170,18 @@ onMounted(loadAppearance)
         </div>
         <div class="username">@{{ card.username }}</div>
         <div class="role-row">
-          <el-tag v-if="levelInfo" size="small" effect="plain">Lv{{ levelInfo.level }} · {{ levelInfo.title }}</el-tag>
+          <el-tag v-if="isDeactivated" size="small" type="info" effect="plain">账号已注销</el-tag>
+          <el-tag v-else-if="levelInfo" size="small" effect="plain">Lv{{ levelInfo.level }} · {{ levelInfo.title }}</el-tag>
+        </div>
+        <div v-if="levelInfo && !isDeactivated" class="lv-box">
+          <div class="lv-row">
+            <span>Lv{{ levelInfo.level }} {{ levelInfo.title }}</span>
+            <span class="lv-sub">{{ levelInfo.next != null ? `距 ${levelInfo.nextTitle} 还差 ${Math.max(0, levelInfo.next - (card.points || 0))}` : '已达满级' }}</span>
+          </div>
+          <div class="lv-track"><div class="lv-fill" :style="{ width: Math.max(4, levelInfo.progress || 0) + '%' }"></div></div>
         </div>
         <p class="bio" v-if="card.bio">{{ card.bio }}</p>
-        <p class="bio muted" v-else>这个人很懒，还没有填写简介～</p>
+        <p class="bio muted" v-else>{{ isDeactivated ? '该账号已注销' : '这个人很懒，还没有填写简介～' }}</p>
 
         <ul class="meta">
           <li><span>原创</span><b>{{ card.original || 0 }}</b></li>
@@ -191,11 +200,11 @@ onMounted(loadAppearance)
           </div>
         </div>
 
-        <el-button v-if="auth.loggedIn && auth.user && card.id !== auth.user.id"
+        <el-button v-if="!isDeactivated && auth.loggedIn && auth.user && card.id !== auth.user.id"
                    class="follow-btn" :class="{ on: card.isFollowing }" @click="toggleFollow">
           {{ card.isFollowing ? '已关注' : '+ 关注' }}
         </el-button>
-        <el-button v-else-if="auth.user && card.id === auth.user.id" class="follow-btn ghost" @click="router.push('/profile')">
+        <el-button v-else-if="!isDeactivated && auth.user && card.id === auth.user.id" class="follow-btn ghost" @click="router.push('/profile')">
           编辑我的资料
         </el-button>
 
@@ -294,7 +303,12 @@ onMounted(loadAppearance)
 .name { font-size: 19px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .name-badge { margin-left: 2px; }
 .username { color: #94a3b8; font-size: 13px; margin-top: 2px; }
-.role-row { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
+.role-row { display: flex; gap: 8px; margin: 12px 0 8px; flex-wrap: wrap; }
+.lv-box { margin: 0 0 10px; padding: 8px 10px; background: #f8fafc; border: 1px solid #eef2f7; border-radius: 10px; }
+.lv-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.lv-sub { font-weight: 400; color: #94a3b8; font-size: 11.5px; }
+.lv-track { height: 5px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+.lv-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--el-color-primary), #6366f1); transition: width .25s ease; }
 .bio { font-size: 13px; color: #475569; line-height: 1.6; margin: 10px 0; }
 .bio.muted { color: #cbd5e1; }
 .meta { list-style: none; padding: 0; margin: 12px 0; border-top: 1px dashed #eef2f7; padding-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
@@ -372,6 +386,10 @@ html.dark .side { background: var(--el-bg-color-overlay); border-color: var(--el
 html.dark .name { color: var(--el-text-color-primary); }
 html.dark .username { color: var(--el-text-color-secondary); }
 html.dark .bio { color: var(--el-text-color-regular); }
+html.dark .lv-box { background: var(--el-fill-color); border-color: var(--el-border-color-lighter); }
+html.dark .lv-row { color: var(--el-text-color-primary); }
+html.dark .lv-sub { color: var(--el-text-color-secondary); }
+html.dark .lv-track { background: var(--el-border-color); }
 html.dark .bio.muted { color: var(--el-text-color-placeholder); }
 html.dark .meta { border-top-color: var(--el-border-color-lighter); }
 html.dark .meta li { color: var(--el-text-color-secondary); }

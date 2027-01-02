@@ -49,14 +49,28 @@ export const useAuthStore = defineStore('auth', () => {
   const authChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('kb-auth') : null
 
   const token = ref(localStorage.getItem('kb_token') || '')
-  // 首屏先用本地缓存的用户信息渲染（离线冷启动时拿不到接口，否则会一片空白）
-  const user = ref((() => {
+  /** 非敏感令牌指纹（32 位 FNV-1a）：绑定 kb_user_cache 与当前 kb_token，防止换 token 后读出上一账号的旧角色/权限（N192） */
+  function tokenTag(t) {
+    if (!t) return ''
+    let h = 0x811c9dc5
+    for (let i = 0; i < t.length; i++) {
+      h ^= t.charCodeAt(i)
+      h = Math.imul(h, 0x01000193)
+    }
+    return (h >>> 0).toString(16)
+  }
+  function parseCachedUser(forToken) {
+    if (!forToken) return null
     try {
       const raw = localStorage.getItem('kb_user_cache')
-      // 统一过 toUser：老缓存没有 position/employeeNo/deptLeader 等新字段，直接塞进去会让页面读 undefined
-      return raw ? toUser(JSON.parse(raw)) : null
+      if (!raw) return null
+      const parsed = JSON.parse(raw)
+      if (!parsed || parsed.__tk !== tokenTag(forToken)) return null
+      return toUser(parsed)
     } catch { return null }
-  })())
+  }
+  // 首屏仅当缓存指纹与当前 kb_token 一致时才直接还原，避免换令牌后旧权限残留导致路由守卫跳过 fetchMe
+  const user = ref(parseCachedUser(token.value))
   const loggedIn = ref(!!token.value)
   // 与后端 TokenClaims.isAdmin() 对齐：role=ADMIN，或权限码覆盖管理员全集，都算管理员。
   // 原先只认 role，全权限角色在后台能进管理页、发文时却只有「提交审核」没有「发布」。
@@ -164,6 +178,7 @@ export const useAuthStore = defineStore('auth', () => {
     searchQuery.value = ''   // 与 applySession 同口径：新登录不带上一任的搜索词（N164）
     applyToken(data.token)
     user.value = toUser(data)
+    cacheUser(user.value, data.token)
     // 标记「刚登录」，供首页置顶公告仅在此刻弹出（刷新/直达不弹）
     sessionStorage.setItem('kb_just_logged_in', '1')
     return data
@@ -176,6 +191,7 @@ export const useAuthStore = defineStore('auth', () => {
     searchQuery.value = ''
     applyToken(data.token)
     user.value = toUser(data)
+    cacheUser(user.value, data.token)
     sessionStorage.setItem('kb_just_logged_in', '1')
     return data
   }
@@ -212,19 +228,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  /** 缓存用户信息（供离线时恢复界面） */
-  function cacheUser(u) {
-    try { localStorage.setItem('kb_user_cache', JSON.stringify(u)) } catch { /* 忽略 */ }
+  /** 缓存用户信息（绑定当前 token 指纹，供离线时恢复界面且不串号） */
+  function cacheUser(u, t = token.value) {
+    if (!u || !t) return
+    try { localStorage.setItem('kb_user_cache', JSON.stringify({ ...u, __tk: tokenTag(t) })) } catch { /* 忽略 */ }
   }
   function restoreCachedUser() {
     if (user.value) return
-    try {
-      const raw = localStorage.getItem('kb_user_cache')
-      if (!raw) return
-      user.value = toUser(JSON.parse(raw))
-      // 只有确实持有 token 才算登录态：否则多标签页登出/残留缓存会渲染成假登录，所有请求 401
-      loggedIn.value = !!token.value
-    } catch { /* 忽略 */ }
+    const restored = parseCachedUser(token.value)
+    if (!restored) return
+    user.value = restored
+    loggedIn.value = !!token.value
   }
   function clearCachedUser() {
     try { localStorage.removeItem('kb_user_cache') } catch { /* 忽略 */ }
@@ -233,6 +247,7 @@ export const useAuthStore = defineStore('auth', () => {
   /** 更新个人资料（昵称 / 头像 / 邮箱 / 简介 / 性别 / 隐藏性别）后同步到本地状态 */
   function setProfile(data) {
     user.value = toUser(data)
+    cacheUser(user.value)
   }
 
   function logout() {

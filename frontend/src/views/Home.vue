@@ -370,11 +370,43 @@ const onToggleLike = async (d) => {
   }
 }
 
-// 公告（右侧边栏卡片 + 置顶居中弹窗的数据源）；关闭状态存在 UI store（内存态）：
-// 关掉后整块侧栏 display:none，帖子列表 flex:1 自动撑满原公告位置；
-// SPA 切页保持关闭，但整页刷新（F5）即恢复显示（符合「除刷新外保持关闭」的语义）。
+// 公告（右侧边栏卡片 + 置顶居中弹窗的数据源）；按用户维度持久化已关闭的公告 ID（N195）：
+// 刷新页面后已关闭的旧公告保持隐藏，但管理员新发布的公告（新 ID）仍会自动浮现；概览栏可一键恢复显示。
 const announcements = ref([])
-const onAnnClose = () => { ui.closeAnnCard() }
+const annDismissKey = computed(() => 'kb_dismissed_ann_' + (auth.user?.id || auth.user?.username || 'guest'))
+function readDismissedAnnIds(key) {
+  try {
+    const raw = localStorage.getItem(key)
+    const arr = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(arr) ? arr.map((x) => Number(x)).filter((n) => Number.isFinite(n)) : [])
+  } catch { return new Set() }
+}
+const dismissedAnnIds = ref(readDismissedAnnIds(annDismissKey.value))
+watch(annDismissKey, (k) => { dismissedAnnIds.value = readDismissedAnnIds(k) })
+
+const visibleAnnouncements = computed(() =>
+  announcements.value.filter((a) => !dismissedAnnIds.value.has(Number(a.id)))
+)
+const hiddenAnnCount = computed(() =>
+  Math.max(0, announcements.value.length - visibleAnnouncements.value.length)
+)
+
+function saveDismissedAnnIds(setObj) {
+  dismissedAnnIds.value = new Set(setObj)
+  try { localStorage.setItem(annDismissKey.value, JSON.stringify([...dismissedAnnIds.value])) } catch { /* 忽略 */ }
+}
+const onAnnClose = () => {
+  const next = new Set(dismissedAnnIds.value)
+  for (const a of visibleAnnouncements.value) {
+    if (a && a.id != null) next.add(Number(a.id))
+  }
+  saveDismissedAnnIds(next)
+  ui.closeAnnCard()
+}
+const restoreAnnouncements = () => {
+  saveDismissedAnnIds(new Set())
+  ui.openAnnCard()
+}
 const loadAnnouncements = async () => {
   try { announcements.value = (await listAnnouncements()).data || [] } catch (e) { /* 静默 */ }
 }
@@ -442,6 +474,10 @@ onMounted(async () => {
         <template v-if="ov.pendingReview != null">
           <span class="ov-dot"></span>
           <a class="ov-item warn ov-link" :href="'/admin/review'" @click.prevent="$router.push('/admin/review')">待审核 <b>{{ ov.pendingReview }}</b></a>
+        </template>
+        <template v-if="hiddenAnnCount > 0">
+          <span class="ov-dot"></span>
+          <button type="button" class="ov-ann-restore" @click="restoreAnnouncements">显示公告({{ hiddenAnnCount }})</button>
         </template>
       </div>
       <div class="tagcloud" v-if="tagOptions.length">
@@ -554,9 +590,9 @@ onMounted(async () => {
         @current-change="onPageChange" @size-change="onSizeChange" />
     </section>
 
-    <!-- 右侧边栏：公告卡片（外企内网 / Confluence 式，不占顶部黄金位；无公告时整块收起；关闭后整块 display:none，帖子列表撑满该位置） -->
-    <aside class="side-rail" :class="{ 'rail-hidden': ui.annCardClosed }" v-if="announcements.length">
-      <AnnouncementBar :items="announcements" @close="onAnnClose" />
+    <!-- 右侧边栏：公告卡片（外企内网 / Confluence 式，不占顶部黄金位；无可见公告时整块收起，帖子列表撑满该位置） -->
+    <aside class="side-rail" v-if="visibleAnnouncements.length">
+      <AnnouncementBar :items="visibleAnnouncements" @close="onAnnClose" />
     </aside>
     </div>
   </div>
@@ -569,6 +605,11 @@ onMounted(async () => {
 .list { flex: 1; min-width: 0; }
 .side-rail { width: 280px; flex-shrink: 0; position: sticky; top: 24px; }
 .side-rail.rail-hidden { display: none; }
+.ov-ann-restore {
+  border: none; background: transparent; padding: 0; cursor: pointer;
+  font-size: inherit; color: #64748b; transition: color .15s;
+}
+.ov-ann-restore:hover { color: var(--el-color-primary); text-decoration: underline; }
 .search .bar { display: flex; gap: 8px; }
 .q { flex: 1; min-width: 0; padding: 12px 14px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 10px; outline: none; }
 .q:focus { border-color: var(--el-color-primary); }

@@ -311,6 +311,7 @@ fun UserProfileScreen(
                 val levelInfo = remember(points) { mobileLevelOf(points) }
                 val meId = TokenStore.info.value?.optLong("id", 0L) ?: 0L
                 val isSelf = meId > 0L && userId == meId
+                val isDeactivated = c?.optBoolean("deactivated", displayName == "已注销用户") == true
 
                 Column(
                     Modifier
@@ -389,7 +390,7 @@ fun UserProfileScreen(
                                         )
                                     }
 
-                                    if (!isSelf) {
+                                    if (!isSelf && !isDeactivated) {
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -477,14 +478,14 @@ fun UserProfileScreen(
                                     Box(
                                         Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(cs.primary.copy(alpha = 0.12f))
+                                            .background(if (isDeactivated) cs.surfaceVariant else cs.primary.copy(alpha = 0.12f))
                                             .padding(horizontal = 7.dp, vertical = 2.dp),
                                     ) {
                                         Text(
-                                            "Lv${levelInfo.level} · ${levelInfo.title}",
+                                            if (isDeactivated) "账号已注销" else "Lv${levelInfo.level} · ${levelInfo.title}",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = cs.primary,
+                                            color = if (isDeactivated) KbTextDim else cs.primary,
                                         )
                                     }
                                 }
@@ -527,7 +528,7 @@ fun UserProfileScreen(
                                         .padding(horizontal = 12.dp, vertical = 9.dp),
                                 ) {
                                     Text(
-                                        bio.ifBlank { "这个人很低调，还没有填写个人简介～" },
+                                        bio.ifBlank { if (isDeactivated) "该账号已注销" else "这个人很低调，还没有填写个人简介～" },
                                         fontSize = 12.5.sp,
                                         lineHeight = 18.sp,
                                         color = if (bio.isNotBlank()) cs.onSurfaceVariant else KbTextDim,

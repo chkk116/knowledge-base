@@ -425,13 +425,19 @@ public class NotificationService {
         return repo.countByUserIdAndReadFalse(userId);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void markRead(Long id, Long userId) {
         Notification n = repo.findById(id).orElseThrow(() -> new ResponseStatusException(NOT_FOUND, "通知不存在"));
         if (!Objects.equals(n.getUserId(), userId)) {
             throw new ResponseStatusException(FORBIDDEN, "无权操作该通知");
         }
-        n.setRead(true);
-        saveAndPush(n);
+        // 直接落库并刷新 SSE 未读数：绝不能调 saveAndPush(n)，否则 60s 去重滑动窗口会吞掉刚收到通知的已读落库（N194），
+        // 且超过 60s 后调 saveAndPush 还会把「标已读」误当新通知重发企微/钉钉 Webhook 与邮件。
+        if (!n.isRead()) {
+            n.setRead(true);
+            repo.save(n);
+        }
+        sse.pushUnread(userId, unreadCount(userId));
     }
 
     /** 全部标记已读：批量写入需事务，否则中途失败会留下「一半已读一半未读」 */
@@ -444,6 +450,7 @@ public class NotificationService {
     }
 
     /** 删除单条（校验归属，越权抛 403） */
+    @Transactional(rollbackFor = Exception.class)
     public void deleteOne(Long id, Long userId) {
         Notification n = repo.findById(id).orElse(null);
         if (n == null) return;

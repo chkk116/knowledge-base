@@ -132,14 +132,25 @@ export function sanitizeDocHtml(html) {
   const s = String(html || '')
     .replace(DANGEROUS_BLOCK, '')
     .replace(/<(script|style)\b[^>]*>[\s\S]*$/gi, '')
+  let liStack = []
   return s.replace(TAG_RE, (whole, slash, tag, attrs) => {
-    // 待办复选框：仅保留 type=checkbox + disabled（可带 checked），其余属性全部丢弃
-    if (tag.toLowerCase() === 'input') {
+    const low = tag.toLowerCase()
+    if (low === 'li') {
+      if (slash) {
+        if (liStack.length) liStack.pop()
+      } else {
+        const isTask = /\sdata-type\s*=\s*(?:"taskItem"|'taskItem'|taskItem)(?=\s|$)/i.test(' ' + String(attrs || ''))
+        liStack.push(isTask)
+      }
+    }
+    // 待办复选框：保留 wangEditor 的 disabled checkbox 及 TipTap taskItem 内的 checkbox（统一补 disabled），其余 input 一律丢弃
+    if (low === 'input') {
       if (slash) return ''
       const raw = ' ' + String(attrs || '').replace(EVENT_ATTR, '').replace(JS_PROTO, '')
       const isCheck = /\stype\s*=\s*(?:"checkbox"|'checkbox'|checkbox)(?=\s|$)/i.test(raw)
       const isDisabled = /\sdisabled(?=\s|=|$)/i.test(raw)
-      if (!isCheck || !isDisabled) return ''
+      const inTaskItem = liStack.some(Boolean)
+      if (!isCheck || (!isDisabled && !inTaskItem)) return ''
       const checked = /\schecked(?=\s|=|$)/i.test(raw)
       return '<input type="checkbox" disabled' + (checked ? ' checked' : '') + '>'
     }

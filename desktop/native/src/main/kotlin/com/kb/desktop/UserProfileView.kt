@@ -434,7 +434,7 @@ fun UserProfileView(
                 followersLoaded = false
                 refreshTick++
             }
-            if (myUserId <= 0L || userId != myUserId) {
+            if ((myUserId <= 0L || userId != myUserId) && card?.deactivated != true) {
                 ProfileNavGhostBtn("举报") {
                     reportReason = "垃圾广告"
                     reportDetail = ""
@@ -791,12 +791,20 @@ private fun ProfileHeroCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        ProfileSoftPill(
-                            text = "Lv${levelInfo.level} · ${levelInfo.title}",
-                            bg = Color(0xFFEEF2FF),
-                            fg = KbPrimary,
-                        )
-                        if (card.codingAge > 0) {
+                        if (card.deactivated) {
+                            ProfileSoftPill(
+                                text = "账号已注销",
+                                bg = Color(0xFFF1F5F9),
+                                fg = Color(0xFF64748B),
+                            )
+                        } else {
+                            ProfileSoftPill(
+                                text = "Lv${levelInfo.level} · ${levelInfo.title}",
+                                bg = Color(0xFFEEF2FF),
+                                fg = KbPrimary,
+                            )
+                        }
+                        if (!card.deactivated && card.codingAge > 0) {
                             ProfileSoftPill(
                                 text = "入驻 ${card.codingAge} 年",
                                 bg = Color(0xFFF1F5F9),
@@ -813,34 +821,36 @@ private fun ProfileHeroCard(
                     }
                 }
 
-                // 右侧动作按钮组
-                Row(
-                    Modifier.padding(top = 60.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (isSelf) {
-                        ProfileActionPill(
-                            label = "编辑我的资料",
-                            primary = false,
-                            onClick = onEditMyProfile,
-                        )
-                    } else {
-                        ProfileActionPill(
-                            label = when {
-                                followBusy -> "处理中…"
-                                card.isFollowing -> "✓ 已关注"
-                                else -> "+ 关注"
-                            },
-                            primary = !card.isFollowing,
-                            enabled = !followBusy,
-                            onClick = onToggleFollow,
-                        )
-                        ProfileActionPill(
-                            label = "发私信",
-                            primary = false,
-                            onClick = onSendDm,
-                        )
+                // 右侧动作按钮组（已注销用户不展示关注/私信按钮）
+                if (!card.deactivated) {
+                    Row(
+                        Modifier.padding(top = 60.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isSelf) {
+                            ProfileActionPill(
+                                label = "编辑我的资料",
+                                primary = false,
+                                onClick = onEditMyProfile,
+                            )
+                        } else {
+                            ProfileActionPill(
+                                label = when {
+                                    followBusy -> "处理中…"
+                                    card.isFollowing -> "✓ 已关注"
+                                    else -> "+ 关注"
+                                },
+                                primary = !card.isFollowing,
+                                enabled = !followBusy,
+                                onClick = onToggleFollow,
+                            )
+                            ProfileActionPill(
+                                label = "发私信",
+                                primary = false,
+                                onClick = onSendDm,
+                            )
+                        }
                     }
                 }
             }
@@ -866,7 +876,7 @@ private fun ProfileHeroCard(
                     .background(if (card.bio.isNotBlank()) KbPrimary.copy(alpha = 0.65f) else Color(0xFFCBD5E1)),
             )
             Text(
-                card.bio.ifBlank { "这个人很低调，还没有填写个人简介～" },
+                card.bio.ifBlank { if (card.deactivated) "该账号已注销" else "这个人很低调，还没有填写个人简介～" },
                 fontSize = 12.5.sp,
                 lineHeight = 19.sp,
                 color = if (card.bio.isNotBlank()) Color(0xFF334155) else Color(0xFF94A3B8),

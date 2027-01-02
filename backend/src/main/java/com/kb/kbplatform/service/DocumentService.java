@@ -188,7 +188,9 @@ public class DocumentService {
         String kw = (keyword == null) ? "" : keyword.trim();
         String st = status == null ? "" : status.trim().toUpperCase(java.util.Locale.ROOT);
         if (!Set.of("PUBLISHED", "PENDING_REVIEW", "DRAFT", "BLOCKED").contains(st)) st = "";
-        return repo.adminSearch(kw, st, pageable);
+        Page<Document> res = repo.adminSearch(kw, st, pageable);
+        fillOwners(res.getContent());
+        return res;
     }
 
     /** 分页参数兜底：页码负数归零，避免 PageRequest.of 抛 IllegalArgumentException 返回 500 */
@@ -199,17 +201,23 @@ public class DocumentService {
 
     /** 管理员：仅封禁文档（黑名单）——按状态直接查，不再全表内存过滤 */
     public List<Document> listBlocked() {
-        return repo.findByStatusOrderByUpdatedAtDesc("BLOCKED");
+        List<Document> list = repo.findByStatusOrderByUpdatedAtDesc("BLOCKED");
+        fillOwners(list);
+        return list;
     }
 
     /** 管理员：封禁文档（黑名单）分页 */
     public Page<Document> listBlocked(int page, int size) {
-        return repo.findByStatusOrderByUpdatedAtDesc("BLOCKED", PageRequest.of(clampPage(page), clampSize(size)));
+        Page<Document> res = repo.findByStatusOrderByUpdatedAtDesc("BLOCKED", PageRequest.of(clampPage(page), clampSize(size)));
+        fillOwners(res.getContent());
+        return res;
     }
 
     /** 管理员：待审核队列 */
     public List<Document> listPending() {
-        return repo.findByStatusOrderByUpdatedAtDesc("PENDING_REVIEW");
+        List<Document> list = repo.findByStatusOrderByUpdatedAtDesc("PENDING_REVIEW");
+        fillOwners(list);
+        return list;
     }
 
     /** 新建时允许客户端指定的状态（其余状态一律不允许由创建接口写入） */

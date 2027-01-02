@@ -54,11 +54,14 @@ public final class HtmlSanitizer {
             .addAttributes("p", "style")
             // wangEditor 输出：删除线 <s>、分割线 <hr>、高亮 <mark>、待办 div[data-w-e-type=todo] > disabled checkbox
             // input 仅在 sanitize() 后处理里保留「type=checkbox 且 disabled」的待办复选框，其余一律移除
-            .addTags("s", "del", "mark", "hr", "input")
+            .addTags("s", "del", "mark", "hr", "input", "label")
             // 图块节点（思维导图/流程图/电子表格）以 <div data-type="xxx-block" data="..." locked="" title="..."> 存储：
             // 放行这四个属性，否则种子/快照会被剥成 <div></div>（块丢失、前端无法识别专属文档）。
             // 属性值是纯字符串（JSON/枚举），无脚本执行面。
             .addAttributes("div", "style", "data-type", "data", "locked", "title", "data-w-e-type")
+            // TipTap 待办清单：ul[data-type=taskList] > li[data-type=taskItem][data-checked=true|false] > label > input[type=checkbox]
+            .addAttributes("ul", "data-type")
+            .addAttributes("li", "data-type", "data-checked")
             .addAttributes("input", "type", "disabled", "checked")
             // 表格导入产物标记：供 Office 导出 auto 区分单表 Excel 与单表 Word，纯布尔值无脚本面
             .addAttributes("table", "data-sheet-import")
@@ -111,11 +114,28 @@ public final class HtmlSanitizer {
         if (html == null) return "";
         String clean = Jsoup.clean(html, WHITELIST);
         org.jsoup.nodes.Document doc = Jsoup.parse(clean);
-        // 待办复选框严格收敛：只保留编辑器生成的 disabled checkbox，清掉其余属性；非法 input 整体移除
+        // TipTap 待办列表属性严格收敛：仅允许 ul[data-type=taskList]、li[data-type=taskItem][data-checked=true|false]
+        doc.select("ul[data-type]").forEach(el -> {
+            if (!"taskList".equals(el.attr("data-type"))) el.removeAttr("data-type");
+        });
+        doc.select("li[data-type]").forEach(el -> {
+            if (!"taskItem".equals(el.attr("data-type"))) el.removeAttr("data-type");
+        });
+        doc.select("li[data-checked]").forEach(el -> {
+            String v = el.attr("data-checked");
+            if (!"true".equalsIgnoreCase(v) && !"false".equalsIgnoreCase(v)) {
+                el.removeAttr("data-checked");
+            } else {
+                el.attr("data-checked", v.toLowerCase());
+            }
+        });
+        // 待办复选框严格收敛：保留 wangEditor 的 disabled checkbox 及 TipTap taskItem 内的 checkbox（统一强制补 disabled），其余 input 一律移除
         doc.select("input").forEach(el -> {
             boolean isCheck = "checkbox".equalsIgnoreCase(el.attr("type"));
             boolean disabled = el.hasAttr("disabled");
-            if (!isCheck || !disabled) { el.remove(); return; }
+            boolean inTaskItem = el.parents().stream()
+                    .anyMatch(p -> "li".equals(p.tagName()) && "taskItem".equals(p.attr("data-type")));
+            if (!isCheck || (!disabled && !inTaskItem)) { el.remove(); return; }
             boolean checked = el.hasAttr("checked");
             el.clearAttributes();
             el.attr("type", "checkbox");
