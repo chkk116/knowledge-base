@@ -608,3 +608,13 @@ html.dark .el-pagination .el-pagination__total { color: #7b8190; }
 .el-textarea__inner:focus-visible {
   outline: none;
 }
+
+/* AI 引用非侵入式高亮（CSS Custom Highlight API，供协同编辑器 ProseMirror 使用，零 DOM 改动） */
+::highlight(kb-cite-hl) {
+  background-color: #fef08a;
+  color: #713f12;
+}
+html.dark ::highlight(kb-cite-hl) {
+  background-color: rgba(250, 204, 21, .34);
+  color: #fef9c3;
+}

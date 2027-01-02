@@ -42,7 +42,7 @@ onMounted(async () => {
   try {
     const { data } = await getDoc(currentDocId())
     doc.value = data
-  } catch (e) {
+  } catch {
     error.value = '加载失败（请确认已登录且后端已启动）'
   } finally {
     loading.value = false

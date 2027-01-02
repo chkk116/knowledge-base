@@ -107,17 +107,17 @@ const onCoverErr = (id) => {
 }
 
 const loadCategories = async () => {
-  try { categoryTree.value = (await getCategoryTree()).data || [] } catch (e) {}
+  try { categoryTree.value = (await getCategoryTree()).data || [] } catch {}
 }
 
 const loadTags = async () => {
-  try { tagOptions.value = (await allTags()).data || [] } catch (e) {}
+  try { tagOptions.value = (await allTags()).data || [] } catch {}
 }
 
 // ---- 首页轻量数据概览（文档总数 / 本周新增 / 成员数；管理员附待审核）----
 const ov = ref(null)
 const loadOverview = async () => {
-  try { ov.value = (await homeOverview()).data || null } catch (e) { /* 静默：概览条不阻塞首页 */ }
+  try { ov.value = (await homeOverview()).data || null } catch { /* 静默：概览条不阻塞首页 */ }
 }
 
 // ---- 标签筛选面板：默认收起不占首屏高度，已选标签在筛选条保持可见 ----
@@ -251,7 +251,7 @@ const loadPosts = async () => {
     if (seq !== loadSeq) return   // 已有更新的请求发出，这次结果作废
     posts.value = res.data.content || []
     total.value = res.data.totalElements || 0
-  } catch (e) {
+  } catch {
     if (seq !== loadSeq) return
     error.value = '帖子加载失败，请稍后重试'
   } finally {
@@ -333,8 +333,8 @@ const onSortChange = () => {
 // 登录后拉取我已收藏 / 已点赞的文档 id，用于卡片 ★ 与 👍 填充态
 const loadMyMarks = async () => {
   if (!auth.loggedIn) { favIds.value = new Set(); likeIds.value = new Set(); return }
-  try { favIds.value = new Set((await myFavoriteIds()).data || []) } catch (e) {}
-  try { likeIds.value = new Set((await myLikeIds()).data || []) } catch (e) {}
+  try { favIds.value = new Set((await myFavoriteIds()).data || []) } catch {}
+  try { likeIds.value = new Set((await myLikeIds()).data || []) } catch {}
 }
 
 // 同一篇的收藏/点赞请求在途时忽略再次点击：服务端会翻转两次（净无变化），
@@ -421,14 +421,14 @@ const restoreAnnouncements = () => {
   ui.openAnnCard()
 }
 const loadAnnouncements = async () => {
-  try { announcements.value = (await listAnnouncements()).data || [] } catch (e) { /* 静默 */ }
+  try { announcements.value = (await listAnnouncements()).data || [] } catch { /* 静默 */ }
 }
 
 onMounted(async () => {
   loadCategories(); loadTags(); loadAnnouncements(); loadOverview()
   readQuery()
   if (authorId.value) {
-    try { const c = (await getUserCard(authorId.value)).data; authorName.value = c.displayName || c.username } catch (e) {}
+    try { const c = (await getUserCard(authorId.value)).data; authorName.value = c.displayName || c.username } catch {}
     mode.value = 'list'
   }
   loadPosts(); loadMyMarks()

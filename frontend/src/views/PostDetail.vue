@@ -125,7 +125,7 @@ const openStandalone = () => {
   if (!doc.value) return
   const url = `${location.origin}/reader/${doc.value.id}`
   const w = window.open(url, 'kb_reader_' + doc.value.id, 'width=480,height=680')
-  if (w) { try { w.opener = null } catch (e) {} }
+  if (w) { try { w.opener = null } catch {} }
 }
 const comments = ref([])
 const loading = ref(false)
@@ -256,14 +256,14 @@ const lightboxSrc = ref('')
 const copyText = async (text) => {
   try {
     if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return }
-  } catch (e) {}
+  } catch {}
   const ta = document.createElement('textarea')
   ta.value = text
   ta.style.position = 'fixed'
   ta.style.opacity = '0'
   document.body.appendChild(ta)
   ta.select()
-  try { document.execCommand('copy') } catch (e) {}
+  try { document.execCommand('copy') } catch {}
   document.body.removeChild(ta)
 }
 
@@ -301,7 +301,7 @@ const decorateContent = async () => {
     // 本站上传图按容器宽度请求缩略图（后端等比缩放并重编码），避免老机解码数兆像素原图
     if (!img.dataset.thumb) {
       let u = null
-      try { u = new URL(srcAttr, location.origin) } catch (e) { u = null }
+      try { u = new URL(srcAttr, location.origin) } catch { u = null }
       if (u && u.pathname.startsWith('/uploads/')) {
         const rel = u.pathname.slice('/uploads/'.length)
         const W = Math.max(320, Math.min(1280, Math.ceil((contentRef.value?.clientWidth || 900) / 80) * 80))
@@ -410,7 +410,7 @@ const onApprove = async () => {
     await approveDoc(doc.value.id)
     doc.value.status = 'PUBLISHED'
     ElMessage.success('已通过审核并发布')
-  } catch (e) { ElMessage.error('审核失败') } finally { reviewing.value = false }
+  } catch { ElMessage.error('审核失败') } finally { reviewing.value = false }
 }
 const onReject = async () => {
   let reason = ''
@@ -428,7 +428,7 @@ const onReject = async () => {
     await rejectDoc(doc.value.id, reason)
     doc.value.status = 'DRAFT'
     ElMessage.success('已驳回，退回作者草稿')
-  } catch (e) { ElMessage.error('操作失败') } finally { reviewing.value = false }
+  } catch { ElMessage.error('操作失败') } finally { reviewing.value = false }
 }
 
 // 相关文档 & 文档订阅
@@ -649,7 +649,7 @@ const exportPdf = () => {
   if (!doc.value) return
   const w = window.open('', '_blank', 'width=900,height=700')
   if (!w) { ElMessage.warning('请允许浏览器弹出窗口以导出 PDF'); return }
-  try { w.opener = null } catch (e) {}
+  try { w.opener = null } catch {}
   const safeTitle = String(doc.value.title || '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -666,7 +666,7 @@ const exportPdf = () => {
   )
   w.document.close()
   w.focus()
-  setTimeout(() => { try { w.print() } catch (e) {} }, 400)
+  setTimeout(() => { try { w.print() } catch {} }, 400)
 }
 
 // 文档归属者或管理员可查看版本历史
@@ -677,7 +677,7 @@ const canManageDoc = computed(() => auth.loggedIn && doc.value &&
 // 点击标签跳首页按该标签筛选
 const goTag = (t) => router.push({ path: '/', query: { tag: t } })
 // 点击「他的全部文章」跳首页按作者筛选
-const goAuthor = (id) => router.push({ path: '/', query: { author: id } })
+// 点击「他的全部文章」已改由作者主页承接
 // 进入他人视角个人主页（资料 / 文章 / 关注 / 粉丝）
 const goUser = (id) => router.push('/user/' + id)
 // 去评论：平滑滚动到评论区

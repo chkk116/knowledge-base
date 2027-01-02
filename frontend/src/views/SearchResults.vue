@@ -41,7 +41,7 @@ const loadCategories = async () => {
     }
     walk(data)
     categoryOptions.value = names
-  } catch (e) { categoryOptions.value = [] }
+  } catch { categoryOptions.value = [] }
 }
 loadCategories()
 
@@ -60,7 +60,7 @@ const highlight = (text) => {
       if (!m[0].length) break
     }
     return out + escapeHtml(raw.slice(last))
-  } catch (e) { return escapeHtml(raw) }
+  } catch { return escapeHtml(raw) }
 }
 
 // 重新发起搜索（点击搜索按钮或回车）；条件未变时直接重跑 load()，避免 router.push 相同路径被忽略
@@ -111,7 +111,7 @@ const load = async () => {
     if (s1.status === 'rejected') throw s1.reason
     docResults.value = s1.value?.data || []
     authorResults.value = s2.status === 'fulfilled' ? (s2.value?.data || []) : []
-  } catch (e) {
+  } catch {
     if (seq !== loadSeq) return
     error.value = '搜索失败，请稍后重试'
     docResults.value = []

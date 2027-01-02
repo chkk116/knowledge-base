@@ -11,7 +11,7 @@ import ProviderLogo from '../components/ProviderLogo.vue'
 import { useAuthStore } from '../store/auth'
 import {
   aiAsk, aiAskStream, listConversations, createConversation, updateConversation,
-  listMessages, aiStatus, generateImage, createVideo, videoStatus } from '../api/ai'
+  listMessages, aiStatus, generateImage } from '../api/ai'
 import { useMarkdownView } from '../features/ai/useMarkdownView'
 import { useAiFeedback } from '../features/ai/useAiFeedback'
 import { useAiModelSelection } from '../features/ai/useAiModelSelection'
@@ -27,7 +27,7 @@ import { groupConversations } from '../features/ai/convGroups'
 import { shareDocPath, normalizeNavPath } from '../utils/docPath'
 import { resolveDefaultSpaceId } from '../utils/spaceResolver'
 import { agentCreateQuestions } from '../utils/questionGen'
-import { mkey, sanitizeAnswer, sanitizeInput, cleanTitle, mdToHtml, toDocHtml, buildQuestionWithAttachments } from '../utils/aiPure'
+import { mkey, sanitizeAnswer, sanitizeInput, cleanTitle, toDocHtml, buildQuestionWithAttachments } from '../utils/aiPure'
 import {
   estimateTokens, formatTokens, pickHistory, historyToText,
   COMPACT_INSTRUCTION, THINK_LEVELS, thinkPrefix,
@@ -87,8 +87,13 @@ const scopeLoaded = ref(false)
 const scopeFilter = ref('')
 const selectedScopeSpaces = ref([])  // [{ id, name }]
 const selectedScopeDocs = ref([])    // [{ id, title }]
-const hasScope = computed(() => selectedScopeSpaces.value.length > 0 || selectedScopeDocs.value.length > 0)
-const scopeCount = computed(() => selectedScopeSpaces.value.length + selectedScopeDocs.value.length)
+const selectedScopeShareDocs = ref([]) // [{ shareId, id, title }]
+const hasScope = computed(() =>
+  selectedScopeSpaces.value.length > 0 || selectedScopeDocs.value.length > 0 || selectedScopeShareDocs.value.length > 0
+)
+const scopeCount = computed(() =>
+  selectedScopeSpaces.value.length + selectedScopeDocs.value.length + selectedScopeShareDocs.value.length
+)
 const filteredScopeSpaces = computed(() => {
   const kw = scopeFilter.value.trim().toLowerCase()
   return kw ? scopeSpaces.value.filter((s) => (s.name || '').toLowerCase().includes(kw)) : scopeSpaces.value
@@ -130,12 +135,21 @@ function toggleScopeDoc(d) {
 function clearScope() {
   selectedScopeSpaces.value = []
   selectedScopeDocs.value = []
+  selectedScopeShareDocs.value = []
+}
+function removeScopeShareDoc(sd) {
+  selectedScopeShareDocs.value = selectedScopeShareDocs.value.filter((x) => !(x.id === sd.id && x.shareId === sd.shareId))
 }
 function scopePayload() {
   if (mode.value !== 'kb' || !hasScope.value) return null
+  const shareIds = new Set(selectedScopeSpaces.value.map((s) => s.id))
+  for (const sd of selectedScopeShareDocs.value) {
+    if (sd.shareId) shareIds.add(sd.shareId)
+  }
   return {
-    shareIds: selectedScopeSpaces.value.map((s) => s.id),
+    shareIds: [...shareIds],
     docIds: selectedScopeDocs.value.map((d) => d.id),
+    shareDocIds: selectedScopeShareDocs.value.map((sd) => sd.id),
   }
 }
 const loadingSet = ref(new Set())
@@ -226,7 +240,7 @@ function answerAgentAsk(val) {
   a.resolve(ans)
 }
 const {
-  modelList, selectedModelId, modelPayload, loadModels, onModelChange,
+  modelList, selectedModelId, modelPayload, loadModels,
   currentModel, currentModelLabel, currentModelProvider, effectiveModel, modelMaxWindow,
   ctxWindowSet, ctxWindow, ctxWindowLabel, loadCtxWindow, saveCtxWindow, think, pickModel
 } = useAiModelSelection()
@@ -273,7 +287,7 @@ function buildMeta(data) {
 }
 
 /* ---------- 回答反馈：点击规则在 feedbackRules，状态与请求在 useAiFeedback ---------- */
-const { FB_REASONS, fbBusy, rateMsg, submitRate } = useAiFeedback()
+const { FB_REASONS, rateMsg, submitRate } = useAiFeedback()
 // ---------- 上下文用量 / 压缩（依赖会话消息，留在组件） ----------
 
 const activeMessages = computed(() => (currentId.value ? (convMessages.value[currentId.value] || []) : []))
@@ -551,7 +565,7 @@ async function sendAgent(raw) {
     if (!t || Date.now() - t < 30 * 60 * 1000) {
       convId = currentId.value = top.id
       localStorage.setItem(convStorageKey(), String(top.id))
-      if (!convMessages.value[top.id]) { try { await loadMessages(top.id) } catch (e) {} }
+      if (!convMessages.value[top.id]) { try { await loadMessages(top.id) } catch {} }
     }
   }
   if (!convId) {
@@ -626,7 +640,7 @@ async function sendAgent(raw) {
               if (st && String(st.status).toUpperCase() === 'FAIL') {
                 return '视频生成失败：' + (st.message || '上游异常')
               }
-            } catch (e) { /* 单次轮询失败忽略，继续等 */ }
+            } catch { /* 单次轮询失败忽略，继续等 */ }
           }
           return '视频仍在生成（taskId=' + taskId + '），稍后再让我插入文章即可'
         },
@@ -794,7 +808,7 @@ async function send(text) {
     if (!t || Date.now() - t < 30 * 60 * 1000) {
       convId = currentId.value = top.id
       localStorage.setItem(convStorageKey(), String(top.id))
-      if (!convMessages.value[top.id]) { try { await loadMessages(top.id) } catch (e) {} }
+      if (!convMessages.value[top.id]) { try { await loadMessages(top.id) } catch {} }
     }
   }
   if (!convId) {
@@ -980,7 +994,7 @@ async function copyAnswer(m) {
 function highlightCode(code, lang) {
   const l = (lang || '').toLowerCase()
   if (l && Prism.languages[l]) {
-    try { return Prism.highlight(code, Prism.languages[l], l) } catch (e) { /* 语言不可用则回退纯文本 */ }
+    try { return Prism.highlight(code, Prism.languages[l], l) } catch { /* 语言不可用则回退纯文本 */ }
   }
   return escapeHtml(code)
 }
@@ -1025,9 +1039,15 @@ onMounted(async () => {
   loadCtxWindow()   // 模型拿到后才能按 id 恢复用户调过的上下文窗口
   await loadConversations()
   loadPinnedConvs()
-  // 支持外部深链预锁单篇文档：/ai/chat?docId=42&docTitle=...
+  // 支持外部深链预锁单篇公开文章或共享文档
+  const qShareId = Number(route.query.shareId)
+  const qShareDocId = Number(route.query.shareDocId)
   const qDocId = Number(route.query.docId)
-  if (Number.isInteger(qDocId) && qDocId > 0) {
+  if (Number.isInteger(qShareId) && qShareId > 0 && Number.isInteger(qShareDocId) && qShareDocId > 0) {
+    const qDocTitle = String(route.query.docTitle || ('共享文档 #' + qShareDocId))
+    selectedScopeShareDocs.value = [{ shareId: qShareId, id: qShareDocId, title: qDocTitle }]
+    mode.value = 'kb'
+  } else if (Number.isInteger(qDocId) && qDocId > 0) {
     const qDocTitle = String(route.query.docTitle || ('文章 #' + qDocId))
     selectedScopeDocs.value = [{ id: qDocId, title: qDocTitle }]
     mode.value = 'kb'
@@ -1364,6 +1384,10 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
             <span v-for="dc in selectedScopeDocs" :key="'dc-' + dc.id" class="asc-chip doc">
               文章：{{ dc.title.length > 16 ? dc.title.slice(0, 15) + '…' : dc.title }}
               <button type="button" @click="toggleScopeDoc(dc)">×</button>
+            </span>
+            <span v-for="sd in selectedScopeShareDocs" :key="'sd-' + sd.shareId + '-' + sd.id" class="asc-chip space">
+              文档：{{ sd.title.length > 16 ? sd.title.slice(0, 15) + '…' : sd.title }}
+              <button type="button" @click="removeScopeShareDoc(sd)">×</button>
             </span>
             <button type="button" class="asc-clear" @click="clearScope">恢复全库</button>
           </div>

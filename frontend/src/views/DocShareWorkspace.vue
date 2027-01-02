@@ -1,8 +1,8 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { MoreFilled, Document, Grid, Share, Connection, ArrowDown, Expand, Promotion, Lock } from '@element-plus/icons-vue'
+import { MoreFilled, Document, Grid, Share, Connection, ArrowDown, Expand, Promotion, Lock, MagicStick } from '@element-plus/icons-vue'
 import {
   getShare, updateShare, listShareDocs, createShareDoc,
   getShareDoc, updateShareDoc, deleteShareDoc, moveShareDoc,
@@ -20,7 +20,13 @@ import {
 import { useAuthStore } from '../store/auth'
 import { docWeakPoints, adminAckQuestionSource } from '../api/training'
 import DocShareEditor from './DocShareEditor.vue'
+import DocAiDrawer from '../components/DocAiDrawer.vue'
 import { errMsg } from '../utils/errMsg'
+import { highlightPassageNonDestructive, clearNonDestructiveCiteHighlight } from '../utils/citeHighlight'
+import {
+  EMPTY_SECURITY, hasAnySecurity, formatSecuritySummary,
+  buildActiveDocSecurity, applyDocSecuritySnapshot, syncSpaceSecurityOnDoc, buildDocSecurityForm,
+} from '../features/docShare/docSecurity'
 
 const route = useRoute()
 const router = useRouter()
@@ -36,6 +42,42 @@ const loading = ref(false)
 const shareStorage = ref(null)  // 空间容量 { used, capacity, hasCapacity, ownerQuota, ownerUsed }
 
 const activeDoc = ref(null)
+const aiDrawerOpen = ref(false)
+const citeHighlighted = ref(false)
+let citeProbeSeq = 0
+
+function clearCite() {
+  citeProbeSeq++
+  clearNonDestructiveCiteHighlight()
+  citeHighlighted.value = false
+}
+
+/** 协同文档异步水合完成后，非侵入式定位并高亮 ?hl= 引用段落（绝不向 ProseMirror 插 DOM 节点） */
+async function focusCiteFromQuery() {
+  const hl = route.query.hl ? String(route.query.hl).trim() : ''
+  const seq = ++citeProbeSeq
+  clearNonDestructiveCiteHighlight()
+  citeHighlighted.value = false
+  if (!hl || !activeDoc.value) return
+  for (let waited = 0; waited < 3600; waited += 180) {
+    if (seq !== citeProbeSeq) return
+    await nextTick()
+    const prose = document.querySelector('.editor .ProseMirror')
+    if (prose && (prose.textContent || '').trim().length >= 4) {
+      const res = highlightPassageNonDestructive(prose, hl)
+      if (res.found) {
+        citeHighlighted.value = true
+        return
+      }
+    }
+    await new Promise((r) => setTimeout(r, 180))
+  }
+}
+
+watch([() => activeDoc.value?.id, () => route.query.hl], () => {
+  focusCiteFromQuery()
+})
+onBeforeUnmount(() => { clearCite() })
 
 // 全屏阅读：整页覆盖，只留标题 + 正文，隐藏顶栏/文档列表（Esc 退出）
 const readingMode = ref(false)
@@ -169,7 +211,7 @@ const selectDoc = async (doc) => {
     activeDoc.value = data
     editorTitle.value = data.title
     syncDocToUrl(doc.id)
-  } catch (e) {
+  } catch {
     ElMessage.error('读取文档失败')
   } finally {
     docLoading.value = false
@@ -437,7 +479,7 @@ const openMove = async (doc) => {
     // 目标空间：我能写入且非当前空间
     moveTargets.value = (data || []).filter(s => s.id !== shareId.value &&
       (s.myPermission === 'OWNER' || s.myPermission === 'ADMIN' || s.myPermission === 'WRITE'))
-  } catch (e) {
+  } catch {
     ElMessage.error('加载可移动空间失败')
   } finally {
     moveLoading.value = false
@@ -524,7 +566,7 @@ const searchMemberUsers = (kw) => {
       const { data } = await searchShareUsers(kw || '')
       if (seq !== memberSearchSeq) return
       allUsers.value = (data || []).filter(u => u.id !== share.value?.ownerId)
-    } catch (e) {
+    } catch {
       if (seq === memberSearchSeq) allUsers.value = []
     } finally {
       if (seq === memberSearchSeq) userLoading.value = false
@@ -552,7 +594,7 @@ const changePerm = async (row, perm) => {
     await updateMember(shareId.value, row.userId, { permission: perm })
     ElMessage.success('权限已更新')
     await loadMembers()
-  } catch (e) {
+  } catch {
     ElMessage.error('更新失败')
   }
 }
@@ -566,7 +608,7 @@ const kick = async (row) => {
     ElMessage.success('已移除')
     // 成员表与上方的邀请名额一起刷：名额按当前成员数回退了，只刷表格的话卡片还停在旧数字（N79）
     await Promise.all([loadMembers(), loadInvite()])
-  } catch (e) {
+  } catch {
     ElMessage.error('移除失败')
   }
 }
@@ -618,7 +660,7 @@ const openCapReq = async () => {
   try {
     const { data } = await listCapacityRequests(shareId.value)
     capReqList.value = data || []
-  } catch (e) {
+  } catch {
     capReqList.value = []
   } finally {
     capReqLoading.value = false
@@ -651,7 +693,7 @@ const openDocPerm = async (doc) => {
   try {
     const { data } = await listDocMembers(shareId.value, doc.id)
     docPermMembers.value = data || []
-  } catch (e) {
+  } catch {
     ElMessage.error('加载文档权限失败')
   } finally {
     docPermLoading.value = false
@@ -685,7 +727,7 @@ const clearDocPerm = async (row) => {
     row.permission = row.spacePermission || 'READ'
     ElMessage.success('已清除单独设置，回退继承空间权限')
     await loadDocs()
-  } catch (e) {
+  } catch {
     ElMessage.error('清除失败')
   }
 }
@@ -802,60 +844,21 @@ async function copyPubUrl() {
   }
 }
 
-// ---- 空间 & 文档安全属性（禁止复制 / 防截屏录屏 / 强制个人水印 / 禁止导出与外部打开）----
+// ---- 空间 & 文档安全属性（纯合并/继承规则已抽离至 features/docShare/docSecurity.js）----
 const secDlg = ref(false)
 const secSaving = ref(false)
 const secTarget = ref(null)
-const secForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
-const secSpaceInherited = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const secForm = ref(EMPTY_SECURITY())
+const secSpaceInherited = ref(EMPTY_SECURITY())
 
 const spaceSecDlg = ref(false)
 const spaceSecSaving = ref(false)
-const spaceSecForm = ref({ noCopy: false, noCapture: false, watermark: false, noExport: false })
+const spaceSecForm = ref(EMPTY_SECURITY())
 
-const docHasSecurity = (d) => !!(d && (d.noCopy || d.noCapture || d.watermark || d.noExport))
-const spaceHasSecurity = computed(() => !!(share.value && (
-  share.value.noCopy || share.value.noCapture || share.value.watermark || share.value.noExport
-)))
-const spaceSecuritySummary = computed(() => {
-  const s = share.value
-  if (!s) return ''
-  const tags = []
-  if (s.noCopy) tags.push('禁止复制')
-  if (s.noCapture) tags.push('防截屏/录屏')
-  if (s.watermark) tags.push('个人水印')
-  if (s.noExport) tags.push('禁止导出')
-  return tags.join(' · ')
-})
-const activeDocSecurity = computed(() => ({
-  noCopy: !!activeDoc.value?.noCopy,
-  noCapture: !!activeDoc.value?.noCapture,
-  watermark: !!activeDoc.value?.watermark,
-  noExport: !!activeDoc.value?.noExport,
-  fromSpace: !!(
-    activeDoc.value?.spaceNoCopy ||
-    activeDoc.value?.spaceNoCapture ||
-    activeDoc.value?.spaceWatermark ||
-    activeDoc.value?.spaceNoExport ||
-    spaceHasSecurity.value
-  ),
-}))
-
-function applyDocSecuritySnapshot(obj, data) {
-  if (!obj || !data) return
-  obj.noCopy = !!data.noCopy
-  obj.noCapture = !!data.noCapture
-  obj.watermark = !!data.watermark
-  obj.noExport = !!data.noExport
-  if ('docNoCopy' in data) obj.docNoCopy = !!data.docNoCopy
-  if ('docNoCapture' in data) obj.docNoCapture = !!data.docNoCapture
-  if ('docWatermark' in data) obj.docWatermark = !!data.docWatermark
-  if ('docNoExport' in data) obj.docNoExport = !!data.docNoExport
-  if ('spaceNoCopy' in data) obj.spaceNoCopy = !!data.spaceNoCopy
-  if ('spaceNoCapture' in data) obj.spaceNoCapture = !!data.spaceNoCapture
-  if ('spaceWatermark' in data) obj.spaceWatermark = !!data.spaceWatermark
-  if ('spaceNoExport' in data) obj.spaceNoExport = !!data.spaceNoExport
-}
+const docHasSecurity = (d) => hasAnySecurity(d)
+const spaceHasSecurity = computed(() => hasAnySecurity(share.value))
+const spaceSecuritySummary = computed(() => formatSecuritySummary(share.value))
+const activeDocSecurity = computed(() => buildActiveDocSecurity(activeDoc.value, share.value))
 
 function openSpaceSecurity() {
   if (!share.value) return
@@ -881,23 +884,8 @@ async function saveSpaceSecurity() {
       noExport: !!data.noExport,
     }
     // 空间策略变更后立即同步文档列表与当前打开的文档，无需刷新页面或重建协同连接
-    const syncSpaceOnDoc = (d) => {
-      if (!d) return
-      const ownCopy = 'docNoCopy' in d ? !!d.docNoCopy : !!d.noCopy
-      const ownCap = 'docNoCapture' in d ? !!d.docNoCapture : !!d.noCapture
-      const ownWm = 'docWatermark' in d ? !!d.docWatermark : !!d.watermark
-      const ownExp = 'docNoExport' in d ? !!d.docNoExport : !!d.noExport
-      d.spaceNoCopy = !!data.noCopy
-      d.spaceNoCapture = !!data.noCapture
-      d.spaceWatermark = !!data.watermark
-      d.spaceNoExport = !!data.noExport
-      d.noCopy = ownCopy || d.spaceNoCopy
-      d.noCapture = ownCap || d.spaceNoCapture
-      d.watermark = ownWm || d.spaceWatermark
-      d.noExport = ownExp || d.spaceNoExport
-    }
-    docs.value.forEach(syncSpaceOnDoc)
-    if (activeDoc.value) syncSpaceOnDoc(activeDoc.value)
+    docs.value.forEach((d) => syncSpaceSecurityOnDoc(d, data))
+    if (activeDoc.value) syncSpaceSecurityOnDoc(activeDoc.value, data)
     spaceSecDlg.value = false
     ElMessage.success('空间安全属性已更新，已对本空间全部文档生效')
   } catch (e) {
@@ -911,18 +899,9 @@ async function openDocSecurity(d) {
   if (!d) return
   secTarget.value = d
   const src = activeDoc.value?.id === d.id ? activeDoc.value : d
-  const sCopy = 'spaceNoCopy' in src ? !!src.spaceNoCopy : !!share.value?.noCopy
-  const sCap = 'spaceNoCapture' in src ? !!src.spaceNoCapture : !!share.value?.noCapture
-  const sWm = 'spaceWatermark' in src ? !!src.spaceWatermark : !!share.value?.watermark
-  const sExp = 'spaceNoExport' in src ? !!src.spaceNoExport : !!share.value?.noExport
-  secSpaceInherited.value = { noCopy: sCopy, noCapture: sCap, watermark: sWm, noExport: sExp }
-  // 表单绑定文档自身开关（docNo*），避免把空间继承项误写死进单篇文档
-  secForm.value = {
-    noCopy: 'docNoCopy' in src ? !!src.docNoCopy : (!!src.noCopy && !sCopy),
-    noCapture: 'docNoCapture' in src ? !!src.docNoCapture : (!!src.noCapture && !sCap),
-    watermark: 'docWatermark' in src ? !!src.docWatermark : (!!src.watermark && !sWm),
-    noExport: 'docNoExport' in src ? !!src.docNoExport : (!!src.noExport && !sExp),
-  }
+  const { inherited, form } = buildDocSecurityForm(src, share.value)
+  secSpaceInherited.value = inherited
+  secForm.value = form
   secDlg.value = true
 }
 
@@ -1135,6 +1114,13 @@ const rateType = (r, lowSample) => {
               <el-icon><Promotion /></el-icon>
               <span class="mb-txt">提及</span>
             </button>
+            <button v-if="!embedded && auth.loggedIn" class="mention-btn ai-read-btn"
+                    :class="{ active: aiDrawerOpen }"
+                    type="button" title="AI 伴读：针对这篇文档提问、总结要点、生成复习卡片与自测题"
+                    @click="aiDrawerOpen = true">
+              <el-icon><MagicStick /></el-icon>
+              <span class="mb-txt">AI 伴读</span>
+            </button>
             <button v-if="!embedded" class="mention-btn"
                     :class="{ 'weak-hot': weakHint && weakHint.attempts > 0 && weakHint.wrongRate >= 0.3 }"
                     type="button" title="查看这篇文档哪些条款最容易答错"
@@ -1156,6 +1142,10 @@ const rateType = (r, lowSample) => {
               <el-icon><Expand /></el-icon>
             </button>
           </div>
+        </div>
+        <div v-if="citeHighlighted" class="cite-hl-bar">
+          <span>已定位到 AI 引用段落</span>
+          <button type="button" @click="clearCite">清除高亮</button>
         </div>
         <DocShareEditor ref="editorRef" :key="activeDoc.id + ':' + (activeDoc.yjsRev || 0) + ':' + reloadNonce" :share-id="shareId" :doc-id="activeDoc.id"
                         :revision="activeDoc.yjsRev || 0" :saved-at="activeDoc.updatedAt || ''"
@@ -1721,6 +1711,9 @@ const rateType = (r, lowSample) => {
         </div>
       </div>
     </el-dialog>
+
+    <!-- 共享文档 AI 伴读抽屉：严格限定当前共享文档范围 -->
+    <DocAiDrawer v-if="!embedded && auth.loggedIn && activeDoc" v-model="aiDrawerOpen" :doc="activeDoc" :share-id="shareId" />
 </template>
 
 <style scoped>
@@ -2079,5 +2072,23 @@ html.dark .sec-title { color: #e5e7f3; }
 html.dark .sec-desc { color: #9aa0ad; }
 @media (max-width: 1024px) { .title-tools { padding: 0 28px; } }
 @media (max-width: 640px) { .title-tools { padding: 0 14px; } }
+.ai-read-btn {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9, #eef2ff);
+  border-color: transparent;
+}
+.ai-read-btn:hover, .ai-read-btn.active { background: var(--el-color-primary); color: #fff; }
+html.dark .ai-read-btn { background: rgba(99, 102, 241, .2); color: #a5b4fc; }
+html.dark .ai-read-btn:hover, html.dark .ai-read-btn.active { background: var(--el-color-primary); color: #fff; }
+.cite-hl-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 14px; font-size: 12.5px;
+  background: #fef3c7; color: #92400e; border-bottom: 1px solid #fde68a;
+}
+.cite-hl-bar button {
+  border: none; background: transparent; color: inherit; font-weight: 600;
+  cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline;
+}
+html.dark .cite-hl-bar { background: rgba(245, 158, 11, .16); border-bottom-color: rgba(245, 158, 11, .32); color: #fcd34d; }
 
 </style>

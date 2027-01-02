@@ -18,6 +18,8 @@ import { errMsg } from '../utils/errMsg'
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
   doc: { type: Object, default: null },
+  /** 共享文档空间 id：为空时按公开文章（docIds）检索；非空时按共享文档（shareIds + shareDocIds）检索 */
+  shareId: { type: Number, default: null },
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -32,10 +34,17 @@ let abortCtrl = null
 let convId = null
 
 const docId = computed(() => Number(props.doc?.id) || null)
-const docTitle = computed(() => props.doc?.title || '当前文章')
-const scopeOfDoc = () => (docId.value ? { docIds: [docId.value] } : null)
+const shareIdNum = computed(() => Number(props.shareId) || null)
+const docTitle = computed(() => props.doc?.title || '当前文档')
+const scopeOfDoc = () => {
+  if (!docId.value) return null
+  if (shareIdNum.value) {
+    return { shareIds: [shareIdNum.value], shareDocIds: [docId.value] }
+  }
+  return { docIds: [docId.value] }
+}
 
-watch(docId, () => {
+watch([docId, shareIdNum], () => {
   abortCtrl?.abort()
   messages.value = []
   input.value = ''
@@ -57,10 +66,16 @@ function stopGen() {
 
 function openFullAiChat() {
   emit('update:modelValue', false)
-  router.push({
-    path: '/ai/chat',
-    query: docId.value ? { docId: String(docId.value), docTitle: docTitle.value } : {},
-  })
+  const query = {}
+  if (shareIdNum.value && docId.value) {
+    query.shareId = String(shareIdNum.value)
+    query.shareDocId = String(docId.value)
+    query.docTitle = docTitle.value
+  } else if (docId.value) {
+    query.docId = String(docId.value)
+    query.docTitle = docTitle.value
+  }
+  router.push({ path: '/ai/chat', query })
 }
 
 async function askDoc(promptText, displayText = null) {
@@ -159,7 +174,13 @@ async function saveCards(m) {
   let ok = 0
   try {
     for (const c of chosen) {
-      await createFlashcard({ front: c.front, back: c.back, source: docTitle.value, docId: docId.value })
+      await createFlashcard({
+        front: c.front,
+        back: c.back,
+        source: docTitle.value,
+        shareId: shareIdNum.value || undefined,
+        docId: docId.value,
+      })
       ok++
     }
     m.savedCards = true
@@ -218,7 +239,7 @@ async function saveQuiz(m) {
         analysis: q.analysis,
         difficulty: 2,
         category: props.doc?.category || '',
-        sourceShareId: null,
+        sourceShareId: shareIdNum.value || null,
         sourceDocId: docId.value,
         sourceQuote: q.quote || null,
       },
