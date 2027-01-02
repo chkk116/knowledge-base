@@ -23,6 +23,7 @@ import com.kb.kbplatform.repository.SharedDocVersionRepository;
 import com.kb.kbplatform.repository.UploadedFileRepository;
 import com.kb.kbplatform.repository.UserRepository;
 import com.kb.kbplatform.security.HtmlSanitizer;
+import org.jsoup.Jsoup;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
@@ -112,7 +113,7 @@ public class DocShareService {
         return permRepo.findByShareIdAndUserId(shareId, userId).map(DocSharePermission::getPermission).orElse(null);
     }
 
-    private boolean canRead(String perm) { return perm != null; }
+    private boolean canRead(String perm) { return "READ".equals(perm) || "WRITE".equals(perm) || "ADMIN".equals(perm) || "OWNER".equals(perm); }
     private boolean canWrite(String perm) { return "WRITE".equals(perm) || "ADMIN".equals(perm) || "OWNER".equals(perm); }
     private boolean canAdmin(String perm) { return "ADMIN".equals(perm) || "OWNER".equals(perm); }
 
@@ -986,6 +987,260 @@ public class DocShareService {
     private static final int MAX_CONTENT_DOCS = 300;
     /** 「全部文档」列表的条目硬上限：极端数据量下截断并告警（导出不受影响） */
     private static final int MAX_LIST_DOCS = 5000;
+
+    /**
+     * 跨空间文档检索（服务端分页，覆盖当前用户全部可读空间）：
+     * <ul>
+     *   <li>同时匹配标题、标签与正文纯文本（HTML 剥离 + 实体解码），解决列表接口 content=null 导致移动端无法搜正文的问题。</li>
+     *   <li>复用与 {@link #buildLibraryDocs} 完全一致的空间级 + 文档级权限裁决，绝不越权返回无权读取的条目。</li>
+     *   <li>返回真实总数 totalElements / totalPages / hasMore，不再在客户端静默截断 60 条。</li>
+     * </ul>
+     */
+    public Map<String, Object> searchLibraryDocs(Long userId, boolean sysAdmin, String q, int page, int size) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        String kw = q == null ? "" : q.trim();
+
+        List<DocShare> spaces = listMine(userId, sysAdmin);
+        if (spaces.isEmpty()) {
+            return emptySearchPage(safePage, safeSize, 0);
+        }
+        Map<Long, DocShare> spaceById = spaces.stream().collect(Collectors.toMap(DocShare::getId, s -> s));
+        List<Long> shareIds = spaces.stream().map(DocShare::getId).toList();
+
+        // 空关键词只走轻量投影计数（用于前端提示「已收录 N 篇」），不拉全文正文
+        if (kw.isEmpty()) {
+            List<SharedDocumentSummary> metas = docRepo.findLibraryMetaByShareIdIn(shareIds);
+            if (metas.isEmpty()) return emptySearchPage(safePage, safeSize, 0);
+            List<Long> docIds = metas.stream().map(SharedDocumentSummary::getId).toList();
+            Map<Long, SharedDocPermission> overrides = docPermRepo.findByDocIdInAndUserId(docIds, userId).stream()
+                    .collect(Collectors.toMap(SharedDocPermission::getDocId, p -> p, (a, b) -> a));
+            int indexed = 0;
+            for (SharedDocumentSummary row : metas) {
+                DocShare space = spaceById.get(row.getShareId());
+                if (space == null) continue;
+                String perm = resolveLibraryRowPerm(row, space, overrides.get(row.getId()), userId, sysAdmin);
+                if (canRead(perm)) indexed++;
+            }
+            return emptySearchPage(safePage, safeSize, indexed);
+        }
+
+        List<SharedDocumentSummary> summaries = docRepo.findLibrarySummariesByShareIdIn(shareIds);
+        if (summaries.isEmpty()) {
+            return emptySearchPage(safePage, safeSize, 0);
+        }
+        List<Long> docIds = summaries.stream().map(SharedDocumentSummary::getId).toList();
+        Map<Long, SharedDocPermission> overrides = docPermRepo.findByDocIdInAndUserId(docIds, userId).stream()
+                .collect(Collectors.toMap(SharedDocPermission::getDocId, p -> p, (a, b) -> a));
+
+        String kwLower = kw.toLowerCase(Locale.ROOT);
+        int indexed = 0;
+        record SearchHit(SharedDocumentSummary row, DocShare space, String perm,
+                         int score, String matchedIn, String snippet) {}
+        List<SearchHit> hits = new ArrayList<>();
+
+        for (SharedDocumentSummary row : summaries) {
+            DocShare space = spaceById.get(row.getShareId());
+            if (space == null) continue;
+            String perm = resolveLibraryRowPerm(row, space, overrides.get(row.getId()), userId, sysAdmin);
+            if (!canRead(perm)) continue;
+            indexed++;
+
+            String title = row.getTitle() == null ? "" : row.getTitle();
+            String tags = row.getTags() == null ? "" : row.getTags();
+            String titleLower = title.toLowerCase(Locale.ROOT);
+            String tagsLower = tags.toLowerCase(Locale.ROOT);
+
+            boolean titleHit = !titleLower.isEmpty() && titleLower.contains(kwLower);
+            boolean tagHit = !tagsLower.isEmpty() && tagsLower.contains(kwLower);
+            String plainText = extractPlainText(row.getContent());
+            String plainLower = plainText.toLowerCase(Locale.ROOT);
+            boolean bodyHit = !plainLower.isEmpty() && plainLower.contains(kwLower);
+
+            if (!titleHit && !tagHit && !bodyHit) continue;
+
+            int score = 0;
+            if (titleHit) {
+                if (titleLower.equals(kwLower)) score += 200;
+                else if (titleLower.startsWith(kwLower)) score += 120;
+                else score += 80;
+            }
+            if (tagHit) score += 40;
+            if (bodyHit) score += 20;
+
+            String matchedIn = titleHit ? "title" : (tagHit ? "tags" : "content");
+            String snippet = buildSearchSnippet(plainText, tags, kwLower, 88);
+            hits.add(new SearchHit(row, space, perm, score, matchedIn, snippet));
+        }
+
+        hits.sort(Comparator.comparingInt(SearchHit::score).reversed()
+                .thenComparing(h -> h.row().getUpdatedAt(), Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(h -> h.row().getId(), Comparator.nullsLast(Comparator.reverseOrder())));
+
+        int totalElements = hits.size();
+        int totalPages = totalElements == 0 ? 0 : (int) Math.ceil((double) totalElements / safeSize);
+        int from = Math.min(safePage * safeSize, totalElements);
+        int to = Math.min(from + safeSize, totalElements);
+        List<SearchHit> slice = hits.subList(from, to);
+
+        Map<Long, String> blockTypes = resolveBlockTypesForSummaries(
+                slice.stream().map(SearchHit::row).toList());
+
+        List<Map<String, Object>> content = new ArrayList<>(slice.size());
+        for (SearchHit h : slice) {
+            SharedDocumentSummary r = h.row();
+            String docType = detectDocType(r.getContent(), null);
+            if ("TEXT".equals(docType) && blockTypes.containsKey(r.getId())) {
+                docType = blockTypes.get(r.getId());
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", r.getId());
+            item.put("shareId", r.getShareId());
+            item.put("spaceName", h.space().getName());
+            item.put("spaceType", h.space().getType());
+            item.put("title", r.getTitle());
+            item.put("tags", r.getTags());
+            item.put("snippet", h.snippet());
+            item.put("matchedIn", h.matchedIn());
+            item.put("docType", docType);
+            item.put("myPerm", h.perm());
+            item.put("createdAt", r.getCreatedAt());
+            item.put("updatedAt", r.getUpdatedAt());
+            content.add(item);
+        }
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("content", content);
+        res.put("totalElements", totalElements);
+        res.put("totalPages", totalPages);
+        res.put("page", safePage);
+        res.put("size", safeSize);
+        res.put("hasMore", to < totalElements);
+        res.put("totalIndexed", indexed);
+        return res;
+    }
+
+    /**
+     * 跨空间「最近文档」（覆盖当前用户全部可读空间，按 updatedAt DESC 取前 size 篇）。
+     * 解决移动端首页原先只查前 4 个空间导致第 5+ 个空间的新文档永远不出现在「最近文档」的问题。
+     */
+    public List<SharedDocument> recentLibraryDocs(Long userId, boolean sysAdmin, int size) {
+        int limit = Math.min(Math.max(size, 1), 50);
+        List<DocShare> spaces = listMine(userId, sysAdmin);
+        if (spaces.isEmpty()) return List.of();
+        Map<Long, DocShare> spaceById = spaces.stream().collect(Collectors.toMap(DocShare::getId, s -> s));
+        List<Long> shareIds = spaces.stream().map(DocShare::getId).toList();
+
+        List<SharedDocumentSummary> summaries = docRepo.findLibraryMetaByShareIdIn(shareIds);
+        if (summaries.isEmpty()) return List.of();
+
+        List<Long> docIds = summaries.stream().map(SharedDocumentSummary::getId).toList();
+        Map<Long, SharedDocPermission> overrides = docPermRepo.findByDocIdInAndUserId(docIds, userId).stream()
+                .collect(Collectors.toMap(SharedDocPermission::getDocId, p -> p, (a, b) -> a));
+
+        List<SharedDocument> out = new ArrayList<>(limit);
+        List<SharedDocumentSummary> picked = new ArrayList<>(limit);
+        for (SharedDocumentSummary row : summaries) {
+            DocShare space = spaceById.get(row.getShareId());
+            if (space == null) continue;
+            String permission = resolveLibraryRowPerm(row, space, overrides.get(row.getId()), userId, sysAdmin);
+            if (!canRead(permission)) continue;
+
+            SharedDocument doc = new SharedDocument();
+            doc.setId(row.getId());
+            doc.setShareId(row.getShareId());
+            doc.setTitle(row.getTitle());
+            doc.setTags(row.getTags());
+            doc.setOwnerId(row.getOwnerId());
+            doc.setCreatedAt(row.getCreatedAt());
+            doc.setUpdatedAt(row.getUpdatedAt());
+            doc.setNoCopy(Boolean.TRUE.equals(row.getNoCopy()));
+            doc.setNoCapture(Boolean.TRUE.equals(row.getNoCapture()));
+            doc.setWatermark(Boolean.TRUE.equals(row.getWatermark()));
+            doc.setNoExport(Boolean.TRUE.equals(row.getNoExport()));
+            doc.applySpaceSecurity(space);
+            doc.setContentType(classifyContentType(row.getContent()));
+            doc.setDocType(detectDocType(row.getContent(), null));
+            doc.setSpaceName(space.getName());
+            doc.setSpaceType(space.getType());
+            doc.setMyPerm(permission);
+            out.add(doc);
+            picked.add(row);
+            if (out.size() >= limit) break;
+        }
+
+        Map<Long, String> blockTypes = resolveBlockTypesForSummaries(picked);
+        for (SharedDocument d : out) {
+            if ("TEXT".equals(d.getDocType()) && blockTypes.containsKey(d.getId())) {
+                d.setDocType(blockTypes.get(d.getId()));
+            }
+        }
+        return out;
+    }
+
+    private String resolveLibraryRowPerm(SharedDocumentSummary row, DocShare space,
+                                         SharedDocPermission override, Long userId, boolean sysAdmin) {
+        if (sysAdmin || Objects.equals(row.getOwnerId(), userId)) return "OWNER";
+        return override == null ? space.getMyPermission() : override.getPermission();
+    }
+
+    private Map<Long, String> resolveBlockTypesForSummaries(List<SharedDocumentSummary> rows) {
+        List<Long> needYjs = new ArrayList<>();
+        for (SharedDocumentSummary r : rows) {
+            String c = r.getContent();
+            if ("TEXT".equals(detectDocType(c, null)) && (c == null || c.length() < 500)) {
+                needYjs.add(r.getId());
+            }
+        }
+        if (needYjs.isEmpty()) return Map.of();
+        List<Object[]> raw = docRepo.findBlockDocTypesByIdIn(needYjs);
+        if (raw == null || raw.isEmpty()) return Map.of();
+        Map<Long, String> blockTypes = new HashMap<>();
+        for (Object[] r : raw) {
+            if (r != null && r[0] != null && r[1] != null) {
+                blockTypes.put(((Number) r[0]).longValue(), String.valueOf(r[1]));
+            }
+        }
+        return blockTypes;
+    }
+
+    private static Map<String, Object> emptySearchPage(int page, int size, int totalIndexed) {
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("content", List.of());
+        res.put("totalElements", 0);
+        res.put("totalPages", 0);
+        res.put("page", page);
+        res.put("size", size);
+        res.put("hasMore", false);
+        res.put("totalIndexed", totalIndexed);
+        return res;
+    }
+
+    /** 剥离 HTML 标签并解码实体、折叠空白，用于跨空间正文检索与摘要提取 */
+    static String extractPlainText(String html) {
+        if (html == null || html.isBlank()) return "";
+        String text = Jsoup.parse(html).text();
+        return text == null ? "" : text.replaceAll("\\s+", " ").trim();
+    }
+
+    /** 以关键词命中位置为中心截取纯文本摘要；正文未命中时回落开头文本或标签 */
+    static String buildSearchSnippet(String plainText, String tags, String kwLower, int maxLen) {
+        if (plainText != null && !plainText.isEmpty()) {
+            int idx = (kwLower == null || kwLower.isEmpty()) ? -1
+                    : plainText.toLowerCase(Locale.ROOT).indexOf(kwLower);
+            if (idx >= 0) {
+                int start = Math.max(0, idx - 24);
+                int end = Math.min(plainText.length(), start + maxLen);
+                return (start > 0 ? "…" : "") + plainText.substring(start, end)
+                        + (end < plainText.length() ? "…" : "");
+            }
+            return plainText.length() <= maxLen ? plainText : plainText.substring(0, maxLen) + "…";
+        }
+        if (tags != null && !tags.isBlank()) {
+            return "标签：" + tags.trim();
+        }
+        return "";
+    }
 
     /**
      * 整库导出：zip = 每篇一个 .html + 一份 index.md 清单。

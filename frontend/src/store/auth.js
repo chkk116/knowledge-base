@@ -125,11 +125,24 @@ export const useAuthStore = defineStore('auth', () => {
   // 把演示状态同步到 window，供 main.js 的全局点击拦截（无法直接访问 pinia）判断
   watch(isDemo, (v) => { window.__kbIsDemo = () => !!v }, { immediate: true })
 
+  // 防止启动阶段路由守卫与 App.vue onMounted 并发调用 fetchMe() 连发两次 /api/auth/me（体验检查 #8）
+  let fetchMeInFlight = null
+  let fetchMeInFlightToken = ''
+  let lastFetchMeAt = 0
+  let lastFetchMeToken = ''
+
   function applyToken(t, broadcast = true) {
-    token.value = t || ''
-    if (t) localStorage.setItem('kb_token', t)
+    const next = t || ''
+    if (token.value !== next) {
+      fetchMeInFlight = null
+      fetchMeInFlightToken = ''
+      lastFetchMeAt = 0
+      lastFetchMeToken = ''
+    }
+    token.value = next
+    if (next) localStorage.setItem('kb_token', next)
     else localStorage.removeItem('kb_token')
-    loggedIn.value = !!t
+    loggedIn.value = !!next
     // 接收别的标签页广播时不要回传，否则两个页会互相来回广播
     if (broadcast && authChannel) authChannel.postMessage({ type: 'token', token: token.value })
   }
@@ -196,7 +209,7 @@ export const useAuthStore = defineStore('auth', () => {
     return data
   }
 
-  async function fetchMe() {
+  async function fetchMe(force = false) {
     // 记住发起时的令牌：多标签广播换号/退出后，晚到的旧响应会把新账号覆盖掉
     const atStart = token.value
     if (!atStart) {
@@ -204,26 +217,44 @@ export const useAuthStore = defineStore('auth', () => {
       restoreCachedUser()
       return
     }
+    if (!force) {
+      if (fetchMeInFlight && fetchMeInFlightToken === atStart) return fetchMeInFlight
+      if (lastFetchMeToken === atStart && user.value && Date.now() - lastFetchMeAt < 2000) return
+    }
+    const run = (async () => {
+      try {
+        const { data } = await apiMe()
+        if (token.value !== atStart) return
+        user.value = toUser(data)
+        loggedIn.value = true
+        cacheUser(user.value)
+        lastFetchMeToken = atStart
+        lastFetchMeAt = Date.now()
+      } catch (e) {
+        if (token.value !== atStart) return
+        // 关键区分：
+        //  - 401/403：token 真的失效 → 清空登录态
+        //  - 网络错误（离线/超时）：**不能**清 token，否则断网一刷新就被登出，
+        //    离线写文档的能力也没了。此时回退到本地缓存的用户信息。
+        const status = e && (e.status || (e.response && e.response.status))
+        if (status === 401 || status === 403) {
+          applyToken('')
+          user.value = null
+          clearCachedUser()
+        } else {
+          restoreCachedUser()
+          if (!user.value) loggedIn.value = !!token.value
+        }
+      }
+    })()
+    fetchMeInFlight = run
+    fetchMeInFlightToken = atStart
     try {
-      const { data } = await apiMe()
-      if (token.value !== atStart) return
-      user.value = toUser(data)
-      loggedIn.value = true
-      cacheUser(user.value)
-    } catch (e) {
-      if (token.value !== atStart) return
-      // 关键区分：
-      //  - 401/403：token 真的失效 → 清空登录态
-      //  - 网络错误（离线/超时）：**不能**清 token，否则断网一刷新就被登出，
-      //    离线写文档的能力也没了。此时回退到本地缓存的用户信息。
-      const status = e && (e.status || (e.response && e.response.status))
-      if (status === 401 || status === 403) {
-        applyToken('')
-        user.value = null
-        clearCachedUser()
-      } else {
-        restoreCachedUser()
-        if (!user.value) loggedIn.value = !!token.value
+      await run
+    } finally {
+      if (fetchMeInFlight === run) {
+        fetchMeInFlight = null
+        fetchMeInFlightToken = ''
       }
     }
   }

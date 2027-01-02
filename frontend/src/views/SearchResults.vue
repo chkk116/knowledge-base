@@ -63,7 +63,7 @@ const highlight = (text) => {
   } catch (e) { return escapeHtml(raw) }
 }
 
-// 重新发起搜索（点击搜索按钮或回车）
+// 重新发起搜索（点击搜索按钮或回车）；条件未变时直接重跑 load()，避免 router.push 相同路径被忽略
 const doSearch = () => {
   const query = {}
   if (q.value.trim()) query.q = q.value.trim()
@@ -71,6 +71,10 @@ const doSearch = () => {
   if (sort.value && sort.value !== 'relevance') query.sort = sort.value
   if (days.value) query.days = String(days.value)
   if (tags.value.trim()) query.tags = tags.value.trim()
+  const same = ['q', 'category', 'sort', 'days', 'tags'].every(
+    (k) => String(route.query[k] || '') === String(query[k] || '')
+  )
+  if (same) { load(); return }
   router.push({ path: '/search', query })
 }
 
@@ -88,7 +92,7 @@ const load = async () => {
   sort.value = so
   days.value = dy
   tags.value = tg
-  if (!kw && !cat) { docResults.value = []; authorResults.value = []; hasSearched.value = false; return }
+  if (!kw && !cat && !tg) { docResults.value = []; authorResults.value = []; hasSearched.value = false; return }
   const seq = ++loadSeq
   loading.value = true
   error.value = ''
@@ -168,7 +172,7 @@ const list = computed(() => tab.value === 'author' ? authorResults.value : docRe
       <p v-if="loading" class="state">搜索中…</p>
       <div v-else-if="error" class="state err">
         {{ error }}
-        <button type="button" class="retry" @click="doSearch">重试</button>
+        <button type="button" class="retry" @click="load">重试</button>
       </div>
 
       <!-- 空结果：文档维度为空且作者维度有结果时，引导切到「按作者」 -->

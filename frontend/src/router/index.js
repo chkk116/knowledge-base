@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../store/auth'
-import { featureMap } from '../api/features'
+import { featureMap, resetFeatureMapCache } from '../api/features'
 import { upgradeDocPath } from '../utils/docCode'
 
 const routes = [
@@ -171,7 +171,11 @@ function loadFeatureFlags() {
   }
   return featureFlagsLoading
 }
-export function resetFeatureFlags() { featureFlags = null; featureFlagsLoading = null }
+export function resetFeatureFlags() {
+  featureFlags = null
+  featureFlagsLoading = null
+  resetFeatureMapCache()
+}
 
 // 会话初始化：直接用本地令牌恢复 user（login 时已经写过 localUser，或从后端 /me 拉取）。
 // 关键：直接访问 /admin 链接时，路由守卫可能在 App.onMounted 的 fetchMe 之前就执行，

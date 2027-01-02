@@ -58,11 +58,14 @@ function fmtTime(s) {
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
 
+const loadError = ref('')
+
 async function load(reset = false) {
   if (loading.value) { if (reset) discoverPendingReset = true; return }
   if (reset) { page.value = 0; items.value = []; finished.value = false }
   if (finished.value) return
   loading.value = true
+  loadError.value = ''
   try {
     const { data } = await listDocs(page.value, PAGE_SIZE, sort.value || undefined, undefined, cat.value || undefined)
     const list = data?.content || []
@@ -71,7 +74,8 @@ async function load(reset = false) {
     finished.value = list.length < PAGE_SIZE
     page.value += 1
   } catch {
-    finished.value = true
+    // 加载失败走明确错误态与重试入口，绝不伪装成「还没有公开文章」（体验检查 #7）
+    loadError.value = items.value.length ? '加载更多失败，点击重试' : '文章加载失败，请检查网络后重试'
   } finally {
     loading.value = false
     if (discoverPendingReset) { discoverPendingReset = false; load(true) }
@@ -85,11 +89,12 @@ function switchSort(s) { if (sort.value === s) return; sort.value = s; load(true
 function switchCat(c) { if (cat.value === c) return; cat.value = c; load(true) }
 
 function onScroll(e) {
+  if (loadError.value) return
   const el = e.target
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - 220) load()
 }
 
-const showEmpty = computed(() => !loading.value && !items.value.length)
+const showEmpty = computed(() => !loading.value && !loadError.value && !items.value.length)
 
 onMounted(async () => {
   cats.value = await categories().then((r) => r.data || []).catch(() => [])
@@ -145,9 +150,18 @@ onUnmounted(() => { /* nothing */ })
         </button>
 
         <div v-if="loading" class="more">加载中…</div>
+        <button v-else-if="loadError && items.length" class="more-retry" type="button" @click="load(false)">{{ loadError }}</button>
         <div v-else-if="finished && items.length" class="more">— 已经到底了 —</div>
 
-        <div v-if="showEmpty" class="m-card">
+        <div v-if="!loading && loadError && !items.length" class="m-card">
+          <div class="m-empty">
+            <span class="ico"><el-icon :size="30"><WarningFilled /></el-icon></span>
+            <div>{{ loadError }}</div>
+            <button class="m-btn sm" style="margin-top:8px" type="button" @click="load(true)">重试</button>
+          </div>
+        </div>
+
+        <div v-else-if="showEmpty" class="m-card">
           <div class="m-empty">
             <span class="ico"><el-icon :size="30"><Compass /></el-icon></span>
             <div>还没有公开文章</div>
@@ -208,4 +222,8 @@ onUnmounted(() => { /* nothing */ })
 .p-stat { display: inline-flex; align-items: center; gap: 3px; }
 
 .more { text-align: center; font-size: 12.5px; color: var(--m-text-dim); padding: 10px 0 4px; }
+.more-retry {
+  display: block; width: 100%; border: 1px solid var(--m-border); background: var(--m-card);
+  color: var(--m-danger); border-radius: 10px; font-size: 13px; padding: 10px 12px; margin-top: 6px; cursor: pointer;
+}
 </style>

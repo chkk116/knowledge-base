@@ -44,6 +44,12 @@ export const listShareDocs = (id) => api.get('/doc-shares/' + pid(id) + '/docs')
 // withContent=true 时一并返回正文（服务端截断到 20000 字符），供「全部文档」做正文检索
 export const listAllShareDocs = (withContent = false) =>
   api.get('/doc-shares/docs/all', { params: withContent ? { withContent: true } : {} })
+// 跨空间服务端全文检索（标题 + 标签 + 正文纯文本，真实分页与总数）
+export const searchShareDocs = (params) =>
+  api.get('/doc-shares/docs/search', { params })
+// 跨空间最近文档（覆盖全部可读空间，按 updatedAt 倒序取前 size 篇）
+export const recentShareDocs = (size = 6) =>
+  api.get('/doc-shares/docs/recent', { params: { size } })
 
 /**
  * 整库导出：返回 zip 的 Blob（需 DOC_EXPORT 权限，ADMIN 隐式拥有）。

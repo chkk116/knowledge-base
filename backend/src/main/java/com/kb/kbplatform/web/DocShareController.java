@@ -242,6 +242,22 @@ public class DocShareController {
         return svc.listAllDocsForList(resolveUserId(c), isSysAdmin(c), withContent);
     }
 
+    /** 跨空间服务端全文检索（标题 / 标签 / 正文纯文本），返回分页结构与真实总数。 */
+    @GetMapping("/docs/search")
+    public Map<String, Object> searchDocs(@RequestAttribute("kbUser") TokenClaims c,
+                                          @RequestParam(value = "q", defaultValue = "") String q,
+                                          @RequestParam(value = "page", defaultValue = "0") int page,
+                                          @RequestParam(value = "size", defaultValue = "20") int size) {
+        return svc.searchLibraryDocs(resolveUserId(c), isSysAdmin(c), q, page, size);
+    }
+
+    /** 跨空间最近文档（覆盖全部可读空间，按 updatedAt 倒序取前 size 篇）。 */
+    @GetMapping("/docs/recent")
+    public List<SharedDocument> recentDocs(@RequestAttribute("kbUser") TokenClaims c,
+                                           @RequestParam(value = "size", defaultValue = "6") int size) {
+        return svc.recentLibraryDocs(resolveUserId(c), isSysAdmin(c), size);
+    }
+
     /**
      * 整库导出：把当前用户可读的全部共享文档打包成 zip 下载。
      *

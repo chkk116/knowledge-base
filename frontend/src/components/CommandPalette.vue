@@ -30,8 +30,10 @@ function flagOpen(k) {
   return st.enabled !== false || st.closeMode === 'MAINTENANCE'
 }
 async function loadFlags() {
+  if (!auth.loggedIn) { flags.value = {}; return }
   try { const { data } = await featureMap(); flags.value = data || {} } catch { /* 静默回落 */ }
 }
+watch(() => auth.loggedIn, (v) => { if (v) loadFlags(); else flags.value = {} })
 onMounted(() => { loadFlags(); window.addEventListener('kb:feature-flags-changed', loadFlags) })
 onBeforeUnmount(() => window.removeEventListener('kb:feature-flags-changed', loadFlags))
 

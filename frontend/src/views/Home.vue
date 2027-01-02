@@ -14,6 +14,8 @@ import { splitTags, cleanSnippetMarkdown, extractFirstImage } from '../utils/tex
 import { resolveUrl } from '../utils/runtimeBase'
 import { errMsg } from '../utils/errMsg'
 import { guardClick, releaseClick } from '../utils/clickGuard'
+import { upgradeDocPath } from '../utils/docCode'
+import { DEFAULT_HOME_PAGE_SIZE, parseHomeQuery, buildHomeQuery } from '../utils/homeQuery'
 
 const router = useRouter()
 const route = useRoute()
@@ -34,7 +36,7 @@ const error = ref('')        // 列表/搜索加载失败提示
 const mode = ref('list')     // 'list' = 全部帖子（服务端分页） | 'search' = 搜索结果
 
 const currentPage = ref(1)
-const pageSize = ref(16)
+const pageSize = ref(DEFAULT_HOME_PAGE_SIZE)
 const total = ref(0)
 /** 修改时间比发布时间晚一天以上才算「更新过」：同一天的排版修正不值得单独提一句 */
 // 与 utils/time 的 fromNow 同口径：取 yyyy-MM-ddTHH:mm:ss 前 19 位按本地时间解析，
@@ -183,25 +185,23 @@ let loadSeq = 0
 // 现在把 标签/分类/作者/页码/排序 都写进 query，后退能原样回来。
 let applyingQuery = false
 const readQuery = () => {
-  tag.value = route.query.tag ? String(route.query.tag) : ''
-  category.value = route.query.cat ? String(route.query.cat) : ''
-  const a = Number(route.query.author)
-  authorId.value = Number.isInteger(a) && a > 0 ? a : null
-  const p = Number(route.query.page)
-  currentPage.value = Number.isInteger(p) && p > 0 ? p : 1
-  sort.value = route.query.sort ? String(route.query.sort) : 'latest'
+  const parsed = parseHomeQuery(route.query)
+  tag.value = parsed.tag
+  category.value = parsed.category
+  authorId.value = parsed.authorId
+  currentPage.value = parsed.currentPage
+  pageSize.value = parsed.pageSize
+  sort.value = parsed.sort
 }
 const writeQuery = () => {
-  // 以现有 query 为底：外部带进来的参数（如 ?from=、utm 之类）不该因为我们改了个筛选就被清掉
-  const next = { ...route.query }
-  delete next.tag; delete next.cat; delete next.author; delete next.page; delete next.sort
-  if (tag.value) next.tag = tag.value
-  if (category.value) next.cat = category.value
-  if (authorId.value) next.author = String(authorId.value)
-  if (currentPage.value > 1) next.page = String(currentPage.value)
-  if (sort.value && sort.value !== 'latest') next.sort = sort.value
-  const cur = route.query
-  const same = ['tag', 'cat', 'author', 'page', 'sort'].every((k) => String(cur[k] || '') === String(next[k] || ''))
+  const { next, same } = buildHomeQuery(route.query, {
+    tag: tag.value,
+    category: category.value,
+    authorId: authorId.value,
+    currentPage: currentPage.value,
+    pageSize: pageSize.value,
+    sort: sort.value,
+  })
   if (same) return
   applyingQuery = true
   router.replace({ query: next }).finally(() => { nextTick(() => { applyingQuery = false }) })
@@ -291,11 +291,12 @@ const onEmptySearch = () => {
 }
 
 const doSearch = () => {
-  // 空输入不跳转：原路由跳转逻辑保留，仅空输入时给抖动反馈
-  if (!q.value.trim() && !category.value && !author.value.trim()) { onEmptySearch(); return }
+  // 空输入不跳转：已选分类或标签时允许直接带筛选跳搜索页（体验检查 #5）
+  if (!q.value.trim() && !category.value && !tag.value && !author.value.trim()) { onEmptySearch(); return }
   const query = {}
   if (q.value.trim()) query.q = q.value.trim()
   if (category.value) query.category = category.value
+  if (tag.value) query.tags = tag.value
   router.push({ path: '/search', query })
 }
 
@@ -309,7 +310,18 @@ const reset = () => {
   loadPosts()
 }
 
+const docHref = (id) => upgradeDocPath('/post/' + id) || ('/post/' + id)
 const openPost = (id) => router.push('/post/' + id)
+const onTitleClick = (e, id) => {
+  // 保留 Ctrl/Cmd/Shift/中键 新标签页打开原生行为；普通左键走 SPA 导航且不冒泡到卡片
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+    e.stopPropagation()
+    return
+  }
+  e.preventDefault()
+  e.stopPropagation()
+  openPost(id)
+}
 
 // 切换排序（列表模式）：重置到第一页并按新排序拉取
 const onSortChange = () => {
@@ -521,7 +533,7 @@ onMounted(async () => {
                 <span class="cat-badge" :class="'b-' + catBadge(d.category).cls" :title="d.category">
                   <el-icon><component :is="catBadge(d.category).icon" /></el-icon>
                 </span>
-                <span class="title">{{ d.title }}</span>
+                <a class="title title-link" :href="docHref(d.id)" @click="onTitleClick($event, d.id)">{{ d.title }}</a>
                 <span class="side">
                   <span class="top" v-if="d.pinned" title="置顶">置顶</span>
                   <span class="hot" v-if="d.hot" title="热帖">HOT</span>
@@ -724,6 +736,9 @@ html.dark .b-dev { background: rgb(79 70 229 / .2); color: #a5b4fc; }
 html.dark .b-biz { background: rgb(217 119 6 / .2); color: #fcd34d; }
 html.dark .b-def { background: rgb(100 116 139 / .2); color: #94a3b8; }
 .title { font-weight: 600; font-size: 16px; }
+.title-link { color: inherit; text-decoration: none; }
+.title-link:hover { color: var(--el-color-primary); }
+.title-link:focus-visible { color: var(--el-color-primary); text-decoration: underline; outline: 2px solid var(--el-color-primary); outline-offset: 2px; border-radius: 4px; }
 .score { color: var(--el-color-primary); font-size: 12px; }
 .side { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .hot { display: inline-flex; align-items: center; justify-content: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; letter-spacing: .5px; color: #dc2626; background: #fee2e2; }

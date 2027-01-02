@@ -17,7 +17,7 @@ import MenuIcon from './components/MenuIcon.vue'
 import { useNotificationStore } from './store/notification'
 import { reader, closeReader, startDrag, startResize, clampToViewport } from './store/reader'
 import { enhanceVideos, bindImgLightbox, absolutizeMedia } from './utils/mediaEnhance'
-import { featureMap } from './api/features'
+import { featureMap, resetFeatureMapCache } from './api/features'
 import { appearanceLogo as siteLogo, appearanceSiteName, appearanceShowName, loadAppearance, resetAppearance } from './utils/appearance'
 import CommandPalette from './components/CommandPalette.vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn.mjs'
@@ -107,8 +107,8 @@ onUnmounted(() => window.removeEventListener('kb:feature-flags-changed', onFlags
 // 登录态变化（登录 / 登出 / 令牌过期）时同步 SSE 连接与未读
 // 登录成功后补拉水印配置（覆盖「本页登录」场景，否则水印参数仍是 localStorage 兜底值）
 watch(() => auth.loggedIn, (v) => {
-  if (v) { notification.connect(); wm.load(); loadAppearance() }   // SPA 登录不刷新页面也要拉自定义 Logo
-  else { notification.disconnect(); notification.setUnread(0); resetAppearance() }   // 登出恢复内置默认，与匿名态一致
+  if (v) { notification.connect(); wm.load(); loadFlags(); loadAppearance() }   // SPA 登录不刷新页面也要拉自定义 Logo 与功能开关
+  else { notification.disconnect(); notification.setUnread(0); resetAppearance(); resetFeatureMapCache(); featureFlags.value = {} }   // 登出恢复内置默认，与匿名态一致
 })
 
 // 浏览器窗口缩放 / 全屏切换时，把阅读浮窗夹回可视区内（避免被挤出屏幕外）
@@ -129,14 +129,15 @@ window.addEventListener('kb-unauthorized', onUnauthorized)
 onUnmounted(() => window.removeEventListener('kb-unauthorized', onUnauthorized))
 
 // 登录页 / 独立阅读窗口：独立整页，不带侧边栏与顶栏。
-// 首次导航完成前 route 仍是 START_LOCATION（path='/'、matched 为空），若按普通页渲染会
-// 闪一帧带旧标签的外壳（刷新 /login 时尤其明显）；就绪前一律按 barePage 只渲染 router-view。
+// 首次导航完成前 route 仍是 START_LOCATION（path='/'、matched 为空），
+// 模板在 !routerReady 时只渲染占位壳而不挂载 router-view，避免 Home.vue 在 barePage 分支挂载一次、
+// routerReady 变 true 切回主壳时再销毁重建一次导致首屏 5 个接口全部双发（体验检查 #8）。
 const routerReady = ref(route.matched.length > 0)
 router.isReady().then(() => { routerReady.value = true }).catch(() => { routerReady.value = true })
 // 桌面端内嵌编辑器：?embed=1 只去掉站点外壳，但仍要套全局水印（否则内嵌的正文截图没有溯源信息）
 const embedded = computed(() => String(route.query.embed || '') === '1')
 const barePage = computed(() =>
-  !routerReady.value || route.path === '/login' || route.path.startsWith('/reader/')
+  route.path === '/login' || route.path.startsWith('/reader/')
 )
 /** 两处 el-watermark 共用的属性，避免复制粘贴后其中一处漏改 */
 const watermarkProps = computed(() => ({
@@ -211,12 +212,14 @@ const HOME_TAB = { path: '/', title: '首页', pinned: true }
 const TABS_KEY = 'kb_tabs'
 /**
  * router-view 的 key：默认按 fullPath（页面级重建，最省心），
- * 但协作空间切文档只是改 ?doc=，按 fullPath 会把整个空间卸载重建——
- * 空间信息、成员、配额、文档列表全部重拉一遍，画面还会闪一下（UI 评审 2026-12-08）。
- * DocShareWorkspace 自己 watch 了 route.query.doc，所以这里只按 path 就够。
+ * 但首页（/）、搜索页（/search）、协作空间（/doc-shares/...）自身都已 watch 了 route.query，
+ * 若按 fullPath 重建，翻页/切筛选会把整页卸载重挂（导致首页 pageSize 复位回 16 且分类/标签/概览全重拉，
+ * 体验检查 #1/#8）。这些页面只按 path 复用组件实例即可。
  */
 const routeKey = computed(() => (
-  route.path.startsWith('/doc-shares/') ? route.path : route.fullPath
+  route.path === '/' || route.path === '/search' || route.path.startsWith('/doc-shares/')
+    ? route.path
+    : route.fullPath
 ))
 
 const tabs = ref([{ ...HOME_TAB }])
@@ -355,8 +358,16 @@ function clearGlobalSearch() {
 }
 function doGlobalSearch() {
   const q = (globalQ.value || '').trim()
-  if (!q) return
-  router.push({ path: '/search', query: { q } })
+  // 从首页或搜索页发起顶栏搜索时，继承当前已选分类与标签，避免筛选条件莫名丢失（体验检查 #5）
+  const keepFilters = route.path === '/' || route.path === '/search'
+  const cat = keepFilters ? String(route.query.category || route.query.cat || '').trim() : ''
+  const tags = keepFilters ? String(route.query.tags || route.query.tag || '').trim() : ''
+  if (!q && !cat && !tags) return
+  const query = {}
+  if (q) query.q = q
+  if (cat) query.category = cat
+  if (tags) query.tags = tags
+  router.push({ path: '/search', query })
 }
 
 // 小窗阅读：图片点开放大 + 视频增强（16:9 占位/倍速/全屏/画中画），样式在全局 responsive.css
@@ -1013,8 +1024,11 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
 <template>
   <!-- 全局中文 locale（Element Plus 已改按需注册，locale 由 ConfigProvider 提供） -->
   <el-config-provider :locale="zhCn">
+  <!-- 首次路由就绪前不提前挂载 router-view，防止目标页先挂进 barePage 又切到主壳导致首屏双请求 -->
+  <div v-if="!routerReady" style="min-height:100vh"></div>
+
   <!-- 登录页 / 独立阅读窗口：独立整页，不带菜单 -->
-  <router-view v-if="barePage && !embedded" />
+  <router-view v-else-if="barePage && !embedded" />
 
   <!-- 内嵌编辑器：不带站点外壳，但保留全局水印 -->
   <el-watermark v-else-if="embedded" v-bind="watermarkProps">
@@ -1293,8 +1307,8 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
   </el-container>
   </div>
   </el-watermark>
-  <!-- 全局命令面板（Ctrl/⌘ + K）：只在带菜单的主界面挂载，登录页/独立阅读窗不掺和 -->
-  <CommandPalette v-if="!barePage" />
+  <!-- 全局命令面板（Ctrl/⌘ + K）：只在路由就绪且带菜单的主界面挂载，登录页/独立阅读窗不掺和 -->
+  <CommandPalette v-if="routerReady && !barePage" />
   <!-- 意见反馈弹窗（顶部头像菜单 → 意见反馈）；此前只改了 fbOpen，没有渲染组件，点了没反应 -->
   <ReportDialog v-model="fbOpen" target-type="FEEDBACK" />
   </el-config-provider>

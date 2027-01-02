@@ -13,7 +13,7 @@ import { toDate } from '../../utils/time'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../../store/auth'
-import { listMyShares, listShareDocs } from '../../api/docShare'
+import { recentShareDocs, listAllShareDocs } from '../../api/docShare'
 import { homeOverview, listAnnouncements, listDocs } from '../../api/kb'
 import { getStats } from '../../utils/readStats'
 import { listQueuedDocs, listCachedDocs } from '../../utils/offlineStore'
@@ -142,6 +142,7 @@ function openAnn(a) {
 }
 
 let homeLoadPending = false
+let homeRecallSeq = 0
 // ⚠️ 并发守卫必须用**独立的在途标志**，不能用 loading：loading 初值就是 true（首屏骨架屏），
 // 拿它判断会把「首次 load」直接吞掉 → 首页永远停在骨架屏（外部审查 batch 引入的回归）。
 let loadingNow = false
@@ -159,41 +160,47 @@ async function load() {
   studyPlanSummary().then((r) => { planDue.value = r.data?.due || 0 }).catch(() => {})
   flashcardSummary().then((r) => { cardDue.value = r.data?.due || 0 }).catch(() => {})
   try {
-    const [list, q] = await Promise.all([
+    // 跨空间最近文档走专用接口 /doc-shares/docs/recent（1 次请求覆盖全部可读空间，
+    // 不再只查前 4 个空间导致第 5+ 空间的新文档被遗漏，体验检查 #6）
+    const [list, q, recentRows] = await Promise.all([
       mySpaces(true).catch(() => []),
-      listQueuedDocs().catch(() => [])
+      listQueuedDocs().catch(() => []),
+      recentShareDocs(6).then((r) => (Array.isArray(r.data) ? r.data : [])).catch(() => null),
     ])
     spaces.value = list
     offlineDocs.value = q
     spaceId.value = await resolveDefaultSpaceId().catch(() => null)
 
-    // 聚合各空间最近 3 篇文档，取最新 6 篇做「最近文档」
-    const buckets = await Promise.all(
-      list.slice(0, 4).map(async (s) => {
-        try {
-          const { data } = await listShareDocs(s.id)
-          return (data || []).map((d) => ({ spaceId: s.id, spaceName: s.name, doc: d }))
-        } catch { return [] }
-      })
-    )
-    const all = buckets.flat()
-    recent.value = all
-      .sort((a, b) => new Date(b.doc.updatedAt || b.doc.createdAt || 0) - new Date(a.doc.updatedAt || a.doc.createdAt || 0))
-      .slice(0, 6)
-    // 每日回顾要用**全部**文档做候选池，不能复用「最近 6 篇」，否则挑出来还是刚看过的
-    loadRecall(all)
-
-    // 离线（或接口拿不到数据）时回退到本地缓存，保证首页不是空的
-    if (!recent.value.length) {
+    if (Array.isArray(recentRows) && recentRows.length) {
+      recent.value = recentRows.map((d) => ({
+        spaceId: d.shareId,
+        spaceName: d.spaceName || '文档空间',
+        doc: d,
+      }))
+      fromCache.value = false
+    } else {
+      // 离线（或接口拿不到数据）时回退到本地缓存，保证首页不是空的
       const cached = await listCachedDocs().catch(() => [])
       recent.value = cached.slice(0, 6).map((c) => ({
         spaceId: c.spaceId, spaceName: c.spaceName || '离线缓存',
         doc: { id: c.docId, title: c.title, updatedAt: c.cachedAt }
       }))
       fromCache.value = recent.value.length > 0
-    } else {
-      fromCache.value = false
     }
+
+    // 每日回顾：异步拉取全空间轻量元数据（无正文），既覆盖全部空间又不阻塞首屏渲染
+    const seq = ++homeRecallSeq
+    listAllShareDocs(false)
+      .then((r) => {
+        if (seq !== homeRecallSeq) return
+        const all = (Array.isArray(r.data) ? r.data : []).map((d) => ({
+          spaceId: d.shareId,
+          spaceName: d.spaceName || '文档空间',
+          doc: d,
+        }))
+        loadRecall(all)
+      })
+      .catch(() => {})
   } finally {
     loadingNow = false
     loading.value = false
