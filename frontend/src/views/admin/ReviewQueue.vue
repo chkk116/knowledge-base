@@ -16,12 +16,15 @@ const activeTab = ref('docs')
 
 /* ---------- 文章审核 ---------- */
 const items = ref([])
-const loading = ref(true)   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
+const loading = ref(true)
+let docsInFlight = false   // N126：初值 true，首帧不闪「暂无数据」；各页 load() 都有 finally 复位
 const loadFailed = ref(false)
 const docsLoaded = ref(false)
 
 const fmt = (t) => (t ? String(t).replace('T', ' ').slice(0, 16) : '—')
 const loadDocs = async () => {
+  if (docsInFlight) return
+  docsInFlight = true
   loading.value = true
   loadFailed.value = false
   try {
@@ -32,6 +35,7 @@ const loadDocs = async () => {
     loadFailed.value = true
     ElMessage.error(errMsg(e, '加载失败'))
   } finally {
+    docsInFlight = false
     loading.value = false
   }
 }
@@ -64,10 +68,13 @@ const reject = async (d) => {
 /* ---------- 头像审核 ---------- */
 const avatars = ref([])
 const loadingAv = ref(false)
+let avatarsInFlight = false
 const loadAvFailed = ref(false)
 const avatarsLoaded = ref(false)
 
 const loadAvatars = async () => {
+  if (avatarsInFlight) return
+  avatarsInFlight = true
   loadingAv.value = true
   loadAvFailed.value = false
   try {
@@ -78,6 +85,7 @@ const loadAvatars = async () => {
     loadAvFailed.value = true
     ElMessage.error(errMsg(e, '加载失败'))
   } finally {
+    avatarsInFlight = false
     loadingAv.value = false
   }
 }

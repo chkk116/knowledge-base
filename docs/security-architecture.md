@@ -47,7 +47,7 @@
   - 协作空间与单篇共享文档均支持「禁止复制正文 / 防截屏与防录屏 / 强制个人水印 / 禁止导出与外部编辑器打开」四项安全属性；
   - 空间级安全属性由空间管理员（或系统管理员）配置，立即对空间内全部现有与新建文档生效，并与单篇文档安全属性按逻辑或叠加（`effective = space || doc`，仅内存合并绝不污染文档自身开关）；服务端在 Office 导出、整库 ZIP 导出与公开外链读取处统一强制执行，移动 Web（`MobileDocView`）只读视图同样完整应用四项限制。
 - **富文本与表格 XSS 防护**：
-  - 富文本写入走前端 `sanitizeDocHtml()` + 服务端 `HtmlSanitizer` 双层白名单净化，剔除 `<script>`、`<iframe>`、`<svg>`、`on*` 事件属性与 `javascript:` 协议；编辑器格式标签 `s`/`mark`/`hr` 与待办容器 `div[data-w-e-type=todo]` 放行，`input` 仅保留 `type=checkbox` 且带 `disabled` 的待办复选框并清空其余属性，其余表单与输入元素全部移除；
+  - 富文本写入走前端 `sanitizeDocHtml()` + 服务端 `HtmlSanitizer` 双层白名单净化，剔除 `<script>`、`<iframe>`、`<svg>`、`on*` 事件属性与 `javascript:` 协议；编辑器格式标签 `s`/`mark`/`hr` 与待办容器 `div[data-w-e-type=todo]`、`ul[data-type=taskList] > li[data-type=taskItem]` 放行，`input` 仅保留 `type=checkbox` 的待办复选框并统一强制 `disabled`、清空其余属性，其余表单与输入元素全部移除；
   - 外站图片/音视频不自动发第三方请求，仅放行站内 `/uploads`、`/emojis` 与内联 `data:image`；
   - Excel 附件在线预览使用 `sheet_to_json` + Vue 纯文本插值渲染（禁用 `v-html`），在转换前先将 `!ref` 工作表范围收缩到 500 行 × 50 列，防止伪造超大 `!ref` 范围在截断前耗尽内存；
   - 协同表格块 `SpreadsheetBlock.vue` 对 `x-data-spreadsheet@1.1.9` 的 `editor.textlineEl.html` 注入 `textContent` 运行时保护，阻断编辑含 HTML 单元格时的脚本执行（核查构建产物中 `eval`/`new Function`/`document.write` 均为 0 处，且 `child()` 字符串插入走 `createTextNode`）。
