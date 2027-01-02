@@ -18,6 +18,7 @@ import MobileCommentSection from './MobileCommentSection.vue'
 import { enhanceVideos, bindImgLightbox, absolutizeMedia, absolutizeMediaHtml } from '../../utils/mediaEnhance'
 import { resolveUrl } from '../../utils/runtimeBase'
 import { guardClick, releaseClick } from '../../utils/clickGuard'
+import { highlightPassageNonDestructive, clearNonDestructiveCiteHighlight } from '../../utils/citeHighlight'
 import { useEditor, EditorContent } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import TaskList from '@tiptap/extension-task-list'
@@ -48,6 +49,11 @@ const faved = ref(false)
 const likeCount = ref(0)
 const scrolled = ref(false)
 const lightboxSrc = ref('')
+const citeHighlighted = ref(false)
+function clearCite() {
+  clearNonDestructiveCiteHighlight()
+  citeHighlighted.value = false
+}
 
 const html = computed(() => doc.value?.content || '')
 
@@ -75,8 +81,15 @@ watch(html, async (v) => {
   absolutizeMedia(el)
   enhanceVideos(el)
   bindImgLightbox(el, (src) => { if (src) lightboxSrc.value = src })
+  const hl = route.query.hl ? String(route.query.hl) : ''
+  if (hl) {
+    const res = highlightPassageNonDestructive(el, hl)
+    citeHighlighted.value = !!res.found
+  } else {
+    clearCite()
+  }
 }, { immediate: true })
-onBeforeUnmount(() => { try { editor.value?.destroy() } catch { /* ignore */ } })
+onBeforeUnmount(() => { clearNonDestructiveCiteHighlight(); try { editor.value?.destroy() } catch { /* ignore */ } })
 
 // ---------- 评论（逻辑收进 MobileCommentSection，这里只保留计数 + 定位） ----------
 const commentCount = ref(0)
@@ -253,6 +266,10 @@ watch(() => currentDocId(), (nv, ov) => {
         </div>
 
         <div class="body">
+          <div v-if="citeHighlighted" class="m-cite-bar">
+            <span>已定位到 AI 引用段落</span>
+            <button type="button" @click="clearCite">清除</button>
+          </div>
           <EditorContent :editor="editor" />
           <p v-if="!html" style="color:var(--m-text-dim)">（空文档）</p>
         </div>

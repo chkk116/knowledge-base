@@ -16,21 +16,22 @@ import {
   aiAsk, listAiModels, listConversations, createConversation,
   deleteConversation, batchDeleteConversations, listMessages, updateConversation, aiStatus
 } from '../../api/ai'
-import { search } from '../../api/kb'
 import { recognizeLocal } from '../../utils/localOcr'
 import { useAiFeedback } from '../../features/ai/useAiFeedback'
 import { compressImage } from '../../utils/imageCompress'
 import { parseDocument, DOC_EXTS } from '../../utils/docParse'
 import { runLocalAgent } from '../../utils/localAgent'
-import { createMyDoc, updateMyDoc, listMyDocs } from '../../api/kb'
+import { createMyDoc, updateMyDoc, listMyDocs, listDocsBrief } from '../../api/kb'
 import { listMyFiles } from '../../api/file'
 import api from '../../api/request'
 import { buildFlowchartGraph, flowchartHtml } from '../../utils/flowchartGen'
-import { createShareDoc, updateShareDoc, getShareDoc } from '../../api/docShare'
+import { createShareDoc, updateShareDoc, getShareDoc, listMyShares } from '../../api/docShare'
 import { shareDocPath, normalizeNavPath } from '../../utils/docPath'
 import { resolveDefaultSpaceId } from '../../utils/spaceResolver'
 import { agentCreateQuestions } from '../../utils/questionGen'
-import { sanitizeInput, mdToHtml, toDocHtml, buildQuestionWithAttachments } from '../../utils/aiPure'
+import { sanitizeInput, toDocHtml, buildQuestionWithAttachments } from '../../utils/aiPure'
+import { extractHighlightAnchor } from '../../utils/citeHighlight'
+import { groupConversations } from '../../features/ai/convGroups'
 import MarkdownIt from 'markdown-it'
 
 const router = useRouter()
@@ -98,7 +99,101 @@ async function copyAnswer(m, idx) {
   copyResetTimer = setTimeout(() => { copiedIdx.value = -1 }, 1800)
 }
 function openSource(s) {
-  if (s && s.id != null) router.push('/post/' + s.id)
+  if (!s) return
+  const hl = extractHighlightAnchor(s.snippet)
+  const query = hl ? { hl } : {}
+  // 共享文档来源必须跳带空间鉴权的 /doc/:spaceId/:docId，不再误跳公开文章页
+  if (s.shareId != null) {
+    router.push({ path: `/doc/${s.shareId}/${s.docId ?? s.id}`, query })
+    return
+  }
+  const docId = s.id ?? s.docId
+  if (docId != null) router.push({ path: '/post/' + docId, query })
+}
+
+// ---- 历史会话整理：搜索 + 置顶（与桌面端共用 localStorage 键） + 按日期分组 ----
+const convSearch = ref('')
+const pinnedConvKey = () => 'kb_ai_pinned_' + (auth.user?.id || auth.user?.username || 'anon')
+const pinnedConvIds = ref([])
+function loadPinnedConvs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(pinnedConvKey()) || '[]')
+    pinnedConvIds.value = Array.isArray(raw) ? raw.map((x) => String(x)) : []
+  } catch { pinnedConvIds.value = [] }
+}
+function isConvPinned(id) { return pinnedConvIds.value.includes(String(id)) }
+function togglePinConv(id) {
+  const key = String(id)
+  const next = isConvPinned(key)
+    ? pinnedConvIds.value.filter((x) => x !== key)
+    : [key, ...pinnedConvIds.value]
+  pinnedConvIds.value = next
+  try { localStorage.setItem(pinnedConvKey(), JSON.stringify(next)) } catch { /* ignore */ }
+}
+const groupedConversations = computed(() =>
+  groupConversations(conversations.value, { query: convSearch.value, pinnedIds: pinnedConvIds.value })
+)
+
+// ---- 检索范围限定（仅知识库模式）：可选共享空间或公开文章 ----
+const scopeOpen = ref(false)
+const scopeLoading = ref(false)
+const scopeLoaded = ref(false)
+const scopeFilter = ref('')
+const scopeSpaces = ref([])
+const scopeDocs = ref([])
+const selectedScopeSpaces = ref([])
+const selectedScopeDocs = ref([])
+const hasScope = computed(() => selectedScopeSpaces.value.length > 0 || selectedScopeDocs.value.length > 0)
+const scopeCount = computed(() => selectedScopeSpaces.value.length + selectedScopeDocs.value.length)
+const filteredScopeSpaces = computed(() => {
+  const kw = scopeFilter.value.trim().toLowerCase()
+  return kw ? scopeSpaces.value.filter((s) => (s.name || '').toLowerCase().includes(kw)) : scopeSpaces.value
+})
+const filteredScopeDocs = computed(() => {
+  const kw = scopeFilter.value.trim().toLowerCase()
+  return kw ? scopeDocs.value.filter((d) => (d.title || '').toLowerCase().includes(kw)) : scopeDocs.value
+})
+async function openScopeSheet() {
+  scopeOpen.value = true
+  if (scopeLoaded.value || scopeLoading.value) return
+  scopeLoading.value = true
+  try {
+    const [spRes, docRes] = await Promise.all([
+      listMyShares().catch(() => ({ data: [] })),
+      listDocsBrief(50).catch(() => ({ data: [] })),
+    ])
+    scopeSpaces.value = (Array.isArray(spRes?.data) ? spRes.data : [])
+      .filter((s) => s && s.id && s.status !== 'ARCHIVED')
+      .map((s) => ({ id: Number(s.id), name: s.name || ('空间 #' + s.id) }))
+    const rawDocs = Array.isArray(docRes?.data) ? docRes.data : (docRes?.data?.content || [])
+    scopeDocs.value = rawDocs
+      .filter((d) => d && d.id)
+      .map((d) => ({ id: Number(d.id), title: d.title || ('文章 #' + d.id) }))
+    scopeLoaded.value = true
+  } finally {
+    scopeLoading.value = false
+  }
+}
+function isSpaceScoped(id) { return selectedScopeSpaces.value.some((s) => s.id === id) }
+function toggleScopeSpace(s) {
+  if (isSpaceScoped(s.id)) selectedScopeSpaces.value = selectedScopeSpaces.value.filter((x) => x.id !== s.id)
+  else if (selectedScopeSpaces.value.length < 10) selectedScopeSpaces.value = [...selectedScopeSpaces.value, s]
+}
+function isDocScoped(id) { return selectedScopeDocs.value.some((d) => d.id === id) }
+function toggleScopeDoc(d) {
+  if (isDocScoped(d.id)) selectedScopeDocs.value = selectedScopeDocs.value.filter((x) => x.id !== d.id)
+  else if (selectedScopeDocs.value.length < 10) selectedScopeDocs.value = [...selectedScopeDocs.value, d]
+}
+function clearScope() {
+  selectedScopeSpaces.value = []
+  selectedScopeDocs.value = []
+}
+function scopePayload() {
+  if (mode.value !== 'kb' || !hasScope.value) return null
+  return {
+    shareIds: selectedScopeSpaces.value.map((s) => s.id),
+    docIds: selectedScopeDocs.value.map((d) => d.id),
+  }
 }
 
 /* ---------- 服务可用性横幅：额度耗尽 / 限流 / 未配置模型（与桌面端同一套 /ai/status） ----------
@@ -186,7 +281,6 @@ const KB_SUGS = ['如何发布一篇文章？', '知识库支持哪些内容格�
 const GENERAL_SUGS = ['用三句话解释什么是向量数据库', '帮我把这段话润色得更正式', '推荐几本讲系统设计的好书', '写一个 Python 读取 Excel 的例子']
 const AGENT_SUGS = ['帮我出 5 道关于请假流程的单选题，加进题库', '帮我梳理知识库里关于入职流程的全部文档并给出要点', '检索项目资料并写一份周报草稿']
 const sugs = computed(() => (mode.value === 'agent' ? AGENT_SUGS : (mode.value === 'general' ? GENERAL_SUGS : KB_SUGS)))
-const agentReady = computed(() => !!localStorage.getItem('kb_agent_endpoint'))
 
 // ---------- Markdown：html:false 会转义源里的裸 HTML，AI 返回内容不会变成 XSS ----------
 // 刻意不接 prism 高亮：桌面版那套 prism 语言组件有「全局 Prism 求值顺序」的坑，
@@ -227,7 +321,7 @@ function buildMeta(data) {
 }
 
 /* ---------- 回答反馈：复用桌面版状态机（同一张 kb_ai_qa_log），提示走移动端轻量 toast ---------- */
-const { FB_REASONS, fbBusy, rateMsg, submitRate } = useAiFeedback({
+const { FB_REASONS, rateMsg, submitRate } = useAiFeedback({
   notify: {
     success: (msg) => window.__kbMsg?.success?.(msg),
     error: (msg) => window.__kbMsg?.error?.(msg),
@@ -497,70 +591,6 @@ async function callHermes(q, hist, signal) {
   if (!resp.ok) throw new Error('Hermes 端点返回 ' + resp.status)
   const data = await resp.json()
   return data.choices?.[0]?.message?.content || '（Agent 未返回内容）'
-}
-
-// ---------- Agent 模式：直连 Hermes 的 OpenAI 兼容端点（带最近历史，无状态调用） ----------
-async function sendAgent(convId) {
-  const ep = (localStorage.getItem('kb_agent_endpoint') || '').trim()
-  if (!ep) { openAgentCfg(); return }
-  const key = localStorage.getItem('kb_agent_key') || ''
-  const q = buildQuestionWithAttachments(input.value.trim(), attachments.value)
-  const fileNames = attachments.value.map((a) => a.name)
-
-  const cur = convMessages.value[convId] || []
-  convMessages.value[convId] = [...cur, {
-    role: 'user', content: input.value.trim(), files: fileNames.length ? fileNames : null
-  }]
-  input.value = ''
-  attachments.value = []
-  loading.value = true
-  await nextTick()
-  scrollToBottom()
-
-  try {
-    // 历史取最近 10 条（Hermes 无状态，全量由 messages 传入；带附件内容的历史消息同样注入）
-    const hist = cur.slice(-10).map((m) => ({
-      role: m.role === 'ai' ? 'assistant' : 'user',
-      content: (m.role === 'user' && m.files && m.files.length)
-        ? '[附件：' + m.files.join('、') + '] ' + m.content
-        : m.content
-    }))
-    hist.push({ role: 'user', content: q })
-    abortCtrl.value = new AbortController()
-    const resp = await fetch(ep.replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(key ? { Authorization: 'Bearer ' + key } : {})
-      },
-      body: JSON.stringify({
-        model: 'hermes-agent',
-        messages: [
-          { role: 'system', content: '你是企业知识库移动端里的 Agent 助手。用简体中文回答；需要外部信息时使用你的工具；回答尽量给出可执行的结论。' },
-          ...hist
-        ],
-        stream: false
-      }),
-      signal: abortCtrl.value.signal
-    })
-    if (!resp.ok) throw new Error('Agent 端点返回 ' + resp.status)
-    const data = await resp.json()
-    const content = data.choices?.[0]?.message?.content || '（Agent 未返回内容）'
-    const curAi = convMessages.value[convId] || []
-    convMessages.value[convId] = [...curAi, { role: 'ai', content, sources: [], mode: 'agent' }]
-  } catch (e) {
-    const stopped = e && (e.name === 'CanceledError' || e.code === 'ERR_CANCELED' || e.name === 'AbortError')
-    const curErr = convMessages.value[convId] || []
-    convMessages.value[convId] = [...curErr, {
-      role: 'ai',
-      content: stopped ? '（已停止）' : 'Agent 调用失败：' + ((e && e.message) || e) + '\n请检查 Agent 端点是否可达、Key 是否正确。',
-      sources: [], mode: 'agent'
-    }]
-  } finally {
-    abortCtrl.value = null
-    loading.value = false
-    scrollToBottom()
-  }
 }
 
 async function send(text) {
@@ -853,7 +883,8 @@ async function send(text) {
     abortCtrl.value = new AbortController()
     const { data } = await aiAsk(finalQ, convId, mode.value, {
       modelId: selectedModelId.value || null, signal: abortCtrl.value.signal,
-      images: images.length ? images : null
+      images: images.length ? images : null,
+      scope: scopePayload(),
     })
     const elapsed = Math.max(1, Date.now() - startMs)
     const meta = buildMeta(data) || { name: '', latencyMs: elapsed, usage: null }
@@ -885,6 +916,7 @@ async function send(text) {
 }
 
 onMounted(async () => {
+  loadPinnedConvs()
   loadAiGuard()
   await loadModels()
   // 额度/限流横幅：进页面查一次就够（提问结束会再查一次，不轮询）
@@ -914,6 +946,9 @@ onMounted(async () => {
         <button :class="{ on: mode === 'general' }" @click="mode = 'general'">通用</button>
         <button :class="{ on: mode === 'agent' }" @click="mode = 'agent'">Agent</button>
       </div>
+      <button v-if="mode === 'kb'" type="button" class="aic-scope-btn" :class="{ on: hasScope }" @click="openScopeSheet">
+        {{ hasScope ? `范围(${scopeCount})` : '全库' }}
+      </button>
       <select v-if="mode !== 'agent'" v-model="selectedModelId" class="aic-model" aria-label="模型">
         <option value="">默认模型</option>
         <option v-for="m in modelList" :key="m.id" :value="String(m.id)">{{ m.name }}</option>
@@ -1026,6 +1061,18 @@ onMounted(async () => {
       <div style="height:8px"></div>
     </div>
 
+    <div v-if="mode === 'kb' && hasScope" class="aic-scope-bar">
+      <span v-for="sp in selectedScopeSpaces" :key="'sp-' + sp.id" class="aic-sc-chip space">
+        空间：{{ sp.name }}
+        <button type="button" @click="toggleScopeSpace(sp)">×</button>
+      </span>
+      <span v-for="dc in selectedScopeDocs" :key="'dc-' + dc.id" class="aic-sc-chip">
+        文章：{{ dc.title.length > 12 ? dc.title.slice(0, 11) + '…' : dc.title }}
+        <button type="button" @click="toggleScopeDoc(dc)">×</button>
+      </span>
+      <button type="button" class="aic-sc-clear" @click="clearScope">清空</button>
+    </div>
+
     <div class="aic-atts" v-if="attachments.length">
       <span v-for="a in attachments" :key="a.id" class="aic-att" :title="a.name">
         {{ a.kind === 'image' ? (a.mode === 'vision' ? '🖼' : '📝') : '📄' }} {{ a.name.length > 12 ? a.name.slice(0, 11) + '…' : a.name }}
@@ -1108,6 +1155,42 @@ onMounted(async () => {
       </div>
     </div>
 
+    <!-- 检索范围底部抽屉 -->
+    <div v-if="scopeOpen" class="aic-mask" @click="scopeOpen = false">
+      <div class="aic-sheet" @click.stop>
+        <div class="aic-sheet-h">
+          <span>限定检索范围</span>
+          <div class="aic-sheet-h-acts">
+            <button v-if="hasScope" class="aic-sheet-txt" @click="clearScope">恢复全库</button>
+            <button class="aic-sheet-new" @click="scopeOpen = false">完成</button>
+          </div>
+        </div>
+        <div class="aic-sheet-search">
+          <el-icon :size="14"><Search /></el-icon>
+          <input v-model="scopeFilter" placeholder="筛选空间或文章标题…" />
+          <button v-if="scopeFilter" type="button" @click="scopeFilter = ''">×</button>
+        </div>
+        <div class="aic-sheet-list">
+          <div v-if="scopeLoading" class="aic-sheet-empty">加载中…</div>
+          <template v-else>
+            <div v-if="filteredScopeSpaces.length" class="aic-sheet-grp">共享空间</div>
+            <div v-for="sp in filteredScopeSpaces" :key="'sp-' + sp.id" class="aic-sheet-row"
+                 :class="{ sel: isSpaceScoped(sp.id) }" @click="toggleScopeSpace(sp)">
+              <el-icon class="aic-sheet-check" :class="{ on: isSpaceScoped(sp.id) }"><Check /></el-icon>
+              <span class="aic-sheet-title">{{ sp.name }}</span>
+            </div>
+            <div v-if="filteredScopeDocs.length" class="aic-sheet-grp">知识库文章</div>
+            <div v-for="dc in filteredScopeDocs.slice(0, 30)" :key="'dc-' + dc.id" class="aic-sheet-row"
+                 :class="{ sel: isDocScoped(dc.id) }" @click="toggleScopeDoc(dc)">
+              <el-icon class="aic-sheet-check" :class="{ on: isDocScoped(dc.id) }"><Check /></el-icon>
+              <span class="aic-sheet-title">{{ dc.title }}</span>
+            </div>
+            <div v-if="!filteredScopeSpaces.length && !filteredScopeDocs.length" class="aic-sheet-empty">没有匹配项</div>
+          </template>
+        </div>
+      </div>
+    </div>
+
     <div v-if="historyOpen" class="aic-mask" @click="historyOpen = false">
       <div class="aic-sheet" @click.stop>
         <div class="aic-sheet-h">
@@ -1128,17 +1211,28 @@ onMounted(async () => {
             </template>
           </div>
         </div>
+        <div v-if="conversations.length" class="aic-sheet-search">
+          <el-icon :size="14"><Search /></el-icon>
+          <input v-model="convSearch" placeholder="搜索历史会话…" />
+          <button v-if="convSearch" type="button" @click="convSearch = ''">×</button>
+        </div>
         <div class="aic-sheet-list">
           <div v-if="!conversations.length" class="aic-sheet-empty">还没有会话</div>
-          <div
-            v-for="c in conversations" :key="c.id" class="aic-sheet-row"
-            :class="{ on: c.id === currentId && !batchMode, sel: batchMode && isSelected(c.id) }"
-            @click="batchMode ? toggleSelect(c.id) : selectConversation(c.id)"
-          >
-            <el-icon v-if="batchMode" class="aic-sheet-check" :class="{ on: isSelected(c.id) }"><Check /></el-icon>
-            <span class="aic-sheet-title">{{ c.title || '新对话' }}</span>
-            <button v-if="!batchMode" class="aic-sheet-del" @click.stop="removeConversation(c.id)"><el-icon><Delete /></el-icon></button>
-          </div>
+          <div v-else-if="!groupedConversations.length" class="aic-sheet-empty">没有匹配「{{ convSearch }}」的会话</div>
+          <template v-else v-for="grp in groupedConversations" :key="grp.key">
+            <div class="aic-sheet-grp">{{ grp.label }}</div>
+            <div
+              v-for="c in grp.items" :key="c.id" class="aic-sheet-row"
+              :class="{ on: c.id === currentId && !batchMode, sel: batchMode && isSelected(c.id) }"
+              @click="batchMode ? toggleSelect(c.id) : selectConversation(c.id)"
+            >
+              <el-icon v-if="batchMode" class="aic-sheet-check" :class="{ on: isSelected(c.id) }"><Check /></el-icon>
+              <span class="aic-sheet-title">{{ c.title || '新对话' }}</span>
+              <button v-if="!batchMode" type="button" class="aic-sheet-pin" :class="{ on: isConvPinned(c.id) }"
+                      @click.stop="togglePinConv(c.id)">{{ isConvPinned(c.id) ? '已置顶' : '置顶' }}</button>
+              <button v-if="!batchMode" class="aic-sheet-del" @click.stop="removeConversation(c.id)"><el-icon><Delete /></el-icon></button>
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -1480,4 +1574,39 @@ html.dark .aic-quota.warn { background: rgba(146,64,14,.18); border-color: rgba(
   color: var(--m-text-dim); cursor: pointer;
   display: inline-flex; align-items: center;
 }
+.aic-scope-btn {
+  flex: none; height: 28px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid var(--m-border); background: var(--m-card); color: var(--m-text-sub);
+  font-size: 12px; cursor: pointer;
+}
+.aic-scope-btn.on { background: var(--m-primary-soft); border-color: transparent; color: var(--m-primary); font-weight: 600; }
+.aic-scope-bar {
+  flex: none; display: flex; align-items: center; gap: 6px; overflow-x: auto;
+  padding: 6px 12px 2px; background: var(--m-bg);
+}
+.aic-sc-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11.5px;
+  background: var(--m-primary-soft); color: var(--m-primary);
+}
+.aic-sc-chip.space { background: #ecfdf5; color: #059669; }
+html.dark .aic-sc-chip.space { background: rgba(16, 185, 129, .18); color: #6ee7b7; }
+.aic-sc-chip button { border: none; background: transparent; color: inherit; padding: 0; font-size: 13px; cursor: pointer; }
+.aic-sc-clear { flex: none; border: none; background: transparent; color: var(--m-text-dim); font-size: 11.5px; cursor: pointer; }
+.aic-sheet-search {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  margin: 8px 12px 2px; padding: 0 10px; height: 34px; border-radius: 10px;
+  background: var(--m-card); border: 1px solid var(--m-border); color: var(--m-text-dim);
+}
+.aic-sheet-search input {
+  flex: 1; min-width: 0; border: none; outline: none; background: transparent;
+  font-size: 13.5px; color: var(--m-text);
+}
+.aic-sheet-search button { border: none; background: transparent; color: var(--m-text-dim); font-size: 15px; cursor: pointer; }
+.aic-sheet-grp { font-size: 11.5px; font-weight: 600; color: var(--m-text-dim); padding: 8px 8px 3px; }
+.aic-sheet-pin {
+  flex: none; border: none; background: transparent; font-size: 11.5px;
+  color: var(--m-text-dim); cursor: pointer; padding: 2px 4px;
+}
+.aic-sheet-pin.on { color: #d97706; font-weight: 600; }
 </style>

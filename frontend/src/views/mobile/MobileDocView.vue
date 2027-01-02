@@ -30,6 +30,7 @@ import { toWordHtml, toMarkdown, shareLink, qrDataUrl } from '../../utils/docExp
 import { shareText, saveTextFile, safeName, copyText } from '../../utils/shareOut'
 import { recordDocOpen } from '../../utils/readStats'
 import { guardClick, releaseClick } from '../../utils/clickGuard'
+import { highlightPassageNonDestructive, clearNonDestructiveCiteHighlight } from '../../utils/citeHighlight'
 // 只读渲染用 Tiptap 实例：流程图 / 脑图 / 电子表格是 Vue 组件节点（NodeView），
 // v-html 渲染不出来（会显示成空白），必须走编辑器内核才能画出来。
 import { useEditor, EditorContent } from '@tiptap/vue-3'
@@ -211,6 +212,7 @@ const editor = useEditor({
 // 内容到位后灌进编辑器——与下方媒体增强合并为单个 watch（外部审查 2026-10-11：
 // 两个 watch 各自触发时 setContent 与 nextTick 后的增强存在时序竞争）
 onBeforeUnmount(() => {
+  clearNonDestructiveCiteHighlight()
   try { editor.value?.destroy() } catch { /* ignore */ }
   document.removeEventListener('selectionchange', onSelectionChange)
   document.removeEventListener('touchend', onTouchEnd)
@@ -232,15 +234,6 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onSecVisibility)
 })
 
-// 正文里的图块类型——本页 v-html 渲染不了（它们是 Vue 组件节点），需要去编辑器看
-const blockKinds = computed(() => {
-  const h = html.value || ''
-  const out = []
-  if (/data-type="flowchart-block"/.test(h)) out.push('流程图')
-  if (/data-type="mindmap-block"/.test(h)) out.push('脑图')
-  if (/data-type="sheet-block"/.test(h)) out.push('电子表格')
-  return out
-})
 function openInEditor() {
   const sid = route.params.spaceId
   const did = route.params.docId
@@ -249,6 +242,11 @@ function openInEditor() {
 
 // 图片灯箱：点正文图片全屏看原图
 const lightboxSrc = ref('')
+const citeHighlighted = ref(false)
+function clearCite() {
+  clearNonDestructiveCiteHighlight()
+  citeHighlighted.value = false
+}
 
 // ---------- 摘录 / 批注（私人笔记，仅自己可见；不改正文，因此不影响协同编辑） ----------
 const annos = ref([])            // 本文档下我的摘录
@@ -496,6 +494,13 @@ watch(html, async (v) => {
   absolutizeMedia(el)
   enhanceVideos(el)
   bindImgLightbox(el, (src) => { if (src) lightboxSrc.value = src })
+  const hl = route.query.hl ? String(route.query.hl) : ''
+  if (hl) {
+    const res = highlightPassageNonDestructive(el, hl)
+    citeHighlighted.value = !!res.found
+  } else {
+    clearCite()
+  }
 }, { immediate: true })
 
 function onScroll(e) {
@@ -727,6 +732,10 @@ function fmtDate(s) {
           </div>
         </div>
         <div class="body dv-body-stage" @copy="onSecCopyBlock" @cut="onSecCopyBlock" @contextmenu="onSecContextMenu">
+          <div v-if="citeHighlighted" class="m-cite-bar">
+            <span>已定位到 AI 引用段落</span>
+            <button type="button" @click="clearCite">清除</button>
+          </div>
           <!-- 走 Tiptap 只读实例渲染：这样流程图 / 脑图 / 电子表格这类组件节点才能画出来 -->
           <EditorContent :editor="editor" />
           <div v-if="showCanvasHint" class="canvas-hint">
