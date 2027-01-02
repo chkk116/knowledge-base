@@ -120,7 +120,8 @@ const loadOverview = async () => {
   try { ov.value = (await homeOverview()).data || null } catch (e) { /* 静默：概览条不阻塞首页 */ }
 }
 
-// ---- 标签云折叠：默认只展示前 10 个热门标签，其余收进「更多」----
+// ---- 标签筛选面板：默认收起不占首屏高度，已选标签在筛选条保持可见 ----
+const tagPanelOpen = ref(false)
 const showAllTags = ref(false)
 const sortedTags = computed(() => [...tagOptions.value].sort((a, b) => (b.count || 0) - (a.count || 0)))
 const visibleTags = computed(() => {
@@ -437,13 +438,14 @@ onMounted(async () => {
 <template>
   <div class="page">
     <section class="search">
-      <div class="bar">
+      <!-- 桌面宽屏（>1000px）统一使用顶栏搜索，避免两个相同输入框叠在一起；仅在窄屏顶栏搜索收起时展示本行 -->
+      <div class="bar home-search-mobile-only">
         <input v-model="q" class="q" :class="{ shake: shakeBox }" placeholder="搜索知识库…" @keyup.enter="doSearch" />
         <button type="button" class="go" @click="doSearch">搜索</button>
         <button type="button" class="go ghost" v-if="mode === 'search'" @click="reset">查看全部</button>
       </div>
       <div class="filters">
-        <el-select v-model="sort" size="default" style="width: 160px" @change="onSortChange">
+        <el-select v-model="sort" size="default" style="width: 146px" @change="onSortChange">
           <el-option label="最新发布" value="latest" />
           <el-option label="最近更新" value="updated" />
           <el-option label="最热（浏览量）" value="hot" />
@@ -453,7 +455,20 @@ onMounted(async () => {
         <el-tree-select v-model="category" :data="categoryTree" node-key="name"
           :props="{ label: 'name', children: 'children' }"
           placeholder="全部分类" clearable @change="onCategoryChange"
-          style="width: 200px" />
+          style="width: 185px" />
+        <button v-if="tagOptions.length" type="button" class="tag-filter-btn"
+                :class="{ open: tagPanelOpen, active: !!tag }"
+                :aria-expanded="tagPanelOpen"
+                @click="tagPanelOpen = !tagPanelOpen">
+          <span>标签筛选</span>
+          <span v-if="!tag" class="tf-cnt">{{ tagOptions.length }}</span>
+          <span class="tf-caret">{{ tagPanelOpen ? '▴' : '▾' }}</span>
+        </button>
+        <!-- 已选标签即使面板收起也保持可见，支持一键清除 -->
+        <button v-if="tag" type="button" class="active-tag-pill" title="点击清除标签筛选" @click="onTagClick(tag)">
+          <span># {{ tag }}</span>
+          <span class="atp-x">×</span>
+        </button>
         <span class="hint">{{ totalText }}</span>
         <div class="layout-toggle" role="group" aria-label="文章排列方式">
           <button type="button" class="lt-btn" :class="{ on: prefs.state.homeLayout !== 'list' }"
@@ -492,8 +507,7 @@ onMounted(async () => {
           <button type="button" class="ov-ann-restore" @click="restoreAnnouncements">显示公告({{ hiddenAnnCount }})</button>
         </template>
       </div>
-      <div class="tagcloud" v-if="tagOptions.length">
-        <span class="lbl">标签</span>
+      <div class="tagcloud" v-if="tagPanelOpen && tagOptions.length">
         <span class="chipwrap" :class="{ expanded: showAllTags }">
           <button type="button" v-for="t in displayTags" :key="t.tag"
                   class="chip" :class="{ on: tag === t.tag }"
@@ -509,6 +523,9 @@ onMounted(async () => {
         <button type="button" class="clear" @click="clearAuthor">×</button>
       </div>
     </section>
+
+    <!-- 公告：改为单行紧凑横条，不再占右侧 280px 整列空白（置顶公告弹窗保留） -->
+    <AnnouncementBar v-if="visibleAnnouncements.length" :items="visibleAnnouncements" @close="onAnnClose" />
 
     <div class="content">
     <section class="list">
@@ -529,6 +546,7 @@ onMounted(async () => {
         <li v-for="d in paged" :key="d.id" class="card" @click="openPost(d.id)">
           <div class="card-body">
             <div class="card-main">
+              <!-- 第一层：分类图标 + 标题链接 + 徽标/收藏 -->
               <div class="row">
                 <span class="cat-badge" :class="'b-' + catBadge(d.category).cls" :title="d.category">
                   <el-icon><component :is="catBadge(d.category).icon" /></el-icon>
@@ -543,25 +561,30 @@ onMounted(async () => {
                   <span class="score" v-if="d.score != null">相关度 {{ Number(d.score).toFixed(2) }}</span>
                 </span>
               </div>
-              <div class="meta">
-                <span class="author" v-if="d.ownerName">
-                  <svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>{{ d.ownerName }}
-                </span>
-                <span class="time" v-if="d.createdAt || d.updatedAt">发布于 {{ fromNow(d.createdAt || d.updatedAt) }}（{{ fmtDateTime(d.createdAt || d.updatedAt) }}）</span>
-                <!-- 更新时间只在「确实改过」时出现：发布当天的小改动天天冒一句「更新于」，反而更吵 -->
-                <span class="time upd" v-if="editedAfter(d)" :title="'最后修改：' + fmtDateTime(d.updatedAt)">· 更新于 {{ fromNow(d.updatedAt) }}</span>
-                <span class="tag" v-if="d.category">{{ d.category }}</span>
-                <span class="tag grey" v-for="t in splitTags(d.tags)" :key="t" @click.stop="onTagClick(t)">{{ t }}</span>
-                <span class="stat"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>{{ d.views || 0 }}</span>
-                <button type="button" class="stat like" :class="{ on: likeIds.has(d.id) }"
-                        :title="likeIds.has(d.id) ? '取消点赞' : '点赞'"
-                        @click.stop="onToggleLike(d)"><svg class="ic-svg" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M2 21h2V9H2v12zm20-10.09c0-.58-.47-1.05-1.05-1.05H13.8l.94-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.3 1.3 6.72 7.9A1.98 1.98 0 0 0 5.3 9.3v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1.91z"/></svg>{{ d.likes || 0 }}</button>
-              </div>
+              <!-- 第二层：正文摘要 + 可选右侧缩略图 -->
               <div class="card-excerpt-row">
                 <p class="snippet">{{ d.snippet || snippetOf(d.content) }}</p>
                 <div v-if="coverOf(d) && !isListLayout" class="card-cover card-cover-inline">
                   <!-- App 内置资源模式下相对路径会被当成本地文件 → 与 PostDetail 一致过 resolveUrl -->
                   <img :src="resolveUrl(coverOf(d))" :alt="d.title" loading="lazy" @error="onCoverErr(d.id)" />
+                </div>
+              </div>
+              <!-- 第三层：底部信息栏（左：作者/时间/分类标签；右：阅读与点赞） -->
+              <div class="card-foot">
+                <div class="foot-left">
+                  <span class="author" v-if="d.ownerName">
+                    <svg class="ic-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>{{ d.ownerName }}
+                  </span>
+                  <span class="time" v-if="d.createdAt || d.updatedAt" :title="'发布于 ' + fmtDateTime(d.createdAt || d.updatedAt)">{{ fromNow(d.createdAt || d.updatedAt) }}</span>
+                  <span class="time upd" v-if="editedAfter(d)" :title="'最后修改：' + fmtDateTime(d.updatedAt)">· 更新于 {{ fromNow(d.updatedAt) }}</span>
+                  <span class="tag" v-if="d.category">{{ d.category }}</span>
+                  <span class="tag grey" v-for="t in splitTags(d.tags).slice(0, 3)" :key="t" @click.stop="onTagClick(t)">{{ t }}</span>
+                </div>
+                <div class="foot-stats">
+                  <span class="stat"><svg class="ic-svg" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>{{ d.views || 0 }}</span>
+                  <button type="button" class="stat like" :class="{ on: likeIds.has(d.id) }"
+                          :title="likeIds.has(d.id) ? '取消点赞' : '点赞'"
+                          @click.stop="onToggleLike(d)"><svg class="ic-svg" viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M2 21h2V9H2v12zm20-10.09c0-.58-.47-1.05-1.05-1.05H13.8l.94-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.3 1.3 6.72 7.9A1.98 1.98 0 0 0 5.3 9.3v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1.91z"/></svg>{{ d.likes || 0 }}</button>
                 </div>
               </div>
             </div>
@@ -579,9 +602,6 @@ onMounted(async () => {
           <circle cx="70" cy="54" r="13" fill="#4f46e5"/>
           <path d="M70 48v12M64 54h12" class="es-plus" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
         </svg>
-        <!-- 这里的 mode 只会是 'list'（搜索已改为跳 /search 页），所以只留 list 这一套文案；
-             原来那套 mode==='search' 的分支和「查看全部文档」按钮永远不会渲染 -->
-        <!-- 有筛选条件时说「还没有文档 / 写第一篇文章」会误导：用户会以为这个分类下真的没有内容 -->
         <template v-if="tag || category || authorId">
           <p class="es-title">没有符合条件的文档</p>
           <p class="es-sub">换个关键词，或者清空筛选看看全部</p>
@@ -601,28 +621,45 @@ onMounted(async () => {
         :current-page="currentPage"
         @current-change="onPageChange" @size-change="onSizeChange" />
     </section>
-
-    <!-- 右侧边栏：公告卡片（外企内网 / Confluence 式，不占顶部黄金位；无可见公告时整块收起，帖子列表撑满该位置） -->
-    <aside class="side-rail" v-if="visibleAnnouncements.length">
-      <AnnouncementBar :items="visibleAnnouncements" @close="onAnnClose" />
-    </aside>
     </div>
   </div>
 </template>
 
 <style scoped>
-.page { max-width: 1280px; margin: 0 auto; padding: 24px; color: #0f172a; box-sizing: border-box; width: 100%; }
-/* 主内容区 + 右侧边栏两栏布局 */
-.content { display: flex; gap: 20px; align-items: flex-start; margin-top: 4px; }
-.list { flex: 1; min-width: 0; }
-.side-rail { width: 280px; flex-shrink: 0; position: sticky; top: 24px; }
-.side-rail.rail-hidden { display: none; }
+.page { max-width: 1280px; margin: 0 auto; padding: 18px 24px 24px; color: #0f172a; box-sizing: border-box; width: 100%; }
+/* 主内容区：用 container-type 按实际内容宽决定单列/双列（修 1080px 窗口拥挤，体验检查建议二） */
+.content { display: flex; gap: 20px; align-items: flex-start; margin-top: 6px; }
+.list { flex: 1; min-width: 0; container-type: inline-size; container-name: home-list; }
 .ov-ann-restore {
   border: none; background: transparent; padding: 0; cursor: pointer;
   font-size: inherit; color: #64748b; transition: color .15s;
 }
 .ov-ann-restore:hover { color: var(--el-color-primary); text-decoration: underline; }
 .search .bar { display: flex; gap: 8px; }
+/* 宽屏（>1000px）已由顶栏统一搜索承接，隐藏首页重复搜索框 */
+.home-search-mobile-only { display: none; margin-bottom: 10px; }
+@media (max-width: 1000px) {
+  .home-search-mobile-only { display: flex; }
+}
+.tag-filter-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 11px;
+  border-radius: 8px; border: 1px solid #dce1ec; background: #fff; color: #475569;
+  font-size: 13px; font-family: inherit; cursor: pointer; transition: border-color .15s, color .15s, background-color .15s;
+}
+.tag-filter-btn:hover, .tag-filter-btn.open { border-color: var(--el-color-primary); color: var(--el-color-primary); }
+.tag-filter-btn.active { background: var(--el-color-primary-light-9); border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); font-weight: 500; }
+.tf-cnt { font-size: 11.5px; color: #94a3b8; }
+.tf-caret { font-size: 11px; opacity: .75; }
+.active-tag-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
+  border-radius: 999px; border: none; background: var(--el-color-primary); color: #fff;
+  font-size: 12.5px; font-family: inherit; cursor: pointer; transition: filter .15s;
+}
+.active-tag-pill:hover { filter: brightness(1.07); }
+.atp-x { font-size: 14px; line-height: 1; opacity: .85; }
+html.dark .tag-filter-btn { background: #1c1d27; border-color: #2f3240; color: #cbd5e1; }
+html.dark .tag-filter-btn:hover, html.dark .tag-filter-btn.open { border-color: var(--el-color-primary); color: #a5b4fc; }
+html.dark .tag-filter-btn.active { background: rgba(79, 70, 229, .22); border-color: rgba(129, 140, 248, .45); color: #c7d2fe; }
 .q { flex: 1; min-width: 0; padding: 12px 14px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 10px; outline: none; }
 .q:focus { border-color: var(--el-color-primary); }
 .q.shake { border-color: #ef4444; animation: kb-shake .45s; }
@@ -635,7 +672,7 @@ onMounted(async () => {
 }
 .go { flex: none; white-space: nowrap; padding: 12px 18px; border: none; border-radius: 10px; background: var(--el-color-primary); color: #fff; font-size: 15px; cursor: pointer; }
 .go.ghost { background: #e2e8f0; color: #334155; }
-.filters { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 2px 0 8px; }
 .layout-toggle { margin-left: auto; display: inline-flex; align-items: center; padding: 2px; border-radius: 9px; background: #f1f5f9; border: 1px solid #e2e8f0; gap: 2px; }
 .lt-btn { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px; border: none; border-radius: 7px; background: transparent; color: #64748b; font-size: 12.5px; font-family: inherit; cursor: pointer; transition: background-color .15s, color .15s, box-shadow .15s; }
 .lt-btn:hover:not(.on) { color: #334155; }
@@ -644,7 +681,8 @@ html.dark .layout-toggle { background: #1c1d27; border-color: #2c2d3a; }
 html.dark .lt-btn { color: #8b90a0; }
 html.dark .lt-btn:hover:not(.on) { color: #d5d8e2; }
 html.dark .lt-btn.on { background: #292a38; color: var(--el-color-primary-dark-2); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); }
-.tagcloud { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px; margin: 4px 0 2px; }
+.tagcloud { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: 8px; margin: 8px 0 4px; padding: 10px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+html.dark .tagcloud { background: #191a24; border-color: #2c2d3a; }
 .tagcloud .lbl { color: #94a3b8; font-size: 13px; flex-shrink: 0; line-height: 26px; }
 .tagcloud .chipwrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .tagcloud .chipwrap.expanded { max-height: 172px; overflow-y: auto; padding: 2px 6px 2px 0; }
@@ -704,17 +742,28 @@ html.dark .empty-state .es-ico path:not(.es-plus) { stroke: #6b73a8; }
 .state .retry { border: 1px solid #ef4444; color: #ef4444; background: #fff; border-radius: 6px; padding: 3px 12px; cursor: pointer; font-size: 13px; }
 .state .retry:hover { background: #ef4444; color: #fff; }
 .grid { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* 按内容区实际宽度自动降为单列（解决 1080px 等中等视口双列过窄的问题） */
+@container home-list (max-width: 760px) {
+  .grid.layout-grid { grid-template-columns: minmax(0, 1fr); }
+}
 /* 首页排列方式：默认双列卡片（标题/元信息占满整卡宽，摘要与右侧缩略图并排，有图/无图等高不空旷）；可选单列横排列表 */
 .grid.layout-list { grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .card { min-width: 0; display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: .15s;
   /* 屏外卡片跳过布局/绘制：长列表滚动不卡、保留的显示列表内存骤降（旧机友好，零行为风险） */
   content-visibility: auto; contain-intrinsic-size: auto 176px; }
 .card:hover { border-color: var(--el-color-primary); box-shadow: 0 4px 14px rgba(var(--el-color-primary-rgb, 79, 70, 229), .12); }
-.card-body { display: flex; gap: 18px; align-items: center; flex: 1; }
-.grid.layout-grid .card-body { align-items: flex-start; }
+.card-body { display: flex; gap: 18px; align-items: stretch; flex: 1; }
+.grid.layout-grid .card-body { align-items: stretch; }
 .card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.card-excerpt-row { display: flex; align-items: flex-start; gap: 12px; margin-top: 6px; }
+.card-excerpt-row { display: flex; align-items: flex-start; gap: 12px; margin-top: 8px; flex: 1 1 auto; }
 .card-excerpt-row .snippet { flex: 1; min-width: 0; margin: 0; }
+.card-foot {
+  margin-top: 12px; padding-top: 9px; border-top: 1px solid #f1f5f9;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.foot-left { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; }
+.foot-stats { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+html.dark .card-foot { border-top-color: #242633; }
 .card-cover { border-radius: 8px; overflow: hidden; flex-shrink: 0; border: 1px solid #e2e8f0; background: #f8fafc; }
 .card-cover-inline { width: 126px; height: 80px; }
 .card-cover-side { width: 168px; height: 104px; border-radius: 10px; }

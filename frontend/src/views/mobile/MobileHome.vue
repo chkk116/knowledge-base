@@ -1,14 +1,15 @@
 <script setup>
 import { toDate } from '../../utils/time'
 /**
- * 移动端首页
+ * 移动端首页（体验检查建议三精简版）
  *
- * 布局思路（参照主流 App 的「首屏 = 问候 + 快捷入口 + 最近内容」）：
- *   1. 顶部问候区（大标题 + 头像），带品牌渐变背景，视觉上先抓住注意力
- *   2. 四宫格快捷入口（拍照建文档 / 我的文档 / AI 问答 / 搜索）—— 大图标大触控区
- *   3. 「最近文档」横向卡片（继续上次的阅读）
- *   4. 「文档库」纵向列表（最近更新）
- *   5. 离线草稿区块（有本地未同步内容时置顶提示）
+ * 首屏优先级（390×844 下「最近文档」提前至 ~330px 首屏可见）：
+ *   1. 顶部紧凑问候 + 搜索条 & AI 问答直达
+ *   2. 合并后的「今日待办 / 复习」单卡（待同步 / 复习卡片 / 学习计划合一，不再叠三张大卡）
+ *   3. 单行快捷区：3 个可自定义常用入口 + 「全部工具」抽屉（去掉与顶栏/底栏重复的搜索/AI/我的文档）
+ *   4. 「最近文档」横向卡片（首屏核心）
+ *   5. 紧凑公告横条 + 精选文章
+ *   6. 我的文档库 + 数据概览 + 每日回顾
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -25,6 +26,22 @@ import { resolveUrl } from '../../utils/runtimeBase'
 import { pickRecall, addSkip, docKey, daysAgo } from '../../utils/dailyRecall'
 import { extractFirstImage } from '../../utils/text'
 import { mobileThemeState } from '../../utils/mobileTheme'
+import {
+  ALL_MOBILE_TOOLS,
+  DEFAULT_PINNED_KEYS,
+  MAX_PINNED_TOOLS,
+  normalizePinnedKeys,
+  resolvePinnedTools,
+  togglePinnedKey,
+} from '../../utils/mobileTools'
+
+const PINNED_TOOLS_KEY = 'kb_m_pinned_tools'
+function loadPinnedKeys() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINNED_TOOLS_KEY) || 'null')
+    return normalizePinnedKeys(raw)
+  } catch { return [...DEFAULT_PINNED_KEYS] }
+}
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -49,8 +66,70 @@ function onCoverErr(id) {
   brokenCovers.value = next
 }
 const stats = ref(getStats())     // 本机阅读统计
-const planDue = ref(0)            // 到复习时间的学习计划数（首页提示）
-const cardDue = ref(0)            // 今天到期的复习卡片数（首页提示 + 金刚区角标）
+const planDue = ref(0)            // 到复习时间的学习计划数
+const cardDue = ref(0)            // 今天到期的复习卡片数
+
+// 可自定义首页 3 个常用入口 + 「全部工具」底部抽屉
+const pinnedKeys = ref(loadPinnedKeys())
+const pinnedTools = computed(() => resolvePinnedTools(pinnedKeys.value))
+const toolsOpen = ref(false)
+const editingTools = ref(false)
+
+function savePinnedKeys(keys) {
+  pinnedKeys.value = keys
+  try { localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify(keys)) } catch { /* ignore */ }
+}
+
+function onToolClick(tool) {
+  if (editingTools.value) {
+    const res = togglePinnedKey(pinnedKeys.value, tool.key)
+    if (res.limitReached) {
+      window.__kbMsg?.info(`首页最多固定 ${MAX_PINNED_TOOLS} 个常用入口，请先取消一个`)
+      return
+    }
+    if (res.changed) savePinnedKeys(res.keys)
+    return
+  }
+  toolsOpen.value = false
+  router.push(tool.to)
+}
+
+function resetPinnedTools() {
+  savePinnedKeys([...DEFAULT_PINNED_KEYS])
+}
+
+// 合并「待同步 / 复习卡片 / 学习计划」为单卡待办，减少首屏占位
+const todayItems = computed(() => {
+  const items = []
+  if (offlineDocs.value.length) {
+    items.push({
+      key: 'offline',
+      icon: 'Upload',
+      tone: 'orange',
+      text: `${offlineDocs.value.length} 篇离线待同步`,
+      action: () => openDraft(offlineDocs.value[0].localId),
+    })
+  }
+  if (cardDue.value > 0) {
+    items.push({
+      key: 'cards',
+      icon: 'Postcard',
+      tone: 'amber',
+      text: `${cardDue.value} 张卡片待复习`,
+      action: () => router.push('/cards'),
+    })
+  }
+  if (planDue.value > 0) {
+    items.push({
+      key: 'plans',
+      icon: 'Calendar',
+      tone: 'green',
+      text: `${planDue.value} 个学习计划到期`,
+      action: () => router.push('/plans'),
+    })
+  }
+  return items
+})
 
 /** 每日回顾：候选池（最久没更新的几篇）+ 当前光标 */
 const recall = ref(null)          // { candidates, cursor }
@@ -74,7 +153,6 @@ function dismissRecall() {
   const it = recallItem.value
   if (!it) return
   addSkip(docKey(it.doc))
-  // 从候选池里直接剔掉，然后按原规则重新挑一篇
   const left = recall.value.candidates.filter((x) => x !== it)
   if (!left.length) { recall.value = null; return }
   recall.value = { candidates: left, cursor: recall.value.cursor % left.length }
@@ -103,34 +181,15 @@ function fmtTime(s) {
   return `${d.getMonth() + 1}月${d.getDate()}日`
 }
 
-// 金刚区入口（新增功能一律在这里露出，避免"加了但找不到"）
-// 扫一扫放首位：资产标签二维码扫完直接进资产详情，其余资产功能都从这里进
-const QUICKS = [
-  { label: '扫一扫', icon: 'Aim', color: 'purple', to: '/asset?scan=1' },
-  { label: '拍照建文档', icon: 'Camera', color: 'grad', to: '/capture' },
-  { label: '速记', icon: 'EditPen', color: 'cyan', to: '/quick' },
-  { label: '网页剪藏', icon: 'Link', color: 'blue', to: '/clip' },
-  { label: '复习卡片', icon: 'Postcard', color: 'orange', to: '/cards' },
-  { label: '我的文档', icon: 'FolderOpened', color: 'blue', to: '/docs' },
-  { label: 'AI 问答', icon: 'MagicStick', color: 'cyan', to: '/ai' },
-  { label: '发现文章', icon: 'Compass', color: 'green', to: '/discover' },
-  { label: '搜索', icon: 'Search', color: 'gray', to: '/search' },
-  { label: '我的收藏', icon: 'Star', color: 'orange', to: '/favorites' },
-  { label: '课程', icon: 'Notebook', color: 'blue', to: '/courses' },
-  { label: '考试', icon: 'Trophy', color: 'green', to: '/exams' },
-  { label: '离线内容', icon: 'Cloudy', color: 'purple', to: '/offline' },
-  { label: '我的数据', icon: 'TrendCharts', color: 'red', to: '/stats' },
-  { label: '学习计划', icon: 'Calendar', color: 'purple', to: '/plans' },
-]
-
 function plain(html) {
   return String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-/** 金刚区角标：目前只有「复习卡片」有动态数字，其余仍走 q.badge */
+/** 快捷工具角标：复习卡片与学习计划动态显示待复习数 */
 function badgeOf(q) {
   if (q.to === '/cards' && cardDue.value > 0) return cardDue.value > 99 ? '99+' : cardDue.value
-  return q.badge?.value || ''
+  if (q.to === '/plans' && planDue.value > 0) return planDue.value > 99 ? '99+' : planDue.value
+  return ''
 }
 
 /** 公告：弹层看全文（移动端没有独立公告页） */
@@ -147,12 +206,9 @@ let homeRecallSeq = 0
 // 拿它判断会把「首次 load」直接吞掉 → 首页永远停在骨架屏（外部审查 batch 引入的回归）。
 let loadingNow = false
 async function load() {
-  // 并发守卫（外部审查 2026-10-11）：online 事件与首屏加载并发时，两轮 load 同时写 refs
-  // 互相踩踏。加载中则记一次「待重跑」，本轮结束后补跑一次。
   if (loadingNow) { homeLoadPending = true; return }
   loadingNow = true
   loading.value = true
-  // 概览 / 公告 / 精选文章：独立拉取，任一失败都不影响主页其它区块
   homeOverview().then((r) => { overview.value = r.data }).catch(() => {})
   listAnnouncements().then((r) => { announcements.value = (r.data || []).filter((a) => a.enabled !== false) }).catch(() => {})
   listDocs(0, 3, 'hot').then((r) => { picks.value = r.data?.content || [] }).catch(() => {})
@@ -160,8 +216,7 @@ async function load() {
   studyPlanSummary().then((r) => { planDue.value = r.data?.due || 0 }).catch(() => {})
   flashcardSummary().then((r) => { cardDue.value = r.data?.due || 0 }).catch(() => {})
   try {
-    // 跨空间最近文档走专用接口 /doc-shares/docs/recent（1 次请求覆盖全部可读空间，
-    // 不再只查前 4 个空间导致第 5+ 空间的新文档被遗漏，体验检查 #6）
+    // 跨空间最近文档走专用接口 /doc-shares/docs/recent（1 次请求覆盖全部可读空间，体验检查 #6）
     const [list, q, recentRows] = await Promise.all([
       mySpaces(true).catch(() => []),
       listQueuedDocs().catch(() => []),
@@ -179,7 +234,6 @@ async function load() {
       }))
       fromCache.value = false
     } else {
-      // 离线（或接口拿不到数据）时回退到本地缓存，保证首页不是空的
       const cached = await listCachedDocs().catch(() => [])
       recent.value = cached.slice(0, 6).map((c) => ({
         spaceId: c.spaceId, spaceName: c.spaceName || '离线缓存',
@@ -217,9 +271,7 @@ function openDraft(localId) { router.push(`/draft/${localId}`) }
 function onBackOnline() { load() }
 onMounted(() => {
   load()
-  // 点系统通知栏提醒 → 跳到对应学习计划（原生容器内才生效，网页端静默跳过）
   initPlanNotifications()
-  // 联网后自动刷新一次（离线期间读的是缓存，恢复网络要及时拉最新）
   window.addEventListener('online', onBackOnline)
 })
 onUnmounted(() => window.removeEventListener('online', onBackOnline))
@@ -227,12 +279,11 @@ onUnmounted(() => window.removeEventListener('online', onBackOnline))
 
 <template>
   <div class="home">
-    <!-- 问候区：渐变头图 + 头像，移动端 App 常见的「氛围式」首屏 -->
+    <!-- 1. 紧凑问候 + 搜索 & AI 直达 -->
     <header class="hero">
       <div class="hero-top">
         <div class="hero-txt">
-          <div class="hero-greet">{{ greet }}</div>
-          <div class="hero-name">{{ name }}</div>
+          <div class="hero-greet">{{ greet }}，{{ name }}</div>
         </div>
         <button class="hero-avatar" type="button" @click="router.push('/profile')">
           <img v-if="auth.user?.avatar" :src="resolveUrl(auth.user.avatar)" alt="" />
@@ -240,113 +291,44 @@ onUnmounted(() => window.removeEventListener('online', onBackOnline))
         </button>
       </div>
 
-      <!-- 搜索条 + AI 入口：首屏不放真实输入框（避免键盘顶起布局），点进独立搜索页；
-           右侧单独给 AI 问答一个按钮——它是高频功能，不该埋在二级页里 -->
       <div class="hero-search">
         <button class="searchbar" type="button" @click="router.push('/search')">
           <el-icon><Search /></el-icon>
-          <span>搜索文档、标签、内容</span>
+          <span>搜索文档、标签、正文</span>
         </button>
         <button class="ai-btn" type="button" title="AI 问答" @click="router.push('/ai')">
-          <el-icon :size="20"><MagicStick /></el-icon>
+          <el-icon :size="19"><MagicStick /></el-icon>
         </button>
       </div>
     </header>
 
-    <!-- 离线草稿提示 -->
-    <div v-if="offlineDocs.length" class="body">
-      <button class="offline-card" type="button" @click="openDraft(offlineDocs[0].localId)">
-        <span class="m-ico orange"><el-icon><Upload /></el-icon></span>
-        <span class="oc-body">
-          <span class="oc-title">{{ offlineDocs.length }} 篇文档待同步</span>
-          <span class="oc-desc">联网后会自动上传到「我的文档」</span>
-        </span>
-        <el-icon class="oc-arrow"><Right /></el-icon>
-      </button>
-    </div>
-
-    <!-- 今天有卡片要复习：直接给入口，不用进二级页 -->
-    <div v-if="cardDue" class="body">
-      <button class="offline-card plan-card" type="button" @click="router.push('/cards')">
-        <span class="m-ico orange"><el-icon><Postcard /></el-icon></span>
-        <span class="oc-body">
-          <span class="oc-title">{{ cardDue }} 张卡片待复习</span>
-          <span class="oc-desc">花两分钟过一遍，别让记过的忘掉</span>
-        </span>
-        <el-icon class="oc-arrow"><Right /></el-icon>
-      </button>
-    </div>
-
-    <!-- 学习计划到复习时间：首页直接提示，不用去二级页找 -->
-    <div v-if="planDue" class="body">
-      <button class="offline-card plan-card" type="button" @click="router.push('/plans')">
-        <span class="m-ico green"><el-icon><Calendar /></el-icon></span>
-        <span class="oc-body">
-          <span class="oc-title">{{ planDue }} 个学习计划待复习</span>
-          <span class="oc-desc">点进去看看今天的复习内容</span>
-        </span>
-        <el-icon class="oc-arrow"><Right /></el-icon>
-      </button>
-    </div>
-
-    <!-- 金刚区：8 个功能入口（新增的功能都放在这里，不用去二级页找） -->
-    <div class="body">
-      <div class="quicks">
-        <button v-for="q in QUICKS" :key="q.label" class="quick" type="button" @click="router.push(q.to)">
-          <span class="q-ico" :class="q.color"><el-icon :size="23"><component :is="q.icon" /></el-icon></span>
-          <span class="q-txt">{{ q.label }}</span>
-          <i v-if="badgeOf(q)" class="q-badge">{{ badgeOf(q) }}</i>
+    <!-- 2. 今日待办 / 复习单卡（待同步、待复习卡片、到期计划合为一张紧凑卡片） -->
+    <div v-if="todayItems.length" class="body">
+      <div class="today-card">
+        <button v-for="it in todayItems" :key="it.key" class="today-row" :class="it.tone" type="button" @click="it.action()">
+          <span class="tr-ico"><el-icon :size="15"><component :is="it.icon" /></el-icon></span>
+          <span class="tr-txt">{{ it.text }}</span>
+          <el-icon class="tr-arrow" :size="14"><Right /></el-icon>
         </button>
       </div>
     </div>
 
-    <!-- 数据概览：平台数据 + 本机阅读统计，点进「我的数据」 -->
+    <!-- 3. 精简单行快捷入口：3 个可自定义常用入口 + 「全部工具」 -->
     <div class="body">
-      <button class="ovw" type="button" @click="router.push('/stats')">
-        <span class="ovw-item"><span class="ovw-num">{{ overview?.totalDocs ?? '—' }}</span><span class="ovw-lbl">文档</span></span>
-        <i></i>
-        <span class="ovw-item"><span class="ovw-num">{{ overview?.weekNew ?? '—' }}</span><span class="ovw-lbl">本周新增</span></span>
-        <i></i>
-        <span class="ovw-item"><span class="ovw-num">{{ stats.streak }}</span><span class="ovw-lbl">连续天数</span></span>
-        <i></i>
-        <span class="ovw-item"><span class="ovw-num">{{ stats.weekRead }}</span><span class="ovw-lbl">本周阅读</span></span>
-      </button>
-    </div>
-
-    <!-- 公告 -->
-    <div v-if="announcements.length" class="body">
-      <button class="ann" type="button" @click="openAnn(announcements[0])">
-        <span class="ann-ico"><el-icon><Bell /></el-icon></span>
-        <span class="ann-body">
-          <span class="ann-t">{{ announcements[0].title || '公告' }}</span>
-          <span class="ann-c">{{ plain(announcements[0].content) }}</span>
-        </span>
-        <el-icon class="ann-arrow"><Right /></el-icon>
-      </button>
-    </div>
-
-    <!-- 每日回顾：从最久没更新的文档里挑一篇，让「写过就忘」的内容重新被看见。
-         只在非骨架屏时出现，首屏加载失败也不影响其它区块。 -->
-    <div v-if="!loading && recallItem" class="body">
-      <div class="m-sec-title">每日回顾
-        <button class="more" type="button" @click="shuffleRecall">换一篇</button>
-      </div>
-      <div class="m-card recall">
-        <div class="rc-meta">
-          <span class="rc-space">{{ recallItem.spaceName || '文档空间' }}</span>
-          <span class="rc-dot">·</span>
-          <span class="rc-age">{{ recallAge }}没更新</span>
-        </div>
-        <div class="rc-title">{{ recallItem.doc.title || '未命名文档' }}</div>
-        <div class="rc-tip">翻一翻？它已经躺了 {{ recallAge }}了</div>
-        <div class="rc-acts">
-          <button class="rc-btn primary" type="button" @click="openDoc(recallItem)">打开这篇</button>
-          <button class="rc-btn" type="button" @click="dismissRecall">不再推荐</button>
-        </div>
+      <div class="quicks">
+        <button v-for="q in pinnedTools" :key="q.key" class="quick" type="button" @click="router.push(q.to)">
+          <span class="q-ico" :class="q.color"><el-icon :size="21"><component :is="q.icon" /></el-icon></span>
+          <span class="q-txt">{{ q.label }}</span>
+          <i v-if="badgeOf(q)" class="q-badge">{{ badgeOf(q) }}</i>
+        </button>
+        <button class="quick" type="button" @click="editingTools = false; toolsOpen = true">
+          <span class="q-ico gray"><el-icon :size="21"><Grid /></el-icon></span>
+          <span class="q-txt">全部工具</span>
+        </button>
       </div>
     </div>
 
-    <!-- 最近文档：横向滑动卡片 -->
+    <!-- 4. 最近文档：首屏直接可见，继续上次的阅读 -->
     <div v-if="loading" class="body">
       <div class="m-sec-title">最近文档</div>
       <div class="hscroll">
@@ -367,7 +349,38 @@ onUnmounted(() => window.removeEventListener('online', onBackOnline))
       </div>
     </div>
 
-    <!-- 我的文档库 -->
+    <!-- 5. 紧凑单行公告 -->
+    <div v-if="announcements.length" class="body">
+      <button class="ann" type="button" @click="openAnn(announcements[0])">
+        <span class="ann-ico"><el-icon :size="15"><Bell /></el-icon></span>
+        <span class="ann-t">{{ announcements[0].title || '公告' }}</span>
+        <span class="ann-c">{{ plain(announcements[0].content) }}</span>
+        <el-icon class="ann-arrow" :size="14"><Right /></el-icon>
+      </button>
+    </div>
+
+    <!-- 6. 精选文章（公开文章，紧随最近文档） -->
+    <div v-if="picks.length" class="body">
+      <div class="m-sec-title">
+        精选文章
+        <button class="more" @click="router.push('/discover')">发现更多</button>
+      </div>
+      <div class="m-card">
+        <button v-for="pd in picks" :key="pd.id" class="m-row pick-row" :class="{ 'has-cover': !!pickCover(pd) }" type="button" @click="router.push('/post/' + pd.id)">
+          <span v-if="!pickCover(pd)" class="m-ico blue"><el-icon><Document /></el-icon></span>
+          <span class="m-row-body">
+            <span class="m-row-title" :class="{ 'pick-title-2': !!pickCover(pd) }">{{ pd.title || '未命名文档' }}</span>
+            <span class="m-row-desc">{{ pd.ownerName || '匿名' }} · {{ pd.views || 0 }} 次浏览 · {{ pd.likes || 0 }} 赞</span>
+          </span>
+          <span v-if="pickCover(pd)" class="pick-cover">
+            <img :src="resolveUrl(pickCover(pd))" alt="" loading="lazy" @error="onCoverErr(pd.id)" />
+          </span>
+          <el-icon class="m-row-extra"><Right /></el-icon>
+        </button>
+      </div>
+    </div>
+
+    <!-- 7. 我的文档库 -->
     <div class="body">
       <div class="m-sec-title">
         我的文档库
@@ -402,28 +415,71 @@ onUnmounted(() => window.removeEventListener('online', onBackOnline))
       </div>
     </div>
 
-    <!-- 精选文章：Web 端首页那批公开文章，App 里从这里进 -->
-    <div v-if="picks.length" class="body">
-      <div class="m-sec-title">
-        精选文章
-        <button class="more" @click="router.push('/discover')">发现更多</button>
-      </div>
-      <div class="m-card">
-        <button v-for="pd in picks" :key="pd.id" class="m-row pick-row" :class="{ 'has-cover': !!pickCover(pd) }" type="button" @click="router.push('/post/' + pd.id)">
-          <span v-if="!pickCover(pd)" class="m-ico blue"><el-icon><Document /></el-icon></span>
-          <span class="m-row-body">
-            <span class="m-row-title" :class="{ 'pick-title-2': !!pickCover(pd) }">{{ pd.title || '未命名文档' }}</span>
-            <span class="m-row-desc">{{ pd.ownerName || '匿名' }} · {{ pd.views || 0 }} 次浏览 · {{ pd.likes || 0 }} 赞</span>
+    <!-- 8. 数据统计 & 每日回顾（后置，不抢首屏空间） -->
+    <div class="body">
+      <div class="m-sec-title">数据与回顾</div>
+      <button class="ovw" type="button" @click="router.push('/stats')">
+        <span class="ovw-item"><span class="ovw-num">{{ overview?.totalDocs ?? '—' }}</span><span class="ovw-lbl">文档</span></span>
+        <i></i>
+        <span class="ovw-item"><span class="ovw-num">{{ overview?.weekNew ?? '—' }}</span><span class="ovw-lbl">本周新增</span></span>
+        <i></i>
+        <span class="ovw-item"><span class="ovw-num">{{ stats.streak }}</span><span class="ovw-lbl">连续天数</span></span>
+        <i></i>
+        <span class="ovw-item"><span class="ovw-num">{{ stats.weekRead }}</span><span class="ovw-lbl">本周阅读</span></span>
+      </button>
+    </div>
+
+    <div v-if="!loading && recallItem" class="body" style="margin-top:10px">
+      <div class="m-card recall">
+        <div class="rc-head">
+          <span class="rc-meta">
+            <span class="rc-space">{{ recallItem.spaceName || '文档空间' }}</span>
+            <span class="rc-dot">·</span>
+            <span class="rc-age">{{ recallAge }}没更新</span>
           </span>
-          <span v-if="pickCover(pd)" class="pick-cover">
-            <img :src="resolveUrl(pickCover(pd))" alt="" loading="lazy" @error="onCoverErr(pd.id)" />
-          </span>
-          <el-icon class="m-row-extra"><Right /></el-icon>
-        </button>
+          <button class="rc-shuffle" type="button" @click="shuffleRecall">换一篇</button>
+        </div>
+        <div class="rc-title">{{ recallItem.doc.title || '未命名文档' }}</div>
+        <div class="rc-tip">翻一翻？它已经躺了 {{ recallAge }}了</div>
+        <div class="rc-acts">
+          <button class="rc-btn primary" type="button" @click="openDoc(recallItem)">打开这篇</button>
+          <button class="rc-btn" type="button" @click="dismissRecall">不再推荐</button>
+        </div>
       </div>
     </div>
 
     <div class="foot-space"></div>
+
+    <!-- 「全部工具」底部抽屉：展示全部 12 项工具，支持自定义固定 3 项到首页 -->
+    <div v-if="toolsOpen" class="tools-mask" @click.self="toolsOpen = false">
+      <div class="tools-sheet">
+        <div class="ts-head">
+          <span class="ts-title">{{ editingTools ? `自定义常用（${pinnedKeys.length}/${MAX_PINNED_TOOLS}）` : '全部工具' }}</span>
+          <div class="ts-acts">
+            <button v-if="editingTools" type="button" class="ts-link" @click="resetPinnedTools">恢复默认</button>
+            <button type="button" class="ts-link primary" @click="editingTools = !editingTools">
+              {{ editingTools ? '完成' : '自定义常用' }}
+            </button>
+            <button type="button" class="ts-close" aria-label="关闭" @click="toolsOpen = false">
+              <el-icon :size="18"><Close /></el-icon>
+            </button>
+          </div>
+        </div>
+        <div v-if="editingTools" class="ts-tip">点击下方工具增减首页快捷入口（最多固定 {{ MAX_PINNED_TOOLS }} 个）</div>
+        <div class="ts-grid">
+          <button v-for="t in ALL_MOBILE_TOOLS" :key="t.key" type="button"
+                  class="quick ts-item" :class="{ pinned: editingTools && pinnedKeys.includes(t.key) }"
+                  @click="onToolClick(t)">
+            <span class="q-ico" :class="t.color"><el-icon :size="21"><component :is="t.icon" /></el-icon></span>
+            <span class="q-txt">{{ t.label }}</span>
+            <i v-if="!editingTools && badgeOf(t)" class="q-badge">{{ badgeOf(t) }}</i>
+            <span v-if="editingTools && pinnedKeys.includes(t.key)" class="ts-check">
+              <el-icon :size="11"><Check /></el-icon>
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -433,41 +489,39 @@ onUnmounted(() => window.removeEventListener('online', onBackOnline))
 .body.flush-l { padding-left: 0; padding-right: 0; }
 .hscroll.pad, .m-sec-title.pad { padding-left: 16px; padding-right: 16px; }
 
-/* ---------- 顶部问候区 ---------- */
+/* ---------- 顶部紧凑问候区 ---------- */
 .hero {
-  padding: calc(env(safe-area-inset-top) + 14px) 16px 18px;
+  padding: calc(env(safe-area-inset-top) + 12px) 16px 14px;
   background: var(--m-primary);
-  border-radius: 0 0 24px 24px;
+  border-radius: 0 0 22px 22px;
   color: #fff;
 }
 html.dark .hero { background: var(--m-primary-deep); }
-.hero-top { display: flex; align-items: center; gap: 12px; }
+.hero-top { display: flex; align-items: center; gap: 10px; }
 .hero-txt { flex: 1 1 auto; min-width: 0; }
-.hero-greet { font-size: 13px; opacity: .82; }
-.hero-name { font-size: 22px; font-weight: 700; margin-top: 1px; letter-spacing: -.3px; }
+.hero-greet { font-size: 18px; font-weight: 700; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hero-avatar {
-  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  flex: none; width: 38px; height: 38px; border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, .5); background: rgba(255, 255, 255, .2);
-  color: #fff; font-size: 18px; font-weight: 600;
+  color: #fff; font-size: 16px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center;
   overflow: hidden; cursor: pointer; padding: 0;
 }
 .hero-avatar img { width: 100%; height: 100%; object-fit: cover; }
 
-.hero-search { margin-top: 14px; display: flex; align-items: center; gap: 8px; }
+.hero-search { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
 .searchbar {
-  flex: 1 1 auto; min-width: 0; height: 42px;
+  flex: 1 1 auto; min-width: 0; height: 40px;
   border: none; border-radius: 12px;
   background: rgba(255, 255, 255, .2);
-  color: rgba(255, 255, 255, .88);
+  color: rgba(255, 255, 255, .9);
   display: flex; align-items: center; gap: 8px;
-  padding: 0 14px; font-size: 14px; cursor: pointer;
+  padding: 0 13px; font-size: 14px; cursor: pointer;
   backdrop-filter: blur(6px);
 }
 .searchbar:active { background: rgba(255, 255, 255, .28); }
-/* AI 问答：与搜索条同高的方形按钮，半透明白底衬托在渐变头上 */
 .ai-btn {
-  flex: none; width: 42px; height: 42px; padding: 0;
+  flex: none; width: 40px; height: 40px; padding: 0;
   border: none; border-radius: 12px;
   background: rgba(255, 255, 255, .2);
   color: #fff;
@@ -476,95 +530,84 @@ html.dark .hero { background: var(--m-primary-deep); }
 }
 .ai-btn:active { background: rgba(255, 255, 255, .34); }
 
-/* ---------- 离线卡片 ---------- */
-.offline-card {
-  width: 100%; margin-top: 12px;
-  border: none; border-radius: var(--m-radius);
-  background: #fff7ed; color: #9a3412;
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 14px; cursor: pointer; text-align: left;
-  box-shadow: var(--m-shadow);
+/* ---------- 今日待办合并单卡 ---------- */
+.today-card {
+  margin-top: 10px; border-radius: var(--m-radius); overflow: hidden;
+  background: var(--m-card); box-shadow: var(--m-shadow);
+  border: 1px solid var(--m-border);
 }
-/* 学习计划待复习卡：与离线卡区分配色（绿色=成长/学习） */
-.plan-card { background: #ecfdf5; color: #065f46; }
-html.dark .plan-card { background: #0e2e26; color: #6ee7b7; }
-html.dark .offline-card { background: #3b2411; color: #fdba74; }
-.oc-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
-.oc-title { font-size: 14.5px; font-weight: 600; }
-.oc-desc { font-size: 12px; opacity: .82; margin-top: 1px; }
-.oc-arrow { flex: none; opacity: .6; }
+.today-row {
+  width: 100%; border: none; background: transparent; padding: 10px 12px;
+  display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer;
+  color: var(--m-text); font-size: 13.5px; font-weight: 500;
+}
+.today-row + .today-row { border-top: 1px solid var(--m-border); }
+.today-row:active { background: var(--m-card-2); }
+.tr-ico {
+  width: 26px; height: 26px; border-radius: 8px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.today-row.orange .tr-ico { background: #fff7ed; color: #ea580c; }
+.today-row.amber .tr-ico { background: #fefce8; color: #d97706; }
+.today-row.green .tr-ico { background: #ecfdf5; color: #059669; }
+html.dark .today-row.orange .tr-ico { background: #3b2411; color: #fb923c; }
+html.dark .today-row.amber .tr-ico { background: #35290d; color: #fbbf24; }
+html.dark .today-row.green .tr-ico { background: #0e2e26; color: #34d399; }
+.tr-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-arrow { flex: none; color: var(--m-text-dim); }
 
-/* ---------- 四宫格 ---------- */
+/* ---------- 单行四格快捷区 ---------- */
 .quicks {
   display: grid; grid-template-columns: repeat(4, 1fr);
-  gap: 10px; margin-top: 16px;
+  gap: 8px; margin-top: 12px;
 }
 .quick {
-  border: none; background: transparent; padding: 0;
-  display: flex; flex-direction: column; align-items: center; gap: 7px;
+  position: relative; border: none; background: transparent; padding: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
   cursor: pointer;
 }
 .q-ico {
-  width: 52px; height: 52px; border-radius: 16px;
+  width: 46px; height: 46px; border-radius: 14px;
   display: inline-flex; align-items: center; justify-content: center;
   transition: transform .14s;
 }
 .quick:active .q-ico { transform: scale(.92); }
-/* 大厂做法：快捷入口用「浅色底 + 品牌色图标」，不用渐变实心块 */
-.q-ico.grad { background: var(--m-primary-soft); color: var(--m-primary); box-shadow: none; }
+.q-ico.grad { background: var(--m-primary-soft); color: var(--m-primary); }
 .q-ico.blue { background: #eff8ff; color: #1570ef; }
 .q-ico.orange { background: #fff7ed; color: #ea580c; }
 .q-ico.green { background: #ecfdf5; color: #059669; }
 .q-ico.cyan { background: #ecfeff; color: #0891b2; }
+.q-ico.gray { background: #f2f4f7; color: #667085; }
+.q-ico.purple { background: #f4f1ff; color: #7c5cff; }
+.q-ico.red { background: #fef2f2; color: #dc2626; }
 html.dark .q-ico.blue { background: #12253d; color: #60a5fa; }
 html.dark .q-ico.orange { background: #3a2411; color: #fb923c; }
 html.dark .q-ico.green { background: #0e2e26; color: #34d399; }
 html.dark .q-ico.cyan { background: #0e2e33; color: #67e8f9; }
-.q-ico.gray { background: #f2f4f7; color: #667085; }
-.q-ico.purple { background: #f4f1ff; color: #7c5cff; }
-.q-ico.red { background: #fef2f2; color: #dc2626; }
 html.dark .q-ico.gray { background: #24262b; color: #98a2b3; }
 html.dark .q-ico.purple { background: #241f3d; color: #a78bfa; }
 html.dark .q-ico.red { background: #3a1c1c; color: #f87171; }
-.q-txt { font-size: 12px; color: var(--m-text-sub); line-height: 1.2; }
-.quick { position: relative; }
+.q-txt { font-size: 11.5px; color: var(--m-text-sub); line-height: 1.2; }
 .q-badge {
-  position: absolute; top: -4px; right: 50%; margin-right: -30px;
+  position: absolute; top: -4px; right: 50%; margin-right: -27px;
   min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: #ef4444; color: #fff; font-size: 10px; font-style: normal;
   display: inline-flex; align-items: center; justify-content: center; font-weight: 600;
 }
 
-/* ---------- 数据概览 ---------- */
-.ovw {
-  width: 100%; margin-top: 14px; padding: 13px 6px;
-  border: none; border-radius: var(--m-radius); background: var(--m-card);
-  box-shadow: var(--m-shadow); cursor: pointer;
-  display: flex; align-items: center; justify-content: space-around;
-}
-.ovw:active { background: var(--m-card-2); }
-.ovw-item { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.ovw-num { font-size: 17px; font-weight: 700; color: var(--m-text); font-variant-numeric: tabular-nums; }
-.ovw-lbl { font-size: 11px; color: var(--m-text-dim); }
-.ovw i { width: 1px; height: 20px; background: var(--m-border); }
-
-/* ---------- 公告 ---------- */
+/* ---------- 紧凑单行公告 ---------- */
 .ann {
-  width: 100%; margin-top: 10px; padding: 11px 13px;
-  border: none; border-radius: var(--m-radius);
+  width: 100%; margin-top: 10px; padding: 9px 12px;
+  border: none; border-radius: 12px;
   background: var(--m-primary-soft); color: var(--m-text);
-  display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer;
 }
 .ann-ico { flex: none; color: var(--m-primary); display: inline-flex; }
-.ann-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.ann-t { font-size: 13.5px; font-weight: 600; color: var(--m-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ann-c {
-  font-size: 12px; color: var(--m-text-sub);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-}
+.ann-t { flex: none; max-width: 45%; font-size: 13px; font-weight: 600; color: var(--m-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ann-c { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--m-text-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ann-arrow { flex: none; color: var(--m-text-dim); }
 
-/* ---------- 横向卡片 ---------- */
+/* ---------- 横向卡片（最近文档） ---------- */
 .hscroll {
   display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px;
   scroll-snap-type: x proximity;
@@ -592,7 +635,27 @@ html.dark .q-ico.red { background: #3a1c1c; color: #f87171; }
 }
 .hc-time { font-size: 11.5px; color: var(--m-text-dim); }
 
-/* 精选文章封面缩略图：有封面时隐藏左侧文档占位图标与右侧箭头，给两行标题留足横向空间 */
+/* ---------- 数据概览 ---------- */
+.ovw {
+  width: 100%; padding: 13px 6px;
+  border: none; border-radius: var(--m-radius); background: var(--m-card);
+  box-shadow: var(--m-shadow); cursor: pointer;
+  display: flex; align-items: center; justify-content: space-around;
+}
+.ovw:active { background: var(--m-card-2); }
+.ovw-item { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.ovw-num { font-size: 17px; font-weight: 700; color: var(--m-text); font-variant-numeric: tabular-nums; }
+.ovw-lbl { font-size: 11px; color: var(--m-text-dim); }
+.ovw i { width: 1px; height: 20px; background: var(--m-border); }
+
+/* ---------- 每日回顾 ---------- */
+.rc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.rc-shuffle {
+  border: none; background: transparent; color: var(--m-primary);
+  font-size: 12.5px; cursor: pointer; padding: 0;
+}
+
+/* 精选文章封面缩略图 */
 .pick-row { gap: 12px; }
 .pick-row.has-cover :deep(.m-row-extra), .pick-row.has-cover .m-row-extra { display: none; }
 .pick-title-2 {
@@ -608,6 +671,43 @@ html.dark .q-ico.red { background: #3a1c1c; color: #f87171; }
   background: var(--m-card-2); border: 1px solid var(--m-border);
 }
 .pick-cover img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; display: block; }
+
+/* ---------- 「全部工具」底部抽屉 ---------- */
+.tools-mask {
+  position: fixed; inset: 0; z-index: 900;
+  background: rgba(15, 23, 42, .45);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.tools-sheet {
+  width: 100%; max-width: 520px; max-height: 78vh; overflow-y: auto;
+  background: var(--m-card); border-radius: 20px 20px 0 0;
+  padding: 14px 16px calc(env(safe-area-inset-bottom) + 20px);
+  box-shadow: 0 -10px 30px rgba(15, 23, 42, .2);
+}
+.ts-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.ts-title { font-size: 15.5px; font-weight: 700; color: var(--m-text); }
+.ts-acts { display: flex; align-items: center; gap: 10px; }
+.ts-link {
+  border: none; background: transparent; font-size: 13px; color: var(--m-text-sub);
+  cursor: pointer; padding: 4px 2px;
+}
+.ts-link.primary { color: var(--m-primary); font-weight: 600; }
+.ts-close {
+  border: none; background: transparent; color: var(--m-text-dim); cursor: pointer;
+  display: inline-flex; align-items: center; padding: 2px;
+}
+.ts-tip { font-size: 12px; color: var(--m-text-dim); margin: -2px 0 12px; }
+.ts-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 14px 8px; padding-top: 4px;
+}
+.ts-item.pinned .q-ico { box-shadow: 0 0 0 2px var(--m-primary); }
+.ts-check {
+  position: absolute; top: -3px; right: 50%; margin-right: -25px;
+  width: 17px; height: 17px; border-radius: 50%;
+  background: var(--m-primary); color: #fff;
+  display: inline-flex; align-items: center; justify-content: center;
+}
 
 .foot-space { height: 12px; }
 </style>

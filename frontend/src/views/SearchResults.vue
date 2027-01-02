@@ -87,6 +87,9 @@ const load = async () => {
   const so = route.query.sort || 'relevance'
   const dy = route.query.days ? Number(route.query.days) : 0
   const tg = route.query.tags || ''
+  if (route.query.tab === 'author' || route.query.tab === 'doc') {
+    tab.value = route.query.tab
+  }
   q.value = kw
   category.value = cat
   sort.value = so

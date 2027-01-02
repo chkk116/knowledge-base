@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { searchQuery } from './utils/searchQuery'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { EditPen } from '@element-plus/icons-vue'
 import { useAuthStore, permLabel } from './store/auth'
 import { dmUnreadCount, refreshDmUnread } from './store/dm'
 import ReportDialog from './components/ReportDialog.vue'
@@ -350,6 +351,7 @@ watch(() => route.fullPath, () => { addTab(route) }, { immediate: true })
 // 顶栏全局搜索
 // 与首页主区搜索框共用同一份查询词（N160）：不再各存一份导致两个框显示不一致
 const globalQ = searchQuery
+const globalScope = ref('doc')   // 'doc' = 文章（标题/正文/标签） | 'author' = 按作者
 const globalSearchEl = ref(null)
 /** 清空搜索词并把焦点交还输入框：清空按钮点击/回车后会被 v-if 卸载，焦点掉到 body 后 Tab 会从页首重新开始 */
 function clearGlobalSearch() {
@@ -367,6 +369,7 @@ function doGlobalSearch() {
   if (q) query.q = q
   if (cat) query.category = cat
   if (tags) query.tags = tags
+  if (globalScope.value === 'author') query.tab = 'author'
   router.push({ path: '/search', query })
 }
 
@@ -410,41 +413,48 @@ window.addEventListener('click', onCaptureClick, true)
 onUnmounted(() => window.removeEventListener('click', onCaptureClick, true))
 
 
-// 菜单项：按角色个性化
-//  - 所有登录用户：写文章、我的帖子
-//  - 管理类按细粒度权限归入「用户与权限」「内容管理」「系统设置」三个二级分组（ADMIN 隐式拥有全部，可见全部分组）
+// 菜单项：高频工作台直达 + 个人空间 / 更多工具分组收敛（避免 21 项平铺滚动，体验检查建议二）
+//  - 「写文章」提权为侧栏顶部主按钮（顶部/混合导航模式下也在顶栏左区直达）
+//  - 管理类按细粒度权限归入「用户与权限」「内容管理」「系统设置」三个二级分组
 const menus = computed(() => {
   // 菜单标题走场景模板术语：t(key, 默认文案)，未配置场景时全部回落默认叫法
   const t = (k, d) => scenario.t(k, d)
   const base = [{ index: '/', title: t('home', '知识库首页'), icon: 'House' }]
   if (auth.loggedIn) {
-    // 普通功能入口：受核心维护开关控制，关闭则不在侧边栏展示
-    if (featureOpen('docs')) base.push(
-      { index: '/write', title: t('write', '写文章'), icon: 'EditPen' },
-      { index: '/my/posts', title: t('myPosts', '我的帖子'), icon: 'Files' },
-      { index: '/recycle', title: t('recycle', '回收站'), icon: 'Delete' },
-      { index: '/subscriptions', title: t('subscriptions', '我的订阅'), icon: 'Bell' },
-    )
-    if (featureOpen('profile')) base.push(
+    // 一级核心工作台（高频 6 项，一屏展示无需滚动）
+    if (featureOpen('doc_shares')) base.push({ index: '/doc-shares', title: t('docShares', '共享文档'), icon: 'DocumentCopy' })
+    if (featureOpen('ai_chat')) base.push({ index: '/ai/chat', title: t('aiChat', 'AI 问答'), icon: 'AiSpark' })
+    if (featureOpen('exams') || featureOpen('quiz')) base.push({ index: '/exams', title: t('exams', '在线考试'), icon: 'Trophy' })
+    if (featureOpen('courses')) base.push({ index: '/study/courses', title: t('courses', '培训'), icon: 'Reading' })
+    base.push({ index: '/messages', title: t('messages', '消息中心'), icon: 'ChatDotRound' })
+
+    // 二级分组：个人空间（个人内容、收藏、历史、文件与回收站）
+    const personal = []
+    if (featureOpen('docs')) personal.push({ index: '/my/posts', title: t('myPosts', '我的帖子'), icon: 'Files' })
+    if (featureOpen('doc_shares')) personal.push({ index: '/doc-shares/all', title: t('allDocs', '全部文档'), icon: 'Tickets' })
+    if (featureOpen('profile')) personal.push(
       { index: '/favorites', title: t('favorites', '我的收藏'), icon: 'Star' },
       { index: '/history', title: t('history', '浏览历史'), icon: 'Clock' },
-      { index: '/badges', title: t('badges', '我的勋章'), icon: 'Medal' },
       { index: '/files', title: t('files', '我的文件'), icon: 'Upload' },
     )
-    if (featureOpen('software')) base.push({ index: '/software', title: '软件库', icon: 'Box' })
-    if (featureOpen('ranking')) base.push({ index: '/ranking', title: t('ranking', '积分排行榜'), icon: 'TrendCharts' })
-    if (featureOpen('ai_chat')) base.push({ index: '/ai/chat', title: t('aiChat', 'AI 问答'), icon: 'AiSpark' })
-    base.push({ index: '/messages', title: t('messages', '消息中心'), icon: 'ChatDotRound' })
-    if (featureOpen('mail')) base.push({ index: '/mail', title: t('mail', '邮件'), icon: 'Message' })
-    if (featureOpen('courses')) base.push({ index: '/study/courses', title: t('courses', '培训'), icon: 'Reading' })
-    // 考试与练习：原 7 个入口收敛为「在线考试」「练习」两个主入口（原「答题闯关」/quiz 并入在线考试），
-    // 错题本 / 我的成绩 / 我的题库 在页内用 tab 切换（2026-10-29 入口收敛）
-    if (featureOpen('exams') || featureOpen('quiz')) {
-      base.push({ index: '/exams', title: t('exams', '在线考试'), icon: 'Trophy' })
-      base.push({ index: '/exams/practice', title: t('practice', '练习'), icon: 'Edit' })
-    }
-    if (featureOpen('doc_shares')) base.push({ index: '/doc-shares', title: t('docShares', '共享文档'), icon: 'DocumentCopy' })
-    if (featureOpen('doc_shares')) base.push({ index: '/doc-shares/all', title: t('allDocs', '全部文档'), icon: 'Tickets' })
+    if (featureOpen('docs')) personal.push(
+      { index: '/subscriptions', title: t('subscriptions', '我的订阅'), icon: 'Bell' },
+      { index: '/recycle', title: t('recycle', '回收站'), icon: 'Delete' },
+    )
+    if (personal.length) base.push({ index: 'g-personal', title: '个人空间', icon: 'FolderOpened', children: personal })
+
+    // 二级分组：更多工具（低频功能默认收起）
+    const moreTools = []
+    if (featureOpen('exams') || featureOpen('quiz')) moreTools.push({ index: '/exams/practice', title: t('practice', '练习'), icon: 'Edit' })
+    if (featureOpen('profile')) moreTools.push({ index: '/badges', title: t('badges', '我的勋章'), icon: 'Medal' })
+    if (featureOpen('ranking')) moreTools.push({ index: '/ranking', title: t('ranking', '积分排行榜'), icon: 'TrendCharts' })
+    if (featureOpen('software')) moreTools.push({ index: '/software', title: '软件库', icon: 'Box' })
+    if (featureOpen('mail')) moreTools.push({ index: '/mail', title: t('mail', '邮件'), icon: 'Message' })
+    moreTools.push(
+      { index: '/preferences', title: '偏好设置', icon: 'Operation' },
+      { index: '/profile', title: '个人资料', icon: 'UserFilled' },
+    )
+    if (moreTools.length) base.push({ index: 'g-more', title: '更多工具', icon: 'Grid', children: moreTools })
   }
 
   // 二级分组：用户与权限（用户管理 / 黑名单 / 操作审计）——账号、权限、黑名单与「谁操作了什么」归人域
@@ -514,13 +524,6 @@ const menus = computed(() => {
   if (auth.hasPerm('CORE_MAINTAIN')) siteConfig.push({ index: '/admin/reports', title: '举报处理', icon: 'Warning' })
   if (auth.hasPerm('SYSTEM_STATUS_VIEW|CORE_MAINTAIN')) siteConfig.push({ index: '/admin/system', title: '系统状态', icon: 'Monitor' })
   if (siteConfig.length) base.push({ index: 'g-site', title: '系统设置', icon: 'Tools', children: siteConfig })
-
-  if (auth.loggedIn) {
-    // 偏好设置紧邻个人资料（2026-10-22：只放头像下拉时用户找不到，提到侧边栏一级入口）
-    base.push({ index: '/preferences', title: '偏好设置', icon: 'Operation' })
-    // 个人资料放在最底部，符合常见布局习惯
-    base.push({ index: '/profile', title: '个人资料', icon: 'UserFilled' })
-  }
   return base
 })
 
@@ -1067,6 +1070,15 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
         <span v-if="showBrandText" v-show="!menuCollapsed" class="brand-txt">{{ brandName }}</span>
       </div>
 
+      <!-- 侧栏顶部「写文章」主操作按钮（替代平铺菜单项，折叠态收成方形图标按钮） -->
+      <div v-if="!isMixedNav && auth.loggedIn && featureOpen('docs')" class="aside-cta-wrap">
+        <button type="button" class="aside-cta" :class="{ active: route.path === '/write' }"
+                :title="scenario.t('write', '写文章')" @click="goMenu('/write')">
+          <el-icon :size="16"><EditPen /></el-icon>
+          <span v-show="!menuCollapsed">{{ scenario.t('write', '写文章') }}</span>
+        </button>
+      </div>
+
       <!-- 混合双列：左侧只有当前一级的二级项（图标 + 竖排文字，可拖拽排序），一级在顶部通栏 -->
       <Transition v-if="isMixedNav" name="ms-switch" mode="out-in">
       <div :key="activePrimaryIndex" class="mixed-side">
@@ -1132,14 +1144,27 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
             <el-icon size="18"><component :is="(isNarrow ? !drawerOpen : menuCollapsed) ? 'Expand' : 'Fold'" /></el-icon>
           </el-button>
           <div class="crumb">{{ route.meta.title || '知识库' }}</div>
+          <!-- 顶部导航/混合双列下侧栏无主按钮，在顶栏左侧补一颗紧凑「写文章」主按钮 -->
+          <button v-if="(isTopNav || isMixedNav) && auth.loggedIn && featureOpen('docs')"
+                  type="button" class="head-write-btn" @click="goMenu('/write')">
+            <el-icon :size="14"><EditPen /></el-icon>
+            <span>{{ scenario.t('write', '写文章') }}</span>
+          </button>
         </div>
-        <!-- 顶栏全局搜索：回车跳「搜索结果」页 -->
+        <!-- 顶栏统一搜索（带范围切换：文章 / 作者；回车或点搜索按钮跳搜索结果页） -->
         <div class="head-search">
-          <el-icon class="hs-ico" :size="16"><Search /></el-icon>
-          <input ref="globalSearchEl" v-model="globalQ" class="hs-input" placeholder="搜索知识库 / 作者名…"
+          <select v-model="globalScope" class="hs-scope" aria-label="搜索范围">
+            <option value="doc">文章</option>
+            <option value="author">作者</option>
+          </select>
+          <span class="hs-sep" aria-hidden="true"></span>
+          <el-icon class="hs-ico" :size="15"><Search /></el-icon>
+          <input ref="globalSearchEl" v-model="globalQ" class="hs-input"
+                 :placeholder="globalScope === 'author' ? '按作者名搜索文章…' : '搜索知识库标题、正文、标签…'"
                  @keyup.enter="doGlobalSearch" @keydown.esc="$event.target.blur()" />
           <button v-if="globalQ" type="button" class="hs-clear" title="清空" aria-label="清空搜索词"
                   @click="clearGlobalSearch">×</button>
+          <button type="button" class="hs-submit" @click="doGlobalSearch">搜索</button>
         </div>
         <div class="right">
           <!-- 窄屏（≤1000px）顶栏搜索框收起后保留图标入口，直达全文搜索页 -->
@@ -1229,8 +1254,8 @@ function openPalette() { window.dispatchEvent(new Event('kb-open-command-palette
         </el-menu>
       </nav>
 
-      <!-- 顶部多标签页：首页固定，其余可关闭（参考中后台常见交互） -->
-      <nav v-if="tabs.length" class="tabbar">
+      <!-- 顶部多标签页：仅打开 2 个及以上页面时显示，只停在首页时不占一整行（体验检查建议二） -->
+      <nav v-if="tabs.length > 1" class="tabbar">
         <div ref="tabScrollEl" class="tabbar-scroll" @wheel="onTabWheel">
           <div v-for="t in tabs" :key="t.path" class="tab" :class="{ on: t.path === route.path }"
                @click="goTab(t.path)" @contextmenu="openTabMenu($event, t)">

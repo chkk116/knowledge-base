@@ -126,6 +126,28 @@ body.kb-drop-commit .drag-item, body.kb-drop-commit .ms-item { transition: none 
 html.dark .aside.collapsed .brand { background: #23234a; }
 html.dark .aside.collapsed .brand:hover { background: #2a2a35; }
 .aside.collapsed .brand-ico { width: 22px; height: 22px; }
+/* 侧栏顶部「写文章」主操作按钮 */
+.aside-cta-wrap { flex: none; padding: 10px 12px 2px; }
+.aside-cta {
+  width: 100%; height: 38px; padding: 0 14px; border: none; border-radius: 10px;
+  background: var(--el-color-primary); color: #fff; font-size: 14px; font-weight: 600;
+  font-family: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--el-color-primary) 26%, transparent);
+  transition: filter .15s, transform .12s, box-shadow .15s;
+}
+.aside-cta:hover { filter: brightness(1.06); box-shadow: 0 4px 12px color-mix(in srgb, var(--el-color-primary) 34%, transparent); }
+.aside-cta:active { transform: scale(.985); }
+.aside-cta.active { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .45); }
+.aside.collapsed .aside-cta-wrap { padding: 4px 10px 2px; }
+.aside.collapsed .aside-cta { width: 44px; height: 38px; padding: 0; margin: 0 auto; display: flex; }
+.head-write-btn {
+  margin-left: 8px; height: 30px; padding: 0 12px; border: none; border-radius: 8px;
+  background: var(--el-color-primary); color: #fff; font-size: 12.5px; font-weight: 600;
+  font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  transition: filter .15s;
+}
+.head-write-btn:hover { filter: brightness(1.06); }
 .menu { border-right: none; padding: 10px; background: transparent; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; }
 /* 彩色拟物图标：与文字保持间距；收起态居中不带外边距 */
 .menu .mi { margin-right: 10px; }
@@ -193,14 +215,20 @@ html.dark .top-menu.el-menu--horizontal > .el-sub-menu .el-sub-menu__title { col
 .fold-btn:hover { background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
 .crumb { font-weight: 600; color: #0f172a; }
 
-/* 顶栏全局搜索（回车跳「搜索结果」） */
+/* 顶栏统一搜索（带范围选择 + 提交按钮，与首页重复搜索框合并） */
 .head-search {
-  flex: 0 1 440px; margin: 0 auto; display: flex; align-items: center; gap: 8px;
-  height: 38px; padding: 0 14px; border-radius: 999px;
+  flex: 0 1 500px; margin: 0 auto; display: flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 5px 0 10px; border-radius: 999px;
   background: #f4f6fa; border: 1px solid transparent;
   transition: background-color .15s, border-color .15s, box-shadow .15s;
 }
 .head-search:focus-within { background: #fff; border-color: var(--el-color-primary-light-5); box-shadow: var(--kb-ring); }
+.hs-scope {
+  flex: none; border: none; outline: none; background: transparent;
+  font-size: 12.5px; font-weight: 600; color: #475569; font-family: inherit;
+  cursor: pointer; padding: 0 2px;
+}
+.hs-sep { flex: none; width: 1px; height: 16px; background: #dde3ee; margin: 0 2px; }
 .hs-ico { color: #9aa3b2; flex: none; transition: color .15s; }
 .head-search:focus-within .hs-ico { color: var(--el-color-primary); }
 .hs-input {
@@ -214,6 +242,12 @@ html.dark .top-menu.el-menu--horizontal > .el-sub-menu .el-sub-menu__title { col
   display: inline-flex; align-items: center; justify-content: center; transition: background-color .15s, color .15s;
 }
 .hs-clear:hover { background: #cbd5e1; color: #1e293b; }
+.hs-submit {
+  flex: none; height: 28px; padding: 0 12px; border: none; border-radius: 999px;
+  background: var(--el-color-primary); color: #fff; font-size: 12.5px; font-weight: 500;
+  font-family: inherit; cursor: pointer; transition: filter .15s;
+}
+.hs-submit:hover { filter: brightness(1.07); }
 .mobile-search-btn { display: none; padding: 7px; color: var(--el-color-primary); }
 .mobile-search-btn:hover { background: #eef2ff; }
 @media (max-width: 1000px) {
@@ -222,6 +256,9 @@ html.dark .top-menu.el-menu--horizontal > .el-sub-menu .el-sub-menu__title { col
 }
 html.dark .head-search { background: #23232e; }
 html.dark .head-search:focus-within { background: #1b1b24; border-color: #3a3a6b; }
+html.dark .hs-scope { color: #cbd5e1; background: transparent; }
+html.dark .hs-scope option { background: #1b1b24; color: #e2e8f0; }
+html.dark .hs-sep { background: #323244; }
 html.dark .hs-clear { background: #323244; color: #b4b8c2; }
 html.dark .hs-clear:hover { background: #43435c; color: #f1f5f9; }
 html.dark .mobile-search-btn { color: #c7c8d4; }
