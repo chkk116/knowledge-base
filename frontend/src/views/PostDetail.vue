@@ -2,7 +2,7 @@
 import { docIdFromParam } from '../utils/docCode'
 import ReportDialog from '../components/ReportDialog.vue'
 import { ref, reactive, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
-import { FullScreen, DocumentCopy, Clock, Download, Star, StarFilled } from '@element-plus/icons-vue'
+import { FullScreen, DocumentCopy, Clock, Download, Star, StarFilled, ArrowDown } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../store/auth'
@@ -622,6 +622,11 @@ const exportWord = async () => {
   }
 }
 
+const onExportCommand = (cmd) => {
+  if (cmd === 'word') exportWord()
+  else if (cmd === 'pdf') exportPdf()
+}
+
 // 导出 PDF：纯前端 window.print，把正文装进独立打印窗口（CJK 排版最佳、零依赖）
 const exportPdf = () => {
   if (!doc.value) return
@@ -800,27 +805,63 @@ onBeforeUnmount(() => {
             <el-button v-if="bannedHits.length" size="small" @click="clearHighlight">清除高亮</el-button>
           </div>
 
-          <div class="meta">
-            <el-tag v-if="doc.category" size="small">{{ doc.category }}</el-tag>
-            <el-tag v-for="t in splitTags(doc.tags)" :key="t" type="info" size="small"
-                    class="lk" @click="goTag(t)">{{ t }}</el-tag>
-            <span class="time" v-if="doc.updatedAt">更新于 {{ fromNow(doc.updatedAt) }}（{{ fmtDateTime(doc.updatedAt) }}）</span>
-            <span class="stat">👁 {{ doc.views || 0 }}</span>
+          <div class="meta-row">
+            <div class="meta-info">
+              <el-tag v-if="doc.category" size="small">{{ doc.category }}</el-tag>
+              <el-tag v-for="t in splitTags(doc.tags)" :key="t" type="info" size="small"
+                      class="lk" @click="goTag(t)">{{ t }}</el-tag>
+              <span class="time" v-if="doc.updatedAt">更新于 {{ fromNow(doc.updatedAt) }}（{{ fmtDateTime(doc.updatedAt) }}）</span>
+              <span class="stat">👁 {{ doc.views || 0 }}</span>
+            </div>
+
+            <div class="meta-tools">
+              <el-tooltip content="独立窗口阅读（可单独最小化/移动）" placement="top" :show-after="350">
+                <button class="meta-tool-btn icon-only" type="button" aria-label="独立窗口" @click="openStandalone">
+                  <el-icon><FullScreen /></el-icon>
+                </button>
+              </el-tooltip>
+              <el-tooltip content="小窗阅读（页内悬浮，切页不关闭）" placement="top" :show-after="350">
+                <button class="meta-tool-btn icon-only" type="button" aria-label="小窗阅读" @click="openReader(doc.title, renderedContent)">
+                  <el-icon><DocumentCopy /></el-icon>
+                </button>
+              </el-tooltip>
+              <el-tooltip v-if="canManageDoc" content="版本历史（查看与回滚）" placement="top" :show-after="350">
+                <button class="meta-tool-btn icon-only" type="button" aria-label="版本历史" @click="router.push('/post/' + doc.id + '/versions')">
+                  <el-icon><Clock /></el-icon>
+                </button>
+              </el-tooltip>
+              <el-dropdown v-if="auth.hasPerm('DOC_EXPORT')" trigger="click" placement="bottom-end" @command="onExportCommand">
+                <span class="meta-dropdown-trigger">
+                  <el-tooltip content="导出文档（Word / PDF）" placement="top" :show-after="350">
+                    <button class="meta-tool-btn export-btn" type="button" aria-label="导出文档">
+                      <el-icon><Download /></el-icon>
+                      <el-icon class="tool-caret"><ArrowDown /></el-icon>
+                    </button>
+                  </el-tooltip>
+                </span>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="word">
+                      <el-icon><Download /></el-icon>导出 Word（.doc）
+                    </el-dropdown-item>
+                    <el-dropdown-item command="pdf">
+                      <el-icon><Download /></el-icon>导出 PDF（打印另存）
+                    </el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+              <span class="meta-tool-sep" aria-hidden="true"></span>
+              <el-tooltip :content="subscribed ? '取消订阅（文档更新时不再通知）' : '订阅该文档，更新时收到站内通知'" placement="top" :show-after="350">
+                <button class="meta-tool-btn meta-sub-btn" type="button" :class="{ on: subscribed }" @click="onToggleSubscribe">
+                  <el-icon><component :is="subscribed ? StarFilled : Star" /></el-icon>
+                  <span>{{ subscribed ? '已订阅' : '订阅' }}</span>
+                  <span v-if="subCount > 0" class="sub-cnt">{{ subCount }}</span>
+                </button>
+              </el-tooltip>
+            </div>
           </div>
 
       <!-- 富文本正文（后端已做 XSS 净化） -->
-      <div class="content-bar">
-        <button class="mini-reader-btn" type="button" @click="openStandalone" title="在桌面弹出独立窗口阅读（可单独最小化/移动）"><el-icon><FullScreen /></el-icon>独立窗口</button>
-        <button class="mini-reader-btn" type="button" @click="openReader(doc.title, renderedContent)" title="把文章拖到页面内小窗阅读（切页不关闭）"><el-icon><DocumentCopy /></el-icon>小窗阅读</button>
-        <button class="mini-reader-btn" type="button" v-if="canManageDoc" @click="router.push('/post/' + doc.id + '/versions')" title="查看/回滚历史版本"><el-icon><Clock /></el-icon>版本历史</button>
-        <button class="mini-reader-btn" type="button" v-if="auth.hasPerm('DOC_EXPORT')" @click="exportWord" title="导出为 Word 文档（.doc）"><el-icon><Download /></el-icon>Word</button>
-        <button class="mini-reader-btn" type="button" v-if="auth.hasPerm('DOC_EXPORT')" @click="exportPdf" title="导出为 PDF（浏览器打印另存）"><el-icon><Download /></el-icon>PDF</button>
-        <button class="mini-reader-btn" type="button" :class="{ 'on': subscribed }" @click="onToggleSubscribe"
-                :title="subscribed ? '取消订阅（文档更新时不再通知）' : '订阅该文档，更新时收到站内通知'">
-          <el-icon><component :is="subscribed ? StarFilled : Star" /></el-icon>
-          {{ subscribed ? '已订阅' : '订阅' }}<span v-if="subCount > 0" class="sub-cnt">{{ subCount }}</span>
-        </button>
-      </div>
       <div class="content" ref="contentRef" v-html="renderedContent"></div>
 
       <!-- 相关文档推荐：同分类 + 标签重叠，避免内容孤岛 -->
@@ -1054,7 +1095,29 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 .author-articles .aa-name { flex: 1; min-width: 0; color: #334155; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .author-articles .aa-list li:hover .aa-name { color: var(--el-color-primary); }
 .author-articles .aa-views { flex: none; color: #94a3b8; font-size: 12px; }
-.meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+/* 元信息与极简操作条同行（Notion 风格：无独立工具行，省出首屏正文空间） */
+.meta-row {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px 12px;
+  padding-bottom: 12px; margin-bottom: 18px;
+  border-bottom: 1px solid var(--el-border-color-extra-light, #f1f5f9);
+}
+.meta-info { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.meta-tools { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; flex-shrink: 0; }
+.meta-dropdown-trigger { display: inline-flex; align-items: center; }
+.meta-tool-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 28px; padding: 0 8px; border: none; border-radius: 7px;
+  background: transparent; color: var(--el-text-color-secondary, #64748b);
+  font-size: 12.5px; cursor: pointer; transition: background .15s, color .15s;
+}
+.meta-tool-btn.icon-only { width: 28px; padding: 0; font-size: 14px; }
+.meta-tool-btn.export-btn { padding: 0 6px; gap: 2px; font-size: 14px; }
+.meta-tool-btn .tool-caret { font-size: 10px; opacity: .7; }
+.meta-tool-btn:hover { background: var(--el-fill-color-light, #f1f5f9); color: var(--el-color-primary); }
+.meta-tool-sep { width: 1px; height: 14px; margin: 0 4px; background: var(--el-border-color-lighter, #e2e8f0); flex: none; }
+.meta-sub-btn.on { background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 600; }
+.meta-sub-btn.on:hover { background: var(--el-color-primary-light-8); }
 .lk { cursor: pointer; }
 .stat { color: #94a3b8; font-size: 13px; }
 .time { color: #94a3b8; font-size: 12px; }
@@ -1136,15 +1199,8 @@ html.dark .cmt-flash { animation: cmtFlashDark 2s ease-out; }
 .ritem { padding: 10px 0; border-top: 1px solid #f1f5f9; }
 .ritem:first-child { border-top: none; }
 .r-to { color: var(--el-color-primary); font-size: 12px; }
-/* 正文区「小窗阅读」触发按钮 */
-.content-bar { display: flex; justify-content: flex-end; margin-bottom: 10px; }
-.mini-reader-btn { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #e2e8f0; background: #fff; color: #475569; border-radius: 8px; padding: 5px 11px; font-size: 13px; cursor: pointer; transition: .15s; }
-.mini-reader-btn:hover { border-color: var(--el-color-primary); color: var(--el-color-primary); }
-/* 小窗阅读浮窗样式已移至全局 theme.css（浮窗现渲染于 App.vue，脱离 PostDetail 作用域，切页不消失） */
-
-/* 订阅按钮：已订阅高亮 + 订阅人数角标（用 Element 变量，暗色自动适配） */
-.mini-reader-btn.on { border-color: var(--el-color-primary); background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 600; }
-.sub-cnt { margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--el-fill-color); color: var(--el-text-color-secondary); font-size: 11px; line-height: 16px; }
+/* 订阅人数角标（用 Element 变量，暗色自动适配；小窗阅读浮窗样式已移至全局 theme.css） */
+.sub-cnt { margin-left: 2px; padding: 0 5px; border-radius: 999px; background: var(--el-fill-color); color: var(--el-text-color-secondary); font-size: 11px; line-height: 16px; }
 
 /* 相关文档推荐 */
 .related-box { margin-top: 22px; padding: 14px 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
@@ -1236,15 +1292,17 @@ html.dark .emoji-btn:hover { background: var(--el-fill-color-light); border-colo
   .content { font-size: 14px; }
   .content :deep(table) { font-size: 13px; }
   .content :deep(th), .content :deep(td) { padding: 6px 8px; }
-  /* 正文工具条：按钮多，换行平铺不再右挤 */
-  .content-bar { flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
-  .mini-reader-btn { padding: 5px 9px; font-size: 12px; }
+  /* 元信息与操作条在窄屏换行自然左对齐，保持可点热区 */
+  .meta-row { gap: 6px 8px; padding-bottom: 10px; margin-bottom: 14px; }
+  .meta-info { gap: 6px; }
+  .meta-tools { margin-left: 0; }
+  .meta-tool-btn { height: 30px; font-size: 12px; }
+  .meta-tool-btn.icon-only { width: 30px; }
   /* 操作栏贴底：长文滚到哪都能点赞 / 评论 / 回顶 */
   .action-bar { position: sticky; bottom: 8px; z-index: 10; gap: 6px; }
   .action-bar .act { padding: 6px 10px; }
   .action-bar .ai { font-size: 16px; }
   .action-bar .at, .action-bar .an { font-size: 12px; }
-  .meta { gap: 6px; margin-bottom: 10px; }
   .time { font-size: 11px; }
   .review-bar { padding: 8px 10px; }
   .ch-row { flex-wrap: wrap; gap: 8px; }
