@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ChatDotRound, Plus, Delete, EditPen, ChatLineRound, Document,
   Paperclip, Link, ArrowDown, CopyDocument, Refresh, Reading, Promotion, VideoCamera,
-  Fold, Expand, VideoPause, Cpu, Search, Select, WarningFilled
+  Fold, Expand, VideoPause, Cpu, Search, Select, WarningFilled, Top, FolderOpened
 } from '@element-plus/icons-vue'
 import ProviderLogo from '../components/ProviderLogo.vue'
 import { useAuthStore } from '../store/auth'
@@ -18,11 +18,12 @@ import { useAiModelSelection } from '../features/ai/useAiModelSelection'
 import { useConversationActions } from '../features/ai/useConversationActions'
 import { useRouter } from 'vue-router'
 import { runLocalAgent } from '../utils/localAgent'
-import { createMyDoc, updateMyDoc, listMyDocs } from '../api/kb'
+import { createMyDoc, updateMyDoc, listMyDocs, listDocsBrief } from '../api/kb'
 import { listMyFiles } from '../api/file'
 import api from '../api/request'
 import { buildFlowchartGraph, flowchartHtml } from '../utils/flowchartGen'
-import { createShareDoc, updateShareDoc, getShareDoc } from '../api/docShare'
+import { createShareDoc, updateShareDoc, getShareDoc, listMyShares } from '../api/docShare'
+import { groupConversations } from '../features/ai/convGroups'
 import { shareDocPath, normalizeNavPath } from '../utils/docPath'
 import { resolveDefaultSpaceId } from '../utils/spaceResolver'
 import { agentCreateQuestions } from '../utils/questionGen'
@@ -54,6 +55,89 @@ const conversations = ref([])
 const currentId = ref(null)
 const convMessages = ref({})
 const input = ref('')
+// ---- 历史会话整理：搜索 + 置顶 + 按日期分组（体验检查建议四） ----
+const convSearch = ref('')
+const pinnedConvKey = () => 'kb_ai_pinned_' + (auth.user?.id || auth.user?.username || 'anon')
+const pinnedConvIds = ref([])
+function loadPinnedConvs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(pinnedConvKey()) || '[]')
+    pinnedConvIds.value = Array.isArray(raw) ? raw.map((x) => String(x)) : []
+  } catch { pinnedConvIds.value = [] }
+}
+function isConvPinned(id) { return pinnedConvIds.value.includes(String(id)) }
+function togglePinConv(id, e) {
+  e?.stopPropagation()
+  const key = String(id)
+  const next = isConvPinned(key)
+    ? pinnedConvIds.value.filter((x) => x !== key)
+    : [key, ...pinnedConvIds.value]
+  pinnedConvIds.value = next
+  try { localStorage.setItem(pinnedConvKey(), JSON.stringify(next)) } catch { /* ignore */ }
+}
+const groupedConversations = computed(() =>
+  groupConversations(conversations.value, { query: convSearch.value, pinnedIds: pinnedConvIds.value })
+)
+
+// ---- 检索范围限定：允许只问指定共享空间或指定公开文章 ----
+const scopeSpaces = ref([])       // [{ id, name }]
+const scopeDocs = ref([])         // [{ id, title }]
+const scopeLoading = ref(false)
+const scopeLoaded = ref(false)
+const scopeFilter = ref('')
+const selectedScopeSpaces = ref([])  // [{ id, name }]
+const selectedScopeDocs = ref([])    // [{ id, title }]
+const hasScope = computed(() => selectedScopeSpaces.value.length > 0 || selectedScopeDocs.value.length > 0)
+const scopeCount = computed(() => selectedScopeSpaces.value.length + selectedScopeDocs.value.length)
+const filteredScopeSpaces = computed(() => {
+  const kw = scopeFilter.value.trim().toLowerCase()
+  return kw ? scopeSpaces.value.filter((s) => (s.name || '').toLowerCase().includes(kw)) : scopeSpaces.value
+})
+const filteredScopeDocs = computed(() => {
+  const kw = scopeFilter.value.trim().toLowerCase()
+  return kw ? scopeDocs.value.filter((d) => (d.title || '').toLowerCase().includes(kw)) : scopeDocs.value
+})
+async function loadScopeOptions() {
+  if (scopeLoaded.value || scopeLoading.value) return
+  scopeLoading.value = true
+  try {
+    const [spRes, docRes] = await Promise.all([
+      listMyShares().catch(() => ({ data: [] })),
+      listDocsBrief(60).catch(() => ({ data: [] })),
+    ])
+    scopeSpaces.value = (Array.isArray(spRes?.data) ? spRes.data : [])
+      .filter((s) => s && s.id && s.status !== 'ARCHIVED')
+      .map((s) => ({ id: Number(s.id), name: s.name || ('空间 #' + s.id) }))
+    const rawDocs = Array.isArray(docRes?.data) ? docRes.data : (docRes?.data?.content || [])
+    scopeDocs.value = rawDocs
+      .filter((d) => d && d.id)
+      .map((d) => ({ id: Number(d.id), title: d.title || ('文章 #' + d.id) }))
+    scopeLoaded.value = true
+  } finally {
+    scopeLoading.value = false
+  }
+}
+function isSpaceScoped(id) { return selectedScopeSpaces.value.some((s) => s.id === id) }
+function toggleScopeSpace(s) {
+  if (isSpaceScoped(s.id)) selectedScopeSpaces.value = selectedScopeSpaces.value.filter((x) => x.id !== s.id)
+  else if (selectedScopeSpaces.value.length < 10) selectedScopeSpaces.value = [...selectedScopeSpaces.value, s]
+}
+function isDocScoped(id) { return selectedScopeDocs.value.some((d) => d.id === id) }
+function toggleScopeDoc(d) {
+  if (isDocScoped(d.id)) selectedScopeDocs.value = selectedScopeDocs.value.filter((x) => x.id !== d.id)
+  else if (selectedScopeDocs.value.length < 10) selectedScopeDocs.value = [...selectedScopeDocs.value, d]
+}
+function clearScope() {
+  selectedScopeSpaces.value = []
+  selectedScopeDocs.value = []
+}
+function scopePayload() {
+  if (mode.value !== 'kb' || !hasScope.value) return null
+  return {
+    shareIds: selectedScopeSpaces.value.map((s) => s.id),
+    docIds: selectedScopeDocs.value.map((d) => d.id),
+  }
+}
 const loadingSet = ref(new Set())
 const loading = computed(() => (currentId.value ? loadingSet.value.has(currentId.value) : false))
 /** 当前会话是否已有 AI 气泡在流式输出（用于隐藏底部那个重复的「头像 + 加载点」） */
@@ -770,10 +854,12 @@ async function send(text) {
     }
 
     let data
+    const activeScope = scopePayload()
     try {
       data = await aiAskStream(question, convId, mode.value, {
         ...modelPayload(),
         images: images.length ? images : null,
+        scope: activeScope,
         signal: abortCtrl.value.signal,
         onDelta: (d) => patch((m) => { m.content += d }),
         onReasoning: (r) => patch((m) => { m.reasoning = (m.reasoning || '') + r })
@@ -783,7 +869,8 @@ async function send(text) {
       if (err && err.status === 404) {
         const { data: fallback } = await aiAsk(question, convId, mode.value, {
           ...modelPayload(), signal: abortCtrl.value.signal,
-          images: images.length ? images : null
+          images: images.length ? images : null,
+          scope: activeScope,
         })
         data = fallback
       } else {
@@ -937,6 +1024,14 @@ onMounted(async () => {
   loadAiQuota()
   loadCtxWindow()   // 模型拿到后才能按 id 恢复用户调过的上下文窗口
   await loadConversations()
+  loadPinnedConvs()
+  // 支持外部深链预锁单篇文档：/ai/chat?docId=42&docTitle=...
+  const qDocId = Number(route.query.docId)
+  if (Number.isInteger(qDocId) && qDocId > 0) {
+    const qDocTitle = String(route.query.docTitle || ('文章 #' + qDocId))
+    selectedScopeDocs.value = [{ id: qDocId, title: qDocTitle }]
+    mode.value = 'kb'
+  }
   const saved = localStorage.getItem(convStorageKey())
   if (saved && conversations.value.some((c) => String(c.id) === saved)) {
     currentId.value = Number(saved)
@@ -978,6 +1073,11 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
         <button type="button" class="ai-newchat" :disabled="creating" @click="newConversation">
           <el-icon><Plus /></el-icon><span>新建对话</span>
         </button>
+        <div v-if="conversations.length > 0" class="ai-conv-search">
+          <el-icon :size="13"><Search /></el-icon>
+          <input v-model="convSearch" placeholder="搜索历史会话…" />
+          <button v-if="convSearch" type="button" class="acs-clear" aria-label="清空" @click="convSearch = ''">×</button>
+        </div>
       </div>
       <div class="ai-conv-head">
         <span>历史会话</span>
@@ -996,35 +1096,44 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
         </div>
       </div>
       <div v-loading="loadingConversations" class="ai-conv-list">
-        <TransitionGroup name="conv" tag="div" class="ai-conv-inner">
-          <div
-            v-for="c in conversations"
-            :key="c.id"
-            class="ai-conv-item"
-            :class="{ active: currentId === c.id && !batchMode, selected: batchMode && isSelected(c.id) }"
-            @click="batchMode ? toggleSelect(c.id) : selectConversation(c.id)"
-          >
-            <el-icon v-if="batchMode" class="ai-conv-check" :class="{ on: isSelected(c.id) }">
-              <Select />
-            </el-icon>
-            <el-icon v-else class="ai-conv-icon"><ChatLineRound /></el-icon>
-            <div class="ai-conv-main">
-              <div v-if="renamingId === c.id" class="ai-conv-title" @click.stop>
-                <el-input v-model="renameTitle" size="small" class="conv-rename-input"
-                  @blur="submitRename(c)" @keydown.enter="submitRename(c)" />
+        <div class="ai-conv-inner">
+          <template v-for="grp in groupedConversations" :key="grp.key">
+            <div class="ai-conv-group">{{ grp.label }}</div>
+            <div
+              v-for="c in grp.items"
+              :key="c.id"
+              class="ai-conv-item"
+              :class="{ active: currentId === c.id && !batchMode, selected: batchMode && isSelected(c.id), pinned: isConvPinned(c.id) }"
+              @click="batchMode ? toggleSelect(c.id) : selectConversation(c.id)"
+            >
+              <el-icon v-if="batchMode" class="ai-conv-check" :class="{ on: isSelected(c.id) }">
+                <Select />
+              </el-icon>
+              <el-icon v-else-if="isConvPinned(c.id)" class="ai-conv-icon pin-on"><Top /></el-icon>
+              <el-icon v-else class="ai-conv-icon"><ChatLineRound /></el-icon>
+              <div class="ai-conv-main">
+                <div v-if="renamingId === c.id" class="ai-conv-title" @click.stop>
+                  <el-input v-model="renameTitle" size="small" class="conv-rename-input"
+                    @blur="submitRename(c)" @keydown.enter="submitRename(c)" />
+                </div>
+                <div v-else class="ai-conv-title" :title="c.title">{{ c.title }}</div>
+                <div class="ai-conv-meta">{{ c.updatedAt?.replace('T',' ')?.slice(0,16) || '' }}</div>
               </div>
-              <div v-else class="ai-conv-title" :title="c.title">{{ c.title }}</div>
-              <div class="ai-conv-meta">{{ c.updatedAt?.replace('T',' ')?.slice(0,16) || '' }}</div>
+              <div v-if="!batchMode" class="ai-conv-actions" @click.stop>
+                <el-button text :icon="Top" :class="{ 'pin-act-on': isConvPinned(c.id) }"
+                  :title="isConvPinned(c.id) ? '取消置顶' : '置顶会话'" @click="togglePinConv(c.id, $event)" />
+                <el-button text :icon="Document" title="对话条例" @click="openInstructions(c)" />
+                <el-button text :icon="EditPen" title="重命名" @click="startRename(c, $event)" />
+                <el-button text :icon="Delete" title="删除" @click="removeConversation(c.id, $event)" />
+              </div>
             </div>
-            <div v-if="!batchMode" class="ai-conv-actions" @click.stop>
-              <el-button text :icon="Document" title="对话条例" @click="openInstructions(c)" />
-              <el-button text :icon="EditPen" title="重命名" @click="startRename(c, $event)" />
-              <el-button text :icon="Delete" title="删除" @click="removeConversation(c.id, $event)" />
-            </div>
-          </div>
-        </TransitionGroup>
+          </template>
+        </div>
         <div v-if="conversations.length === 0 && !loadingConversations" class="ai-conv-empty">
           暂无历史会话<br>点击上方“新建对话”开始提问
+        </div>
+        <div v-else-if="groupedConversations.length === 0 && !loadingConversations" class="ai-conv-empty">
+          没有匹配「{{ convSearch }}」的会话
         </div>
       </div>
       </div>
@@ -1246,6 +1355,18 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
               <button type="button" class="ai-att-x" @click="removeAttachment(a.id)">×</button>
             </span>
           </div>
+          <div v-if="mode === 'kb' && hasScope" class="ai-scope-chips">
+            <span class="asc-lbl">检索范围</span>
+            <span v-for="sp in selectedScopeSpaces" :key="'sp-' + sp.id" class="asc-chip space">
+              空间：{{ sp.name }}
+              <button type="button" @click="toggleScopeSpace(sp)">×</button>
+            </span>
+            <span v-for="dc in selectedScopeDocs" :key="'dc-' + dc.id" class="asc-chip doc">
+              文章：{{ dc.title.length > 16 ? dc.title.slice(0, 15) + '…' : dc.title }}
+              <button type="button" @click="toggleScopeDoc(dc)">×</button>
+            </span>
+            <button type="button" class="asc-clear" @click="clearScope">恢复全库</button>
+          </div>
           <textarea v-model="input" class="ai-text" rows="2"
             placeholder="输入你的问题，Enter 发送，Shift + Enter 换行" @keydown="onKey"></textarea>
           <div class="ai-input-bar">
@@ -1264,6 +1385,41 @@ watch(currentId, (id) => { if (id) localStorage.setItem(convStorageKey(), String
                 <el-icon><Cpu /></el-icon><span>Agent</span>
               </button>
             </div>
+            <!-- 检索范围限定（仅知识库模式可用：选指定共享空间或公开文章） -->
+            <el-popover v-if="mode === 'kb'" placement="top-start" :width="320" trigger="click"
+                        popper-class="ai-scope-pop" :show-arrow="false" :offset="8" @show="loadScopeOptions">
+              <template #reference>
+                <button type="button" class="ai-scope-btn" :class="{ on: hasScope }"
+                        title="限定本次检索范围到特定空间或文章">
+                  <el-icon :size="14"><FolderOpened /></el-icon>
+                  <span>{{ hasScope ? `已限 ${scopeCount} 项` : '全库范围' }}</span>
+                </button>
+              </template>
+              <div class="asp" v-loading="scopeLoading">
+                <div class="asp-head">
+                  <span>限定检索范围</span>
+                  <button v-if="hasScope" type="button" class="asp-clear" @click="clearScope">清空（全库）</button>
+                </div>
+                <input v-model="scopeFilter" class="asp-search" placeholder="筛选空间或文章标题…" />
+                <div class="asp-list">
+                  <div v-if="filteredScopeSpaces.length" class="asp-sec">共享空间</div>
+                  <button v-for="sp in filteredScopeSpaces" :key="'s-' + sp.id" type="button"
+                          class="asp-row" :class="{ on: isSpaceScoped(sp.id) }" @click="toggleScopeSpace(sp)">
+                    <span class="asp-name">{{ sp.name }}</span>
+                    <el-icon v-if="isSpaceScoped(sp.id)" class="asp-chk"><Select /></el-icon>
+                  </button>
+                  <div v-if="filteredScopeDocs.length" class="asp-sec">知识库文章</div>
+                  <button v-for="dc in filteredScopeDocs.slice(0, 30)" :key="'d-' + dc.id" type="button"
+                          class="asp-row" :class="{ on: isDocScoped(dc.id) }" @click="toggleScopeDoc(dc)">
+                    <span class="asp-name">{{ dc.title }}</span>
+                    <el-icon v-if="isDocScoped(dc.id)" class="asp-chk"><Select /></el-icon>
+                  </button>
+                  <div v-if="!scopeLoading && !filteredScopeSpaces.length && !filteredScopeDocs.length" class="asp-empty">
+                    没有匹配的空间或文章
+                  </div>
+                </div>
+              </div>
+            </el-popover>
             <div class="ai-input-right">
               <el-tooltip content="上传文件（图片 OCR / 文本类）" placement="top" :show-after="300">
                 <button type="button" class="ai-round-btn ghost" @click="pickFiles" :disabled="attBusy"><el-icon><Paperclip /></el-icon></button>

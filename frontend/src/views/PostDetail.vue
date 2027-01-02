@@ -2,7 +2,7 @@
 import { docIdFromParam } from '../utils/docCode'
 import ReportDialog from '../components/ReportDialog.vue'
 import { ref, reactive, computed, nextTick, watch, onMounted, onBeforeUnmount } from 'vue'
-import { FullScreen, DocumentCopy, Clock, Download, Star, StarFilled, ArrowDown } from '@element-plus/icons-vue'
+import { FullScreen, DocumentCopy, Clock, Download, Star, StarFilled, ArrowDown, MagicStick } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '../store/auth'
@@ -22,6 +22,8 @@ import WornBadgeStrip from '../components/WornBadgeStrip.vue'
 import { splitTags } from '../utils/text'
 import { errMsg } from '../utils/errMsg'
 import { isNearBlack, buildDocToc, flattenToc } from '../features/post/postDoc'
+import { highlightPassageInRoot, clearCiteHighlight } from '../utils/citeHighlight'
+import DocAiDrawer from '../components/DocAiDrawer.vue'
 
 const route = useRoute()
 // 路由参数可能是 8 位短码，也可能是老数字链接；统一还原成真实文档 id
@@ -31,6 +33,12 @@ const auth = useAuthStore()
 const history = useHistoryStore()
 
 const doc = ref(null)
+const aiDrawerOpen = ref(false)
+const citeHighlighted = ref(false)
+const clearCite = () => {
+  clearCiteHighlight(contentRef.value)
+  citeHighlighted.value = false
+}
 // 文档面包屑：从最顶层祖先到当前文档（含自身）的链路
 const crumbs = ref([])
 // 审核工具条：一键违禁词检查 + 正文高亮
@@ -474,6 +482,15 @@ const load = async () => {
     doc.value = data
     processContent(data.content)
     decorateContent()
+    const hl = route.query.hl ? String(route.query.hl) : ''
+    if (hl) {
+      nextTick(() => {
+        const res = highlightPassageInRoot(contentRef.value, hl)
+        citeHighlighted.value = !!res.found
+      })
+    } else {
+      citeHighlighted.value = false
+    }
     // 记录浏览历史（localStorage，按本机存储）
     history.add({ id: data.id, title: data.title, category: data.category, author: data.authorName || data.ownerName || '', views: data.views })
     loadAuthorCard(data.ownerId, seq)
@@ -851,6 +868,12 @@ onBeforeUnmount(() => {
                 </template>
               </el-dropdown>
               <span class="meta-tool-sep" aria-hidden="true"></span>
+              <el-tooltip v-if="auth.loggedIn" content="AI 伴读：针对本文提问、总结要点、生成复习卡片与自测题" placement="top" :show-after="350">
+                <button class="meta-tool-btn meta-ai-btn" type="button" :class="{ on: aiDrawerOpen }" @click="aiDrawerOpen = true">
+                  <el-icon><MagicStick /></el-icon>
+                  <span>AI 伴读</span>
+                </button>
+              </el-tooltip>
               <el-tooltip :content="subscribed ? '取消订阅（文档更新时不再通知）' : '订阅该文档，更新时收到站内通知'" placement="top" :show-after="350">
                 <button class="meta-tool-btn meta-sub-btn" type="button" :class="{ on: subscribed }" @click="onToggleSubscribe">
                   <el-icon><component :is="subscribed ? StarFilled : Star" /></el-icon>
@@ -862,6 +885,10 @@ onBeforeUnmount(() => {
           </div>
 
       <!-- 富文本正文（后端已做 XSS 净化） -->
+      <div v-if="citeHighlighted" class="cite-hl-banner">
+        <span>已定位到 AI 引用段落</span>
+        <button type="button" @click="clearCite">清除高亮</button>
+      </div>
       <div class="content" ref="contentRef" v-html="renderedContent"></div>
 
       <!-- 相关文档推荐：同分类 + 标签重叠，避免内容孤岛 -->
@@ -1033,6 +1060,7 @@ onBeforeUnmount(() => {
     </div>
     <ReportDialog v-model="reportOpen" target-type="POST" :target-id="Number(currentDocId())"
                   :target-label="'举报这篇内容：' + (post?.title || '')" />
+    <DocAiDrawer v-if="auth.loggedIn && doc" v-model="aiDrawerOpen" :doc="doc" />
   </div>
 </template>
 
@@ -1318,4 +1346,26 @@ html.dark .emoji-btn:hover { background: var(--el-fill-color-light); border-colo
 
 .follow-btn.rp-btn { background: #fff; color: #6b7280; border: 1px solid #e5e7eb; }
 .follow-btn.rp-btn:hover { color: #ef4444; border-color: #fecaca; }
+.meta-ai-btn {
+  padding: 0 10px; gap: 4px; color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9, #eef2ff); border-color: transparent; font-weight: 500;
+}
+.meta-ai-btn:hover, .meta-ai-btn.on { background: var(--el-color-primary); color: #fff; }
+html.dark .meta-ai-btn { background: rgba(99, 102, 241, .2); color: #a5b4fc; }
+html.dark .meta-ai-btn:hover, html.dark .meta-ai-btn.on { background: var(--el-color-primary); color: #fff; }
+.cite-hl-banner {
+  display: inline-flex; align-items: center; gap: 10px; margin-bottom: 10px;
+  padding: 5px 12px; border-radius: 999px; font-size: 12.5px;
+  background: #fef3c7; color: #92400e; border: 1px solid #fde68a;
+}
+.cite-hl-banner button {
+  border: none; background: transparent; color: inherit; font-weight: 600;
+  cursor: pointer; padding: 0; font-size: 12px; text-decoration: underline;
+}
+html.dark .cite-hl-banner { background: rgba(245, 158, 11, .16); border-color: rgba(245, 158, 11, .35); color: #fcd34d; }
+.content :deep(mark.cite-hl) {
+  background: #fef08a; color: #713f12; padding: 1px 3px; border-radius: 4px;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, .28);
+}
+html.dark .content :deep(mark.cite-hl) { background: rgba(250, 204, 21, .32); color: #fef9c3; }
 </style>

@@ -7,8 +7,8 @@ import api from './request'
 // timeout 单独放宽：全局 15s，但 RAG 检索 + 大模型生成实测常超 15s，会被 axios 掐断
 // config 可传 { modelId } 与 { signal }（AbortController，用于「停止生成」按钮中断请求）
 // images: 图片 dataURL 数组（模型原生多模态，直接看图；不传则退化为纯文本）
-export const aiAsk = (question, conversationId, mode, { modelId = null, userModelId = null, images = null, ...config } = {}) =>
-  api.post('/ai/ask', { question, conversationId, mode, modelId, userModelId, images }, { timeout: 120000, ...config })
+export const aiAsk = (question, conversationId, mode, { modelId = null, userModelId = null, images = null, scope = null, ...config } = {}) =>
+  api.post('/ai/ask', { question, conversationId, mode, modelId, userModelId, images, ...(scope ? { scope } : {}) }, { timeout: 120000, ...config })
 
 /**
  * 对某条 AI 回答点赞/踩。qaId 来自 /ai/ask 或 /ai/ask/stream 的 done 事件返回值。
@@ -31,13 +31,13 @@ export const aiStatus = () => api.get('/ai/status')
  * signal 直接交给 fetch —— abort 时连接断开，后端 sink 抛错退出并保留已生成内容。
  */
 export async function aiAskStream(question, conversationId, mode, opts = {}) {
-  const { modelId = null, userModelId = null, images = null, signal, onDelta, onReasoning } = opts
+  const { modelId = null, userModelId = null, images = null, scope = null, signal, onDelta, onReasoning } = opts
   const token = localStorage.getItem('kb_token') || ''
   const url = (api.defaults.baseURL || '') + '/ai/ask/stream'
   const resp = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    body: JSON.stringify({ question, conversationId, mode, modelId, userModelId, images }),
+    body: JSON.stringify({ question, conversationId, mode, modelId, userModelId, images, ...(scope ? { scope } : {}) }),
     signal
   })
   if (!resp.ok || !resp.body) {

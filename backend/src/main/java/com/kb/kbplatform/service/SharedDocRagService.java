@@ -11,10 +11,12 @@ import com.kb.kbplatform.repository.SharedDocumentRepository;
 import com.kb.kbplatform.security.HtmlSanitizer;
 import com.kb.kbplatform.util.YjsTextExtractor;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
@@ -58,13 +60,29 @@ public class SharedDocRagService {
      * @param limit    最多返回几条
      */
     public List<Map<String, Object>> search(String q, Long userId, List<String> keywords, int limit) {
+        return searchScoped(q, userId, keywords, List.of(), List.of(), limit);
+    }
+
+    /**
+     * 限定范围的共享文档检索（可选按空间 id / 共享文档 id 收敛）。
+     * 无论前端传入什么 id，均以当前用户实时可读空间与文档级权限复核为准（fail-closed）。
+     */
+    public List<Map<String, Object>> searchScoped(String q, Long userId, List<String> keywords,
+                                                  List<Long> allowedShareIds, List<Long> allowedDocIds,
+                                                  int limit) {
         if (userId == null || limit <= 0) return List.of();
         List<String> kws = keywords == null || keywords.isEmpty() ? List.of(q == null ? "" : q) : keywords;
+        Set<Long> shareFilter = (allowedShareIds == null || allowedShareIds.isEmpty())
+                ? Set.of() : new HashSet<>(allowedShareIds);
+        Set<Long> docFilter = (allowedDocIds == null || allowedDocIds.isEmpty())
+                ? Set.of() : new HashSet<>(allowedDocIds);
+        boolean explicitScope = !shareFilter.isEmpty() || !docFilter.isEmpty();
         try {
             // 不复用 listMine（它带 ensurePersonalSpace 的写副作用）；直接查「我创建或参与的空间」再逐条复核
             Map<Long, String> readable = new LinkedHashMap<>();
             for (DocShare s : shareRepo.findByOwnerIdOrMemberUserIdOrderByUpdatedAtDesc(userId)) {
                 if (s.getDeletedAt() != null || "ARCHIVED".equals(s.getStatus())) continue;
+                if (!shareFilter.isEmpty() && !shareFilter.contains(s.getId())) continue;
                 if (!docShareService.canReadSpace(s.getId(), userId, false)) continue;
                 readable.put(s.getId(), s.getName() == null ? "" : s.getName());
             }
@@ -77,10 +95,12 @@ public class SharedDocRagService {
             // 未命中（不会送进模型）的文档根本不需要文档级复核，避免扫描 500 篇触发上千次查询
             record Candidate(SharedDocumentRagRow row, String title, String text, int score) {}
             List<Candidate> candidates = new ArrayList<>();
+            List<Candidate> scopedFallback = new ArrayList<>();
             for (SharedDocumentRagRow row : rows) {
                 if (row.getId() == null || row.getShareId() == null) continue;
                 // 只认本次确认可读的空间：防止 docId 跨空间串数据
                 if (!readable.containsKey(row.getShareId())) continue;
+                if (!docFilter.isEmpty() && !docFilter.contains(row.getId())) continue;
 
                 String title = row.getTitle() == null ? "" : row.getTitle();
                 String html = HtmlSanitizer.toText(row.getContent() == null ? "" : row.getContent());
@@ -92,10 +112,17 @@ public class SharedDocRagService {
                     String k = kw == null ? "" : kw.trim().toLowerCase(Locale.ROOT);
                     if (!k.isEmpty() && hay.contains(k)) score++;
                 }
-                if (score == 0) continue;
-                candidates.add(new Candidate(row, title, text, score));
+                if (score > 0) {
+                    candidates.add(new Candidate(row, title, text, score));
+                } else if (explicitScope && scopedFallback.size() < limit * 2) {
+                    // 用户显式指定空间或文档后，泛化提问（「帮我总结」「有哪些要点」）即便无字面命中也应兜底带入
+                    scopedFallback.add(new Candidate(row, title, text, 0));
+                }
             }
             candidates.sort((a, b) -> Integer.compare(b.score(), a.score()));
+            if (explicitScope && candidates.size() < limit && !scopedFallback.isEmpty()) {
+                candidates.addAll(scopedFallback);
+            }
 
             List<Map<String, Object>> picked = new ArrayList<>();
             int checked = 0;
@@ -106,7 +133,8 @@ public class SharedDocRagService {
                 checked++;
                 SharedDocumentRagRow row = c.row();
                 // 文档级权限可收窄空间权限，且索引/缓存与数据库可能不一致 —— 送入模型前用当前状态复核
-                if (docShareService.docPermission(row.getShareId(), row.getId(), userId, false) == null) continue;
+                String perm = docShareService.docPermission(row.getShareId(), row.getId(), userId, false);
+                if (!isReadablePerm(perm)) continue;
                 Map<String, Object> s = new LinkedHashMap<>();
                 int hit = hitPos(c.text(), kws);
                 s.put("id", row.getId());
@@ -126,6 +154,10 @@ public class SharedDocRagService {
             log.warn("共享文档检索失败，本次忽略共享来源", e);
             return List.of();
         }
+    }
+
+    private static boolean isReadablePerm(String perm) {
+        return "READ".equals(perm) || "WRITE".equals(perm) || "ADMIN".equals(perm) || "OWNER".equals(perm);
     }
 
     /** 找最早命中的关键词位置，供 snippet 与 fullText 两个窗口复用 */

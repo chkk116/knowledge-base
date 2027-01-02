@@ -4,6 +4,7 @@ import { ref, onMounted, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getDoc } from '../api/kb'
 import { enhanceVideos, bindImgLightbox, absolutizeMedia } from '../utils/mediaEnhance'
+import { highlightPassageInRoot, clearCiteHighlight } from '../utils/citeHighlight'
 
 const route = useRoute()
 // 路由参数可能是 8 位短码，也可能是老数字链接；统一还原成真实文档 id
@@ -13,6 +14,12 @@ const loading = ref(true)
 const error = ref('')
 const rwRef = ref(null)
 const lightboxSrc = ref('')
+const citeHighlighted = ref(false)
+
+function clearCite() {
+  clearCiteHighlight(rwRef.value)
+  citeHighlighted.value = false
+}
 
 function decorate() {
   const el = rwRef.value
@@ -20,6 +27,11 @@ function decorate() {
   absolutizeMedia(el)
   enhanceVideos(el)
   bindImgLightbox(el, (src) => { if (src) lightboxSrc.value = src })
+  const hl = route.query.hl ? String(route.query.hl) : ''
+  if (hl) {
+    const res = highlightPassageInRoot(el, hl)
+    citeHighlighted.value = !!res.found
+  }
 }
 
 onMounted(async () => {
@@ -47,6 +59,10 @@ function closeWin() { window.close() }
   <div class="reader-win-page">
     <div class="rw-bar">
       <span class="rw-title">{{ doc?.title || '文章阅读' }}</span>
+      <span v-if="citeHighlighted" class="rw-cite-pill">
+        已定位到引用段落
+        <button type="button" @click="clearCite">清除</button>
+      </span>
       <button class="rw-close" type="button" @click="closeWin" title="关闭窗口">×</button>
     </div>
     <div class="rw-body">
@@ -70,11 +86,26 @@ html.dark .reader-win-page { background: #17171f; }
 html.dark .rw-bar { background: #23232e; border-bottom-color: #2a2a35; }
 .rw-title { font-size: 13px; font-weight: 600; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.dark .rw-title { color: #e7e7ee; }
+.rw-cite-pill {
+  display: inline-flex; align-items: center; gap: 6px; margin: 0 8px 0 auto;
+  padding: 2px 9px; border-radius: 999px; font-size: 11.5px;
+  background: #fef3c7; color: #92400e; flex-shrink: 0;
+}
+.rw-cite-pill button {
+  border: none; background: transparent; color: inherit; font-weight: 600;
+  cursor: pointer; padding: 0; font-size: 11.5px; text-decoration: underline;
+}
+html.dark .rw-cite-pill { background: rgba(245, 158, 11, .2); color: #fcd34d; }
 .rw-close { border: none; background: none; font-size: 20px; line-height: 1; color: #94a3b8; cursor: pointer; padding: 0 6px; }
 .rw-close:hover { color: #ef4444; }
 .rw-body { flex: 1; overflow: auto; }
 .rw-tip { padding: 24px; color: #94a3b8; font-size: 14px; }
 .rw-err { color: #ef4444; }
+.reader-win :deep(mark.cite-hl) {
+  background: #fef08a; color: #713f12; padding: 1px 3px; border-radius: 4px;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, .28);
+}
+html.dark .reader-win :deep(mark.cite-hl) { background: rgba(250, 204, 21, .32); color: #fef9c3; }
 
 /* ===================== 响应式布局（追加在末尾） ===================== */
 /* 平板 / 窄屏：正文定宽容器放开为满宽，内边距收紧 */

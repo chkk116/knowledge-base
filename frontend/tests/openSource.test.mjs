@@ -35,3 +35,12 @@ test('数字 id 与无 id 对象', () => {
     assert.equal(calls.length, 1)
   })
 })
+
+test('携带 snippet 时自动附带 hl 定位锚点', () => {
+  withWindow((calls) => {
+    openSource({ id: 42, title: '报销制度', snippet: '…出差住宿标准每天 500 元。需保留发票…' })
+    assert.equal(calls[0][0], '/reader/42?hl=' + encodeURIComponent('出差住宿标准每天 500 元'))
+    openSource({ shareId: 7, docId: 9, title: '团队文档', snippet: '…执行 nginx -s reload 生效…' })
+    assert.equal(calls[1][0], '/doc-shares/7?doc=9&hl=' + encodeURIComponent('执行 nginx -s reload 生效'))
+  })
+})

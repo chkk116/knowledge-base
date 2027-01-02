@@ -12,6 +12,7 @@ import com.kb.kbplatform.security.TokenClaims;
 import com.kb.kbplatform.service.AiConversationService;
 import com.kb.kbplatform.service.AiFeedbackService;
 import com.kb.kbplatform.service.AiModelClient;
+import com.kb.kbplatform.service.RagScope;
 import com.kb.kbplatform.service.RagService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -86,12 +87,13 @@ public class AiController {
         // 单张解码后 ≤2MB（base64 长度 ≈ 4/3 原始字节，用 3_000_000 字符近似）。
         // 缺校验会导致内存/带宽放大与 token 费用被刷（外部复审 2026-10-07）。
         List<String> images = parseImages(body.get("images"));
+        RagScope scope = parseScope(body.get("scope"));
         // 空问题会被下层和「AI 未启用」混在同一个分支，回一句「AI 问答暂不可用」——
         // 把参数问题说成服务故障（N103）。这里直接按参数错误挡掉；纯图片提问仍然合法。
         if (question.isBlank() && images.isEmpty()) {
             throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "问题不能为空");
         }
-        return convService.ask(claims.userId(), conversationId, question, mode, modelId, userModelId, images);
+        return convService.ask(claims.userId(), conversationId, question, mode, modelId, userModelId, images, scope);
     }
 
     /**
@@ -157,12 +159,13 @@ public class AiController {
         Long modelId = parseLong(body.get("modelId"));
         Long userModelId = parseLong(body.get("userModelId"));
         List<String> images = parseImages(body.get("images"));
+        RagScope scope = parseScope(body.get("scope"));
 
         try {
         SSE_POOL.execute(() -> {
             try {
                 Map<String, Object> result = convService.askStream(claims.userId(), conversationId, question, mode,
-                        modelId, userModelId, images, (delta, reasoning) -> {
+                        modelId, userModelId, images, scope, (delta, reasoning) -> {
                             Map<String, Object> ev = new java.util.LinkedHashMap<>();
                             if (delta != null && !delta.isEmpty()) ev.put("delta", delta);
                             if (reasoning != null && !reasoning.isEmpty()) ev.put("reasoning", reasoning);
@@ -288,6 +291,28 @@ public class AiController {
     public Map<String, Object> savePreference(@RequestAttribute("kbUser") TokenClaims claims,
                                               @RequestBody Map<String, Object> body) {
         return convService.savePreference(claims.userId(), body);
+    }
+
+    private RagScope parseScope(Object raw) {
+        if (!(raw instanceof Map<?, ?> m) || m.isEmpty()) return null;
+        List<Long> shareIds = parseIdList(m.get("shareIds"), 20);
+        List<Long> docIds = parseIdList(m.get("docIds"), 20);
+        List<Long> shareDocIds = parseIdList(m.get("shareDocIds"), 20);
+        RagScope scope = new RagScope(shareIds, docIds, shareDocIds);
+        return scope.isEmpty() ? null : scope;
+    }
+
+    private List<Long> parseIdList(Object raw, int max) {
+        if (!(raw instanceof List<?> list) || list.isEmpty()) return List.of();
+        List<Long> out = new ArrayList<>();
+        for (Object item : list) {
+            Long id = parseLong(item);
+            if (id != null && id > 0 && !out.contains(id)) {
+                out.add(id);
+                if (out.size() >= max) break;
+            }
+        }
+        return out;
     }
 
     private Long parseLong(Object o) {

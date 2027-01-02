@@ -210,8 +210,14 @@ public class AiConversationService {
     /** 带用户私有模型：userModelId 非空时优先用该用户自己的模型 */
     public Map<String, Object> ask(Long userId, Long conversationId, String question, String mode, Long modelId,
                                    Long userModelId, List<String> images) {
+        return ask(userId, conversationId, question, mode, modelId, userModelId, images, null);
+    }
+
+    /** 带检索范围限定的一次性问答 */
+    public Map<String, Object> ask(Long userId, Long conversationId, String question, String mode, Long modelId,
+                                   Long userModelId, List<String> images, RagScope scope) {
         try {
-            return askInternal(userId, conversationId, question, mode, modelId, userModelId, images, null, false);
+            return askInternal(userId, conversationId, question, mode, modelId, userModelId, images, scope, null, false);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
@@ -222,18 +228,25 @@ public class AiConversationService {
     /** 流式版本：每段增量已通过 sink 发给前端，这里负责在结束后落库并返回汇总结果 */
     public Map<String, Object> askStream(Long userId, Long conversationId, String question, String mode, Long modelId,
                                          List<String> images, AiModelClient.StreamSink sink) throws Exception {
-        return askStream(userId, conversationId, question, mode, modelId, null, images, sink);
+        return askStream(userId, conversationId, question, mode, modelId, null, images, null, sink);
     }
 
     /** 带用户私有模型的流式版本 */
     public Map<String, Object> askStream(Long userId, Long conversationId, String question, String mode, Long modelId,
                                          Long userModelId, List<String> images, AiModelClient.StreamSink sink) throws Exception {
-        return askInternal(userId, conversationId, question, mode, modelId, userModelId, images, sink, true);
+        return askStream(userId, conversationId, question, mode, modelId, userModelId, images, null, sink);
+    }
+
+    /** 带检索范围限定的流式版本 */
+    public Map<String, Object> askStream(Long userId, Long conversationId, String question, String mode, Long modelId,
+                                         Long userModelId, List<String> images, RagScope scope,
+                                         AiModelClient.StreamSink sink) throws Exception {
+        return askInternal(userId, conversationId, question, mode, modelId, userModelId, images, scope, sink, true);
     }
 
     private Map<String, Object> askInternal(Long userId, Long conversationId, String question, String mode, Long modelId,
-                                            Long userModelId, List<String> images, AiModelClient.StreamSink sink,
-                                            boolean stream) throws Exception {
+                                            Long userModelId, List<String> images, RagScope scope,
+                                            AiModelClient.StreamSink sink, boolean stream) throws Exception {
         AiConversation c;
         if (conversationId == null) {
             // 经代理调用：create 上的 @Transactional 才生效（超量清理删旧会话需要事务，N185）
@@ -281,8 +294,8 @@ public class AiConversationService {
         String personaText = persona == null ? "" : persona;
         String modeText = mode == null ? "kb" : mode;
         Map<String, Object> rag = stream
-                ? ragService.askStream(question, history, instr, personaText, modeText, modelId, userModelId, userId, images, sink)
-                : ragService.ask(question, history, instr, personaText, modeText, modelId, userModelId, userId, images);
+                ? ragService.askStream(question, history, instr, personaText, modeText, modelId, userModelId, userId, images, scope, sink)
+                : ragService.ask(question, history, instr, personaText, modeText, modelId, userModelId, userId, images, scope);
         String answer = rag.get("answer") == null ? "" : rag.get("answer").toString();
         Object sources = rag.get("sources");
         // 调用可视化字段透传：模型名 / 耗时 / token 用量 / 思考过程，前端在回答旁展示

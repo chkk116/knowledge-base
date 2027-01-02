@@ -11,6 +11,7 @@
  *  - fence 的语言标识进 class 前做字符白名单，防 ```x" onmouseover=... 闭合属性注入事件。
  */
 import MarkdownIt from 'markdown-it'
+import { extractHighlightAnchor } from '../../utils/citeHighlight.js'
 
 export function fmtMs(ms) {
   if (!ms) return ''
@@ -32,15 +33,19 @@ export function fmtTokens(u) {
 
 export function openSource(idOrSource) {
   if (idOrSource == null || typeof window === 'undefined') return
+  const hl = typeof idOrSource === 'object' ? extractHighlightAnchor(idOrSource.snippet) : ''
   // 共享文档来源带 shareId/docId，必须走带空间鉴权的共享文档页，不能跳公开文章阅读页
   if (typeof idOrSource === 'object' && idOrSource.shareId != null) {
-    window.open('/doc-shares/' + encodeURIComponent(String(idOrSource.shareId)) + '?doc=' + encodeURIComponent(String(idOrSource.docId ?? '')), '_blank', 'noopener,noreferrer')
+    const base = '/doc-shares/' + encodeURIComponent(String(idOrSource.shareId))
+      + '?doc=' + encodeURIComponent(String(idOrSource.docId ?? ''))
+    window.open(hl ? base + '&hl=' + encodeURIComponent(hl) : base, '_blank', 'noopener,noreferrer')
     return
   }
   // 公开文档来源可能是完整来源对象（引用卡片传的就是对象），不能把对象直接拼进 URL
   const docId = typeof idOrSource === 'object' ? (idOrSource.id ?? idOrSource.docId) : idOrSource
   if (docId == null || String(docId) === '[object Object]') return
-  window.open('/reader/' + encodeURIComponent(String(docId)), '_blank', 'noopener,noreferrer')
+  const base = '/reader/' + encodeURIComponent(String(docId))
+  window.open(hl ? base + '?hl=' + encodeURIComponent(hl) : base, '_blank', 'noopener,noreferrer')
 }
 
 export function useMarkdownView({ highlight } = {}) {
